@@ -48,11 +48,11 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 | `GeoGenesisMod.java` | `@Mod("geogenesis")` 入口，注册 CODEC；`onClientSetup` 注册预览配置屏 + 颜色重载监听 |
 | `GeoGenesisGenerator.java` | 主生成器。`fillFromNoise` 是地形产线入口；`ensureEngine` 注入共享地形到 BiomeSource；`applyCarvers` 调 `CaveCarver`；构造器注入 `VanillaDecorationFilter::filter`（剔除破坏岩层的原版装饰）；`spawnOriginalMobs` 委托原版 |
 | `worldgen/generator/VanillaDecorationFilter.java` | 注入给 `ChunkGenerator` 的**过滤版 `generationSettingsGetter`**：① 剔除 9 个会打散 `StratumField` 岩层的原版"岩块团块"特征；② `oreOverrideVanilla=true` 时额外剔除 18 个 `minecraft` 金属矿特征（零 Mixin）。⚠ **多模组兼容**：只剔 `minecraft` 命名空间 |
-| `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。⚠ 本类**还挂着一整套未采样的死场**（构造/地层/气候/降水各一份 + 4 个气候噪声 + 空 eqCache），改那些**不会影响产出** —— 清单见 [`audit/GeoGenesis-模组结构核查-20261112.md`](audit/GeoGenesis-模组结构核查-20261112.md) §1.2 |
-| `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。⚠ 每世界有**两份实例**（`CellGenerator:244` 供 chunk 采样、`ProcessContext:72` 供侵蚀 B 输入）⇒ 改地形必须两份都覆盖 |
+| `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。⚠ 11-12 死场清理后**仍残留一小圈死对象**（`continent`+`landFactorAt`/`lfEntries`、`terrainEQuick`、`climateRegion`+3 个气候噪声），改那些**不会影响产出** —— 清单见 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) §2.2 |
+| `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。⚠ 每世界有**两份实例**（`CellGenerator:175` 供 chunk 采样——**全限定名构造，搜 `new BaseWorldSampler` 会漏掉它**；`ProcessContext:72` 供侵蚀 B 输入）⇒ 改地形必须两份都覆盖 |
 | `worldgen/terrain/morph/**` | 陆地形态生产链：`MorphCatalog`(18 条目) + `MorphAssembly`(45 票槽/山形遮罩/台地覆盖) + `MorphLandField`(1024wu tile LRU) + `MorphOceanAssembler`(深海/陆架/岸段三段) + `MorphKernel`。**陆海高度都在这里产出** |
 | `worldgen/terrain/StratumField.java` | 地层/岩性（纯数据层）。生产实例在 `BaseWorldSampler:45`，不在 `CellGenerator` |
-| `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。⚠ **构造当前对地形高度零贡献**：`elevationOffset` 只有探针调用，`CellGenerator.applyTectonicWeights` 零调用者。形变 `TectonicDeformation.offset` 同样未接生产 |
+| `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（≈236 格/e），海侧不吃（127 格/e），两者不对称；预览另有两份复制实现 |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
 | `worldgen/hydrology/**` | **水文：见 [`HYDROLOGY.md`](HYDROLOGY.md)**（生产两条链 / 正典规格 / 铁律）|
@@ -86,8 +86,11 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
   > ⚠ **已删除**：`TerrainCharacterField`、`TypeNoiseProvider`、`TypeLandShape`、`SeaBedDetail`
   > （连同整条样条链）随 legacy 地形链一并移除，现仅残留在注释与 `_archive/` 中。
 - 地质系统：`StratumField` / `TectonicField` + `TectonicDeformation`
-  > ⚠ `LandFeatures` / `OceanFeatures` / `VolcanicShape` 几何完整，但**全仓无 `new`（只在探针里构造）**
-  > ⇒ 火山、海山、洋中脊、火山弧、海沟**在生产中全部不存在**。属"未接线的半成品"，不是故障。
+  > ⚠ **2026-11-17 阶段六已接线**：`OceanFeatures`（海山/洋中脊/弧沟，`MorphTerrainSampler:241` 构造）
+  > 与陆上火山（`VolcanoRecipe` 覆盖族 → `MorphLandField` overlay）**在生产**。
+  > `LandFeatures` 类本身的生产接线是 schema137 **有意撤销**（外挂特征层尺度与类型系统不匹配，
+  > 用户裁定为架构错误）——"LandFeatures 没接线" ≠ "火山没接线"。
+  > `VolcanicShape` 形状数学被 `OceanFeatures` / `VolcanoRecipe` 共用，在产。
 - 侵蚀 `ErosionEngine`（物理粒子，唯一生产路径；入口 `process/ParticleTile.java`）· 水文 `hydrology/*`
   ⚠ 脊-谷条纹骨架 `RidgeValleyErosion` 已于 2026-11-06 按用户裁定暂停并归档到
   `_archive/ridge-skeleton/`（现状：生产只有粒子侵蚀，无骨架层）
@@ -103,42 +106,49 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 
 > **用户约束（2026-09-16）**：**不新建任何方块/物品** ⇒ 一切方案只用原版内容或删自研代码。
 
-## ★ 地形与类型系统的结构事实（2026-11-12 核查，动地形前必读）
+## ★ 地形与类型系统的结构事实（2026-11-18 核查，动地形前必读）
 
-> 完整证据（含 `文件:行号`）见 [`audit/GeoGenesis-模组结构核查-20261112.md`](audit/GeoGenesis-模组结构核查-20261112.md)。
+> 完整证据（含 `文件:行号`）见 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)
+> （**取代 20261112 版**——其五条中两条已被 11-13~17 的构造接线推翻）。
 > 此处只列**会让人改错地方的**五条。
 
-1. **构造对地形高度零贡献。** 陆地 `e = max(0.02 + covered×1.5, 0)` 全靠噪声配方
-   （`MorphLandField:246`）；海洋 `buildDeepOcean` 全靠 Perlin（`MorphOceanAssembler:109-128`）。
-   两条"构造→高度"通道都不在生产：`elevationOffset` 只有探针调，
-   `CellGenerator.applyTectonicWeights` **零调用者**。
-   ⇒ 「让构造决定地形」是**新建一层**，不是改现有层。
-   ⚠ 也**不要**用"加高程偏置"重做——`TectonicField:620-634` 记录它已因
-   **连锁增强地形雨**（最干桶 0.922→0.959）被否决。
+1. **构造→高度已有三条活通道**（2026-11-13~17 接线，开关全默认开、各全仓单读取点）：
+   ① 海床基准 `CrustField.eBase`（桥接 S2，经 `MorphOceanAssembler` deep 锚）；
+   ② 陆地趋势 `TectonicTrend`（会聚 0.17e / 张裂 −0.025e，与类型系统**共用高度预算**，
+   经 `MorphLandField` 注入）；③ 洋中脊/海山/弧沟 `OceanFeatures`（构造资格 × 确定性剖面，
+   进 deep 锚）。
+   ⇒ 改构造效果沿这三条查；`elevationOffset` 仍是探针专用。
+   ⚠ "加高程偏置"路线仍是**被否决的**（连锁增强地形雨），预算式 `e = GROUND_E +
+   covered·E_SPAN·(1−trend/0.95) + trend` 才是正解。
 
-2. **`CellGenerator` 上挂着一整套死场**：`continent` / `tectonic` / `strata` / `deform` /
-   `precipField` / `climateRegion` / 4 个气候噪声 / 一张 131072 槽 `eqEntries`。
-   **全部构造、全部播种、全部不采样**。在那里改构造/地层/气候**完全不会生效**。
-   三个"开关" `TECTONIC_ENABLED` / `STRATA_ENABLED` / `DEFORM_ENABLED` 全仓**从未被读**。
-   生产实例一律在 `BaseWorldSampler`。
+2. **`CellGenerator` 死区残留**（11-12 清理后已缩小）：`continent` + `landFactorAt`/`lfEntries`、
+   `terrainEQuick`、`climateRegion` + 3 个气候噪声——**全部构造播种、生产零读取**。
+   在那里改气候/大陆**不会生效**；活的气候链在 `BaseWorldSampler`。
 
-3. **每世界有两份 `BaseWorldSampler`**（`CellGenerator:244` 供 chunk 采样、
-   `ProcessContext:72` 供侵蚀 B 输入），各带一整套 morph 链与独立 tile LRU。
+3. **每世界有两份 `BaseWorldSampler`**（`CellGenerator:175` 供 chunk 采样——**全限定名构造，
+   搜 `new BaseWorldSampler` 会漏掉它**；`ProcessContext:72` 供侵蚀 B 输入），
+   各带一整套 morph 链与独立 tile LRU。
    ⇒ 任何地形改动**必须两份都覆盖**，否则侵蚀看到的地形 ≠ 最终地形。
 
-4. **类型与高度是"兄弟"不是"父子"**：`typeWeights` 与高度是同一份 Voronoi 权重的两个投影，
-   `MorphTerrainSampler:179` 明写"分类只提供语义，绝不反馈高度"。
-   ⇒ **不存在「类型→高度」的活路径**；要建新通道，不能复用 `typeWeights`。
+4. **类型与几何同源，但「类型→高度」仍不存在**：`typeWeights` 由几何/趋势投影而来，
+   从不反馈 `e`。现有同源耦合：趋势→类型（`biasByTrend`）、几何→类型
+   （`volcanoGate` / `oceanFeat` 权重竞争）。
 
-5. **海陆类型判据不同源**：海侧按 `e` 阈值（−0.08 / −0.18），陆侧按 Voronoi 权重 argmax
-   （**完全不读 `e`**）。⇒ 只统一高度不够，类型仍会在海岸带断裂。
-   另有第三、第四套"浅海"阈值（`sea()` 用块 −2/−9；落块层用绝对 Y）。
+5. **海陆类型判据不同源，且新增第三层分裂（★ 2026-11-18 新发现）**：
+   海侧 `e` 阈值（−0.08/−0.18）、陆侧 argmax 之外，**侵蚀重分类
+   （`CellGenerator.classifyTerrain`）的海洋分支仍用高度硬阈值（ridge>0.05 / seamount>0.02）**，
+   与 schema153 的包络口径（`ridgeEnvelope` 加权，`MorphTerrainSampler` sampleColumn）**冲突**
+   ——chunk 里重分类是 `terrainType` 的最终定论 ⇒ 地堑谷底的 `SUBMARINE_RIDGE`
+   可能被翻回 `OCEAN`。修复方向：classifyTerrain 海洋分支改用包络（改产出必升 schema）。
+   另：落块层用绝对 Y vs `seaLevel()`，多口径家族仍在。
 
-**类型产出真相**：`TerrainClass` 17 个值，生产只产出 **7 个**
-（`OCEAN`/`DEEP_OCEAN`/`CONTINENTAL_SHELF`/`PLAIN`/`HILLS`/`PLATEAU`/`MOUNTAINS`）。
-其余 10 个（含 `RIVER`/`LAKE`/`BEACH`/`PEAK`/`BASIN`/`SNOW`/`VOLCANO`/`VOLCANIC_FIELD`/
-`SEAMOUNT`/`SUBMARINE_RIDGE`）**永不产出**，但下游仍有大量对应分支 ⇒ 修改时勿把它们当现状依据。
-根因：`Cell.landFeat` / `oceanFeat` 在 `MorphCellAdapter` **从未赋值**（生产恒 null）。
+**类型产出真相**：`TerrainClass` 17 个值，生产可达 **10 个**
+（11-12 版的 7 个 + `VOLCANO`/`SEAMOUNT`/`SUBMARINE_RIDGE`，2026-11-17 阶段六起）。
+仍不可达 7 个：`VOLCANIC_FIELD`（唯一赋点吃恒 null 的 landFeat）、`RIVER`/`LAKE`/`BEACH`
+（无注入点 + argmax 从 ordinal 8 起搜，结构性不可达）、`PEAK`/`BASIN`/`SNOW`
+（用户决策不独立分类）。⇒ 下游对应分支勿当现状依据。
+`Cell.landFeat` 在 src/main **仍恒 null**（`BaseColumn:20` 注释声称它被拷贝是**假的**，
+`MorphCellAdapter` 只拷 `oceanFeat`——schema139 已修 oceanFeat 这一半）。
 
 ## ⛔ 地质系统硬约束（违反会导致「平行带」伪影，已回归三次）
 
