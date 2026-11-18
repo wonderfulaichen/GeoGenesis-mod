@@ -3262,3 +3262,15 @@ task runOceanLayerProbe(type: JavaExec) {
         setArgs(probeArgs.split(' ') as List)
     }
 }
+
+// 场异常解剖探针（2026-11-19）：分层图圈出的 L0 Y 形带 / L1 尖锥的公式级定位——
+//   spike 模式逐项分解 eBase（年龄律/碰撞抬升/丘陵/海沟），band 模式打印 shell 剖面。
+//   不入门禁（只报告）。
+//   gradlew runFieldAnomalyProbe [-PprobeArgs="spike x z [len step] | band z x0 x1 [step]"]
+task runFieldAnomalyProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.FieldAnomalyProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
