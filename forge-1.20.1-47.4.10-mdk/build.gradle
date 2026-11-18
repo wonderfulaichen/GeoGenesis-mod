@@ -3217,3 +3217,48 @@ task runNavRailLayoutProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.preview.NavRailLayoutProbe'
     maxHeapSize = '1g'
 }
+// 点查询探针（2026-11-18）：回答"这个位置到底是什么地形"——最终高度/类型/洋中脊与海山
+//   分量/构造边界距离与应力/年龄律基面。用于用户圈图问诊，不入门禁（只报告无判据）。
+//   gradlew runTerrainPointProbe [-PprobeArgs="x1 z1 x2 z2 ..."]
+task runTerrainPointProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.TerrainPointProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 剖面扫描探针（2026-11-18）：横穿指定区域逐点打印 e/类型/构造量，
+//   用于"这条深色带是板块边界吗 / 这个尖角是什么"的定位问诊。不入门禁。
+//   gradlew runTerrainScanProbe [-PprobeArgs="x0 z0 x1 z1 steps"]
+task runTerrainScanProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.TerrainScanProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 海岸坡度 / 海陆占比统计探针（2026-11-18）：量化"海岸是不是台阶/墙"。
+//   输出海陆占比、坡度分位、平台面积、最陡 Top10。不入门禁（只报告）。
+//   gradlew runCoastSlopeProbe [-PprobeArgs="halfSpan step"]
+task runCoastSlopeProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.CoastSlopeProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 海洋地形分层渲染探针（2026-11-18）：海洋 e 合成链逐层出图（7 层，每层只多一件事），
+//   定位"海洋地形奇怪"来自哪一层。同窗口同配色，附逐层差值统计。不入门禁（只报告）。
+//   gradlew runOceanLayerProbe [-PprobeArgs="ox oz size step"]
+task runOceanLayerProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.OceanLayerProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
