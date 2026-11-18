@@ -81,6 +81,11 @@ public final class CrustField {
      * ★ 2026-11-19：输入 stress→conv（见 {@link #of} 内注释）；
      * 数值沿用旧标定——语义对齐后直接迁移，验证轮再按新分布微调。</p>
      */
+    /**
+     * κ 的贴边窗（wu）：弧台只沿汇聚边界 ±~250wu（ProcGen 博客范式——洋底
+     * 均匀深色，构造只以窄特征带出现；κ_WU 与海沟 TRENCH_WU×量级一致）。
+     */
+    static final double KAPPA_ARC_WU = 250.0;
     static final double KAPPA_CONV_MIN = 0.15;
     /** κ 的汇聚度饱和点：conv ≥ 此值时陆化全量（汇聚边界核心带）。 */
     static final double KAPPA_CONV_MAX = 0.55;
@@ -266,8 +271,16 @@ public final class CrustField {
 
         // ---- 2) 碰撞/陆化：conv 正侧整形（两端导数为 0，无硬截断折痕）----
         //   语义：conv>0 = 附近的边界在汇聚——造山带沿真实汇聚边界分布（不再
-        //   是种子下游的偶极子瓣）。带宽由 conv 自身的 σ_amp(700wu) 衰减控制。
-        double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv());
+        //   是种子下游的偶极子瓣）。
+        //   ★ 2026-11-19（用户裁定 L1 仍不像板块 + ProcGen 博客范式）：κ 加
+        //   distRaw 贴边窗 exp(−(distRaw/κ_WU)²)。旧 κ 无窗 ⇒ conv 的 σ_amp
+        //   (700wu) 衰减让每条汇聚边界拖着 700~1000wu 宽的平顶浅台——整个
+        //   洋底被涂成马赛克。博客范式 = 边界之间的洋底保持均匀深色，构造
+        //   只以窄特征带出现（脊线/海沟/岛弧链）。κ_WU=250 与海沟/弧的量级
+        //   一致 ⇒ 汇聚边界 = 窄弧台 + 细海沟线。
+        double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
+                / (KAPPA_ARC_WU * KAPPA_ARC_WU));
+        double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
 
         // ---- 3) 厚度：洋壳随龄增厚 + 碰撞增生 ----
         double thickness = THICKNESS_OCEANIC + THICKNESS_AGE_GAIN * age

@@ -123,9 +123,17 @@ public final class P1CellRenderProbe {
      * divProx 加 exp(−(distRaw/150)²) 轴带窗——剖面复测：窄轴 + 对称坡 +
      * 老壳平原体量恢复。全图 SHA 变；陆侧 SHA 仍 155 逐位一致。156 留档
      * 94f94fc3…。</p>
+     *
+     * <p>★ κ 贴边窗重立（2026-11-19，schema158）：用户给出 ProcGen 博客
+     * （WorldGen 系列，让世界运转 Part1）作范式参照——高度图 = 边界<b>局部</b>
+     * 更新（汇聚→山脉/海沟+岛弧链、离散→脊），边界之间的洋底保持均匀深色。
+     * 旧 κ 无窗 ⇒ conv 的 700wu 衰减让每条汇聚边界拖 700~1000wu 平顶浅台，
+     * 洋底成马赛克。κ 加 exp(−(distRaw/250)²) 贴边窗（KAPPA_ARC_WU）⇒
+     * 洋底均匀深色 + 窄特征带（脊线/海沟线/弧台），与博客高度图同构。
+     * 全图 SHA 变；陆侧 SHA 仍 155 逐位一致。157 留档 f0f6aaf1…。</p>
      */
     private static final String EXPECTED =
-            "f0f6aaf193db04931b3bccc92b7d55a4cedb6cc1cabf86017ac1c02c5b79c034";
+            "5727dc536b5f5ebdd2dec12b646cdbe037c9f741dbfcea1ee2ceba0f1edc41bd";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug

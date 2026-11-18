@@ -850,7 +850,13 @@ public class PreviewDisplay extends AbstractWidget {
     //       1500wu、且老壳被交叉淡化区的杂散负 conv 截断成锯齿）。剖面复测：
     //       窄轴 + 对称老化坡 + 老壳平原体量。156 留档：94f94fc3（全域）/
     //       bbf2517d（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 157;
+    // 158 = 2026-11-19 κ 贴边窗（用户给 ProcGen 博客 WorldGen 系列为范式参照：
+    //       高度图 = 边界局部更新，边界之间洋底均匀深色）：kappa 乘
+    //       exp(-(distRaw/250)^2)——旧 κ 无窗，conv 的 700wu 衰减让每条汇聚
+    //       边界拖 700~1000wu 平顶浅台 ⇒ 洋底马赛克。现洋底均匀深色 + 窄特征带
+    //       （脊线/海沟线/弧台），与博客高度图同构。157 留档：f0f6aaf1（全域）/
+    //       bbf2517d（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 158;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
