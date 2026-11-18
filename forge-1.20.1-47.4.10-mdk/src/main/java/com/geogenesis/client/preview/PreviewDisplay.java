@@ -864,7 +864,17 @@ public class PreviewDisplay extends AbstractWidget {
     //       离散特征从"洋中脊隆起"翻转成"裂谷槽"（RidgeProfile.riftHeight，
     //       博客原文 divergent lower terrain）。landCells 611280→611397（新岛）。
     //       158 留档：5727dc5e（全域）/ bbf2517d（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 159;
+    // 160 = 2026-11-19 博客范式 v2（用户逐段对表后裁定"完全不对味"）：海侧三段
+    //       剖面退役——MorphOceanAssembler.coastalProfile 改为"平坦深海锚 + 世界
+    //       距离海岸坡（COAST_RAMP_WU=200wu）+ 世界距离岸段"。旧三段剖面按 edge
+    //       单位（(大陆场+1)/2）取宽，而 edge 的世界梯度变化 10×+ ⇒ 陡处压成
+    //       5wu/31 格悬崖、平地拉成 700~1000wu 宽浅海平台 = 用户圈出的
+    //       "陆地与海洋的边被切掉" + "泡水感" 总根源。博客范式：final = 板块
+    //       平均高度 + 边界修改（按世界距离衰减）+ 噪声，参考高度图海洋是均匀
+    //       深蓝、无宽浅海陆架。oceanDetail/shallowDetail/shoreWidth(edge) 退役
+    //       （@Deprecated 保留供 A/B）。landCells 611397→621353。
+    //       159 留档：a8add98c（全域）/ 85591538（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 160;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

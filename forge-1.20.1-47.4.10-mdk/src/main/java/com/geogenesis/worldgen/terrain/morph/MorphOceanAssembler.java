@@ -324,25 +324,66 @@ public final class MorphOceanAssembler {
     private double coastalProfile(double edge, double x, double z) {
         CrustAnchors anchors = crustAnchors(x, z);
         double deep = anchors.deepBlocks();
-        double shallow = anchors.shallowBlocks();
 
-        // 1) 深海 → 浅陆架：pow(a, 1.2) 非线性（参考 shelfFalloff）
-        if (edge < cpShelf()) {
-            double t = clamp01((CP_DEEP_OCEAN_EDGE_LO - edge) / (CP_DEEP_OCEAN_EDGE_LO - cpShelf()));
-            double a = Math.pow(smooth(t), 1.2);
-            return lerp(deep, shallow, a) + oceanDetail(edge, x, z, cpShelf());
+        // ★★ 2026-11-19（ProcGen 博客范式 v2，用户逐段对表后裁定）：
+        //   海侧不再走三段剖面（深→浅平台→岸）。参考模型是
+        //     final = 板块平均高度 + 边界修改（按【世界距离】衰减）+ 噪声
+        //   参考图 4（无侵蚀高度图）：海洋是一整片均匀深蓝，海岸直接从深海立起，
+        //   <b>没有宽浅海陆架</b>。旧三段剖面 = "宽浅海平台 + 深海马赛克"的根源
+        //   （浅蓝平台环 + Y 形深槽 —— 用户两轮圈出的「不对味」主体）。
+        //   ⚠ 宽度必须按【世界距离】：edge=(大陆场+1)/2 的世界梯度变化 10×+
+        //   （平地→陡坎），按 edge 取宽 ⇒ 陡处压成 5wu/31 格悬崖（用户
+        //   "陆地与海洋的边是切掉的"根因）。现海侧 = 平坦深海锚，
+        //   只在海岸线前 COAST_RAMP_WU 内按世界距离抬升到 0。
+        double signedW = worldDistToCoast(edge, x, z);   // wu，正 = 陆侧
+        if (signedW < 0.0) {                              // ---- 海侧：平坦 ----
+            double dOcean = -signedW;
+            if (dOcean >= COAST_RAMP_WU) {
+                return deep;                              // 均匀深海（含岛链/裂谷/海沟特征）
+            }
+            double t = smooth(dOcean / COAST_RAMP_WU);
+            return lerp(0.0, deep, t);                    // 岸线 0 → COAST_RAMP_WU 处深海
         }
-        // 2) 浅陆架 → 海岸线：浅海常数面 → 0（乘法形态调制，见 shallowDetail）
-        if (edge < cpShore()) {
-            double t = (edge - cpShelf()) / Math.max(1e-6, cpShore() - cpShelf());
-            double base = lerp(shallow, 0.0, smooth(t));
-            return base + shallowDetail(t, base, x, z) + oceanDetail(edge, x, z, cpShelf());
-        }
+        // ---- 陆侧：岸段（世界距离宽；沙滩/崖岸 cliffFactor 保留）----
         double landB = landE(x, z) * BLOCKS_PER_E_LAND;
         double cliff = cliffFactor(edge, x, z);
-        double w = shoreWidth(landB);
-        double t = clamp01((edge - cpShore()) / w);
+        double w = shoreWidthWU(landB);
+        double t = clamp01(signedW / w);
         return shoreShape(t, cliff, landB);
+    }
+
+    /** 海侧海岸坡宽（wu，世界距离）：从岸线 0 抬升到深海锚的距离。 */
+    static final double COAST_RAMP_WU = 200.0;
+
+    /**
+     * 有符号世界距离（wu）到海岸线（{@code edge = cpShore} 等值线）；正 = 陆侧。
+     *
+     * <p>用中心差分估 {@code |∇edge|}：{@code dist = Δedge / |∇edge|}。
+     * 远离过渡带（{@code |Δedge| &gt; 0.20}）直接返回 ±1e4（不采样梯度，省 4 次
+     * edge 采样；阈值 0.20 ≈ 过渡带 5~10 倍宽，边界安全）。</p>
+     */
+    private double worldDistToCoast(double edge, double x, double z) {
+        double dE = edge - cpShore();
+        if (Math.abs(dE) > 0.20) {
+            return dE > 0 ? 1e4 : -1e4;
+        }
+        final double h = 40.0;
+        double gx = (continentEdge(x + h, z) - continentEdge(x - h, z)) / (2 * h);
+        double gz = (continentEdge(x, z + h) - continentEdge(x, z - h)) / (2 * h);
+        double grad = Math.hypot(gx, gz);
+        if (grad < 1e-9) {
+            return dE > 0 ? 1e4 : -1e4;                  // 平坦区：保守判远
+        }
+        return dE / grad;
+    }
+
+    /** 岸段基础宽度（wu）：旧 edge 单位 0.085 在典型梯度下 ≈ 180wu。 */
+    static final double SHORE_BASE_WU = 180.0;
+
+    /** 岸段世界宽度（wu）：随背后陆地高度增长（原 shoreWidth 的 wu 版）。 */
+    private static double shoreWidthWU(double landB) {
+        double sat = Math.min(1.0, Math.max(0.0, landB) / RETREAT_REF_BLOCKS);
+        return SHORE_BASE_WU * (1.0 + RETREAT_GAIN * sat);
     }
 
     /**
@@ -413,6 +454,8 @@ public final class MorphOceanAssembler {
     private static final double COAST_SINK_BLOCKS = 1.0;
 
     /** 岸段宽度（edge）：随背后陆地高度增长。 */
+    /** ⚠️ 已退役（edge 单位宽度）：生产用 {@link #shoreWidthWU}（世界距离）。 */
+    @Deprecated
     private static double shoreWidth(double landB) {
         double sat = Math.min(1.0, Math.max(0.0, landB) / RETREAT_REF_BLOCKS);
         return BASE_SHORE_W * (1.0 + RETREAT_GAIN * sat);
@@ -436,6 +479,10 @@ public final class MorphOceanAssembler {
      * 水下细节带：只在陆架中段非零（参考 {@code onsetFade × shoreFade}）。
      *
      * <p>靠岸处与远海处都淡出到 0 —— 保证与两侧平滑相接，不在带的端点产生台阶。</p>
+     *
+     * <p>⚠️ <b>已退出生产路径</b>（2026-11-19，ProcGen 博客范式 v2）：海侧改为
+     * 平坦深海 + 世界距离海岸坡（见 {@code coastalProfile}），不再有"陆架中段"。
+     * 保留函数供 A/B 与考古；<b>不要再当它在生产路径上</b>。</p>
      */
     private double oceanDetail(double edge, double x, double z, double shelfEnd) {
         if (detailNoise == null) return 0.0;
@@ -580,6 +627,8 @@ public final class MorphOceanAssembler {
      *
      * @param base 该点的浅海段基准高度（{@code ≤ 0}），由调用方已经算好
      */
+    /** ⚠️ 已退出生产路径（2026-11-19 博客范式 v2：浅海段已删除）。 */
+    @Deprecated
     private double shallowDetail(double t, double base, double x, double z) {
         if (!shallowDetail || shallowNode == null) return 0.0;
         double bump = shallowBump(t);

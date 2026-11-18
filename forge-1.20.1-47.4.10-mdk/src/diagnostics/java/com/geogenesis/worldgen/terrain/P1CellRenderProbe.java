@@ -133,7 +133,7 @@ public final class P1CellRenderProbe {
      * 全图 SHA 变；陆侧 SHA 仍 155 逐位一致。157 留档 f0f6aaf1…。</p>
      */
     private static final String EXPECTED =
-            "a8add98cb408adae5e0f6abb779d8bf724c1a480e03f8cb73e558a5ad89971d5";
+            "d445654283ae0fc0dce6410694a31aed01d7e7e8bce9d19421cc339839412208";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
@@ -154,7 +154,15 @@ public final class P1CellRenderProbe {
      * （d&lt;FOOT）、of.ridge 改幅值语义。全图 SHA ae7019d2→a8add98c（裂谷带
      * 计入剖面）；陆侧 SHA 85591538…/landCells 611397 不变。</p>
      */
-    private static final String EXPECTED_LAND = "85591538e6a6f986c13d3c22312731df52f734005400ca7e77986e0e00c31e10";
+    /**
+     * ★ 平坦洋底重立（2026-11-19，schema160）：海侧三段剖面退役——改"平坦深海
+     * 锚 + 世界距离海岸坡"（ProcGen 博客范式：final = 板块平均高度 + 边界修改
+     * （按世界距离衰减）+ 噪声；参考图海洋是均匀深蓝、无宽浅海陆架）。
+     * 旧三段剖面按 edge 单位取宽 ⇒ 陡处压成 5wu/31 格悬崖 + 平地拉成宽浅台
+     * = 用户两轮圈出的"陆地与海洋的边被切掉/泡水"。landCells 611397→621353
+     * （岸坡收窄 ⇒ 原浅海平台变陆地/深水）。159 留档 a8add98c…/85591538…。
+     */
+    private static final String EXPECTED_LAND = "c63ed047f1a08b4ddab39f4ff7e433ac3ca0f83a9bda91c1171428b558519b5f";
 
     public static void main(String[] args) throws Exception {
         Path out = Path.of(args[1]);
