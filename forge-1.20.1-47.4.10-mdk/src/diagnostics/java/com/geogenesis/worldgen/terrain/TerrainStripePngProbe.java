@@ -624,6 +624,59 @@ public final class TerrainStripePngProbe {
             (int) (stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f)};
     }
 
+    /**
+     * ★ 2026-11-18：<b>测高配色（hypsometric tint）</b>——以海平面 {@code e = 0} 为锚点分段，
+     * 而不是把整幅值域线性拉伸。
+     *
+     * <p>为什么改：旧 {@link #elevRamp} 把 {@code [mn, mx]} 归一化到 0~1 再查色带，
+     * 海平面（e=0）落在 p≈0.33（取决于该幅图的值域），恰好是青绿段
+     * ⇒ 浅海与陆地<b>同色</b>，整幅图像"陆地泡在汤里"（用户 2026-11-18 实指）。
+     * 测高配色的正确口径是：<b>水下按水深分蓝、水上按高程分绿→褐→白</b>，
+     * 两侧色相不重叠，海岸线天然是色相突变处。</p>
+     *
+     * @param e      最终高度（e 单位，0 = 海平面）
+     * @param seaMax 图幅内最深值（正数，用于水深归一化）
+     * @param landMax 图幅内最高值（用于高程归一化）
+     */
+    private static int[] hypoColor(double e, double seaMax, double landMax) {
+        if (e < 0.0) {
+            // ---- 水下：浅蓝 → 深海军蓝（色相固定在 200°~225°，不碰绿）----
+            double d = Math.min(1.0, -e / Math.max(1e-6, seaMax));
+            d = Math.pow(d, 0.75);   // 提亮中浅水，深水才明显变暗
+            int[][] sea = {
+                {120, 180, 215},   // 0.00 岸线/极浅
+                {75, 145, 200},    // 0.25
+                {42, 100, 165},    // 0.55
+                {20, 55, 115},     // 0.80
+                {10, 25, 70}       // 1.00 最深
+            };
+            return interpStops(sea, d);
+        }
+        // ---- 水上：低绿 → 草绿 → 黄绿丘陵 → 褐山地 → 灰 → 雪白 ----
+        double h = Math.min(1.0, e / Math.max(1e-6, landMax));
+        int[][] land = {
+            {104, 150, 88},    // 0.00 低地/海岸草
+            {128, 168, 92},    // 0.12
+            {168, 182, 104},   // 0.32 丘陵
+            {186, 158, 108},   // 0.55 山地褐
+            {200, 196, 190},   // 0.80 高山灰
+            {255, 255, 255}    // 1.00 雪线
+        };
+        return interpStops(land, h);
+    }
+
+    /** 在色标数组上线性插值（t ∈ [0,1]）。 */
+    private static int[] interpStops(int[][] stops, double t) {
+        t = Math.max(0.0, Math.min(1.0, t));
+        double x = t * (stops.length - 1);
+        int i = (int) Math.min(stops.length - 2, Math.floor(x));
+        double f = x - i;
+        return new int[]{
+            (int) (stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f),
+            (int) (stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f),
+            (int) (stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f)};
+    }
+
     private static BufferedImage toGray(double[][] v, double mn, double mx) {
         int h = v.length, w = v[0].length;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
@@ -757,11 +810,29 @@ public final class TerrainStripePngProbe {
 
         // ★ hillshade：最接近"人眼所见"（高程配色 × 坡度阴影），用于最终视觉判定。
         //   伪影的最终判据是视觉，故必须以它为准（高通图会放大一切合法细节）。
+        //
+        // ★ 2026-11-18 配色重写（用户："看着依旧像泡水一样"）：
+        //   旧实现 (e-mn)/span 线性拉伸 + elevRamp 连续色带 ⇒ 海平面落在青绿段，
+        //   浅海与陆地同色（"陆地泡在水里"）。现按 useRealE 分两条路：
+        //     · useRealE：测高配色 hypoColor —— 水下全蓝系 / 水上绿→褐→白，色相不重叠；
+        //        且**只用陆地/水下各自的极值**归一化，海平面恒为色相切换点。
+        //     · 否则：保留原 elevRamp（陆地条纹排查口径不变，避免影响既有诊断流程）。
+        double seaMax = 1e-6, landMax = 1e-6;
+        if (useRealE) {
+            for (int py = 0; py < size; py++) {
+                for (int px = 0; px < size; px++) {
+                    double v = eLand[py][px];
+                    if (v < 0) seaMax = Math.max(seaMax, -v);
+                    else landMax = Math.max(landMax, v);
+                }
+            }
+        }
         BufferedImage shade = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
         for (int py = 0; py < size; py++) {
             for (int px = 0; px < size; px++) {
-                double p = (eLand[py][px] - mn) / span;
-                int[] rgb = elevRamp(p);
+                int[] rgb = useRealE
+                        ? hypoColor(eLand[py][px], seaMax, landMax)
+                        : elevRamp((eLand[py][px] - mn) / span);
                 // 法线 ≈ (−dh/dx, −dh/dz, 1)；光源左上
                 int x1 = Math.max(0, px - 1), x2 = Math.min(size - 1, px + 1);
                 int y1 = Math.max(0, py - 1), y2 = Math.min(size - 1, py + 1);
@@ -772,11 +843,26 @@ public final class TerrainStripePngProbe {
                 double lx = -0.5, lz = -0.3, ly = 1.0;
                 double ll = Math.sqrt(lx * lx + lz * lz + ly * ly);
                 double dot = (nx * lx + ny * lz + nz * ly) / (nl * ll);
-                double f = 0.65 + 0.35 * Math.max(0.0, dot);
+                // 水上阴影稍强（地形起伏更立体），水下减弱（避免海底噪声抢眼）
+                double relief = useRealE && eLand[py][px] >= 0 ? 0.35 : 0.22;
+                double f = (1.0 - relief * 0.5) + relief * Math.max(0.0, dot);
                 int r = (int) Math.min(255, rgb[0] * f);
                 int g = (int) Math.min(255, rgb[1] * f);
                 int b = (int) Math.min(255, rgb[2] * f);
                 shade.setRGB(px, py, (r << 16) | (g << 8) | b);
+            }
+        }
+        // ★ 海岸线描边（仅 useRealE）：e 的符号翻转处画深色细线。
+        //   测高配色已让海陆色相分开，描边进一步让岸线在缩略图尺度上可辨。
+        if (useRealE) {
+            for (int py = 0; py < size; py++) {
+                for (int px = 0; px < size; px++) {
+                    double v = eLand[py][px];
+                    boolean edge = false;
+                    if (px > 0 && (eLand[py][px - 1] >= 0) != (v >= 0)) edge = true;
+                    if (py > 0 && (eLand[py - 1][px] >= 0) != (v >= 0)) edge = true;
+                    if (edge) shade.setRGB(px, py, 0x1A2E3A);
+                }
             }
         }
         ImageIO.write(shade, "png", new File(outDir, "hillshade" + tag + ".png"));
