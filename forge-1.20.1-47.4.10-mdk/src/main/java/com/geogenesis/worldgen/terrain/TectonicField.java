@@ -459,19 +459,37 @@ public final class TectonicField {
              * 配对切换处的合法跳变界与 {@code dist} 一致（≈2.2wu，见
              * TectonicContinuityProbe）。</p>
              */
-            double distRaw
+            double distRaw,
+            /**
+             * ★ 2026-11-19（选项二）：<b>边界汇聚度</b> ∈ [−1,1]（+1 纯汇聚 / −1 纯离散）。
+             *
+             * <p><b>为何需要</b>：{@link #stress} 由「种子→点」径向投影投票构成
+             * （见 {@link #stressField}），在每个板块种子周围产生偶极子瓣
+             * （下游 +1 / 上游 −1）——边界上碰巧方向正确，<b>板块内部却被染色</b>。
+             * CrustField κ 无贴边门控 ⇒ 每个种子下游长出 κ=1 浅滩（伪大陆）
+             * + 瓣翻转线上的窄角楔尖锥（FieldAnomalyProbe：dist≈930 非边界处
+             * stress 在 4wu 内 +0.68→−0.09）。</p>
+             *
+             * <p><b>构造</b>：成对相对速度的连续加权混合——语义 = 「这点附近的
+             * 边界是汇聚还是离散」：见 {@link TectonicField#sample} 内的
+             * CONV_* 常量注释。所有<b>海洋侧</b>门控（κ / divProx / 海沟 /
+             * 脊资格 / 主动陆缘）应优先用本字段；{@code stress} 保留给
+             * 陆侧区域场（TectonicTrend 方向、arcVolcanism 富集——用户已验收）。</p>
+             */
+            double conv
     ) {
         /**
-         * 紧凑构造器（便捷/测试用）：由 {@code btype} 推导名义应力
+         * 紧凑构造器（便捷/测试用）：由 {@code btype} 推导名义应力与名义汇聚度
          * （汇聚→+1、离散→−1、走滑/内部→0）。
          *
-         * <p>生产路径请用 {@link TectonicField#sample}（它给出真实的连续 stress）。</p>
+         * <p>生产路径请用 {@link TectonicField#sample}（它给出真实的连续量）。</p>
          */
         public Sample(double dist, int btype, double rate, double tangentX, double tangentZ) {
             this(dist, btype, rate, tangentX, tangentZ,
                  btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0),
                  dist,   // 名义样本：alongCoord 取 dist（无真实配对信息）
-                 dist);  // 名义样本：distRaw 取 dist（无真实 blur 信息）
+                 dist,   // 名义样本：distRaw 取 dist（无真实 blur 信息）
+                 btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0));
         }
 
         /** 是否处于板块边界影响范围内。 */
@@ -511,6 +529,14 @@ public final class TectonicField {
         int c1x = 0, c1z = 0, c2x = 0, c2z = 0;
         double s1x = 0, s1z = 0, s2x = 0, s2z = 0;
 
+        // ★ 2026-11-19（选项二）：conv 成对混合需要窗口内全部种子的距离与格号。
+        //   9 种子 → C(9,2)=36 对全参与（无成员制——见 conv 块的连续性注释）；
+        //   与下方 d1/d2 链并存（dist 路径逐位不动）。
+        final int CONV_SEEDS = (2 * SEARCH_RADIUS + 1) * (2 * SEARCH_RADIUS + 1);
+        double[] wnD = new double[CONV_SEEDS];
+        int[] wnCx = new int[CONV_SEEDS], wnCz = new int[CONV_SEEDS];
+        int wnCount = 0;
+
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int cx = baseX + dx, cz = baseZ + dz;
@@ -524,11 +550,12 @@ public final class TectonicField {
                 } else if (d < d2) {
                     d2 = d; c2x = cx; c2z = cz; s2x = c.sx(); s2z = c.sz();
                 }
+                wnD[wnCount] = d; wnCx[wnCount] = cx; wnCz[wnCount] = cz; wnCount++;
             }
         }
         if (d2 == Double.MAX_VALUE) {
             return new Sample(Double.MAX_VALUE, INTERIOR, 0.0, 1.0, 0.0, 0.0,
-                    Double.MAX_VALUE, Double.MAX_VALUE);
+                    Double.MAX_VALUE, Double.MAX_VALUE, 0.0);
         }
 
         // 到 Voronoi 边界的距离 = (d2 - d1) / 2
@@ -601,8 +628,67 @@ public final class TectonicField {
         // ★ 2026-09-13 第七次伪影修复：应力改为【连续加权投票构造】（见 stressField）。
         //   旧的「最近板块对归一化速度差」是分片常数场，配对切换处沿 Voronoi 直线网阶跃。
         double stressCont = stressField(wxw, wzw);
+
+        // ===== ★ 2026-11-19（选项二）：边界汇聚度 conv —— 修「种子偶极子伪大陆」 =====
+        //
+        //   旧 stressField 的每板块项 v_i·û_i(p)（û = 种子→查询点）在种子周围
+        //   产生偶极子瓣（下游 +1 / 上游 −1，σ=1000wu）：边界上碰巧方向正确，
+        //   板块内部却被染色。CrustField κ=smoothstep(0.15,0.55,stress) 无贴边
+        //   门控 ⇒ 每个种子下游侧长出 κ=1 浅滩（伪大陆，L1 分层图的光斑），
+        //   瓣翻转线的 ~12° 窄角楔即用户圈出的尖锥（FieldAnomalyProbe：dist≈930
+        //   非边界处 stress 4wu 内 +0.68→−0.09，eBase 锥尖曲率 −85 格/step²）。
+        //
+        //   conv 语义 =「这点附近的边界是汇聚还是离散」，由<b>成对相对速度</b>构造：
+        //     s_ij  = (v_i−v_j)·n̂_ij / (mag_i+mag_j) ∈[−1,1]
+        //           （n̂_ij = 种子 i→j 方向；汇聚>0 / 离散<0 / 走滑≈0，与 dot 同号约定）
+        //     prox_ij = 圆化(|d_i−d_j|) = sqrt((d_i−d_j)²+r²)−r
+        //           （到 i-j 中垂线的平滑距离；铁律 2 合规——不用裸 |·| 折痕）
+        //     w_ij  = exp(−prox_ij²/2σ_edge²) · exp(−max(d_i,d_j)²/2σ_reach²)
+        //           （贴边权重 × 远种子对压制——防中垂线延长线上的远端污染）
+        //     conv  = (Σ w_ij·s_ij / Σ w_ij) · exp(−(dist/σ_amp)²)
+        //
+        //   ★★ 连续性论证（第一版 K=4 成员制在这里翻过车——务必保留教训）：
+        //   初版只取 K=4 近邻构成 6 对，设想「成员切换处两种子等距 ⇒ 权重相等
+        //   ⇒ 无阶跃」——错：权重相等但两对的 s 值不同，比值 Σw·s/Σw 仍跳变
+        //   （实测 conv 2wu 内 −0.067→+0.514，κ 0→0.98）。这正是 stressField
+        //   当年否决「最近板块对」方案的同一根源（见上方第七次伪影修复注释）。
+        //   现改为<b>窗口内全部 9 种子 × 全 36 对固定参与</b>：对集合永不切换，
+        //   每对权重是 p 的光滑函数 ⇒ conv 处处连续。窗口滑动时进/出的角落
+        //   种子满足 maxd ≥ ~3000wu ⇒ reach 因子 exp(−28)≈0 ⇒ 贡献双侧皆为零，
+        //   无阶跃。远端中垂线污染由 σ_reach 压制；中板块幅度由 σ_amp 衰减归零
+        //   （κ/divProx/海沟/脊资格/陆缘门全部静默——伪大陆根源消失）。
+        //   dist 只作幅度衰减（铁律 1 合规，非噪声坐标）。
+        //   值域 [−1,1]：convRaw 是 [−1,1] 值的权重平均，构造有界（比值在
+        //   权重极小处数值稳定——double 相对误差保留，且结果仍被 clamp 保险）。
+        double convNum = 0.0, convDen = 0.0;
+        for (int a = 0; a < wnCount; a++) {
+            CellConst ca = cellConst(wnCx[a], wnCz[a]);
+            for (int b = a + 1; b < wnCount; b++) {
+                CellConst cb = cellConst(wnCx[b], wnCz[b]);
+                double cnx = cb.sx() - ca.sx(), cnz = cb.sz() - ca.sz();
+                double clen = Math.sqrt(cnx * cnx + cnz * cnz);
+                if (clen < 1e-9) continue;
+                double magSum = ca.mag() + cb.mag();
+                if (magSum < 1e-9) continue;
+                // v_a − v_b（速度向量 = mag·(cos,sin)，格点缓存直读，零分配）
+                double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
+                double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
+                double s = ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum);
+                // 圆化中垂线距离（铁律 2：sqrt(x²+r²)−r，无 |·| 折痕）
+                double dd = wnD[a] - wnD[b];
+                double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R) - CONV_MIDLINE_R;
+                double maxd = Math.max(wnD[a], wnD[b]);
+                double w = Math.exp(-prox * prox / (2.0 * CONV_SIGMA_EDGE * CONV_SIGMA_EDGE))
+                         * Math.exp(-maxd * maxd / (2.0 * CONV_SIGMA_REACH * CONV_SIGMA_REACH));
+                convNum += w * s;
+                convDen += w;
+            }
+        }
+        double convRaw = convDen > 1e-300 ? convNum / convDen : 0.0;
+        double conv = Math.max(-1.0, Math.min(1.0, convRaw))
+                * Math.exp(-(dist * dist) / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
         if (dist >= BOUNDARY_REACH) {
-            return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw);
+            return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv);
         }
 
         // 分类：dot/cross 分解
@@ -630,7 +716,7 @@ public final class TectonicField {
         //   注：dot/cross 仍用于 btype/rate —— 那是**离散标签**（供岩性等用途），
         //   已证实不参与地形合成。
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
-                distRaw);
+                distRaw, conv);
     }
 
     /**
@@ -736,7 +822,10 @@ public final class TectonicField {
     public double oceanProfile(Sample s) {
         double d = s.dist();
         if (d >= OCEAN_PROFILE_REACH) return 0.0;      // 早退：此处弧高斯 < 1e-6 e（不可见）
-        double cw = smoothPos(s.stress(), STRESS_POS_EPS);
+        // ★ 2026-11-19（选项二）：改用 conv（边界汇聚度）。旧 stress 在种子周围有
+        //   偶极子瓣——汇聚边界若落在某个 − 瓣里，海沟/弧会被漏掉，反之 + 瓣
+        //   里的离散边界会凭空长弧。conv 语义 =「这条边界是汇聚吗」，直接对齐。
+        double cw = smoothPos(s.conv(), STRESS_POS_EPS);
         if (cw <= 0.0) return 0.0;                     // 非汇聚（连续量，无跳变）
         double trench = -TRENCH_NOTCH_DEPTH * gaussian(d, TRENCH_NOTCH_SIGMA);
         double arc = ARC_HEIGHT * gaussian(d - ARC_OFFSET, ARC_SIGMA);
@@ -1002,6 +1091,19 @@ public final class TectonicField {
      * （常见 {@code |vrel|≈1}），以<b>保持既有标定</b>（CONVERGENT_BOOST / STRESS_POS_EPS 等）。
      */
     private static final double STRESS_VOTE_GAIN = 2.0;
+
+    // ===== ★ 2026-11-19（选项二）：conv 边界汇聚度的混合参数 =====
+    /** 贴边交叉淡化宽度（wu）：conv 在边界带内换 对混合的过渡尺度。 */
+    static final double CONV_SIGMA_EDGE = 250.0;
+    /**
+     * 远种子对压制尺度（wu）：|d_i−d_j|≈0 但两种子都远的中垂线延长线不构成 p 的边界。
+     * 取 400：窗口角落种子（~3000wu）的 reach 因子 ≈ exp(−28)≈0 ⇒ 窗口滑动无阶跃。
+     */
+    static final double CONV_SIGMA_REACH = 400.0;
+    /** 圆化半径（wu）：中垂线距离在 ±r 内视为「贴边」（铁律 2 合规的平滑 |·|）。 */
+    static final double CONV_MIDLINE_R = 40.0;
+    /** 边界距离衰减（wu）：中板块 conv 归零 ⇒ κ/divProx 静默（伪大陆根源消失）。 */
+    static final double CONV_SIGMA_AMP = 700.0;
 
     /**
      * ★ 2026-09-13 第七次伪影修复：<b>连续加权投票构造的应力场</b>（处处 C^∞）。

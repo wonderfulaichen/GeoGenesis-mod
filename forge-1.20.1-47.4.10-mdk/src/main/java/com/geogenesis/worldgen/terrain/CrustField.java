@@ -10,7 +10,8 @@ package com.geogenesis.worldgen.terrain;
  *       代理量 = {@code distDiv}（到最近离散边界的距离，TectonicField 桥接新增，
  *       单调映射，铁律 R5 合规）；跨边界的两侧值差由环形模糊（150wu）软化，
  *       汇聚边界处 κ 主导使 age 不敏感。</li>
- *   <li><b>κ</b>（碰撞/陆化）：连续应力 {@code stress}（+1 纯汇聚）的正叶瓣天然集中在
+ *   <li><b>κ</b>（碰撞/陆化）：边界汇聚度 {@code conv}（+1 纯汇聚，2026-11-19 由 stress 换装）
+ *       的正叶瓣贴在真实汇聚边界上（旧 stress 的种子偶极子瓣会产生伪大陆——见 Sample.conv）。原注释：正叶瓣天然集中在
  *       汇聚边界，σ=1000wu 的投票尺度即造山带宽度。碰撞带增生<b>厚且轻</b>的陆壳
  *       （granitic accretion）——这是大陆从构造里长出来的唯一通道。</li>
  *   <li><b>均衡导出</b>：{@code buoyancy = thickness·(ρ_mantle − ρ_litho)}
@@ -27,7 +28,7 @@ package com.geogenesis.worldgen.terrain;
  *
  * <h3>连续性约束（项目铁律）</h3>
  * <ul>
- *   <li>只用连续输入：{@code distDiv}（单调）、{@code stress}（连续投票场）。</li>
+ *   <li>只用连续输入：{@code dist}（单调）、{@code conv}（边界汇聚度，成对连续混合）。</li>
  *   <li>所有映射两端一阶导为 0（smoothstep，铁律 ④）。</li>
  *   <li>输出是无量纲归一化量 + e 量纲的 eBase；换格数在消费层
  *       （MorphOceanAssembler 经 HeightCurve 派生比例，铁律 R7：不用 127 字面量）。</li>
@@ -73,14 +74,16 @@ public final class CrustField {
     static final double DENSITY_COLLISION_DROP = 0.50;
 
     /**
-     * κ 的应力整形下限：stress 低于此值视为无碰撞（走滑/离散区归零）。
+     * κ 的汇聚度整形下限：conv 低于此值视为无碰撞（走滑/离散区归零）。
      *
-     * <p>取 0.15：应力投票场的噪声底约 ±0.1（5×5 高斯投票的残余），
-     * 低于它不触发陆化，避免板块内部随机浮斑。</p>
+     * <p>取 0.15：conv 的噪声底约 ±0.1（成对混合的残余起伏），
+     * 低于它不触发陆化，避免板块内部随机浮斑。
+     * ★ 2026-11-19：输入 stress→conv（见 {@link #of} 内注释）；
+     * 数值沿用旧标定——语义对齐后直接迁移，验证轮再按新分布微调。</p>
      */
-    static final double KAPPA_STRESS_MIN = 0.15;
-    /** κ 的应力饱和点：stress ≥ 此值时陆化全量（应力叶瓣核心）。 */
-    static final double KAPPA_STRESS_MAX = 0.55;
+    static final double KAPPA_CONV_MIN = 0.15;
+    /** κ 的汇聚度饱和点：conv ≥ 此值时陆化全量（汇聚边界核心带）。 */
+    static final double KAPPA_CONV_MAX = 0.55;
 
     // ★ 已否决记录（2026-11-13）：age 的两种失败形态（勿重走）——
     //   ① distDiv 几何距离直用：穿过汇聚/走滑边界时 c1 配对集合整体切换 ⇒ min 跳变；
@@ -165,9 +168,9 @@ public final class CrustField {
     /** 海沟：深度（m）与宽度（wu）。洋-洋俯冲全球最深（−8000~−11000 m）。 */
     static final double TRENCH_M = 3600.0;
     static final double TRENCH_WU = 17.0;
-    /** 海沟的汇聚门：stress 高于 0.35 开始成形、0.80 全量（连续投票场，无离散分支）。 */
-    static final double TRENCH_STRESS_LO = 0.35;
-    static final double TRENCH_STRESS_HI = 0.80;
+    /** 海沟的汇聚门：conv 高于 0.35 开始成形、0.80 全量（连续汇聚度，无离散分支）。 */
+    static final double TRENCH_CONV_LO = 0.35;
+    static final double TRENCH_CONV_HI = 0.80;
 
     /**
      * 洋底模型开关（阶段一）：默认开，A/B 回退 = 旧均衡式。
@@ -203,18 +206,23 @@ public final class CrustField {
     /**
      * 由构造采样计算地壳物理量与 eBase。
      *
-     * @param ts   构造场采样（用连续量 {@code dist}/{@code distRaw}/{@code stress}；
-     *             禁用离散 {@code btype}/{@code rate}——铁律）
+     * @param ts   构造场采样（用连续量 {@code dist}/{@code distRaw}/{@code conv}；
+     *             禁用离散 {@code btype}/{@code rate}——铁律。★ 2026-11-19：
+     *             应力输入 stress→conv（边界汇聚度），原因见 {@code Sample.conv}）
      * @param wx   世界坐标 x（深海丘陵噪声用）
      * @param wz   世界坐标 z
      * @param seed 世界种子（丘陵噪声键控，随世界变化）
      */
     public static Sample of(TectonicField.Sample ts, double wx, double wz, long seed) {
-        double stress = ts.stress();
 
         // ---- 1) 年龄 = "到任意边界距离的老化" × "离散邻近度掩码" ----
         //   base：dist（既有连续场，含 blur）的单调饱和映射——在【所有】边界处清零。
-        //   divProx：stress 负叶瓣（离散边界邻近度，σ=1000wu 连续）。
+        //   divProx：conv 负侧（离散边界邻近度）。
+        //   ★ 2026-11-19（选项二）：整形量由 stress 换 conv（边界汇聚度）——
+        //     stressField 的「种子→点」径向投影在种子周围产生偶极子瓣，板块内部
+        //     被染色 ⇒ κ 无贴边门控时长出伪大陆（L1 分层图光斑/尖锥，用户实指）。
+        //     conv 语义 =「附近的边界是汇聚还是离散」，边界上与旧值同号、中板块
+        //     随 dist 衰减归零 ⇒ κ/divProx 只在真实边界带内生效。
         //   age = 1 − (1−base)·divProx：
         //     · 洋脊轴（base→0, divProx→1）→ age→0（新薄壳，浅）✓
         //     · 转换边界（base→0, divProx→0）→ age→1 ✓ 两侧 crust 各保留年龄——
@@ -229,14 +237,16 @@ public final class CrustField {
         //     （用户圈出 4 处）；±2 加宽无效（跳变根源是配对切换不是窗口）。
         //   ② stress 负叶瓣直接整形 age——实测中位 stress ≤ −0.45，大半图二值化。
         //   两者共同教训：连续性必须来自【连续输入的组合】，而不是新造的
-        //   min/切换型几何量。
+        //   min/切换型几何量。conv 的构造（成对混合）正是这一教训的落地。
         double base = smoothstep(RIDGE_HALF_WU, RIDGE_HALF_WU + AGE_REACH_WU,
                 Math.max(0.0, ts.dist()));
-        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -stress);
+        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -ts.conv());
         double age = 1.0 - (1.0 - base) * divProx;
 
-        // ---- 2) 碰撞/陆化：stress 正叶瓣整形（两端导数为 0，无硬截断折痕）----
-        double kappa = smoothstep(KAPPA_STRESS_MIN, KAPPA_STRESS_MAX, stress);
+        // ---- 2) 碰撞/陆化：conv 正侧整形（两端导数为 0，无硬截断折痕）----
+        //   语义：conv>0 = 附近的边界在汇聚——造山带沿真实汇聚边界分布（不再
+        //   是种子下游的偶极子瓣）。带宽由 conv 自身的 σ_amp(700wu) 衰减控制。
+        double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv());
 
         // ---- 3) 厚度：洋壳随龄增厚 + 碰撞增生 ----
         double thickness = THICKNESS_OCEANIC + THICKNESS_AGE_GAIN * age
@@ -298,9 +308,11 @@ public final class CrustField {
             //   现在单一来源：脊剖面（OceanFeatures）负责全部地形起伏，
             //   本类只负责年龄律热沉降 + 丘陵 + 海沟。
 
-            // 海沟：汇聚边界上的深槽（双侧共用，无需俯冲极性；stress 门控成形度）
+            // 海沟：汇聚边界上的深槽（双侧共用，无需俯冲极性；conv 门控成形度——
+            //   ★ 2026-11-19 换 conv：门控语义 =「这条边界足够汇聚吗」，
+            //   偶极子瓣不再凭空在海里挖沟）
             e -= (TRENCH_M / METERS_PER_E)
-                    * smoothstep(TRENCH_STRESS_LO, TRENCH_STRESS_HI, stress)
+                    * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
                     * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
 
             eBase = e;

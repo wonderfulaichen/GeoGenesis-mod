@@ -155,13 +155,16 @@ public final class MorphTerrainSampler {
     static final double ACTIVE_SHELF_DROP_BLOCKS = 2200.0 / 11000.0 * 127.0;
 
     /**
-     * 主动陆缘因子 0~1：会聚（stress 正叶瓣）× 离边界近（distRaw 衰减）。
+     * 主动陆缘因子 0~1：会聚（conv 正侧）× 离边界近（distRaw 衰减）。
      *
      * <p>对照沙箱标定（audit 第十轮）：MARGIN_SCALE=90wu（≈640km，
      * "离会聚边界一个陆壳宽度"）——曾取 260wu 覆盖大半个大陆 ⇒ 陆架全被削。</p>
+     *
+     * <p>★ 2026-11-19（选项二）：门控 stress→conv（边界汇聚度）——
+     * 旧 stress 的种子偶极子瓣会把「主动陆缘削减」落到瓣上而非真实汇聚边界。</p>
      */
     static double marginFactor(TectonicField.Sample ts) {
-        double gate = smoothstep(0.25, 0.85, ts.stress());
+        double gate = smoothstep(0.25, 0.85, ts.conv());
         double decay = Math.exp(-(ts.distRaw() * ts.distRaw()) / (90.0 * 90.0));
         return gate * decay;
     }

@@ -214,7 +214,11 @@ public final class OceanFeatures {
                 //
                 //   地质分工：离散边界 = 造山（洋中脊）；汇聚边界 = 挖沟（海沟/火山弧）；
                 //   中间 = 走滑（转换断层）。这里只管离散侧。
-                double constitution = smoothstep(0.18, 0.42, -tect.stress());
+                //   ★ 2026-11-19（选项二）：资格量 stress→conv（边界汇聚度）。
+                //   旧 -stress 在种子偶极子瓣污染下，脊资格会落到瓣上而非离散边界
+                //   （RidgeStressProbe 的边界分位 p50=-0.04 即污染证据）；conv 直接
+                //   量「这条边界法向开启占比」，语义对齐后沿用旧门槛。
+                double constitution = smoothstep(0.18, 0.42, -tect.conv());
                 if (constitution > 0.0) {
                     double along = tect.alongCoord();
                     // ★★ 必须用 distRaw（未平滑）：

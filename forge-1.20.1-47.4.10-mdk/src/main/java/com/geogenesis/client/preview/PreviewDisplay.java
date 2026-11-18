@@ -834,7 +834,18 @@ public class PreviewDisplay extends AbstractWidget {
     //       A3=-0.098（陆占比校准 0.3374，ContinentAnchorProbe ALL PASS）。
     //       海岸线逐位不变，深海结构大改 + 假岛消失。
     //       154 基准留档：2dd0cecd（全域）/ 5dd95cec（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 155;
+    // 156 = 2026-11-19 修「种子偶极子伪大陆」（用户分层图 L1 实指）：TectonicField
+    //       新增边界汇聚度 conv（成对相对速度连续加权混合，见 Sample.conv 注释），
+    //       海洋侧门控换装（CrustField κ/divProx/海沟、OceanFeatures 脊资格、
+    //       marginFactor、oceanProfile）——旧 stress 的「种子→点」径向投影在种子
+    //       周围产生偶极子瓣（下游 +1/上游 −1），κ 无贴边门控 ⇒ 每种子下游长出
+    //       κ=1 伪大陆浅滩 + 瓣翻转线窄角楔尖锥（实测 eBase 曲率 -103 格/step²、
+    //       dist≈930 非边界处 conv 初版跳变教训：K=4 成员制两对 s 值不同仍阶跃，
+    //       终案=窗口 9 种子全 36 对固定参与+软 reach）。中板块 conv 随 dist 衰减
+    //       归零 ⇒ 伪大陆/尖锥根源消失；洋中脊对齐离散边界、海沟对齐汇聚边界。
+    //       陆侧不动（TectonicTrend/arcVolcanism 已验收）。门限数值沿用旧标定。
+    //       155 基准留档：a35a31bf（全域）/ bbf2517d（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 156;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

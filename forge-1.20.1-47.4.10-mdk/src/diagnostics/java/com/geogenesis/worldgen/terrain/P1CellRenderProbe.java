@@ -111,9 +111,15 @@ public final class P1CellRenderProbe {
      * 修复（倒置护城河悬崖 + 假岛）+ 锚第 6 次重标（陆占比 0.3227→0.3374）。
      * 全图 SHA 变；陆侧 SHA 变（岸线随 A3 重锚，landCells 585461→611280）。
      * 154 基准留档 2dd0cecd…/5dd95cec…。</p>
+     *
+     * <p>★ 选项二重立（2026-11-19，schema156）：TectonicField 新增边界汇聚度 conv
+     * （成对相对速度连续混合），海洋侧门控换装（CrustField κ/divProx/海沟、
+     * OceanFeatures 脊资格、marginFactor、oceanProfile）——种子偶极子伪大陆
+     * 根源消失。全图 SHA 变；<b>陆侧 SHA 与 155 逐位一致</b>（bbf2517d…/
+     * landCells 611280 不变）——证明换装纯海洋侧。155 基准留档 a35a31bf…。</p>
      */
     private static final String EXPECTED =
-            "a35a31bf8a4ce2a2541f0cac5dbd745b9c69414204addc69028a2ac27fe8e675";
+            "94f94fc3953f739cae2b2391791d2b87100db47af489201ec82ce5b4fabc73c3";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug

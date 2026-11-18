@@ -156,8 +156,8 @@ public final class FieldAnomalyProbe {
         TectonicField tect = new TectonicField(SEED);
         System.out.printf(Locale.ROOT, "%n--- spike 过 (%.0f,%.0f)，x ±%.0fwu 步 %.0f ---\n",
                 x0, z0, len / 2, step);
-        System.out.println("     x        eBase   plateau  kLift   hills+res trench  |   age  kappa  stress    dist distRaw");
-        System.out.println("--------------------------------------------------------------------------------------------");
+        System.out.println("     x        eBase   plateau  kLift   hills+res trench  |   age  kappa  stress   conv    dist distRaw");
+        System.out.println("------------------------------------------------------------------------------------------------");
         for (double x = x0 - len / 2; x <= x0 + len / 2 + 1e-9; x += step) {
             TectonicField.Sample ts = tect.sample(x, z0);
             CrustField.Sample cs = CrustField.of(ts, x, z0, SEED);
@@ -170,9 +170,9 @@ public final class FieldAnomalyProbe {
                     * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
             double resid = cs.eBase() - e0 - kLift;    // hills+sediment+其余
             System.out.printf(Locale.ROOT,
-                    "%8.0f  %+7.4f %+7.4f %+7.4f %+7.4f %+7.4f  | %5.3f %5.3f %+7.3f %6.1f %7.1f%n",
+                    "%8.0f  %+7.4f %+7.4f %+7.4f %+7.4f %+7.4f  | %5.3f %5.3f %+7.3f %+6.3f %6.1f %7.1f%n",
                     x, cs.eBase(), e0, kLift, resid - trench, trench,
-                    cs.age(), cs.kappa(), ts.stress(), ts.dist(), ts.distRaw());
+                    cs.age(), cs.kappa(), ts.stress(), ts.conv(), ts.dist(), ts.distRaw());
         }
     }
 
