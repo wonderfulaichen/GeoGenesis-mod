@@ -23,7 +23,9 @@ import javax.imageio.ImageIO;
  * <p>自动定位：未指定 origin 时自动扫描寻找<b>陆地 + 丘陵/高原主导</b>的区域，
  * 以复现用户截图（陆地丘陵）而非默认的海域。
  *
- * <p>用法：{@code gradlew runTerrainStripePngProbe [-PprobeArgs="seed size step originX originZ"]}
+ * <p>用法：{@code gradlew runTerrainStripePngProbe [-PprobeArgs="seed size step originX originZ [fast]"]}
+ * （第 6 参数 {@code fast} = 只出 [B] 全幅合成图（hillshade / type_dominant / gradmag），
+ * 跳过耗时 90% 的逐类型权重渲染与剖面段——用于"只要一张全图看效果"的场合。）</p>
  */
 public final class TerrainStripePngProbe {
 
@@ -45,11 +47,18 @@ public final class TerrainStripePngProbe {
         for (int i = 0; i < n; i++) c[i] = 0x808080;
         c[TerrainClass.OCEAN.ordinal()] = 0x1E3A8A;
         c[TerrainClass.DEEP_OCEAN.ordinal()] = 0x0B1A3A;
+        // ★ schema154 可读性：2026-11-17 新可达的海洋亚型 + 大陆架原先共用默认灰，
+        //   全部糊成一片（正好掩盖了本次要检查的 SUBMARINE_RIDGE）。
+        c[TerrainClass.CONTINENTAL_SHELF.ordinal()] = 0x4FC3F7; // 浅蓝
+        c[TerrainClass.SUBMARINE_RIDGE.ordinal()] = 0xFF1744;   // 亮红（洋中脊）
+        c[TerrainClass.SEAMOUNT.ordinal()] = 0xFFEB3B;          // 亮黄（海山）
         c[TerrainClass.PLAIN.ordinal()] = 0x7CB342;
         c[TerrainClass.HILLS.ordinal()] = 0xA1887F;
         c[TerrainClass.MOUNTAINS.ordinal()] = 0xD84315;
         c[TerrainClass.PLATEAU.ordinal()] = 0xC0A020;
         c[TerrainClass.BASIN.ordinal()] = 0x5C6BC0;
+        // 陆上火山（schema137/138 起可达）
+        c[TerrainClass.VOLCANO.ordinal()] = 0xD500F9;          // 品红
         return c;
     }
 
@@ -63,6 +72,7 @@ public final class TerrainStripePngProbe {
         if (args.length > 2) step = Integer.parseInt(args[2]);
         if (args.length > 3) ox = Integer.parseInt(args[3]);
         if (args.length > 4) oz = Integer.parseInt(args[4]);
+        boolean fastOnly = args.length > 5 && "fast".equalsIgnoreCase(args[5]);
 
         File outDir = new File("build/stripe");
         outDir.mkdirs();
@@ -88,6 +98,7 @@ public final class TerrainStripePngProbe {
         //   类型权重场（CellGenerator.typeWeightsAt → BaseWorldSampler.sampleTerrain）。
         //   语义变化：原先是"每种类型各自的噪声配方原值"，现在是"该类型在该点的权重"。
         //   两者的伪影排查用途一致——都回答"花纹落在哪个类型的场上"。
+        if (!fastOnly) {
         TerrainClass[] types = {
             TerrainClass.PLAIN, TerrainClass.HILLS, TerrainClass.MOUNTAINS,
             TerrainClass.PLATEAU, TerrainClass.BASIN
@@ -139,10 +150,12 @@ public final class TerrainStripePngProbe {
             System.out.printf("  type_%s: 值域=[%.4f,%.4f] 高通max=%.5f%n", tc, tmn, tmx, hpmax);
         }
         System.out.println("  写出 type_*.png / typeHP_*.png");
+        }
 
         // ---------- [B] 完整合成场（不含侵蚀 = "大范围预览"同路径）----------
         render(terrain, outDir, ox, oz, size, step, "", 40);
         System.out.println("输出目录: " + outDir.getAbsolutePath());
+        if (fastOnly) return;
 
         // ---------- [C2] 完整管线（含侵蚀/雕刻）—— 用户坐标 (-82,-65) ----------
         //   用户实机截图显示【同心阶梯等高带】；而粗管线(不含侵蚀)在同一坐标是平滑的
