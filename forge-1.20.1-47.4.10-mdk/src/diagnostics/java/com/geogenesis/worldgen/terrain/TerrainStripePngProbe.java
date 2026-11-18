@@ -23,9 +23,17 @@ import javax.imageio.ImageIO;
  * <p>自动定位：未指定 origin 时自动扫描寻找<b>陆地 + 丘陵/高原主导</b>的区域，
  * 以复现用户截图（陆地丘陵）而非默认的海域。
  *
- * <p>用法：{@code gradlew runTerrainStripePngProbe [-PprobeArgs="seed size step originX originZ [fast]"]}
+ * <p>用法：{@code gradlew runTerrainStripePngProbe [-PprobeArgs="seed size step originX originZ [fast] [e]"]}
  * （第 6 参数 {@code fast} = 只出 [B] 全幅合成图（hillshade / type_dominant / gradmag），
- * 跳过耗时 90% 的逐类型权重渲染与剖面段——用于"只要一张全图看效果"的场合。）</p>
+ * 跳过耗时 90% 的逐类型权重渲染与剖面段——用于"只要一张全图看效果"的场合。
+ * 第 7 参数 {@code e} = 出图用<b>最终高度 {@code c.e}</b>（含海陆判定）而不是
+ * {@code c.eLand}（陆形场）。见下方 ⚠ 字段语义。）</p>
+ *
+ * <p>⚠ <b>字段语义（2026-11-18 澄清）</b>：{@code Cell.eLand} 是<b>陆形场</b>，
+ * 在海洋区域<b>也有值</b>（回答"假如这里是陆地，高度多少"）⇒ 用它出全幅图时
+ * 深海会显示成"低洼绿色陆地"，肉眼像「陆地泡水」。排查陆地条纹伪影时用 eLand
+ * 是对的（本探针原始用途）；要看<b>真实地形</b>（海陆分明）必须加参数 {@code e}
+ * 改用 {@code c.e}。</p>
  */
 public final class TerrainStripePngProbe {
 
@@ -73,6 +81,7 @@ public final class TerrainStripePngProbe {
         if (args.length > 3) ox = Integer.parseInt(args[3]);
         if (args.length > 4) oz = Integer.parseInt(args[4]);
         boolean fastOnly = args.length > 5 && "fast".equalsIgnoreCase(args[5]);
+        boolean useRealE = args.length > 6 && "e".equalsIgnoreCase(args[6]);
 
         File outDir = new File("build/stripe");
         outDir.mkdirs();
@@ -153,7 +162,7 @@ public final class TerrainStripePngProbe {
         }
 
         // ---------- [B] 完整合成场（不含侵蚀 = "大范围预览"同路径）----------
-        render(terrain, outDir, ox, oz, size, step, "", 40);
+        render(terrain, outDir, ox, oz, size, step, "", 40, useRealE);
         System.out.println("输出目录: " + outDir.getAbsolutePath());
         if (fastOnly) return;
 
@@ -681,9 +690,16 @@ public final class TerrainStripePngProbe {
         return new int[]{bx, bz};
     }
 
+    /**
+     * 全幅合成场渲染。
+     *
+     * @param useRealE {@code true} = 用最终高度 {@code c.e}（海陆分明，看真实地形）；
+     *                 {@code false} = 用陆形场 {@code c.eLand}（原始用途：排查陆地条纹伪影）。
+     *                 ⚠ eLand 在海洋区<b>也有值</b> ⇒ 用它出全幅图时深海显示成低洼绿色陆地。
+     */
     private static void render(GeoGenesisTerrain terrain, File outDir,
                                int ox, int oz, int size, int step, String tag,
-                               int hpRadius) throws Exception {
+                               int hpRadius, boolean useRealE) throws Exception {
         double[][] eLand = new double[size][size];
         int[][] dom = new int[size][size];
         int[] colors = typeColors(TerrainClass.values().length);
@@ -691,9 +707,10 @@ public final class TerrainStripePngProbe {
         for (int py = 0; py < size; py++) {
             for (int px = 0; px < size; px++) {
                 Cell c = terrain.sampleCellCoarse(ox + px * step, oz + py * step);
-                eLand[py][px] = c.eLand;
-                mn = Math.min(mn, c.eLand);
-                mx = Math.max(mx, c.eLand);
+                double v = useRealE ? c.e : c.eLand;
+                eLand[py][px] = v;
+                mn = Math.min(mn, v);
+                mx = Math.max(mx, v);
                 double best = -1; int bi = -1;
                 for (int i = 0; i < c.typeWeights.length; i++) {
                     if (c.typeWeights[i] > best) { best = c.typeWeights[i]; bi = i; }
