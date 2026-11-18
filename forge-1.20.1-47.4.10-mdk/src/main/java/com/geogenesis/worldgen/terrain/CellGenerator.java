@@ -569,8 +569,12 @@ public final class CellGenerator {
      * 从 {@code PLAIN}（ordinal 8）起搜，永远选不到 ordinal 3/4 的
      * SUBMARINE_RIDGE/SEAMOUNT。</p>
      *
-     * <p>判据：仅深水（{@code ne < −0.08}）才可能是海山/洋中脊——真实海山都在深水，
-     * 浅水/陆架不该被标成海山。阈值沿用基线口径（seamount&gt;0.02 / ridge&gt;0.05）。</p>
+     * <p>★ schema154（2026-11-18）：海洋分支改为调用
+     * {@link TerrainClass#oceanFromFeatures}（与采样分类同一口径）。旧实现用
+     * <b>高度硬阈值</b>（seamount&gt;0.02 / ridge&gt;0.05），与 schema153 的
+     * 包络口径冲突——地堑谷底高度增量 ≈0.044 &lt; 0.05、包络却 ≈1，
+     * 在 chunk 重分类（本方法是 {@code terrainType} 的最终定论）后会被翻回
+     * OCEAN，等于包络修复在实机失效。</p>
      */
     public static TerrainClass classifyTerrain(double ne, double eLand,
                                                 TerrainClass cellType,
@@ -581,12 +585,8 @@ public final class CellGenerator {
                                                 LandFeatures.FeatureResult landFeat,
                                                 OceanFeatures.FeatureResult oceanFeat) {
         if (ne < 0.0) {
-            if (oceanFeat != null && ne < -0.08) {
-                if (oceanFeat.seamount > 0.02) return TerrainClass.SEAMOUNT;
-                if (oceanFeat.ridge > 0.05) return TerrainClass.SUBMARINE_RIDGE;
-            }
-            if (ne > -0.08) return TerrainClass.CONTINENTAL_SHELF;
-            return ne < -0.18 ? TerrainClass.DEEP_OCEAN : TerrainClass.OCEAN;
+            // 传 null：只求类型，不改写 cell.typeWeights（采样阶段已按契约写好 Σ=1）。
+            return TerrainClass.oceanFromFeatures(ne, oceanFeat, null);
         }
         // 【2026-08-03 用户决策】BEACH/SNOW 不再作为独立地形类型（见主 classify 注释）。
         // ★ 火山优先（与主 classify 一致）——修复"侵蚀后火山消失"。

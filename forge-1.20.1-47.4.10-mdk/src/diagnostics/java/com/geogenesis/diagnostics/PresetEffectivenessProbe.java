@@ -249,7 +249,7 @@ public final class PresetEffectivenessProbe {
                 val(v, "snowLine", d.snowLine()),
                 d.minY(), d.maxY(),
                 val(v, "peakHeightFraction", d.peakHeightFraction()),
-                d.mountainCap(), d.trenchDepth(),
+                d.mountainCap(),
                 val(v, "verticalScale", d.verticalScale()),
                 d.cAffinityStrength(),
                 d.coastlineWarpAmp(), d.coastlineWarpScale(), d.coastlineWarpOctaves(),

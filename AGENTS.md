@@ -134,13 +134,15 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
    从不反馈 `e`。现有同源耦合：趋势→类型（`biasByTrend`）、几何→类型
    （`volcanoGate` / `oceanFeat` 权重竞争）。
 
-5. **海陆类型判据不同源，且新增第三层分裂（★ 2026-11-18 新发现）**：
-   海侧 `e` 阈值（−0.08/−0.18）、陆侧 argmax 之外，**侵蚀重分类
-   （`CellGenerator.classifyTerrain`）的海洋分支仍用高度硬阈值（ridge>0.05 / seamount>0.02）**，
-   与 schema153 的包络口径（`ridgeEnvelope` 加权，`MorphTerrainSampler` sampleColumn）**冲突**
-   ——chunk 里重分类是 `terrainType` 的最终定论 ⇒ 地堑谷底的 `SUBMARINE_RIDGE`
-   可能被翻回 `OCEAN`。修复方向：classifyTerrain 海洋分支改用包络（改产出必升 schema）。
-   另：落块层用绝对 Y vs `seaLevel()`，多口径家族仍在。
+5. **海陆类型判据不同源（★ 2026-11-18 核查发现，海洋侧已于 schema154 修复）**：
+   海侧 `e` 阈值（−0.08/−0.18）、陆侧 argmax 之外，曾有**第三层分裂**——侵蚀重分类
+   （`CellGenerator.classifyTerrain`）的海洋分支用高度硬阈值（ridge>0.05 / seamount>0.02），
+   与 schema153 的包络口径冲突 ⇒ 地堑谷底 `SUBMARINE_RIDGE` 被翻回 `OCEAN`。
+   **现已统一**：两端共用 `TerrainClass.oceanFromFeatures`（包络/权重式），
+   `OceanFeaturesProbe` 新增合成谷底回归 + 逐格同源校验守护（在门禁内）。
+   ⚠ P1 高度 SHA **测不到**这类类型口径问题（schema154 后三 SHA 逐位不变）——
+   改 `classifyTerrain`/`typeWeights` 必须看该探针。
+   另：落块层用绝对 Y vs `seaLevel()`，多口径家族仍在（陆侧无此问题）。
 
 **类型产出真相**：`TerrainClass` 17 个值，生产可达 **10 个**
 （11-12 版的 7 个 + `VOLCANO`/`SEAMOUNT`/`SUBMARINE_RIDGE`，2026-11-17 阶段六起）。

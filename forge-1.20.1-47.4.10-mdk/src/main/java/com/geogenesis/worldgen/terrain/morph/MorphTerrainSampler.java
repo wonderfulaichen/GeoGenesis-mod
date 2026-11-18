@@ -380,44 +380,18 @@ public final class MorphTerrainSampler {
             // ★ 阶段六修正三（2026-11-17）：海洋亚型归位 + 平滑过渡——
             //   ① c.oceanFeat 原先<b>从未赋值</b>（恒 null ⇒ SEAMOUNT/SUBMARINE_RIDGE
             //      在生产中从未产出——AGENTS.md「只产出 7 个类型」的根因之一）；
-            //   ② 类型判定不再 oceanFeatureClass 硬覆盖，而是把特征强度作为权重项
-            //      进 typeWeights 竞争（与火山同模式）：深度带权重 1.0 保持既有
-            //      硬带语义（带位置不动）；海山/洋中脊强度 smoothstep 到 1.5——
-            //      核心赢、边缘渐变（值域同陆侧火山：票槽归一化后单类 ≤1）。
+            //   ② 类型判定把特征强度作为权重项进 typeWeights 竞争（与火山同模式）：
+            //      深度带权重 1.0 保持既有硬带语义（带位置不动）；海山/洋中脊强度
+            //      smoothstep 到 1.5——核心赢、边缘渐变（票槽归一化后单类 ≤1）。
+            //
+            // ★ schema154（2026-11-18）：权重构造与 argmax 抽到
+            //   {@link TerrainClass#oceanFromFeatures}，与侵蚀重分类共用同一口径
+            //   （重分类旧实现用高度硬阈值，会把地堑谷底翻回 OCEAN）。
+            //   本处逐位不变：公式、比较顺序（升序/严格 >）、归一化方式与旧内联实现一致。
             var of = oceanFeatureAt(x, z);
             c.oceanFeat = of;
-            var depthType = c.e > -0.08 ? com.geogenesis.worldgen.terrain.TerrainClass.CONTINENTAL_SHELF
-                    : c.e < -0.18 ? com.geogenesis.worldgen.terrain.TerrainClass.DEEP_OCEAN
-                    : com.geogenesis.worldgen.terrain.TerrainClass.OCEAN;
-            c.typeWeights[depthType.ordinal()] = 1.0;
-            double seamountW = of == null ? 0.0
-                    : 1.5 * smoothstep(0.01, 0.06, of.seamount);
-            // ★ 阶段七 B 落地：用<b>带成员资格</b>（ridgeEnvelope）判 SUBMARINE_RIDGE，
-            //   不用高度（ridge）——地堑谷底的高度低于脊肩，用高度判会把谷排除在脊外，
-            //   而地堑是洋中脊的核心特征。包络在 d<0.75·FOOT 内为 1、之后平滑归零。
-            double ridgeW = of == null ? 0.0
-                    : 1.5 * smoothstep(0.30, 0.70, of.ridgeEnvelope);
-            if (seamountW > 0.0) {
-                c.typeWeights[com.geogenesis.worldgen.terrain.TerrainClass.SEAMOUNT.ordinal()] += seamountW;
-            }
-            if (ridgeW > 0.0) {
-                c.typeWeights[com.geogenesis.worldgen.terrain.TerrainClass.SUBMARINE_RIDGE.ordinal()] += ridgeW;
-            }
-            if (seamountW > 0.0 || ridgeW > 0.0) {
-                // 归一化回 Σ=1（权重分布契约，P1 断言 |Σ−1|<1e-6）
-                double sum = 0;
-                for (double w : c.typeWeights) {
-                    sum += w;
-                }
-                for (int i = 0; i < c.typeWeights.length; i++) {
-                    c.typeWeights[i] /= sum;
-                }
-            }
-            int bestOcean = depthType.ordinal();
-            for (int i = 0; i < c.typeWeights.length; i++) {
-                if (c.typeWeights[i] > c.typeWeights[bestOcean]) bestOcean = i;
-            }
-            c.terrainType = com.geogenesis.worldgen.terrain.TerrainClass.byId(bestOcean);
+            c.terrainType = com.geogenesis.worldgen.terrain.TerrainClass.oceanFromFeatures(
+                    c.e, of, c.typeWeights);
             c.oceanWeight = 1.0;
             c.oceanE = c.e;
         } else {

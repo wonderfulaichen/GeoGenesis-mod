@@ -1,7 +1,7 @@
 package com.geogenesis.worldgen.terrain;
 
 /**
- * 12 地形类型枚举（地理标准，纯分类，不持颜色）。
+ * 17 地形类型枚举（地理标准，纯分类，不持颜色）。
  * 由地形形态连续判定（非量化椒盐），与 BiomeClassifier 配合映射原版群系。
  */
 public enum TerrainClass {
@@ -63,5 +63,67 @@ public enum TerrainClass {
             if (typeWeights[i] > typeWeights[best]) best = i;
         }
         return values()[best];
+    }
+
+    /**
+     * ★ 2026-11-18（schema154）：<b>海洋类型判定的唯一口径</b>。
+     *
+     * <p>此前这道判定有两份实现、口径不同：{@code MorphTerrainSampler.sampleColumn}
+     * 用<b>带成员资格</b>的 {@code ridgeEnvelope} 加权竞争（schema153 口径），
+     * 而 {@code CellGenerator.classifyTerrain} 的侵蚀重分类仍用<b>高度增量</b>
+     * 硬阈值（{@code ridge>0.05}，schema136 口径）。chunk 里每个格子都会跑重分类
+     * 且它是 {@code terrainType} 的<b>最终定论</b> ⇒ 地堑谷底（高度增量 ≈0.044
+     * &lt; 0.05、包络 ≈1）会被翻回 {@code OCEAN}。本方法把两份口径合并为一处。</p>
+     *
+     * <p>权重契约：深度带权重 1.0（带位置不动）；海山/洋中脊强度经 smoothstep
+     * 升到 1.5（核心赢、边缘渐变）。{@code weightsOut != null} 时写入并归一化到
+     * Σ=1（调用方须保证数组已清零且长度 ≥ {@link #COUNT}）；传 {@code null}
+     * 只求类型、不写权重（侵蚀重分类用，避免改写既有 typeWeights）。</p>
+     *
+     * <p>平局规则与旧 {@code sampleColumn} 的升序 argmax 完全一致（严格 {@code >}，
+     * 保留先出现者），因此采样侧改用本方法后产出逐位不变。</p>
+     */
+    public static TerrainClass oceanFromFeatures(double e, OceanFeatures.FeatureResult of,
+                                                 double[] weightsOut) {
+        TerrainClass depthType = e > -0.08 ? CONTINENTAL_SHELF : e < -0.18 ? DEEP_OCEAN : OCEAN;
+        double seamountW = of == null ? 0.0 : 1.5 * smoothstep(0.01, 0.06, of.seamount);
+        double ridgeW = of == null ? 0.0 : 1.5 * smoothstep(0.30, 0.70, of.ridgeEnvelope);
+        // 升序比较（ridge=3 → seamount=4），与旧实现同序、严格 >
+        int best = depthType.ordinal();
+        double bestW = 1.0;
+        if (ridgeW > bestW) {
+            best = SUBMARINE_RIDGE.ordinal();
+            bestW = ridgeW;
+        }
+        if (seamountW > bestW) {
+            best = SEAMOUNT.ordinal();
+            bestW = seamountW;
+        }
+        if (weightsOut != null) {
+            weightsOut[depthType.ordinal()] = 1.0;
+            if (ridgeW > 0.0) weightsOut[SUBMARINE_RIDGE.ordinal()] = ridgeW;
+            if (seamountW > 0.0) weightsOut[SEAMOUNT.ordinal()] = seamountW;
+            if (ridgeW > 0.0 || seamountW > 0.0) {
+                // 归一化回 Σ=1（权重分布契约，P1 断言 |Σ−1|<1e-6）
+                double sum = 0;
+                int n = Math.min(weightsOut.length, COUNT);
+                for (int i = 0; i < n; i++) {
+                    sum += weightsOut[i];
+                }
+                if (sum > 0) {
+                    for (int i = 0; i < n; i++) {
+                        weightsOut[i] /= sum;
+                    }
+                }
+            }
+        }
+        return values()[best];
+    }
+
+    /** 与 MorphTerrainSampler 同式的平滑阶跃（本地副本，避免跨类私有依赖）。 */
+    private static double smoothstep(double e0, double e1, double x) {
+        double t = (x - e0) / Math.max(1e-9, e1 - e0);
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        return t * t * (3.0 - 2.0 * t);
     }
 }

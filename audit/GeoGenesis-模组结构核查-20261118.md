@@ -19,7 +19,7 @@
 | 2 | `CellGenerator` 有一整套死场 | ⚠ **大部分已删**（11-12 死代码清理 S1-S6），残留死区缩小但仍在（§二） |
 | 3 | 每世界两份 `BaseWorldSampler` | ✅ **仍成立**（构造点行号已变，§三） |
 | 4 | 类型与高度是兄弟，不存在「类型→高度」 | ⚠ **需改写**（§四.3）：「类型→高度」仍不存在，但新增了两条**同源耦合**——趋势→类型（`biasByTrend`）、几何→类型（`volcanoGate` / `oceanFeat` 权重竞争） |
-| 5 | 海侧类型按 `e` 阈值、陆侧按 Voronoi argmax | ✅ **仍成立**，且新增第三层分裂：**侵蚀重分类用高度硬阈值**（§四.2，本轮新发现） |
+| 5 | 海侧类型按 `e` 阈值、陆侧按 Voronoi argmax | ✅ **仍成立**，且新增第三层分裂：**侵蚀重分类用高度硬阈值**（§四.2，本轮新发现；**已于 schema154 修复**） |
 
 ---
 
@@ -154,8 +154,15 @@
 - 静态推算：地堑最深处（valleyScale→1，RIFT_DEPTH=0.090）轴部高度 ≈(0.15−0.09)×segment×beads×constitution
   ≈ 0.044×constitution < 0.05 ⇒ **最深的谷段在侵蚀重分类后翻回 OCEAN/DEEP_OCEAN**，
   而 schema153 的包络修复只在直接调 `sampleColumn` 的探针里生效。
-  幅度未定量（无探针）——建议后续用类型普查探针核实，修复方向是让 classifyTerrain 的
-  海洋分支改用 `ridgeEnvelope`（与初始分类同源）。
+- ✅ **已修复（schema154，2026-11-18）**：两端共用
+  `TerrainClass.oceanFromFeatures(e, oceanFeat, weightsOut)`——深度带权重 1.0、
+  海山/洋中脊经 smoothstep 升到 1.5 的权重竞争（采样侧逐位不变，重分类侧按预期改判）。
+  `OceanFeaturesProbe` 新增两条守护判据（已入门禁）：① 合成谷底回归
+  （包络=1、高度增量 0.04 < 旧阈值 0.05 ⇒ 必须判 `SUBMARINE_RIDGE`，旧口径会判
+  `DEEP_OCEAN`）；② 扫描窗内每格 `classifyTerrain` 重算必须等于 `sampleColumn`
+  结果（实测重分类校验数万格、分叉 0）。
+  ⚠ **P1 对高度 SHA 不敏感**（productionCellSha/landCellSha/metadataSha 均逐位不变）
+  ⇒ 这类类型口径缺陷只有新判据能抓，见 §六。
 
 ### 4.3 `landFeat` 生产恒 null + 一处注释说谎
 
@@ -193,7 +200,7 @@
 
 | # | 发现 | 证据 |
 |---|---|---|
-| 1 | `TerrainParams.trenchDepth` 是**死参数**：记录组件声明后全 `src/main` 零消费者（frozenParams 里还打印 −48） | `TerrainParams.java:108`；grep 全仓唯一出现 |
+| 1 | `TerrainParams.trenchDepth` 是**死参数**：记录组件声明后全 `src/main` 零消费者（frozenParams 里还打印 −48）。✅ **已删除（schema154，2026-11-18）**：record 组件 + `defaults()` + 两处 config 构造 + 探针引用全部清除 | `TerrainParams.java:108`（原）；grep 全仓唯一出现 |
 | 2 | `TerrainClass.java:4` javadoc 仍写「12 地形类型」——实际 17 个（11-12 版已抓，**至今未修**） | `TerrainClass.java:4` |
 | 3 | `configFingerprint` 仍只覆盖 4 个侵蚀键——改 `horizontalScale`/`seaLevel`/构造开关仍靠手动升 schema | `GeoGenesisConfig.java:753-769` |
 | 4 | `CACHE_SCHEMA_VERSION=153`，注释清单 `:641` 起（129→153 全程留痕） | `PreviewDisplay.java:817` |
@@ -211,6 +218,11 @@ P1 CELL PASS: HS=2, no external erosion/hydrology, markers roundtrip
 ```
 与 `handoff/GeoGenesis-ocean-ridge-20261118.md` §5 的 EXPECTED 一致。陆侧 SHA 自 schema139 起未再变。
 
+⚠ **schema154 修复实测：上面三个 SHA 逐位不变**——P1 对拍的是高度/元数据，
+**不覆盖侵蚀重分类后的 `terrainType`**。所以"P1 PASS"不能证明类型口径正确；
+这类缺陷的守护只能靠判据型探针（见 §4.2 的 `OceanFeaturesProbe` 新增判据）。
+今后凡改 `classifyTerrain` / `typeWeights` 语义，必须同时看该探针，不能只看 P1。
+
 ---
 
 ## 七、AGENTS.md 需更正的条目（本次已同步改）
@@ -223,5 +235,7 @@ P1 CELL PASS: HS=2, no external erosion/hydrology, markers roundtrip
 | 「`TerrainClass` 生产只产出 7 个值」 | 10 个（§4.1）；VOLCANIC_FIELD 等仍不可达 |
 | 「`landFeat`/`oceanFeat` 生产恒 null」 | oceanFeat 已修（schema139）；landFeat 仍恒 null（§4.3） |
 
-> ⚠ 本轮为只读核查 + 本文与 AGENTS.md 的文档更新，**未改任何生产代码**。
-> §4.2 的双分类不一致与 §五.1 的死参数是**遗留问题**，修复需单独立项（改产出必升 schema）。
+> ⚠ 核查阶段（`f67c14c`）为只读、未改生产代码；后续提交按本文 §4.2 / §五.1 修复了
+> 双分类口径与死参数（schema154），修复证据见对应小节与 §六。
+> §4.2 的修复属**类型层**改动：P1 高度 SHA 逐位不变，守护靠 `OceanFeaturesProbe`
+> 新增的合成回归 + 逐格同源校验（已纳入 `runWorldgenGate`）。

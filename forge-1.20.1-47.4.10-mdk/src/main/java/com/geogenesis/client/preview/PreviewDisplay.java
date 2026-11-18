@@ -814,7 +814,16 @@ public class PreviewDisplay extends AbstractWidget {
     //       半宽 0.60 远超真实 0.10~0.30。现平底 20wu/壁到壁 50wu，比例
     //       0.10/0.25 落入真实区间。深度未动（用户未质疑）。
     //       152 基准留档：cc42ebb1（全域）/ 5dd95cec（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 153;
+    // 154 = 2026-11-18 结构核查 §4.2 修复：海洋类型判定口径统一。侵蚀重分类
+    //       CellGenerator.classifyTerrain 原用高度硬阈值（ridge>0.05 / seamount>0.02），
+    //       与 schema153 的包络口径（ridgeEnvelope 加权竞争）冲突 ⇒ 地堑谷底
+    //       （高度增量 ≈0.044 < 0.05、包络 ≈1）在 chunk 重分类后被翻回 OCEAN，
+    //       即包络修复只在直接调 sampleColumn 的探针里生效。
+    //       现两端共用 TerrainClass.oceanFromFeatures（权重式、包络判定）：
+    //       采样侧逐位不变；重分类侧按预期改判（谷底保持 SUBMARINE_RIDGE）。
+    //       陆侧零变化。另删 TerrainParams.trenchDepth 死参数（全仓零消费者）。
+    //       153 基准留档：2dd0cecd（全域）/ 5dd95cec（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 154;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

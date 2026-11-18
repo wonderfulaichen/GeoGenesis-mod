@@ -104,8 +104,6 @@ public record TerrainParams(
     /** 理论峰顶高度 Y（= HeightCurve.heightFromE(maxLandHi) = seaLevel + maxLandHi*(maxY-seaLevel)*peakHeightFraction，默认 288）。
      *  实际地形经 CellGenerator.softCapLandE 软钳制后恒低于此值（默认最高 ≈281），永不触 clamp 被切平。同时作为预览高程色阶 Y 上限。 */
     int mountainCap,
-    /** 海沟深度下限 Y，默认 -48 */
-    int trenchDepth,
     /** 垂直缩放比例（1-8），预览用，默认 1.0 */
     double verticalScale,
 
@@ -186,7 +184,7 @@ public record TerrainParams(
 
             // preview compat（HS=2.0 默认：2026-08-02 整体倍频变宽 ×2 修复地形过陡；
             // 坡度探针 A/B：平均坡度 30.9°→16.8°、>45° 37%→3.7%）
-            2.0, 63, 0.70, -64, 320, 0.92, (int) Math.round(63 + (320 - 63) * 0.92 * 0.95), -48,
+            2.0, 63, 0.70, -64, 320, 0.92, (int) Math.round(63 + (320 - 63) * 0.92 * 0.95),
             1.0,  // verticalScale
             0.0,              // cAffinityStrength（2026-08-06 默认 0 禁用：防类型过渡带硬边）
             // coastline diversification

@@ -24,6 +24,12 @@ import java.util.Locale;
  *       （修正前恒 0——oceanFeat 从未赋值）。</li>
  *   <li><b>平滑过渡</b>：SEAMOUNT 类型格中存在 {@code typeWeights[SEAMOUNT] < 0.90}
  *       的格（证明权重竞争产生了过渡带，不是硬覆盖）。</li>
+ *   <li><b>分类口径同源（schema154，2026-11-18）</b>：
+ *       ① 合成回归——谷底形态（包络=1、高度增量 0.04 &lt; 旧硬阈值 0.05）
+ *       必须判 {@code SUBMARINE_RIDGE}（旧口径会判 DEEP_OCEAN）；
+ *       ② 扫描窗内每个海洋格的 {@code classifyTerrain} 重算结果必须等于
+ *       {@code sampleColumn} 的 {@code terrainType}（重分类是 chunk 的最终定论，
+ *       口径一旦分叉，谷底类型会在实机被翻回 OCEAN）。</li>
  * </ol>
  *
  * <p>用法：{@code gradlew runOceanFeaturesProbe [-PprobeArgs="<span> <step>"]}
@@ -54,6 +60,18 @@ public final class OceanFeaturesProbe {
         MorphTerrainSampler smp = new MorphTerrainSampler(SEED,
                 TerrainParams.defaults(), -64, 320);
 
+        // ★ schema154 合成回归：谷底形态——包络=1（属脊带）、高度增量 0.04
+        //   低于旧硬阈值 0.05。旧 classifyTerrain 会判 DEEP_OCEAN，新口径必须判
+        //   SUBMARINE_RIDGE。这条不依赖扫描窗，任何种子下都成立。
+        OceanFeatures.FeatureResult valley =
+                new OceanFeatures.FeatureResult(0.04, 0.04, 0.0, 0.0, -0.30, 1.0);
+        TerrainClass valleyType = CellGenerator.classifyTerrain(-0.30, 0.30,
+                TerrainClass.DEEP_OCEAN, 0.0, 0.0, null, 0.0, null, valley);
+        boolean valleyOk = valleyType == TerrainClass.SUBMARINE_RIDGE;
+        System.out.printf(Locale.ROOT,
+                "[合成回归] 谷底(包络=1,高度=0.04) 判为 %s（要求 SUBMARINE_RIDGE）%n",
+                valleyType);
+
         long seamountCells = 0;
         long ridgeCells = 0;
         long seamountTypeCells = 0;
@@ -61,6 +79,9 @@ public final class OceanFeaturesProbe {
         long dryViolations = 0;
         int drySamples = 0;
         long smoothCells = 0;
+        long reclassChecked = 0;
+        long reclassMismatches = 0;
+        int mismatchSamples = 0;
         double peakSeamount = 0;
         double peakRidge = 0;
         double bestSx = 0, bestSz = 0;
@@ -80,6 +101,27 @@ public final class OceanFeaturesProbe {
                         System.out.printf(Locale.ROOT,
                                 "  [dry样本] (%.0f,%.0f) e=%.3f(%.1f 格) 裸e=%.3f seamount=%.3f ridge=%.3f 类型=%s%n",
                                 x, z, c.e, c.height, of.baseE, of.seamount, of.ridge, c.terrainType);
+                    }
+                }
+                // ★ schema154 守护：采样分类与侵蚀重分类必须同口径。
+                //   重分类（CellGenerator.applyProcessDelta → classifyTerrain）是 chunk
+                //   里 terrainType 的最终定论；旧实现用高度硬阈值，会把地堑谷底翻回
+                //   OCEAN。这里对同一 (e, oceanFeat) 重算，必须与采样结果逐格一致。
+                if (c.e < 0.0) {
+                    reclassChecked++;
+                    TerrainClass re = CellGenerator.classifyTerrain(c.e, c.landE, c.terrainType,
+                            c.temperature, c.humidity, c.typeWeights, c.coastCoord, null, of);
+                    if (re != c.terrainType) {
+                        reclassMismatches++;
+                        if (mismatchSamples < 5) {
+                            mismatchSamples++;
+                            System.out.printf(Locale.ROOT,
+                                    "  [口径分叉] (%.0f,%.0f) e=%.3f 采样=%s 重算=%s"
+                                    + " ridge=%.3f 包络=%.3f%n",
+                                    x, z, c.e, c.terrainType, re,
+                                    of == null ? 0.0 : of.ridge,
+                                    of == null ? 0.0 : of.ridgeEnvelope);
+                        }
                     }
                 }
                 if (of == null) {
@@ -128,6 +170,9 @@ public final class OceanFeaturesProbe {
         System.out.printf(Locale.ROOT,
                 "[平滑] SEAMOUNT 过渡格（权重<0.90）%d  [不露头] 违规格 %d%n",
                 smoothCells, dryViolations);
+        System.out.printf(Locale.ROOT,
+                "[口径] 重分类校验 %d 格，分叉 %d（判据 =0）  合成谷底回归 %s%n",
+                reclassChecked, reclassMismatches, valleyOk ? "ok" : "✗");
 
         // ---- 洋中脊体形（阶段七 A）：沿轴连续 + 横向落差 ----
         //   在最强脊点，8 方向 × ±400wu 采样：轴向=两侧 e 最接近的方向（脊带沿轴延伸），
@@ -163,7 +208,10 @@ public final class OceanFeaturesProbe {
                 && seamountTypeCells > 0
                 && ridgeTypeCells > 0
                 && smoothCells > 0
-                && dryViolations == 0;
+                && dryViolations == 0
+                && valleyOk
+                && reclassChecked > 0
+                && reclassMismatches == 0;
         System.out.println(ok ? "=== ALL PASS ===" : "=== FAIL ===");
         if (!ok) {
             System.exit(1);
