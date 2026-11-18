@@ -117,9 +117,15 @@ public final class P1CellRenderProbe {
      * OceanFeatures 脊资格、marginFactor、oceanProfile）——种子偶极子伪大陆
      * 根源消失。全图 SHA 变；<b>陆侧 SHA 与 155 逐位一致</b>（bbf2517d…/
      * landCells 611280 不变）——证明换装纯海洋侧。155 基准留档 a35a31bf…。</p>
+     *
+     * <p>★ 轴带窗重立（2026-11-19，schema157）：用户裁定 L1 仍不像地质板块，
+     * 剖面① 实证 age≈0 年轻带宽 1500wu（应为窄脊轴）+ 老壳被截断锯齿。
+     * divProx 加 exp(−(distRaw/150)²) 轴带窗——剖面复测：窄轴 + 对称坡 +
+     * 老壳平原体量恢复。全图 SHA 变；陆侧 SHA 仍 155 逐位一致。156 留档
+     * 94f94fc3…。</p>
      */
     private static final String EXPECTED =
-            "94f94fc3953f739cae2b2391791d2b87100db47af489201ec82ce5b4fabc73c3";
+            "f0f6aaf193db04931b3bccc92b7d55a4cedb6cc1cabf86017ac1c02c5b79c034";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug

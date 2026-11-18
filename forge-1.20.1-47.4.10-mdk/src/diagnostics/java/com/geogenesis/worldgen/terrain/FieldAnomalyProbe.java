@@ -44,6 +44,15 @@ public final class FieldAnomalyProbe {
                 zband(Double.parseDouble(args[2]), Double.parseDouble(args[3]),
                         Double.parseDouble(args[4]), stp);
             }
+        } else if (args.length > 0 && "plates".equals(args[0])) {
+            // 板块剖面（2026-11-19，用户裁定 L1 不像地质板块 → 剖面量化）：
+            //   ① 横穿一个完整板块（跨两条边界）——看 age/eBase 的 dome 与老壳体量；
+            //   ② 沿一条洋中脊带（L1 图底部 light band）——看脊带连续性/断裂。
+            System.out.println("========== 剖面① 横穿板块（z=-2000，x -5800→-400）==========");
+            spike(-5800, -2000, 5400, 30.0);
+            System.out.println();
+            System.out.println("========== 剖面② 沿洋中脊带（z=4790，x -200→2400）==========");
+            spike(-200, 4790, 2600, 30.0);
         } else {
             int ox = args.length > 0 ? Integer.parseInt(args[0]) : -5604;
             int oz = args.length > 1 ? Integer.parseInt(args[1]) : -5604;

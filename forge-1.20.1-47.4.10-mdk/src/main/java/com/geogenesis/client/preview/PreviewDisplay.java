@@ -845,7 +845,12 @@ public class PreviewDisplay extends AbstractWidget {
     //       归零 ⇒ 伪大陆/尖锥根源消失；洋中脊对齐离散边界、海沟对齐汇聚边界。
     //       陆侧不动（TectonicTrend/arcVolcanism 已验收）。门限数值沿用旧标定。
     //       155 基准留档：a35a31bf（全域）/ bbf2517d（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 156;
+    // 157 = 2026-11-19 剖面① 实证修正（用户：L1 仍不像地质板块）：divProx 加
+    //       exp(-(distRaw/150)^2) 轴带窗——age=0 压回脊轴窄带（旧值年轻带宽
+    //       1500wu、且老壳被交叉淡化区的杂散负 conv 截断成锯齿）。剖面复测：
+    //       窄轴 + 对称老化坡 + 老壳平原体量。156 留档：94f94fc3（全域）/
+    //       bbf2517d（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 157;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

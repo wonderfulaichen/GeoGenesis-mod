@@ -105,6 +105,22 @@ public final class CrustField {
     static final double AGE_RESET_MAX = 0.20;
 
     /**
+     * ★ 2026-11-19（剖面① 实证）：年龄重置的<b>轴带窗</b>（wu）——divProx 额外乘
+     * {@code exp(−(distRaw/AXIS_WU)²)}，把 age→0 压到离散边界的<b>轴部窄带</b>。
+     *
+     * <p>为什么必须：换 conv 后的剖面① 实测 age≈0 的"年轻带"宽达 <b>1500wu</b>
+     * （x=−7600..−6100），且出现老壳被拦腰截断的锯齿（x=−5500 age=1.000 →
+     * x=−5350 age=0.163）——真实洋中脊 age=0 只在脊轴线（几十 km），两侧
+     * <b>对称单调变老</b>（磁条带地形）。病因 = divProx 宽窗口（conv&lt;−0.03
+     * 全重置）把整个交叉淡化带都当成了年轻区。</p>
+     *
+     * <p>取 150：与 OceanFeatures 脊剖面 footprint（~200wu）对齐——age 重置带
+     * ≈ 脊轴带，两侧由 base（dist 老化）接手对称变老。distRaw 未平滑（配
+     * 窄高斯，blur 后的 dist 会把轴带抹平——同海沟选 distRaw 的理由）。</p>
+     */
+    static final double AGE_AXIS_WU = 150.0;
+
+    /**
      * 海平面均衡基准 B0（buoyancy 量纲）：B &gt; B0 的地壳浮出海面。
      *
      * <p>标定逻辑：成熟洋盆 buoyancy ≈ 0.55×(0.95−0.92) ≈ 0.017（最深），
@@ -240,7 +256,12 @@ public final class CrustField {
         //   min/切换型几何量。conv 的构造（成对混合）正是这一教训的落地。
         double base = smoothstep(RIDGE_HALF_WU, RIDGE_HALF_WU + AGE_REACH_WU,
                 Math.max(0.0, ts.dist()));
-        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -ts.conv());
+        // ★ 2026-11-19（剖面① 实证）：重置压到离散边界轴带（±150wu）——
+        //   交叉淡化区的杂散负 conv 不再产生年轻锯齿；跨脊剖面 = dist 对称
+        //   ⇒ age 对称坡（磁条带式结构）。见 AGE_AXIS_WU 注释。
+        double axisGate = Math.exp(-(ts.distRaw() * ts.distRaw())
+                / (AGE_AXIS_WU * AGE_AXIS_WU));
+        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -ts.conv()) * axisGate;
         double age = 1.0 - (1.0 - base) * divProx;
 
         // ---- 2) 碰撞/陆化：conv 正侧整形（两端导数为 0，无硬截断折痕）----
