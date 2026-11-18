@@ -106,19 +106,24 @@ public final class P1CellRenderProbe {
      * 幅度 ±45% + 地堑深度沿轴分段 valleyScale∈[0.55,1]（谷深缓变不断消失）
      * + 脊体断块纹理（100wu Simplex ±3 格）。全图 SHA 变，陆侧仍与 150 逐位
      * 一致。150 基准留档 041a0d5d…/5dd95cec…。</p>
+     *
+     * <p>★ 第 6 次锚重立（2026-11-19，schema155）：ContinentField 深海哨兵回退
+     * 修复（倒置护城河悬崖 + 假岛）+ 锚第 6 次重标（陆占比 0.3227→0.3374）。
+     * 全图 SHA 变；陆侧 SHA 变（岸线随 A3 重锚，landCells 585461→611280）。
+     * 154 基准留档 2dd0cecd…/5dd95cec…。</p>
      */
     private static final String EXPECTED =
-            "2dd0cecd5dea62f26d8deea94f0c41866b8c442d31cf995bbd8865453d777428";
+            "a35a31bf8a4ce2a2541f0cac5dbd745b9c69414204addc69028a2ac27fe8e675";
 
     /**
-     * ★ 阶段六修正重立（2026-11-17）：landCells 586223→585441
-     * （第 5 次锚把陆占比 0.3385→0.3227；火山覆盖只影响局部 ±，净变化不大）。
-     * ★ 2026-11-18 schema152（统一纹理）复核：landCells 实测 585461
-     * （上方 585441 为陈旧记录；landCellSha 逐位一致为准）。
-     * 全域陆占比由 ContinentAnchorProbe（0.3227±0.02）与 OceanFloorProbe 守护。
-     * 标定协议见 {@link #render}。
+     * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
+     * （-2.0 回退沿 s=-2.0 等值线的 ~1.0 shell 硬悬崖 + 假岛）+ 锚第 6 次重标
+     * （A1=-0.292/A2=-0.183 目标分位拟合、A3=-0.098 陆占比校准 0.3374）。
+     * 全图 SHA 变；陆侧 SHA 变（A3 移动 ⇒ 岸线重锚；landCells 585461→611280，
+     * 陆占比 0.3227→0.3374 回到目标 0.339）。分位守护归 ContinentAnchorProbe。
+     * 154 基准留档 2dd0cecd…/5dd95cec…（landCells 585461）。
      */
-    private static final String EXPECTED_LAND = "5dd95cec86eac1112feacaa63737ea67f267c1ee77cb873bc1ef1a515b7705a8";
+    private static final String EXPECTED_LAND = "bbf2517dd3a1a111cd01d3844dd30c2e6bbce6c9c32c8a88e304103eacbdce5b";
 
     public static void main(String[] args) throws Exception {
         Path out = Path.of(args[1]);

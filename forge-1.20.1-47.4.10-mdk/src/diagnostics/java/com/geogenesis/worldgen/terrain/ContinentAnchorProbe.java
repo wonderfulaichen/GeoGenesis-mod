@@ -29,14 +29,16 @@ public final class ContinentAnchorProbe {
 
     /** 生产锚（与 ContinentField.A0..A4 一致；此处独立复制以对拍实现漂移）。
      *  A3 是水面校准锚，其分位含剖面噪声偏移，见 QUANTILES 注释。
-     *  ★ 第 5 次标定（2026-11-17）：shapedShell（核骨架 + FBM 塑形 amp 1.6）
-     *  的 productionShell 分布重标——第 4 次 {-2.018,…,0.966} 在 FBM 塑形下
-     *  shell[4] 分位漂到 0.905（目标 0.999）。 */
-    private static final double[] ANCHORS = {-3.327, -0.243, -0.145, -0.025, 2.342};
+     *  ★ 第 6 次标定（2026-11-19）：修 ContinentField 深海哨兵回退 bug 后重标——
+     *  旧回退平台（shell=-1.0 + 全权重 FBM）污染中段分位并长出假岛；
+     *  A1/A2 按目标分位重拟，A3 按陆占比 0.339 重校（实测 0.3374）。
+     *  第 5 次 {-3.327,-0.243,-0.145,-0.025,2.342} 在修后 A1 分位 0.5817≠0.566。 */
+    private static final double[] ANCHORS = {-3.327, -0.292, -0.183, -0.098, 2.342};
     /** 各锚目标分位。A3 是水面校准锚：理想岸线分位 0.661，但剖面叠加
-     *  ocean/shallowDetail 噪声后实际水面偏深 ~2% ⇒ A3 左移后实测分位
-     *  0.6430（陆占比断言 0.339 守护校准，分位这里如实记录）。 */
-    private static final double[] QUANTILES = {0.0, 0.566, 0.601, 0.6430, 0.999};
+     *  ocean/shallowDetail 噪声后实际水面偏深 ⇒ A3 左移按陆占比校准后
+     *  实测分位如实记录（第 5 次 0.6430；第 6 次 0.6294——哨兵回退修复后
+     *  中段分布下移，A3 再左移到 -0.098 使陆占比回到 0.3374）。 */
+    private static final double[] QUANTILES = {0.0, 0.566, 0.601, 0.6294, 0.999};
     private static final double QUANTILE_TOL = 0.01;
     private static final double LAND_TARGET = 0.339;
     private static final double LAND_TOL = 0.02;

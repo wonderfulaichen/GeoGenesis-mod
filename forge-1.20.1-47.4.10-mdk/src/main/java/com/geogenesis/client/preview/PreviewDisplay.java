@@ -823,7 +823,18 @@ public class PreviewDisplay extends AbstractWidget {
     //       采样侧逐位不变；重分类侧按预期改判（谷底保持 SUBMARINE_RIDGE）。
     //       陆侧零变化。另删 TerrainParams.trenchDepth 死参数（全仓零消费者）。
     //       153 基准留档：2dd0cecd（全域）/ 5dd95cec（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 154;
+    // 155 = 2026-11-19 修「深海倒置护城河」（用户分层图 L0 实指）：ContinentField
+    //       shellValue 的 -2.0 哨兵回退把「核都远」与「窗口无核」混为一谈，
+    //       回退值 -1.0（近岸量级）沿 s=-2.0 等值线造成 ~1.0 shell 单位硬悬崖
+    //       （FieldAnomalyProbe 实测 |Δ|=1.04/8wu），且远洋比 2~2.5 半径处的
+    //       暗带更浅（语义倒置）；旧回退平台 + 全权重 FBM 还在深时长出假岛
+    //       （分层图对比：流失陆地 100% 为孤立洋心岛，海岸线零变化）。
+    //       现哨兵 -∞，「窗口无核」才回退（A0-1 ⇒ 钳到 c=-1，与真实远洋一致）。
+    //       分布中段下移 ⇒ 锚第 6 次重标：A1=-0.292 / A2=-0.183（目标分位拟合）、
+    //       A3=-0.098（陆占比校准 0.3374，ContinentAnchorProbe ALL PASS）。
+    //       海岸线逐位不变，深海结构大改 + 假岛消失。
+    //       154 基准留档：2dd0cecd（全域）/ 5dd95cec（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 155;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

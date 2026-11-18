@@ -157,12 +157,23 @@ public final class ContinentField {
      */
     private static final double FBM_GATE_LO = -1.20;
     private static final double FBM_GATE_HI = 1.20;
-    // 壳值锚（2026-11-15 第四次全域重标：门限 0.54 ⇒ 缺核 55%，核稀疏化分布左移）：
-    // 分位语义 0/0.566/0.601/0.661/0.999 = 深/坡/架/岸线/极值，标定工具
-    // ContinentAnchorProbe（A3 仍需按陆占比校准微调）。
-    // ★ 第 5 次标定（2026-11-17）：shapedShell 恢复 amp 1.6 后重标（AnchorProbe 自动迭代）。
-    //   第 4 次 {-2.018, -0.240, -0.149, -0.041, 0.966} 在 amp 1.6 下 shell[4]=0.905≠0.999。
-    private static final double A0 = -3.327, A1 = -0.243, A2 = -0.145, A3 = -0.025, A4 = 2.342;
+    // 壳值锚（分位语义 0/0.566/0.601/岸线/0.999 = 深/坡/架/岸线/极值，标定工具
+    // ContinentAnchorProbe；A3 额外按陆占比 0.339 校准，其分位如实记录于探针 QUANTILES）。
+    // ★ 第 6 次标定（2026-11-19）：修「深海倒置护城河」（shellValue 的 -2.0 哨兵回退）
+    //   后分布中段整体下移（旧回退平台 -1.0 + 全权重 FBM 曾污染 A1..A3 分位并
+    //   长出假岛），按目标分位重拟 A1/A2，A3 按陆占比重校。
+    //   第 5 次 {-3.327, -0.243, -0.145, -0.025, 2.342} 在修后 A1 分位 0.5817≠0.566。
+    private static final double A0 = -3.327, A1 = -0.292, A2 = -0.183, A3 = -0.098, A4 = 2.342;
+    /**
+     * 「搜索窗口内一个核都没有」时的壳值回退（2026-11-19 语义修正）。
+     *
+     * <p>旧实现把「核都远（真实壳值 ≤ −2）」与「窗口无核」混为一谈、统一回退 −1.0
+     * （近岸量级）⇒ 沿 s=−2.0 等值线出现 ~1.0 shell 单位硬悬崖 + 远洋反而更浅的
+     * 倒置护城河（FieldAnomalyProbe 实测）。现只有真·无核（81 格全未占据，
+     * 概率 ~0.5⁸¹ ≈ 0）走回退；取 A0 − 1 ⇒ crust01 平滑钳到 0（c = −1），
+     * 与真实远洋极限一致。</p>
+     */
+    private static final double DEEP_SHELL_FALLBACK = A0 - 1.0;
     // 权重 = crust01 在锚端点的目标值之差（对齐 MorphOceanAssembler 三段剖面）：
     //   A1（深/坡界）→ 0.331 = PROVINCE_SHELF（深海过渡起点）
     //   A3（岸线）  → 0.444 = PROVINCE_SHORE（水面 = 岸段起点）
@@ -339,10 +350,20 @@ public final class ContinentField {
         int cx = (int) Math.floor(wx / spacing);
         int cz = (int) Math.floor(wz / spacing);
 
+        // ★ 2026-11-19 修「深海倒置护城河」（用户在分层图 L0 实指）：
+        //   哨兵原为 -2.0，回退式 shell = (bestS ≤ -2.0 ? -1.0 : bestS) 把
+        //   「所有核都远（真实尾值 ≤ -2）」与「窗口无核」混为一谈，且回退值
+        //   -1.0 是近岸量级 ⇒ 沿最近核的 s=-2.0 等值线出现 ~1.0 shell 单位的
+        //   硬悬崖（FieldAnomalyProbe 实测 |Δ|=1.04/8wu），并让远洋反而比
+        //   2~2.5 半径处的"护城河带"更浅（语义倒置）。现哨兵改 -∞：真实尾值
+        //   直通 crust01（smoothstep 自动钳位，远洋平滑趋 c=-1）；
+        //   「窗口无核」才走回退（回退值取 A0 以下 ⇒ 同样钳到 c=-1，与
+        //   真实远洋一致）。secondS 同步改 -∞（远核现在也能进入 second——
+        //   海道 carve 的因子在 |shell-secondS| > 0.30 时本来就为 0，行为不变）。
         Core best = null;
-        double bestS = -2.0;
+        double bestS = Double.NEGATIVE_INFINITY;
         Core second = null;
-        double secondS = -2.0;
+        double secondS = Double.NEGATIVE_INFINITY;
         for (int dz = -CORE_SEARCH; dz <= CORE_SEARCH; dz++) {
             for (int dx = -CORE_SEARCH; dx <= CORE_SEARCH; dx++) {
                 Cell cell = cellOf(seed, cx + dx, cz + dz);
@@ -365,7 +386,7 @@ public final class ContinentField {
                 }
             }
         }
-        double shell = bestS <= -2.0 ? -1.0 : bestS;
+        double shell = best == null ? DEEP_SHELL_FALLBACK : bestS;
         // 群间海道：异群核交接处下切（gate 防整条海道在 best≈second≈深值处跳变）；
         // 差值用钳位后的 best（与沙箱执行顺序一致）
         shell -= CHAN_DEPTH * smoothstep(CHAN_GATE_LO, CHAN_GATE_HI, shell)
