@@ -856,7 +856,15 @@ public class PreviewDisplay extends AbstractWidget {
     //       边界拖 700~1000wu 平顶浅台 ⇒ 洋底马赛克。现洋底均匀深色 + 窄特征带
     //       （脊线/海沟线/弧台），与博客高度图同构。157 留档：f0f6aaf1（全域）/
     //       bbf2517d（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 158;
+    // 159 = 2026-11-19 博客范式硬改（用户裁定"先做出来看看"）：① CrustField
+    //       洋底基准改均匀平板+岛链——κ 抬升目标从陆架锚(-160m 永在水下)改为
+    //       海面以上(+1400m 峰)+链噪声(420wu 打散成离散岛)；② 装配器去掉
+    //       min(eBase*127,shallowEff) 向上钳位（岛链穿过剖面出露的必要条件——
+    //       旧钳位是"海山不露头"守护，L1 有岛 L6 无岛的根因）；③ OceanFeatures
+    //       离散特征从"洋中脊隆起"翻转成"裂谷槽"（RidgeProfile.riftHeight，
+    //       博客原文 divergent lower terrain）。landCells 611280→611397（新岛）。
+    //       158 留档：5727dc5e（全域）/ bbf2517d（陆侧）。
+    static final int CACHE_SCHEMA_VERSION = 159;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

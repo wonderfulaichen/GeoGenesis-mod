@@ -267,16 +267,22 @@ public final class MorphTerrainSampler {
                                     - marginFactor(ts) * ACTIVE_SHELF_DROP_BLOCKS;
                             // ★ 阶段六修正三（2026-11-17）：海山/洋中脊/弧沟归位到
                             //   洋底几何层——特征增量并入 deep 锚（海床剖面的一部分），
-                            //   不再在 sampleE 顶层叠加。不露头由 clamp(shallowEff) 承担
-                            //   （旧顶层软限 cap=−eBase−0.02 允许升到 e≈−0.02，更冒险）。
+                            //   不再在 sampleE 顶层叠加。
+                            // ★★ 2026-11-19（岛链，用户裁定）：去掉
+                            //   min(eBase·127, shallowEff) 的<b>向上钳位</b>——旧钳位把
+                            //   一切洋底特征封在 shallowEff（−7 格）以下，是"海山不露头"
+                            //   的守护机制，但也把 CrustField 岛链（κ 抬到海面以上）
+                            //   压回水下 ⇒ L1 有岛、L6 无岛。现在 eBase 直通 deep 锚：
+                            //   普通洋底（−56 格）行为不变；岛链峰值（+16 格）穿过
+                            //   剖面出露为离散岛。弧/海山的软上限各自保留（弧相对
+                            //   基面 smoothMin cap；海山由自身 fade/深度门控约束）。
                             double eBase = cs.eBase();
                             if (oceanFeatures != null) {
                                 eBase += oceanFeatures.compute(x, z,
                                         Math.min(eBase, 0.0), eBase, ts,
                                         tectonic.oceanProfile(ts)).total;
                             }
-                            double deep = Math.min(eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA,
-                                    shallowEff);
+                            double deep = eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA;
                             return new MorphOceanAssembler.CrustAnchors(deep, shallowEff);
                         }
                         : null);

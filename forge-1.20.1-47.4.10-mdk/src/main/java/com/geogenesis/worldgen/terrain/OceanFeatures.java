@@ -235,13 +235,24 @@ public final class OceanFeatures {
                     //   要真正平移脊轴需要<b>有符号</b>距离，TectonicField 不提供。
                     //   故此处只用真实距离；沿轴变化交给 segment（±35%）/串珠/谷深分段。
                     double d = tect.distRaw();
+                    // ★★ 2026-11-19（ProcGen 博客范式，用户裁定"先做出来看看"）：
+                    //   离散边界特征从"洋中脊隆起"翻转为"裂谷槽"（向下）——博客
+                    //   原文 "Divergent boundaries lower terrain as plates pull
+                    //   apart, creating rifts and rift valleys"。profile 换用
+                    //   RidgeProfile.riftHeight（负值窄槽，肩峰/翼部阶地随范式
+                    //   退役）；沿轴 segment/串珠机制保留（调制槽深有机起伏）。
+                    //   俯视图：均匀深海底上一条贴着离散边界的暗色窄线。
                     // ★ 地堑深度沿轴分段（2026-11-18）：部分段谷深趋零（无谷段）
                     //   ——真实 MOR 的轴谷深度沿轴强烈变化，有的段几乎无谷。
                     //   没有它，中央暗线就是一条贯通的直线（用户圈出的「平滑曲线」）。
                     double valleyScale = 0.55 + 0.45 * smoothstep(-0.6, 0.6,
                             axSegment.compute(along * 1.4 + 21.4, 0.0));
-                    double profile = RidgeProfile.height(d, valleyScale);   // e，相对深海平原
-                    if (profile > 0.0) {
+                    double profile = RidgeProfile.riftHeight(d, valleyScale);   // ★ 范式翻转：负值裂谷槽（相对深海平原）
+                    // ★ 2026-11-19（裂谷范式）：旧符号守卫 if (profile > 0.0) 已删——
+                    //   profile 翻转为负后该守卫把整段裂谷跳过（门禁实测 ridgeCells=0）。
+                    //   带外 profile=0 ⇒ add=0 ⇒ ridgeOut=0，自然归零。守卫改为
+                    //   带成员判定（与 envelope 的 FOOT 衰减一致）。
+                    if (d < RidgeProfile.FOOT) {
                         // 轴向高度分段：段间 ±35%（真实 MOR segment 尺度 800~1500wu）
                         double segment = 0.78 + 0.45 * axSegment.compute(along, 0.0);
                         // ★ 轴向串珠（2026-11-18 v2）：500wu 波长肩高调制 ±15%——
@@ -328,7 +339,10 @@ public final class OceanFeatures {
         }
 
         double total = (ridgeDelta + seamountDelta) * fade + arcDelta;
-        return new FeatureResult(total, ridgeDelta * fade, seamountDelta * fade,
+        // ★ 2026-11-19（裂谷范式）：of.ridge 语义 = 脊带强度（≥0 的带成员度量），
+        //   裂谷翻转后 ridgeDelta 为负 ⇒ 取幅值。生产无直接消费（类型判定走
+        //   ridgeEnvelope）；探针门禁以 of.ridge>0.02 统计脊带活跃格。
+        return new FeatureResult(total, Math.abs(ridgeDelta) * fade, seamountDelta * fade,
                                  arcDelta, eOcean, ridgeEnvelope * fade);
     }
 

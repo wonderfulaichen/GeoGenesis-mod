@@ -151,8 +151,19 @@ public final class CrustField {
     //     {@code geogenesis.oceanPlateauModel=false} 时完整保留（A/B 回退）。
     //     thickness/density/buoyancy 物理层<b>照常计算</b>——岩性层仍消费它们。
 
-    /** 海平面（e=0）到陆架坡折的锚深：−160 m（参考阶梯的陆架顶）。 */
-    static final double SHELF_ANCHOR_M = -160.0;
+    /**
+     * 岛链参数（2026-11-19，ProcGen 博客范式）。
+     *
+     * <p>ISLAND_TOP_M：链噪声峰值处的岛顶高度（m）——1400m ⇒ e≈+0.127 ≈
+     * 海面以上 16~24 格，可步行的岛。ISLAND_GAP_M：链谷处的目标深度
+     * （−500m，水下浅滩）——峰谷交替把连续山墙打断成<b>离散岛链</b>。
+     * ISLAND_CHAIN_WU：链噪声波长——岛间距 ~400wu。</p>
+     */
+    static final double ISLAND_TOP_M = 1400.0;
+    static final double ISLAND_GAP_M = 500.0;
+    static final double ISLAND_CHAIN_WU = 420.0;
+    /** 岛链噪声盐（新开，与丘陵 SALT_HILLS 系无派生关系）。 */
+    private static final long SALT_ISLANDS = 0x7C4A91E3D6052F8BL;
     /** 洋底"米 → e"换算：与沙箱同一口径（1 e = 11000 地质米）。 */
     static final double METERS_PER_E = 11000.0;
 
@@ -300,13 +311,25 @@ public final class CrustField {
         // ---- 6) eBase 导出：平台模型（默认）/ 旧均衡式（A/B 回退）----
         double eBase;
         if (OCEAN_PLATEAU_MODEL) {
-            // 平台模型年龄律：t = age·TMAX，深度随年龄加深并封顶（见常量注释）
-            double tMa = Math.max(0.0, age) * PLATEAU_T_SCALE;
-            double deepM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
-                    * (1.0 - Math.exp(-tMa / AGE_TAU_MA));
-            double e = -(deepM / METERS_PER_E);
-            // 碰撞陆化：κ→1 时把洋底基准抬到陆架锚（海岸线由 morph 层决定）
-            e = e + (SHELF_ANCHOR_M / METERS_PER_E - e) * kappa;
+            // ★★ 2026-11-19（ProcGen 博客范式，用户裁定"先做出来看看"）：洋底基准
+            //   = <b>均匀深色平板</b> + 边界窄特征（岛链/海沟；裂谷在 OceanFeatures
+            //   的 riftHeight）。旧"平台年龄律"按 age 把整个洋底涂成 dome/条带
+            //   —— 分层图实证的「细胞镶嵌」观感根源（用户两轮圈出）。
+            //   博客范式：高度图在边界处【局部】更新，边界之间保持均匀底色。
+            //   age 物理量照常计算（sediment/岩性层仍消费），eBase 不再随 age 变化。
+            //   深度取平台模型 age=1 的成熟值（与旧场老壳平原同深，连续性）。
+            double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
+                    * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
+            double e = -(matureM / METERS_PER_E);
+            // ---- 岛链（博客原文："Islands can be created this way when
+            //      convergent boundaries occur below sea level"）----
+            //   κ 抬升目标从陆架锚（-160m 永在水下）改为海面以上；链噪声
+            //   （420wu 值噪声）沿边界把连续山墙打断成离散岛——峰（出露）/
+            //   谷（水下浅滩）交替，即博客高度图洋中的岛链串。
+            double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
+                    seed ^ SALT_ISLANDS);                       // [−1,1]
+            double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
+            e = e + (islandTargetM / METERS_PER_E - e) * kappa;
 
             // 深海丘陵：10~100 km 尺度的实有洋底地形（世界种子键控）
             double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,

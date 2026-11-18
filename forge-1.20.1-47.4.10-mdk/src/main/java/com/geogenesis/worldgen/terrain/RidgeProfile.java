@@ -97,6 +97,42 @@ public final class RidgeProfile {
      *                    ——真实 MOR 的轴谷深度沿轴强烈变化（分段性）
      * @return 0~{@link #SHOULDER_H}；{@code d ≥ FOOT} 时为 0
      */
+    /**
+     * ★ 2026-11-19（ProcGen 博客范式，用户裁定"先做出来看看"）：<b>裂谷槽剖面</b>
+     * ——离散边界的地形修改从"洋中脊隆起"翻转为"向下拉低的裂谷"（博客原文：
+     * "Divergent boundaries lower terrain as plates pull apart, creating rifts
+     * and rift valleys"）。旧 {@link #height} 的肩峰/翼部阶地随范式翻转退役。
+     *
+     * <p>形状：平底 U 槽——半宽 {@code RIFT_RIFT_HALF=90wu}（壁到壁 180wu），
+     * 槽深 {@code RIFT_DEPTH·valleyScale}（e，<b>深海平原以下</b>），40% 平底
+     * + smoothstep 升壁（同旧 U 谷壁式，C¹）。平原以下为负值、带外为 0
+     * ⇒ 叠加到均匀洋底基准上 = 一条贴着离散边界的暗色窄槽。</p>
+     *
+     * <p>⚠ 历史包袱说明：RIFT_DEPTH 注释里"洋中脊是造山、海沟是挖沟"的
+     * 2026-11-17 裁定针对的是【隆起带内的谷深比例】（谷别挖成海沟）；
+     * 本次翻转是【整个边界特征的语义】（隆起带→裂谷槽），两者不矛盾——
+     * 裂谷槽深 0.09e 远小于海沟 0.28e，宽度也宽得多（180wu vs 34wu）。</p>
+     *
+     * @param d           到边界的未平滑距离（wu，distRaw）
+     * @param valleyScale 谷深分段调制 ∈[0.55,1]（沿用旧沿轴分段机制）
+     * @return 相对深海平原的增量（≤0；带外为 0）
+     */
+    public static double riftHeight(double d, double valleyScale) {
+        if (d <= 0) {
+            d = 0;
+        }
+        double riftD = RIFT_DEPTH * Math.max(0.0, Math.min(1.0, valleyScale));
+        if (d < RIFT_RIFT_HALF) {
+            double t = d / RIFT_RIFT_HALF;
+            double wall = t < 0.40 ? 0.0 : smoothstep01((t - 0.40) / 0.60);
+            return -riftD * (1.0 - wall);
+        }
+        return 0.0;
+    }
+
+    /** 裂谷槽半宽（wu）——独立于旧 U 谷半宽（RIFT_HALF=25 是隆起带内的轴谷）。 */
+    public static final double RIFT_RIFT_HALF = 90.0;
+
     public static double height(double d, double valleyScale) {
         if (d <= 0) {
             d = 0;

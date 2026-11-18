@@ -133,7 +133,7 @@ public final class P1CellRenderProbe {
      * 全图 SHA 变；陆侧 SHA 仍 155 逐位一致。157 留档 f0f6aaf1…。</p>
      */
     private static final String EXPECTED =
-            "5727dc536b5f5ebdd2dec12b646cdbe037c9f741dbfcea1ee2ceba0f1edc41bd";
+            "a8add98cb408adae5e0f6abb779d8bf724c1a480e03f8cb73e558a5ad89971d5";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
@@ -143,7 +143,18 @@ public final class P1CellRenderProbe {
      * 陆占比 0.3227→0.3374 回到目标 0.339）。分位守护归 ContinentAnchorProbe。
      * 154 基准留档 2dd0cecd…/5dd95cec…（landCells 585461）。
      */
-    private static final String EXPECTED_LAND = "bbf2517dd3a1a111cd01d3844dd30c2e6bbce6c9c32c8a88e304103eacbdce5b";
+    /**
+     * ★ 岛链重立（2026-11-19，schema159）：CrustField 洋底基准改均匀平板+岛链
+     * （κ 抬升目标从陆架锚改为海面以上+链噪声）、装配器去向上钳位（岛链穿过
+     * 剖面出露）、OceanFeatures 离散特征翻转成裂谷槽。landCells 611280→611397
+     * （+117 = 新岛）。158 基准留档 5727dc5e…/bbf2517d…。</p>
+     *
+     * <p>★ 裂谷带统计修正重立（2026-11-19）：OceanFeatures 裂谷翻转后旧符号
+     * 守卫 if(profile&gt;0) 把整段裂谷跳过（ridgeCells=0）——守卫改带成员判定
+     * （d&lt;FOOT）、of.ridge 改幅值语义。全图 SHA ae7019d2→a8add98c（裂谷带
+     * 计入剖面）；陆侧 SHA 85591538…/landCells 611397 不变。</p>
+     */
+    private static final String EXPECTED_LAND = "85591538e6a6f986c13d3c22312731df52f734005400ca7e77986e0e00c31e10";
 
     public static void main(String[] args) throws Exception {
         Path out = Path.of(args[1]);
