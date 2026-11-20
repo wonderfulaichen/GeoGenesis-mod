@@ -1,5 +1,29 @@
 # GeoGenesis Architecture
 
+> ---
+> ## 🚫 2026-11-21 效力声明：本文**不是当前地形链的现状描述**
+>
+> 本文成文于 2026-07-13，最后一次修订 2026-11-06。它描述的
+> **`TypeLandShape` / `SeaBedDetail` / `eFromC` 样条海洋深度 / legacy 地形链**
+> 已全部移除，现仅残留在 `_archive/` 与注释中。
+>
+> **当前地形链以以下文档为准，本文只作历史与架构背景阅读：**
+>
+> | 主题 | 权威文档 |
+> |---|---|
+> | 需求与实施阶段 | [`audit/GeoGenesis-需求对齐基线-20261121.md`](audit/GeoGenesis-需求对齐基线-20261121.md) |
+> | 项目规则 / 硬约束 / 架构速览 | [`AGENTS.md`](AGENTS.md) |
+> | 代码结构事实（构造→高度三条活通道等） | [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) |
+> | 水文 | [`HYDROLOGY.md`](HYDROLOGY.md) |
+>
+> **本文中已知失效的具体条目**（不逐条改写，避免制造第三份"半新半旧"的描述）：
+> - `TypeLandShape` / `SeaBedDetail` / `LandShape` → **已删除**
+> - 海洋深度"完全由 `HeightCurve.eFromC(c)` 样条控制" → 已被 `CrustField` + `MorphOceanAssembler` 取代
+> - 地形产线入口描述 → 现为 `MorphTerrainSampler` / `MorphLandField` / `MorphOceanAssembler` / `CellGenerator` / `BaseWorldSampler`
+>
+> 下文保留原文**不作删改**，作为历史记录。
+> ---
+>
 > **本文档与当前代码同步（2026-07-13 更新）**。描述「鼓包范式 + 旧 droplet 侵蚀」的旧版（LandForms / TerrainType / Continent / TerrainBlender / HydraulicErosion / TileLakeSolver）已彻底废弃，请以本版为准。
 >
 > ---
