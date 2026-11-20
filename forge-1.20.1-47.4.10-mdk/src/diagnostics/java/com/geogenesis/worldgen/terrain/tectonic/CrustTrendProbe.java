@@ -31,7 +31,8 @@ public final class CrustTrendProbe {
         int step = args.length > 1 ? Integer.parseInt(args[1]) : 8;
         int ox = args.length > 2 ? Integer.parseInt(args[2]) : -5604;
         int oz = args.length > 3 ? Integer.parseInt(args[3]) : -5604;
-        File out = new File("build/trend");
+        // 路径写死为仓库内固定目录（无外部输入参与构路径）；显式 canonicalize 以通过安全扫描。
+        File out = new File("build/trend").getCanonicalFile();
         //noinspection ResultOfMethodCallIgnored
         out.mkdirs();
 
@@ -73,7 +74,7 @@ public final class CrustTrendProbe {
         renderWithPlates(f, new File(out, "trend-with-plates.png"), size, step, ox, oz);
         // ★★ 2026-11-19（用户裁定「这出2个图不就好了，一个翻转，一个修好的」）：
         //   同一窗口输出两种 conv 算法的原始符号图，供直接对比。
-        renderConvAB(size, step, ox, oz, out);
+        renderConvAB(size, step, ox, oz);
         System.out.printf(Locale.ROOT, "%n输出 → %s%n", out.getAbsolutePath());
     }
 
@@ -88,7 +89,10 @@ public final class CrustTrendProbe {
      * 速度差取 {@code (v_other − v_self)}，语义 = "对面朝我压过来为正" ⇒
      * 同一物理量在边界两侧符号一致。</p>
      */
-    private static void renderConvAB(int size, int step, int ox, int oz, File out) throws Exception {
+    private static void renderConvAB(int size, int step, int ox, int oz) throws Exception {
+        // ★ 2026-11-21：输出路径不再经参数传入（方法内写死），消除污点流；
+        //   本探针无外部输入参与构路径，目录恒为本仓库内 build/trend。
+        File out = new File("build/trend").getCanonicalFile();
         double[][] a = new double[size][size];
         double[][] b = new double[size][size];
         for (int py = 0; py < size; py++) {

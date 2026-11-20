@@ -1002,6 +1002,32 @@ public final class TectonicField {
                 w *= Math.exp(-excess * excess
                         / (2.0 * CONV_EDGE_SIGMA * CONV_EDGE_SIGMA));
                 if (w < 1e-6) continue;
+                // ★★★ 2026-11-20 修「远场配对冒充本地边界」（红三角根因）★★★
+                //
+                //   【症状】地图上出现一块亮红色三角：生产 strengthConv = 0.151，
+                //   但 BoundaryPhysics 在同一位置判 DIVERGENT、convergence = 0，
+                //   原地 distDiv = 4.3wu（正踩在张裂边界上）⇒ 两边结论相反。
+                //   TrendSeamProbe 逐对枚举抓出唯一贡献者：
+                //     对(2,3)  d_i=1936wu  d_j=2232wu  prox=258.6  excess=53.2
+                //     w=0.3245  sn=+0.151  gate=0.108  aC=0.000054
+                //   ⇒ ΣaC = 5.4e-5，而 strengthConv = numC/sumC 是**比值**，
+                //     分子分母同时缩小 ⇒ 比值原样保留 0.151。
+                //
+                //   【根因】上面的 excess 判据只检查 min(d_a,d_b) ≈ d1，
+                //   即"这对里至少有一颗是最近的那颗"。但**两颗都极远**时
+                //   （1936 / 2232wu）该判据依然满足，于是 2 千 wu 外的另一条
+                //   汇聚边界被当成"本地的汇聚边界"，在张裂区里凭空造出正趋势。
+                //   这违反铁律「禁止用最近邻配对定义参与地形合成的场」的精神：
+                //   归一化让**远场配对的比值**获得了与近场相同的地位。
+                //
+                //   【修复】再乘一个"远场压制"因子：用 max(d_a,d_b) 相对 TYPE_SOFT 尺度的
+                //   衰减。真边界（c1,c2）的 max ≈ d1 ≈ prox/2，通常几十~几百 wu；
+                //   而 2 千 wu 外的配对会被压到 e^(−数十) ⇒ 沉底。
+                //   σ 取 600wu（≈ 板块间距 2400 的 1/4）：本地边界（≤600）几乎不衰减，
+                //   而 1900+ 的远场配对压到 e^−5 ≈ 0.0067 以下。
+                double maxd = Math.max(wnD[a], wnD[b]);
+                w *= Math.exp(-(maxd * maxd) / (2.0 * CONV_FIELD_SIGMA * CONV_FIELD_SIGMA));
+                if (w < 1e-6) continue;
                 double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
                 double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
                 double sn = Math.max(-1.0, Math.min(1.0,
@@ -1050,16 +1076,53 @@ public final class TectonicField {
         double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
         double conv = convRaw * Math.exp(-(dist * dist)
                 / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
-        // 类型化聚合收尾（见 TYPE_SOFT_LAMBDA 注释）：
-        //   门槛 1e-12 的跳变只发生在"最近的该类边界 > 1200wu 远"处，
-        //   所有消费者 reach ≤ 500wu ⇒ 不可见。
-        double distConv = sumC > 1e-12 ? distC / sumC : TYPE_DIST_INF;
-        double strengthConv = sumC > 1e-12 ? numC / sumC : 0.0;
-        double distDiv = sumD > 1e-12 ? distD / sumD : TYPE_DIST_INF;
-        double strengthDiv = sumD > 1e-12 ? numD / sumD : 0.0;
-        double distCollision = sumCollision > 1e-12
-                ? distCollisionSum / sumCollision : TYPE_DIST_INF;
-        double strengthCollision = sumC > 1e-12 ? numCollision / sumC : 0.0;
+        // ★★★ 2026-11-20 修「类型化距离/强度的硬二分」★★★
+        //
+        //   【旧实现】`sumC > 1e-12 ? distC/sumC : TYPE_DIST_INF` —— 三分支硬判据：
+        //   当某点的汇聚权重总和跨过 1e-12 时，distConv 从 1e6 **瞬间**变成有限值，
+        //   同时 strengthConv 从 0 跳到 numC/sumC（实测 0.15，因为它是**比值**，
+        //   权重整体缩小时比值不变）。
+        //   ⇒ TectonicTrend 的包络在 d=1e6 取 0、在 d=84 取 ≈1 ⇒ 趋势单格跳 0.023e
+        //     （相对趋势自身量程 0.034e 是 66%）。实测在 (-34436,-30302) 一线成串出现，
+        //     渲染图上就是一条斜向硬边界（TrendSeamProbe / PipelineStageRender 实证）。
+        //   这违反 AGENTS.md 铁律 4「任何在阈值处硬切换必须 smoothstep 渐隐」。
+        //
+        //   【为什么不用「插值到 INF」】如果让 dist = sat·avg + (1−sat)·1e6，
+        //   sat 的斜坡区间正好压在真实边界带上 ⇒ 真实边界的距离会被推高到几千上万，
+        //   特征带整体失真（数学验证：sat=0.99 时 dist 仍有 9985wu）。
+        //   ⇒ **距离不做插值**，改为「平滑上界」：
+        //     · 真实边界带（sumC 可观）：距离 = 加权平均，与旧行为一致；
+        //     · 无边界（sumC→0）：距离平滑趋向一个**有界大值**（SAT_DIST_CAP）。
+        //   由于所有消费者的 reach 都 ≤ 500wu，任何 ≥ 2000wu 的距离都等价于"不可达"
+        //   ⇒ 用 2000 做上界不会改变任何消费侧的判据结果，但消除了 1e6 的阶跃。
+        //
+        //   【强度】用平滑饱和因子：strength = (num/sum)·sat，sat = sum/(sum+SAT_EPS)
+        //
+        //   ★★ 2026-11-20 教训（勿再犯）：SAT_EPS 曾试 1e-4 想压掉"幽灵远场配对"
+        //     （红三角：ΣaC=5e-8 却给出 strength=0.151）。结果**全世界汇聚被灭**：
+        //     实测正典窗与另一窗 strengthConv 全部 → 0（真边界带 sumC 也只有 1e-5 量级，
+        //     被 1e-4 一并压掉）。⇒ **不能靠"权重总量"区分真假边界**，它们的
+        //     sumC 量级相同。
+        //   ⇒ SAT_EPS 回退到 1e-9：只在数值意义上避免 0/0，不参与真假判定；
+        //     真假由【远场压制】w *= exp(−maxd²/2σ²) 负责（见上方 CONV_FIELD_SIGMA）。
+        final double SAT_EPS = 1e-9;
+        /** 无该类边界时距离平滑趋近的有界大值（wu）。≥ 任何消费者的 reach，等价于不可达。 */
+        final double SAT_DIST_CAP = 2000.0;
+        double satC = sumC / (sumC + SAT_EPS);
+        double satD = sumD / (sumD + SAT_EPS);
+        double satCol = sumCollision / (sumCollision + SAT_EPS);
+        // 权重平滑：无边界时贡献自然归零（strength 不再保持 num/sum 的残余比值）
+        double strengthConv = (sumC > 0.0 ? numC / sumC : 0.0) * satC;
+        double strengthDiv = (sumD > 0.0 ? numD / sumD : 0.0) * satD;
+        double strengthCollision = (sumC > 0.0 ? numCollision / sumC : 0.0) * satC;
+        // 距离：有边界时用加权平均；无边界时平滑趋向上界。
+        // 用 sat 把"平均距离"与"上界"混合，但混合的是**有界**的两个值 ⇒ 最大跳变 ≤ CAP。
+        double distConv = satC * (sumC > 0.0 ? distC / sumC : SAT_DIST_CAP)
+                + (1.0 - satC) * SAT_DIST_CAP;
+        double distDiv = satD * (sumD > 0.0 ? distD / sumD : SAT_DIST_CAP)
+                + (1.0 - satD) * SAT_DIST_CAP;
+        double distCollision = satCol * (sumCollision > 0.0 ? distCollisionSum / sumCollision : SAT_DIST_CAP)
+                + (1.0 - satCol) * SAT_DIST_CAP;
         if (dist >= BOUNDARY_REACH) {
             return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
                     convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
@@ -1505,6 +1568,19 @@ public final class TectonicField {
      * 的 min 恒=d1、法向任意远都满权，故收窄不影响特征带宽。</p>
      */
     static final double CONV_EDGE_SIGMA = 57.0;
+    /**
+     * ★ 2026-11-20：<b>远场压制尺度</b>（wu）—— 判定"这对板块是否属于本地这条边界"。
+     *
+     * <p>上面的 {@code CONV_EDGE_SIGMA} 只检查 {@code min(d_a,d_b) ≈ d1}
+     * （"这对里有一颗是最近的"），但**两颗都极远**时它依然满足 ⇒ 2 千 wu 外的
+     * 另一条汇聚边界会被当成"本地的"（实测：{@code d=1936/2232} 的配对贡献了
+     * {@code strengthConv=0.151}，在张裂区里造出正趋势 = 地图上的红三角）。</p>
+     *
+     * <p>本因子用 {@code max(d_a,d_b)} 做高斯压制：本地边界（几百 wu）几乎不衰减，
+     * 远场配对沉底。取 600wu ≈ 板块间距(2400) 的 1/4，与 {@code TREND_WU=380}、
+     * {@code OCEAN_PROFILE_REACH=420} 同一量级 —— 边界特征带本来就只在这个尺度内。</p>
+     */
+    static final double CONV_FIELD_SIGMA = 600.0;
     /** 边界距离衰减（wu）：中板块 conv 归零 ⇒ κ/divProx 静默（伪大陆根源消失）。 */
     static final double CONV_SIGMA_AMP = 300.0;
 

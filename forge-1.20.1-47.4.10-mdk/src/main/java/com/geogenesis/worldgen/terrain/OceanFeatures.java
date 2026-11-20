@@ -180,7 +180,13 @@ public final class OceanFeatures {
             //     现门槛 (0.05, 0.30)：P50 处 ≈满权、P25 附近仍明显衰减，
             //     既恢复设计幅度，又保留「弱拉张脊更低」的区分度。
             double constitution = smoothstep(0.05, 0.30, tect.strengthDiv());
-            if (constitution > 0.0 && tect.distDiv() < TectonicField.TYPE_DIST_INF) {
+            // ★ 2026-11-20：判据由「distDiv < TYPE_DIST_INF」改为「constitution > 0」。
+            //   原因：类型化距离不再用 1e6 表示"无边界"，而是平滑趋向有界上界 2000wu
+            //   （消除硬二分，见 TectonicField 收尾段）。`distDiv < 1e6` 在新口径下恒真，
+            //   会退化成「任何地方都长洋中脊」。而 constitution 已由 strengthDiv 平滑门控
+            //   （strengthDiv 本身在无离散边界时平滑趋 0）⇒ 只靠它就够，且语义更直接：
+            //   "这条边界是不是离散型"由**强度**回答，不该由距离的哨兵值回答。
+            if (constitution > 0.0) {
                 double along = tect.alongCoord();
                 // distDiv 只作为到最近离散边界的单调距离包络，不作为噪声坐标。
                 // 无离散边界时为 TYPE_DIST_INF，RidgeProfile 与包络自然归零。

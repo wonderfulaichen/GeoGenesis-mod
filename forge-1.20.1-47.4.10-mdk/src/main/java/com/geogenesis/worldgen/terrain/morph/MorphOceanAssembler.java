@@ -336,24 +336,66 @@ public final class MorphOceanAssembler {
         //   "陆地与海洋的边是切掉的"根因）。现海侧 = 平坦深海锚，
         //   只在海岸线前 COAST_RAMP_WU 内按世界距离抬升到 0。
         double signedW = worldDistToCoast(edge, x, z);   // wu，正 = 陆侧
+        // ★ 2026-11-21 渐隐带（修「陡岸错层断裂」，见 COAST_DIST_BAND javadoc）：
+        //   |Δedge| ∈ [0.15, 0.20] 内把剖面 smoothstep 向带外值渐隐（陆侧 landB /
+        //   海侧 deep），使带边界两侧数值与一阶导连续。渐隐带外的早退分支不变。
+        double aE = Math.abs(edge - cpShore());
+        boolean inFade = aE > COAST_FADE_FROM;
+        double fadeS = inFade
+                ? smoothstep01((aE - COAST_FADE_FROM) / (COAST_DIST_BAND - COAST_FADE_FROM))
+                : 0.0;
         if (signedW < 0.0) {                              // ---- 海侧：平坦 ----
             double dOcean = -signedW;
+            double h;
             if (dOcean >= COAST_RAMP_WU) {
-                return deep;                              // 均匀深海（含岛链/裂谷/海沟特征）
+                h = deep;                                 // 均匀深海（含岛链/裂谷/海沟特征）
+            } else {
+                double t = smooth(dOcean / COAST_RAMP_WU);
+                h = lerp(0.0, deep, t);                   // 岸线 0 → COAST_RAMP_WU 处深海
             }
-            double t = smooth(dOcean / COAST_RAMP_WU);
-            return lerp(0.0, deep, t);                    // 岸线 0 → COAST_RAMP_WU 处深海
+            if (inFade) {
+                h = lerp(h, deep, fadeS);
+            }
+            return h;
         }
         // ---- 陆侧：岸段（世界距离宽；沙滩/崖岸 cliffFactor 保留）----
         double landB = landE(x, z) * BLOCKS_PER_E_LAND;
         double cliff = cliffFactor(edge, x, z);
         double w = shoreWidthWU(landB);
         double t = clamp01(signedW / w);
-        return shoreShape(t, cliff, landB);
+        double h = shoreShape(t, cliff, landB);
+        if (inFade) {
+            // shoreShape(1) = landB（sink 项在 t=1 处为 0）⇒ 渐隐目标与带外分支精确衔接
+            h = lerp(h, landB, fadeS);
+        }
+        return h;
     }
 
     /** 海侧海岸坡宽（wu，世界距离）：从岸线 0 抬升到深海锚的距离。 */
     static final double COAST_RAMP_WU = 200.0;
+
+    /**
+     * ★ 2026-11-21 修「陡岸错层断裂」：海岸距离场的早退带宽（edge 单位）。
+     *
+     * <p>{@link #worldDistToCoast} 在 {@code |edge−cpShore| > 本值} 时直接返回 ±1e4
+     * （省 4 次 edge 采样）。但带边界处的<b>真实</b>世界距离 = {@code 0.20/|∇edge|}，
+     * 在陡岸（|∇edge| 大）处会小于岸坡宽/海坡宽 ⇒ 带内还在岸坡中段、带外直接
+     * 满高/深海，沿 {@code |Δedge| = 0.20} 等值线形成硬断层。</p>
+     *
+     * <p>实测证据： fracture 点 (块 -34107,-31400) 1 格跳 {@code +0.205e = 48 格}，
+     * 而陆地层/台地/大陆场全部平滑；断裂线 crust01 ≈ 0.64395 = cpShore + 0.20
+     * <b>分毫不差</b>。这正是 AGENTS.md 铁律 4 点名的同款模式
+     * （{@code if (v >= REACH) return v; else ...} 两分支数值不等 ⇒ 阶跃），
+     * 也是 schema160「宽度必须按世界距离」教训的漏网之鱼——剖面改了世界距离，
+     * 截断带还留在 edge 单位。</p>
+     *
+     * <p>修法见 {@link #coastalProfile}：在 {@link #COAST_FADE_FROM}~本值的渐隐带里
+     * 把剖面 smoothstep 向带外值渐隐（{@code blurDist} 同款），两分支在带边界处
+     * 数值与一阶导连续，阶跃从构造上消失。带外早退保留，性能不变。</p>
+     */
+    static final double COAST_DIST_BAND = 0.20;
+    /** 渐隐带起点（edge 单位，见 {@link #COAST_DIST_BAND}）。 */
+    static final double COAST_FADE_FROM = 0.15;
 
     /**
      * 有符号世界距离（wu）到海岸线（{@code edge = cpShore} 等值线）；正 = 陆侧。
@@ -362,9 +404,37 @@ public final class MorphOceanAssembler {
      * 远离过渡带（{@code |Δedge| &gt; 0.20}）直接返回 ±1e4（不采样梯度，省 4 次
      * edge 采样；阈值 0.20 ≈ 过渡带 5~10 倍宽，边界安全）。</p>
      */
+    /**
+     * ★ 2026-11-21 修「平坦区距离爆炸」：{@code Δedge/|∇edge|} 的梯度可信下限。
+     *
+     * <p><b>症状</b>：块 (-35072,-31618) 附近 z 向 5 格内生产 e 从 0.178 爬到 0.543
+     * （<b>40 格</b>），而陆地层 landE 全程只变 0.0003（平滑）。分解实测：</p>
+     * <pre>
+     *   z=-31621  |∇edge|=7.04e-05  signedW=+115wu
+     *   z=-31618  |∇edge|=3.74e-05  signedW=+226wu
+     *   z=-31617  |∇edge|=2.50e-05  signedW=+343wu
+     *   z=-31616  |∇edge|=2.45e-05  signedW=+356wu   （landE 全程平滑）
+     * </pre>
+     *
+     * <p><b>根因</b>：这个点 {@code edge≈0.452} 恰压在 cpShore(≈0.444) 附近，
+     * 但 edge 场在此尺度上几乎不变（|∇| 比典型值小 3~4 个数量级）。
+     * {@code dEdge/|∇|} 把「dEdge 只有 0.008 的微小变化」除以近零梯度，
+     * 放大成 115→356wu 的<b>假距离剧变</b> ⇒ 岸坡 {@code t=signedW/w} 在 5 格内
+     * 走完 ⇒ 40 格台阶。<b>这不是地形陡，是除以近零梯度的数值病。</b></p>
+     *
+     * <p><b>为何此前没测到</b>：HeightSeamProbe 用 2 块步长，该跳变在约 5wu 内完成，
+     * 采样点直接跨过去，只在少数位置偶然命中（全窗统计只表现为 P99.9=25 格）。</p>
+     *
+     * <p><b>修法</b>：给梯度设可信下限。低于下限时按<b>下限</b>折算距离
+     * （等价于"edge 场在此尺度不可分辨 ⇒ 世界距离不可信 ⇒ 用保守上界夹住"），
+     * 使 {@code signedW} 不会因分母趋零而爆炸。取 1e-4：典型海岸坡度约
+     * 1e-2~1e-3（对应岸宽几百 wu），1e-4 只是"明显异常"的分界，不影响正常海岸。</p>
+     */
+    static final double COAST_GRAD_MIN = 1e-4;
+
     private double worldDistToCoast(double edge, double x, double z) {
         double dE = edge - cpShore();
-        if (Math.abs(dE) > 0.20) {
+        if (Math.abs(dE) > COAST_DIST_BAND) {
             return dE > 0 ? 1e4 : -1e4;
         }
         final double h = 40.0;
@@ -372,9 +442,11 @@ public final class MorphOceanAssembler {
         double gz = (continentEdge(x, z + h) - continentEdge(x, z - h)) / (2 * h);
         double grad = Math.hypot(gx, gz);
         if (grad < 1e-9) {
-            return dE > 0 ? 1e4 : -1e4;                  // 平坦区：保守判远
+            return dE > 0 ? 1e4 : -1e4;                  // 完全平坦：保守判远
         }
-        return dE / grad;
+        // ★ 近零梯度保护（见 COAST_GRAD_MIN）：按可信下限折算，避免除零爆炸。
+        double gradEff = Math.max(grad, COAST_GRAD_MIN);
+        return dE / gradEff;
     }
 
     /** 岸段基础宽度（wu）：旧 edge 单位 0.085 在典型梯度下 ≈ 180wu。 */

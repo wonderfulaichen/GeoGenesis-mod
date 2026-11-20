@@ -887,7 +887,22 @@ public class PreviewDisplay extends AbstractWidget {
     // 165 = 2026-11-20 陆陆碰撞开始驱动陆地卷边趋势：汇聚强度按连续板块陆壳度乘积
     //       分为普通汇聚与陆陆碰撞，碰撞部分使用 CollisionProfile 褶皱剖面；两部分
     //       共用 CONV_PEAK 上限，不额外叠加高度。海海俯冲误分率探针实测 <3.3%。
-    static final int CACHE_SCHEMA_VERSION = 165;
+    // 166 = 2026-11-21 修两处「错层断裂」（用户在 11_finalE 圈出的绿线，均为铁律 4 模式）：
+    //       ① MorphOceanAssembler.worldDistToCoast 的 |Δedge|>0.20 早退分支与带内
+    //          真实距离不一致 ⇒ 陡岸处岸坡中段硬切到满高/深海（1 格 +0.205e=48 格，
+    //          断裂线 crust01=cpShore+0.20 分毫不差）。修法：[0.15,0.20] 渐隐带
+    //          smoothstep 向带外值渐隐（blurDist 同款），带外早退保留。
+    //       ② PlateauRecipe 台阶索引 floor(v×n)（带宽 0.25）与台阶值间隔 0.35 两套
+    //          刻度错位 ⇒ v=0.75 处 1 格 +0.30 台阶硬跳。改用 indexBySpacing=true
+    //          （代码既有的"地理修正版"），带与台阶值同刻度 ⇒ 连续；级数/级高不变。
+    //       同批修 TectonicTrend/TectonicField「张裂区幽灵汇聚」（红三角）与
+    //       OceanFeatures 门槛随新距离口径更新。HeightSeamProbe 实测最大相邻跳变
+    //       95.7 格 → 待重测。
+    // 167 = 2026-11-21 修第三处错层：侵蚀增量 limitedDelta 硬钳制 ±0.22 改 tanh 软饱和。
+    //       峡谷陡壁上侵蚀撞限格与未撞限格相邻 ⇒ 钳制平板边沿 1 块跳 62 格
+    //       （delta +0.02 → −0.2155）。tanh 软饱和：小值近似恒等、大值平滑趋近
+    //       ±0.22，平板消失；限幅本意（|delta| < 0.22）保留。
+    static final int CACHE_SCHEMA_VERSION = 167;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

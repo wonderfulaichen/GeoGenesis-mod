@@ -149,8 +149,38 @@ public final class TectonicTrend {
     static double fromFields(double distConv, double strengthConv,
                              double distCollision, double strengthCollision,
                              double distDiv, double strengthDiv, double crust01) {
-        double collision = Math.min(strengthConv, strengthCollision);
-        double ordinary = Math.max(0.0, strengthConv - collision)
+        // ★★★ 2026-11-20 修「张裂区里凭空长山」（地图上的红三角）★★★
+        //
+        //   【症状】红三角点实测：distDiv=4.3wu（正踩张裂边界）、distConv=163wu、
+        //   但 strengthConv=0.148 ⇒ 趋势 +0.0112e（正值抬升）。
+        //   而 BoundaryPhysics 在同点判 DIVERGENT / convergence=0，两者矛盾。
+        //
+        //   【根因】strengthConv = numC/sumC 是**比值**：只要有一对远场板块在汇聚
+        //   （实测 d=1936/2232wu，sn=+0.151），无论其权重被压到多小，比值恒为 0.151。
+        //   远场压制只能降低 w（实测 0.32→0.0003），**改不了比值**。
+        //
+        //   【正解】用「最近边界类型」做门控——这正是地质语义：
+        //     若此地最近的是【张裂】边界（distDiv ≪ distConv），那它就是裂谷带，
+        //     不该按汇聚造山处理；反之真汇聚带（distConv ≪ distDiv）不受影响。
+        //   门控 = smoothstep：distDiv 比 distConv 近得多 ⇒ →0；反之 →1。
+        //   用【比值】而不是差值：远端两条边界都远时差值小、比值才有意义。
+        //   ratio = distConv / distDiv：
+        //     ratio ≤ 0.25 ⇒ 汇聚近得多（真汇聚带）⇒ 放行（1）
+        //     ratio = 1    ⇒ 两条一样近        ⇒ 半权
+        //     ratio ≥ 4    ⇒ 汇聚远得多（本地是张裂）⇒ 抑制（0）
+        //   ⚠ 方向教训：第一版写成 smoothstep(0.25, 4, ratio) 直接拿 ratio 当输入，
+        //     把"汇聚远"判成了放行（红三角 ratio=37.8 → 门控=1，完全没抑制）。
+        //     必须用 **1/ratio**（或反向 smoothstep）表达"越近越放行"。
+        double convDominance = 1.0;
+        if (distDiv < 3.0 * TREND_WU && distConv < 1e5) {
+            double ratio = distConv / Math.max(1e-6, distDiv);
+            convDominance = 1.0 - smoothstep(0.25, 4.0, ratio);
+        }
+        double effStrengthConv = strengthConv * convDominance;
+        double effStrengthCollision = strengthCollision * convDominance;
+
+        double collision = Math.min(effStrengthConv, effStrengthCollision);
+        double ordinary = Math.max(0.0, effStrengthConv - collision)
                 * envelope(distConv, TREND_WU);
         collision *= CollisionProfile.shape(distCollision, TREND_WU);
 

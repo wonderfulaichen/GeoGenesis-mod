@@ -111,11 +111,21 @@ final class ParticleTile {
         }
     }
     static float input(double eB) { return (float) Math.max(eB, -.05); }
+    /**
+     * 侵蚀增量的限幅。★ 2026-11-21：硬钳制改 <b>tanh 软饱和</b>（修「钳制平板边沿错层」）。
+     *
+     * <p><b>旧实现</b>：{@code |v| > 0.22} 一律拍在 ±0.22 的平板上。撞限格与未撞限的
+     * 相邻格之间必然形成台阶 —— 实测峡谷壁 1 块跳 62 格（delta +0.02 → −0.2155，
+     * −0.2155 即钳制平板），沿平板边沿成族出现（用户在 11_finalE 圈出的绿线残段）。
+     * 这与海岸距离场早退分支同属铁律 4 模式："两分支数值不等必有阶跃"。</p>
+     *
+     * <p><b>新实现</b>：{@code 0.22·tanh(v/0.22)} —— 小值区 tanh(x)≈x（近似恒等，
+     * 绝大多数格子产出几乎不变）；大值平滑趋近 ±0.22、永不越过 ⇒ 平板与平板边沿
+     * 从构造上消失，增量场处处连续。防失控的限幅本意保留（|delta| &lt; 0.22）。</p>
+     */
     static float limitedDelta(float post, float pre) {
         float v = post - pre;
-        if (v > .22f) post = pre + .22f;
-        else if (v < -.22f) post = pre - .22f;
-        return post - pre;
+        return 0.22f * (float) Math.tanh(v / 0.22);
     }
     float at(double x, double z) {
         double lx = x - owner.originX(), lz = z - owner.originZ();

@@ -100,8 +100,18 @@ public final class PlateauRecipe {
 
         // 两版都用参考原码的台阶索引：GEO 与 REF 的唯一差别是上面的 valley 展宽，
         // 保证是单变量对比（此前验证过索引口径对结果无影响）。
+        // ★★ 2026-11-21 修「台地错层断裂」：索引口径改用【地理修正版】indexBySpacing=true。
+        //   原版 floor(v×n) 把输入切成宽 1/n=0.25 的带，而台阶值间隔是 range/(n-1)=0.35
+        //   ——两套刻度每带错开 0.10，缓坡/陡崖区间随带号漂移，到第 2 带完全落到带外
+        //   ⇒ 在 v=0.75 处输出从 0.751 硬跳到 1.05（实测 1 格 +0.30 ≈ 30 格，
+        //   经海岸装配后 ~44 格），沿 v=0.75 噪声等值线形成一族闭合的错层断裂
+        //   （用户在 11_finalE 圈出的绿线）。
+        //   indexBySpacing=true 把带改成 floor(v/spacing)（宽 0.35，与台阶值同刻度），
+        //   每带内"平顶→缓坡→陡崖"完整走完，带间数值与一阶导连续 ⇒ 阶跃消失；
+        //   台阶级数（4）与各级高度（0/0.35/0.70/1.05）不变，台地形态保留。
+        //   MorphSeamProbe 剖面实证：修复前 land.e 1 格跳 +0.215，修复后连续。
         MorphNoise.Node terrace = new MorphNoise.Terrace(valleyBase, 0.9f, 0.15f, 0.35f, 0.4f, 4,
-                0f, 1.05f, false);
+                0f, 1.05f, true);
         MorphNoise.Node h = new MorphNoise.Add(terrace, surface);
         this.height = new MorphNoise.Mul(h, new MorphNoise.Constant(0.475f));
 

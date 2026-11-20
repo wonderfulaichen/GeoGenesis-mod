@@ -1204,6 +1204,73 @@ task runTectonicContinuityProbe(type: JavaExec) {
     }
 }
 
+// 最终高度接缝扫描（2026-11-20）：分辨"类型换色"与"真几何错层"。
+//   渲染图上的色块边界不等于断层——必须量相邻格高度差本身。
+//   gradlew runHeightSeamProbe [-PprobeArgs="seed cx cz half step"]（单位：方块）
+task runHeightSeamProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.HeightSeamProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    } else {
+        args = ['9139912035078620160', '-34600', '-31000', '700', '2']
+    }
+}
+
+// 侵蚀增量跨 tile 边界扫描（2026-11-20）：实测 delta 在 48wu 边界处跳多少。
+//   gradlew runErosionBoundaryScan [-PprobeArgs="seed wz xFrom xTo"]（单位：wu）
+task runErosionBoundaryScan(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.ErosionBoundaryScan'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 构造趋势不连续点定位（2026-11-20）：逐点拆出 collision/ordinary/divergence 的输入，
+//   判定趋势层 448 次相邻跳变来自哪一项。gradlew runTrendSeamProbe
+task runTrendSeamProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.TrendSeamProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 全流程分层渲染（2026-11-20）：把 CellGenerator 的每一层单独出图 + 相邻跳变统计，
+//   用于定位最终地形上"笔直折线"这类接缝来自哪一层（构造场/陆形/装配/侵蚀）。
+//   gradlew runPipelineStageRender [-PprobeArgs="seed cx cz half step"]（单位：方块）
+task runPipelineStageRender(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.PipelineStageRender'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    } else {
+        args = ['9139912035078620160', '-34600', '-31000', '700', '2']
+    }
+}
+
+// morph 接缝归因（2026-11-20）：在基础地形断崖两侧逐点打印
+//   weights[18] / regionHeight / coveredHeight / alpha —— 判定断口在哪一层。
+//   gradlew runMorphSeamProbe [-PprobeArgs="seed ax az bx bz steps"]
+task runMorphSeamProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.MorphSeamProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // Tectonic deformation probe (2026-09-12, geology Phase T5): gradlew runTectonicDeformProbe [seed]
 task runTectonicDeformProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath

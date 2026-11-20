@@ -31,7 +31,15 @@ final class MorphKernel {
     private final MorphRecipe[] recipes;
     private final boolean mountainTexture, macroGuide;
     private final MorphNoise.Node direction, erosion, surface, badX, badZ, scaler;
-    /** 台地阶地：输入是<b>标量信号值</b>（{@link MorphNoise.ScalarIdentity}）。 */
+    /**
+     * 台地阶地：输入是<b>标量信号值</b>（{@link MorphNoise.ScalarIdentity}）。
+     *
+     * <p>⚠ 2026-11-21 回退记录：曾把末参 {@code indexBySpacing} 由 {@code false}
+     * 改 {@code true}（当时怀疑它是错层断裂的来源）。<b>实测证伪并已回退</b>：
+     * 改后目标点数值分毫未变 —— 该处的台地值来自 {@code PlateauRecipe} 的覆盖层
+     * （见 {@code MorphAssembly.of()} 的 coverage 族），不是本算子。
+     * ⇒ 本算子维持参考原样 {@code false}，避免无实测依据的产出改动。</p>
+     */
     private final MorphNoise.Node terrace = new MorphNoise.Terrace(new MorphNoise.ScalarIdentity(),
             .9f, .15f, .35f, .4f, 4, 0, .75f * .6f + .3f + .15f, false);
     private final MorphNoise.Node steps4 = new MorphNoise.Steps(new MorphNoise.ScalarIdentity(),
