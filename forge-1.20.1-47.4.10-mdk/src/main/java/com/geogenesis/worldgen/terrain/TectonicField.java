@@ -40,7 +40,15 @@ public final class TectonicField {
     public static final int TRANSFORM = 3;
 
     /** 板块种子网格间距（wu）。应远大于地形类型尺度（400），以形成大尺度构造单元。 */
-    private static final double PLATE_SPACING = 2000.0;
+    /**
+     * 板块种子格间距（wu）。
+     *
+     * <p>★ 第 2 条（2026-11-19 用户裁定「大小基本合适，再放大 20%」）：
+     * 2000 → <b>2400</b>。1wu = 2 格（HS=2）⇒ 2400wu = 4800 格。</p>
+     * <p>包级可见：诊断探针（PlateKinematicsProbe）需要按格间距枚举窗口覆盖的
+     * 板块格子画速度箭头；只读用途，不影响任何产出。</p>
+     */
+    static final double PLATE_SPACING = 2400.0;
     /** 种子在 cell 内的抖动比例（0=规则网格，1=完全随机）。打散规则感。 */
     private static final double SEED_JITTER = 0.7;
     /** 邻域搜索半径：1 → 3×3 窗口（足够确定 Voronoi 归属与 F1/F2）。 */
@@ -54,19 +62,35 @@ public final class TectonicField {
      * <b>笔直多边形</b>（用户多次反馈"平直边界 / 不自然断裂线"）。对查询点做<b>连续</b>
      * 域扭曲后边界变为有机曲线，且不影响 dist 的连续性。</p>
      *
-     * <p>★ 2026-09-12 第五次修复：<b>幅度与频率须配套</b>。原取
-     * {@code AMP=320 / 波长1600wu}——波长与界线长度同量级（2000wu）⇒ 在局部
-     * 400wu 视野内边界仍<b>几乎是直线</b>（曲率半径 ≫ 视野）⇒ 用户实机仍看到
-     * "笔直断裂线"（实测 {@code contours_1block.png} 的直线与 {@code boundaries.png}
-     * 中那条红色板块边界方向完全一致）。</p>
+     * <p>★ 第 3 条（2026-11-19 用户裁定）：<b>130 → 820</b>（大幅扭曲）。</p>
      *
-     * <p>现改为<b>短波长、低幅度</b>：波长 ≈ 界线长度的 1/5 ⇒ 一条界线内有 ~5 个弯折，
-     * 任何 100~400wu 的视野里都呈明显波浪 ⇒ 不再有"笔直"观感；
-     * 幅度取 130wu（板块间距的 6.5%）⇒ 板块形状不被破坏。</p>
+     * <p>用户原话：「还是原来的格，扭曲加一个大幅度的扭曲，这样性能应该会比加格
+     * 更好，也让板块更不规则」。⇒ <b>用域扭曲换取不规则形状</b>，不靠占据门限/
+     * 加密格点：仍每格一个种子、搜索窗口仍 3×3，<b>零额外采样成本</b>。</p>
+     *
+     * <p>★ 实测校准：820（间距 34%）时<b>拓扑纠缠</b>——相邻板块互相穿透，
+     * 图上出现大量"飞地"小块（被别的板块包围的孤立色斑）。降到 <b>500</b>
+     * （间距的 21%）后飞地消失，同时格子感仍被消除。</p>
+     *
+     * <p>⚠ 历史教训（2026-09-12 第五次修复）：扭曲<b>幅度与频率必须配套</b>。
+     * 旧参数 {@code AMP=320 / 波长1600wu} 时波长与界线同量级 ⇒ 局部视野内仍近直线。
+     * 现保持<b>短波长</b>（400wu ≈ 间距的 1/6）：一条边界上有 5~6 个弯折，
+     * 任何 100~400wu 视野里都呈波浪状。</p>
      */
-    private static final double WARP_AMP = 130.0;
-    /** 域扭曲频率（1/wu）：波长 ~400wu（约为板块间距的 1/5，保证界线在任一局部视野内已弯曲）。 */
-    private static final double WARP_FREQ = 1.0 / 400.0;
+    private static final double WARP_AMP = 500.0;
+    /**
+     * 域扭曲频率（1/wu）：波长 ~400 → <b>1200wu</b>（2026-11-19 用户裁定
+     * 「弯曲倍频弄宽一点，现在有点高频」）。
+     *
+     * <p>旧值 400wu = 间距(2400)的 1/6 ⇒ 一条边界上有 5~6 个弯折，视觉上
+     * <b>过于细碎</b>（像锯齿而不是板块轮廓）。1200wu = 间距的 1/2 ⇒
+     * 一条边界上 1~2 个大弯，形态更像板块的自然轮廓。</p>
+     *
+     * <p>⚠ 与 2026-09-12 的"必须短波长"教训不矛盾：那条教训针对的是
+     * <b>波长≈界线长度(2000wu) + 低幅度(320)</b> 的组合（局部仍近直线）。
+     * 现幅度已提到 500（间距 21%），即使波长 1200 也足以让边界明显弯曲。</p>
+     */
+    private static final double WARP_FREQ = 1.0 / 1000.0;
     private static final long SALT_WARP = 0x2C6E_F1A3_84BD_9075L;
 
     /**
@@ -221,7 +245,46 @@ public final class TectonicField {
 
     // ===== 哈希盐（互不干扰） =====
     private static final long SALT_SEED = 0x9E3779B97F4A7C15L;
+    /** 保留给板块局部残差方向，避免相邻板块完全同速同向。 */
     private static final long SALT_VEL = 0xBF58476D1CE4E5B9L;
+    /** 低频构造势场：梯度控制汇聚/张裂的空间分布。 */
+    private static final long SALT_MOTION_POTENTIAL = 0x7A3B_91D4_C6E2_F805L;
+    /** 低频流函数：旋转梯度提供有限的走滑分量。 */
+    private static final long SALT_MOTION_STREAM = 0xD4E1_6B80_2F9A_C537L;
+    /** 低频速度幅度场。 */
+    private static final long SALT_MOTION_SPEED = 0xA1C9_4E72_8B35_F60DL;
+    /** 世界级共同漂移方向；共同项在相对速度中自动抵消。 */
+    private static final long SALT_MOTION_DRIFT = 0xE8B7_23D1_5C49_A06FL;
+
+    /** 运动场波长：约 2.25 个板块间距，保证相邻板块相关但保留边界差异。 */
+    private static final double MOTION_WAVELENGTH = PLATE_SPACING * 2.25;
+    /** 梯度差分步长（运动场坐标单位），不使用任何 Voronoi 距离。 */
+    private static final double MOTION_GRAD_STEP = 0.12;
+    /** 势场梯度权重：主要决定汇聚/张裂的法向变化。 */
+    private static final double MOTION_POTENTIAL_GAIN = 2.00;
+    /** 流函数旋转梯度权重：提供有限走滑分量，不让走滑主导边界。 */
+    private static final double MOTION_STREAM_GAIN = 0.18;
+    /** 每板块局部残差权重：保留板块个性，避免速度场过度同向。 */
+    private static final double MOTION_RESIDUAL_GAIN = 0.20;
+    /** 共同漂移速度，所有板块共享；设为零时方向完全由空间运动场决定。 */
+    private static final double MOTION_DRIFT_MAG = 0.0;
+    /** 速度幅度场波长，略长于运动方向场，避免箭头大小呈细碎噪声。 */
+    private static final double MOTION_SPEED_WAVELENGTH = PLATE_SPACING * 4.5;
+    /** 速度值域保持与旧模型一致：最终 |v| ∈ [0.3, 1.0]。 */
+    private static final double MOTION_SPEED_MIN = 0.30;
+    private static final double MOTION_SPEED_MAX = 1.00;
+
+    // ===== 阶段三 A：板块材料属性（只读诊断，不接入高度） =====
+    /** 板块材料场波长：比单板块更长，避免相邻板块材料完全独立。 */
+    private static final double MATERIAL_WAVELENGTH = PLATE_SPACING * 4.0;
+    /** 材料场的次级尺度，保留有限板块个性。 */
+    private static final double MATERIAL_DETAIL_WAVELENGTH = PLATE_SPACING * 1.7;
+    private static final long SALT_MATERIAL_CONTINENTAL = 0x6F31_8A2D_4C97_B5E1L;
+    private static final long SALT_MATERIAL_AGE = 0xB42C_79E1_3D56_A8F0L;
+    private static final long SALT_MATERIAL_DETAIL = 0xD83E_15A7_62C4_F9B0L;
+    /** 板块材料场的确定性平滑过渡范围。 */
+    private static final double MATERIAL_CONTINENTAL_LO = 0.28;
+    private static final double MATERIAL_CONTINENTAL_HI = 0.72;
 
     // ===== 格点常量缓存（★ 2026-11-12，纯加速，产出逐位不变）=====
     /**
@@ -261,6 +324,19 @@ public final class TectonicField {
     private final java.util.concurrent.atomic.AtomicReferenceArray<CellConst> cellSlots;
 
     /**
+     * 板块材料属性。用于边界成因诊断；陆壳度乘积也作为连续的陆陆碰撞资格，
+     * 只把既有汇聚强度分配给碰撞剖面，不另增高度预算。
+     * 所有字段都由板块种子坐标确定性派生，因此同一板块内部恒定、跨世界坐标可局部计算。
+     */
+    public record PlateMaterial(
+            double continental01,
+            double age01,
+            double thickness01,
+            double density01,
+            double buoyancy01) {
+    }
+
+    /**
      * 一个格点的派生常量（全 final ⇒ 可安全原子发布）。
      *
      * <p>这些量<b>只依赖 {@code (cx,cz)}</b>，与查询点 {@code (wx,wz)} 无关。
@@ -278,7 +354,9 @@ public final class TectonicField {
             /** 板块速度方向正弦。 */
             double sinA,
             /** 板块速度大小（0.3~1.0）。 */
-            double mag) {
+            double mag,
+            /** 该板块的确定性材料属性。 */
+            PlateMaterial material) {
     }
 
     public TectonicField(long seed) {
@@ -326,20 +404,125 @@ public final class TectonicField {
     /**
      * 现场计算格点常量。
      *
-     * <p>公式与 {@link #plateSeed} / {@link #plateVelocity} <b>逐位等价</b>
-     * （同一 {@link #hash}、同一 {@code unit}、同一 {@code SEED_JITTER}）；
-     * 差别只是把 {@code cos}/{@code sin} 提前算好存起来。
-     * 注意：{@code plateSeed}/{@code plateVelocity} <b>保留不动</b> ——
-     * 诊断探针（{@code M1TectonicDriverCheck}）用反射直调它们做独立公式校验。</p>
+     * <p>种子位置仍由原来的格点哈希决定；板块速度改为在种子位置采样一套
+     * 低频、确定性的运动场。这样一个板块内部仍是常量速度，但相邻板块不再
+     * 拥有彼此完全无关的随机箭头。</p>
      */
     private CellConst buildCellConst(int cx, int cz) {
         long hs = hash(cx, cz, SALT_SEED);
         double sx = (cx + 0.5 + (unit(hs) - 0.5) * SEED_JITTER) * PLATE_SPACING;
         double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * SEED_JITTER) * PLATE_SPACING;
-        long hv = hash(cx, cz, SALT_VEL);
-        double ang = unit(hv) * Math.PI * 2.0;
-        double mag = 0.3 + unit(hv >>> 24) * 0.7;
-        return new CellConst(cx, cz, sx, sz, Math.cos(ang), Math.sin(ang), mag);
+        double[] velocity = new double[2];
+        fillMotionVelocity(sx, sz, cx, cz, velocity);
+        double mag = Math.hypot(velocity[0], velocity[1]);
+        if (mag < 1e-12) {
+            velocity[0] = 1.0;
+            velocity[1] = 0.0;
+            mag = 1.0;
+        }
+        return new CellConst(cx, cz, sx, sz,
+                velocity[0] / mag, velocity[1] / mag, mag,
+                materialAt(sx, sz));
+    }
+
+    /**
+     * 由板块种子位置派生材料属性。材料是板块常量，不是逐点场。
+     *
+     * <p>大陆性使用长波场并混入很小的次级项；年龄、厚度和密度保持连续相关，
+     * 便于阶段三诊断检查“老、厚、密”的海洋板块更容易下沉。</p>
+     */
+    private PlateMaterial materialAt(double sx, double sz) {
+        double broad = valueNoise(sx / MATERIAL_WAVELENGTH,
+                sz / MATERIAL_WAVELENGTH, SALT_MATERIAL_CONTINENTAL);
+        double detail = valueNoise(sx / MATERIAL_DETAIL_WAVELENGTH,
+                sz / MATERIAL_DETAIL_WAVELENGTH, SALT_MATERIAL_DETAIL);
+        double continentalSignal = clamp01(0.5 + 0.5 * (0.82 * broad + 0.18 * detail));
+        double continental = smoothstep(MATERIAL_CONTINENTAL_LO,
+                MATERIAL_CONTINENTAL_HI, continentalSignal);
+
+        double ageNoise = valueNoise(sx / MATERIAL_WAVELENGTH,
+                sz / MATERIAL_WAVELENGTH, SALT_MATERIAL_AGE);
+        double age01 = clamp01(0.18 + 0.62 * (ageNoise * 0.5 + 0.5)
+                + 0.20 * continental);
+        double thickness01 = clamp01(0.18 + 0.52 * age01 + 0.30 * continental);
+        double density01 = clamp01(0.78 + 0.18 * age01 - 0.24 * continental);
+        double buoyancy01 = clamp01(0.15 + 0.70 * continental
+                + 0.20 * (1.0 - density01) - 0.25 * age01);
+        return new PlateMaterial(continental, age01, thickness01, density01, buoyancy01);
+    }
+
+    /** C¹ 过渡，供材料场使用。 */
+    private static double smoothstep(double lo, double hi, double x) {
+        double t = (x - lo) / Math.max(1.0e-9, hi - lo);
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double clamp01(double value) {
+        return value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    }
+
+    /**
+     * 生成一个板块的确定性速度向量。
+     *
+     * <p>势函数梯度制造空间相关的汇聚/张裂趋势，流函数的旋转梯度提供
+     * 有限走滑分量，低幅残差保留局部个性。共同漂移只改变绝对参考系，
+     * 不直接改变任意两板块的相对速度。</p>
+     */
+    private void fillMotionVelocity(double sx, double sz, int cx, int cz, double[] out) {
+        double u = sx / MOTION_WAVELENGTH;
+        double v = sz / MOTION_WAVELENGTH;
+        double h = MOTION_GRAD_STEP;
+        double potentialX = centralGradient(u, v, h, SALT_MOTION_POTENTIAL, true);
+        double potentialZ = centralGradient(u, v, h, SALT_MOTION_POTENTIAL, false);
+        double streamX = centralGradient(u, v, h, SALT_MOTION_STREAM, true);
+        double streamZ = centralGradient(u, v, h, SALT_MOTION_STREAM, false);
+
+        long driftHash = hash(0, 0, SALT_MOTION_DRIFT);
+        double driftAngle = unit(driftHash) * Math.PI * 2.0;
+        double driftX = Math.cos(driftAngle) * MOTION_DRIFT_MAG;
+        double driftZ = Math.sin(driftAngle) * MOTION_DRIFT_MAG;
+
+        long residualHash = hash(cx, cz, SALT_VEL);
+        double residualAngle = unit(residualHash) * Math.PI * 2.0;
+        double residualX = Math.cos(residualAngle) * MOTION_RESIDUAL_GAIN;
+        double residualZ = Math.sin(residualAngle) * MOTION_RESIDUAL_GAIN;
+
+        double rawX = driftX + MOTION_POTENTIAL_GAIN * potentialX
+                - MOTION_STREAM_GAIN * streamZ + residualX;
+        double rawZ = driftZ + MOTION_POTENTIAL_GAIN * potentialZ
+                + MOTION_STREAM_GAIN * streamX + residualZ;
+        double rawMag = Math.hypot(rawX, rawZ);
+        if (rawMag < 1e-9) {
+            rawX = driftX;
+            rawZ = driftZ;
+            rawMag = Math.max(1e-9, Math.hypot(rawX, rawZ));
+        }
+        double directionX = rawX / rawMag;
+        double directionZ = rawZ / rawMag;
+        double speedNoise = valueNoise(
+                sx / MOTION_SPEED_WAVELENGTH,
+                sz / MOTION_SPEED_WAVELENGTH,
+                SALT_MOTION_SPEED);
+        double speed01 = clamp01(speedNoise * 0.5 + 0.5);
+        double speed = MOTION_SPEED_MIN
+                + (MOTION_SPEED_MAX - MOTION_SPEED_MIN) * speed01;
+        out[0] = directionX * speed;
+        out[1] = directionZ * speed;
+    }
+
+    /** 中心差分梯度；{@code xAxis=false} 时求 z 分量。 */
+    private double centralGradient(double x, double z, double h, long salt, boolean xAxis) {
+        if (xAxis) {
+            return (valueNoise(x + h, z, salt) - valueNoise(x - h, z, salt)) / (2.0 * h);
+        }
+        return (valueNoise(x, z + h, salt) - valueNoise(x, z - h, salt)) / (2.0 * h);
+    }
+
+
+    /** 某板块格点的陆/洋属性（1 = 大陆 / 0 = 大洋）。 */
+    private double plateContAt(int cx, int cz) {
+        return cellConst(cx, cz).material().continental01();
     }
 
     // ===================== 公开工具 =====================
@@ -476,10 +659,73 @@ public final class TectonicField {
              * 脊资格 / 主动陆缘）应优先用本字段；{@code stress} 保留给
              * 陆侧区域场（TectonicTrend 方向、arcVolcanism 富集——用户已验收）。</p>
              */
-            double conv
+            double conv,
+            /**
+             * 边界汇聚度的<b>未衰减</b>版本（∈[−1,1]）：语义 = 这对板块的法向
+             * 相对速度本身，<b>不含距离包络</b>。
+             *
+             * <p>为什么需要：{@link #conv} 自带 {@code exp(−(dist/300)²)} 衰减，
+             * 若消费者再乘自己的距离窗（如 TectonicTrend 的 TREND_WU），就是
+             * <b>双重衰减</b> ⇒ 两处参数互相耦合、无法单独调宽窄。
+             * 需要自管衰减宽度的消费者（陆地卷边）应读本字段。</p>
+             */
+            double convRaw,
+            /** 所属板块陆/洋属性（1 = 大陆板块 / 0 = 大洋板块）。 */
+            double plateContinental,
+            /**
+             * ★ 2026-11-20（三联点架构级修复）：<b>到最近汇聚边界的距离</b>（wu）。
+             *
+             * <p>与 {@link #dist}（到最近边界的距离，不分类型）的本质区别：离散
+             * /走滑边界<b>不计入</b>本字段。在 Voronoi 顶点处一汇一散时，
+             * {@code dist} 是共享的（两带都在）而 {@code distConv} 只跟着汇聚
+             * 边界走 ⇒ 汇聚特征带可以沿自己的边界<b>独立延伸到顶点</b>，
+             * 不被离散边界稀释（conv 平均的旧病）。</p>
+             *
+             * <p>无汇聚边界时 = {@link #TYPE_DIST_INF}（消费侧 reach 均 ≤ 500wu，
+             * 等价于"不可达"，该占位处的跳变不可见）。构造式见
+             * {@link TectonicField#sample} 内 TYPE_SOFT_LAMBDA 注释。</p>
+             */
+            double distConv,
+            /** 最近汇聚边界的撞击强度 ∈[0,1]（= 那条边界法向相对速度的正部）。 */
+            double strengthConv,
+            /**
+             * ★ 2026-11-20：<b>到最近离散边界的距离</b>（wu）。语义与
+             * {@link #distConv} 对称（只计入离散边界）。
+             */
+            double distDiv,
+            /** 最近离散边界的拉张强度 ∈[0,1]（= 那条边界法向相对速度的负部幅值）。 */
+            double strengthDiv,
+            /** 到最近陆陆碰撞边界的距离（wu），没有可见碰撞边界时为 {@link #TYPE_DIST_INF}。 */
+            double distCollision,
+            /** 汇聚强度中由陆陆碰撞边贡献的部分，按全部汇聚权重归一，故不大于 strengthConv。 */
+            double strengthCollision
     ) {
         /**
-         * 紧凑构造器（便捷/测试用）：由 {@code btype} 推导名义应力与名义汇聚度
+         * 便捷构造器（诊断/测试用，2026-11-20 前的 11 参签名）：
+         * 新增的类型化字段取名义值（无边界可达 / 无强度）。
+         *
+         * <p>生产路径请用 {@link TectonicField#sample}（它给出真实的连续量）。</p>
+         */
+        public Sample(double dist, int btype, double rate, double tangentX, double tangentZ,
+                      double stress, double alongCoord, double distRaw, double conv,
+                      double convRaw, double plateContinental) {
+            this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
+                 convRaw, plateContinental,
+                 TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0);
+        }
+
+        /** 兼容既有完整类型化签名；未提供碰撞场时视为不可达。 */
+        public Sample(double dist, int btype, double rate, double tangentX, double tangentZ,
+                      double stress, double alongCoord, double distRaw, double conv,
+                      double convRaw, double plateContinental, double distConv,
+                      double strengthConv, double distDiv, double strengthDiv) {
+            this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
+                    convRaw, plateContinental, distConv, strengthConv, distDiv, strengthDiv,
+                    TYPE_DIST_INF, 0.0);
+        }
+
+        /**
+         * 便捷构造器（便捷/测试用）：由 {@code btype} 推导名义应力与名义汇聚度
          * （汇聚→+1、离散→−1、走滑/内部→0）。
          *
          * <p>生产路径请用 {@link TectonicField#sample}（它给出真实的连续量）。</p>
@@ -489,7 +735,9 @@ public final class TectonicField {
                  btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0),
                  dist,   // 名义样本：alongCoord 取 dist（无真实配对信息）
                  dist,   // 名义样本：distRaw 取 dist（无真实 blur 信息）
-                 btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0));
+                 btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0),
+                 btype == CONVERGENT ? 1.0 : (btype == DIVERGENT ? -1.0 : 0.0),  // convRaw
+                 0.0);   // 名义样本：板块陆/洋属性
         }
 
         /** 是否处于板块边界影响范围内。 */
@@ -518,8 +766,8 @@ public final class TectonicField {
         //   且 dist/alongCoord 的连续性不受影响（扭曲是连续变换）。
         double wxw = wx, wzw = wz;
         if (WARP_AMP > 0.0) {
-            wxw = wx + WARP_AMP * valueNoise(wx * WARP_FREQ, wz * WARP_FREQ, SALT_WARP);
-            wzw = wz + WARP_AMP * valueNoise(wx * WARP_FREQ + 17.3, wz * WARP_FREQ + 31.7, SALT_WARP + 1);
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
         }
         int baseX = (int) Math.floor(wxw / PLATE_SPACING);
         int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
@@ -554,8 +802,10 @@ public final class TectonicField {
             }
         }
         if (d2 == Double.MAX_VALUE) {
+            // 防御性分支（9 种子窗口下不可达）：类型化字段取名义值
             return new Sample(Double.MAX_VALUE, INTERIOR, 0.0, 1.0, 0.0, 0.0,
-                    Double.MAX_VALUE, Double.MAX_VALUE, 0.0);
+                    Double.MAX_VALUE, Double.MAX_VALUE, 0.0, 0.0, 0.0,
+                    TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0);
         }
 
         // 到 Voronoi 边界的距离 = (d2 - d1) / 2
@@ -660,35 +910,160 @@ public final class TectonicField {
         //   dist 只作幅度衰减（铁律 1 合规，非噪声坐标）。
         //   值域 [−1,1]：convRaw 是 [−1,1] 值的权重平均，构造有界（比值在
         //   权重极小处数值稳定——double 相对误差保留，且结果仍被 clamp 保险）。
-        double convNum = 0.0, convDen = 0.0;
+        // ★★ 2026-11-19 重写（用户裁定「红蓝与板块碰撞没一点对得上」+ ConvCheckProbe 实证）：
+        //
+        //   旧实现 = 窗口内 25 个种子的 <b>300 对加权平均</b>。实测三个硬伤：
+        //     ① 边界两侧符号翻转（+0.37 → −0.44，同一对板块不可能）；
+        //     ② 板块内部不归零（dist=585wu 仍 −0.32，而 btype=INTERIOR）；
+        //     ③ 走滑边界（rate=1.367 切向占优）却有 conv=+0.40。
+        //   根因：conv 平均 300 对，而 btype 只用最近 2 块 ⇒ 两套口径必然打架。
+        //
+        //   现改为<b>最近两块（c1/c2）的单一配对</b>——与 btype 严格同源：
+        //     s = (v_c1 − v_c2)·n̂ / (mag_c1 + mag_c2)      ← 这对板的法向相对速度
+        //     conv = s × exp(−(dist/CONV_SIGMA_AMP)²)       ← 只在边界带内有效
+        //   ⇒ 边界上 conv 与 btype 一致（走滑就是 0）、板块内部严格归零。
+        //
+        //   ⚠ 配对切换（在 Voronoi 顶点处 c1/c2 换人）会带来阶跃——这正是
+        //   schema156 当初改 300 对混合的原因。缓解：配对切换只发生在<b>顶点</b>
+        //   （三条边交汇），而 conv 又被 dist 衰减限死在边界带内；顶点处两条
+        //   边界的 s 差异通常小于远离顶点的差异。若仍见伪影，可引入
+        //   次近对的平滑过渡（权重按 |d1−d2| 渐变）。
+        //
+        //   ★ 2026-11-19 新增 {@code convRaw}（未衰减版）：语义=「这对板块的法向
+        //   相对速度」本身，<b>不含任何距离包络</b>。消费者可据此自管衰减宽度
+        //   （如 TectonicTrend 用自己的 TREND_WU），避免"双重距离衰减"导致
+        //   参数互相耦合。{@link #conv} 保留衰减版供已有消费者（κ/脊/沟）。
+        // ★★ 2026-11-20 重写（用户实指三板块交汇处的硬分界）：
+        //   <b>多对加权混合</b>——顶点处两对自动融合，不再是"最近两块"的硬切换。
+        //
+        //   旧实现只取最近两块 (c1,c2) ⇒ 三板块交汇（Voronoi 顶点）处，
+        //   查询点跨过顶点时配对<b>换人</b>：一侧是 (A,B)、另一侧是 (A,C)，
+        //   于是 convRaw 从 +0.4 跳到 −0.5 —— 图上是红/蓝硬分界、中间无过渡
+        //   （用户截图圈出）。
+        //
+        //   新实现：窗口内所有种子对按<b>它们的中垂线贴近程度</b>加权平均：
+        //     w_ij = exp(−prox_ij² / 2σ²)      prox_ij = 圆化(|d_i − d_j|)
+        //   顶点处（A-B 与 A-C 两条边的 prox 都接近 0）⇒ 两对权重都大
+        //   ⇒ convRaw 是两者的<b>平滑混合</b>，红蓝之间出现过渡带。
+        //
+        //   σ 取 90wu：比边界半宽小得多（避开"整块板都参与"——那是
+        //   schema156 第一版的错），但足以让两条边界在顶点附近重叠 ~180wu。
+        //
+        //   ⚠ 连续性：prox 用圆化绝对值（sqrt(x²+r²)−r，铁律 2 合规），
+        //     对集合固定（窗口内全部种子对），权重是 p 的光滑函数 ⇒ C¹。
+        double convSum = 0.0, convW = 0.0;
+        // ★ 2026-11-20 类型化聚合累加器（三联点修复）：C=汇聚侧 / D=离散侧。
+        //   sumX = Σ 权重；numX = Σ 权重·s⁺（强度分子）；distX = Σ 权重·prox（距离分子）。
+        double sumC = 0.0, numC = 0.0, distC = 0.0;
+        double sumCollision = 0.0, numCollision = 0.0, distCollisionSum = 0.0;
+        double sumD = 0.0, numD = 0.0, distD = 0.0;
         for (int a = 0; a < wnCount; a++) {
             CellConst ca = cellConst(wnCx[a], wnCz[a]);
             for (int b = a + 1; b < wnCount; b++) {
                 CellConst cb = cellConst(wnCx[b], wnCz[b]);
                 double cnx = cb.sx() - ca.sx(), cnz = cb.sz() - ca.sz();
                 double clen = Math.sqrt(cnx * cnx + cnz * cnz);
-                if (clen < 1e-9) continue;
                 double magSum = ca.mag() + cb.mag();
-                if (magSum < 1e-9) continue;
-                // v_a − v_b（速度向量 = mag·(cos,sin)，格点缓存直读，零分配）
+                if (clen < 1e-9 || magSum < 1e-9) continue;
+                // ① 中垂线贴近度（圆化 |d_a − d_b|）——"离这条边所在的直线多近"
+                double dd = wnD[a] - wnD[b];
+                double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
+                        - CONV_MIDLINE_R;
+                double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
+                if (w < 1e-6) continue;
+                // ★★ ② 2026-11-20：<b>这对边是否真的在这里</b>（归属判据，两次迭代）。
+                //
+                //   只判 ① 是错的（用户圈出"沿圆圈突然截断"）：中垂线是全直线，
+                //   边界的<b>延长线上</b>权重仍然很大。
+                //
+                //   第一版（max−d1）：excess = max(d_a,d_b) − d1。能修截断，但实测
+                //   （TypedFieldDiagProbe scan）仍有 1.43% 的点满足"dist>300 而
+                //   distConv<27"的矛盾签名——<b>order-2 边泄漏</b>：次近+第三近种子
+                //   的中垂线上 d3≈d2 ⇒ max−d1 = d2−d1 只有 300~500 ⇒ w≈0.03~0.04
+                //   没被剪，而那里最近的真实边界常是走滑（gateC=0 不贡献）⇒ 泄漏对
+                //   <b>独占加权平均</b> ⇒ 板块内部凭空长出红/蓝带（图上的"红刺"）。
+                //
+                //   现版（min−d1）：excess = min(d_a,d_b) − d1 —— "这对种子是否
+                //   恰好是<b>最近的两个</b>"的直接编码：
+                //     · 真实边界 (c1,c2)：min = d1 ⇒ excess=0，<b>法向任意远都满权</b>
+                //       （带宽由 prox Gaussian 与消费侧 shape 决定，σ_edge 不挤压它）；
+                //     · order-2 对 (c2,c3)：min = d2 > d1 ⇒ excess = d2−d1，
+                //       σ_edge=57 下 300wu 就压到 e^−27 ⇒ 彻底沉底；
+                //     · 顶点三对 (A,B)/(B,C)/(C,A)：三块等距 ⇒ min=d1 ⇒ 都满权
+                //       ——三联点交汇场景完好；
+                //     · 真实边界的延长线：若第三种子恰在延长线正后方，延长线本身就是
+                //       真实 Voronoi 边（d_A=d_B<d_C）⇒ min=d1 满权 —— 特征沿它延伸
+                //       是<b>正确的</b>，不是泄漏。
+                //   连续性：d1/d2 连续、min/max 连续、exp 光滑 ⇒ w 处处 C¹；
+                //   "最近两块"交接处（如法向远端 d2 与 d3 交叉）两对的权重此消彼长，
+                //   都是 min−d1 的连续函数 ⇒ 无阶跃。
+                double mind = Math.min(wnD[a], wnD[b]);
+                double excess = Math.max(0.0, mind - d1);
+                w *= Math.exp(-excess * excess
+                        / (2.0 * CONV_EDGE_SIGMA * CONV_EDGE_SIGMA));
+                if (w < 1e-6) continue;
                 double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
                 double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
-                double s = ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum);
-                // 圆化中垂线距离（铁律 2：sqrt(x²+r²)−r，无 |·| 折痕）
-                double dd = wnD[a] - wnD[b];
-                double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R) - CONV_MIDLINE_R;
-                double maxd = Math.max(wnD[a], wnD[b]);
-                double w = Math.exp(-prox * prox / (2.0 * CONV_SIGMA_EDGE * CONV_SIGMA_EDGE))
-                         * Math.exp(-maxd * maxd / (2.0 * CONV_SIGMA_REACH * CONV_SIGMA_REACH));
-                convNum += w * s;
-                convDen += w;
+                double sn = Math.max(-1.0, Math.min(1.0,
+                        ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
+                convSum += w * sn;
+                convW += w;
+                // ★★ ③ 2026-11-20 类型化聚合（三联点修复的核心）：同骨架、按 gate 分箱。
+                //
+                //   gate = smoothstep(TYPE_GATE_LO, TYPE_GATE_HI, s⁺/s⁻)：把这对
+                //   边界归入"汇聚箱"或"离散箱"（走滑 s≈0 两箱都不进）。两箱
+                //   <b>互不掺水</b> ⇒ 顶点处一汇一散时，各自的特征强度都保持满幅，
+                //   不再像 conv 平均那样互相稀释（+0.5 与 −0.5 平均成 0 的旧病）。
+                //
+                //   soft = exp(−prox/λ)：让"最近的那条同类边界"在距离加权平均里
+                //   占绝对主导（λ=40 ⇒ prox 差 200wu 时次近权重 0.7%）。
+                //   加权平均距离（而非 log-sum-exp soft-min）保证无 ln(n) 低估：
+                //   顶点处两条同类边界 prox 都≈0 ⇒ 平均仍≈0，特征带不虚假加宽。
+                double soft = Math.exp(-prox / TYPE_SOFT_LAMBDA);
+                double gC = sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn);
+                if (gC > 0.0) {
+                    double aC = w * gC * soft;
+                    sumC += aC;
+                    numC += aC * Math.max(0.0, sn);
+                    distC += aC * prox * PROX_TO_DISTRAW;
+
+                    // 大陆—大陆资格只分配已有汇聚强度，不额外增加高度预算。
+                    double contA = ca.material().continental01();
+                    double contB = cb.material().continental01();
+                    double collisionGate = contA * contB;
+                    double aCollision = aC * collisionGate;
+                    if (aCollision > 0.0) {
+                        sumCollision += aCollision;
+                        numCollision += aCollision * Math.max(0.0, sn);
+                        distCollisionSum += aCollision * prox * PROX_TO_DISTRAW;
+                    }
+                }
+                double gD = sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn);
+                if (gD > 0.0) {
+                    double aD = w * gD * soft;
+                    sumD += aD;
+                    numD += aD * Math.max(0.0, -sn);
+                    distD += aD * prox * PROX_TO_DISTRAW;
+                }
             }
         }
-        double convRaw = convDen > 1e-300 ? convNum / convDen : 0.0;
-        double conv = Math.max(-1.0, Math.min(1.0, convRaw))
-                * Math.exp(-(dist * dist) / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
+        double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
+        double conv = convRaw * Math.exp(-(dist * dist)
+                / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
+        // 类型化聚合收尾（见 TYPE_SOFT_LAMBDA 注释）：
+        //   门槛 1e-12 的跳变只发生在"最近的该类边界 > 1200wu 远"处，
+        //   所有消费者 reach ≤ 500wu ⇒ 不可见。
+        double distConv = sumC > 1e-12 ? distC / sumC : TYPE_DIST_INF;
+        double strengthConv = sumC > 1e-12 ? numC / sumC : 0.0;
+        double distDiv = sumD > 1e-12 ? distD / sumD : TYPE_DIST_INF;
+        double strengthDiv = sumD > 1e-12 ? numD / sumD : 0.0;
+        double distCollision = sumCollision > 1e-12
+                ? distCollisionSum / sumCollision : TYPE_DIST_INF;
+        double strengthCollision = sumC > 1e-12 ? numCollision / sumC : 0.0;
         if (dist >= BOUNDARY_REACH) {
-            return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv);
+            return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
+                    convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
+                    distCollision, strengthCollision);
         }
 
         // 分类：dot/cross 分解
@@ -716,7 +1091,8 @@ public final class TectonicField {
         //   注：dot/cross 仍用于 btype/rate —— 那是**离散标签**（供岩性等用途），
         //   已证实不参与地形合成。
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
-                distRaw, conv);
+                distRaw, conv, convRaw, plateContAt(c1x, c1z),
+                distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision);
     }
 
     /**
@@ -1064,8 +1440,11 @@ public final class TectonicField {
         return unit(hash(ix, iz, salt)) * 2.0 - 1.0;
     }
 
-    private static double clamp01(double v) {
-        return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+    /** Hermite smoothstep（类型化聚合的类型门用；与项目其余部分同式）。 */
+    private static double sstep(double e0, double e1, double x) {
+        double t = (x - e0) / Math.max(1e-9, e1 - e0);
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        return t * t * (3.0 - 2.0 * t);
     }
 
     // ===================== 内部工具 =====================
@@ -1094,16 +1473,98 @@ public final class TectonicField {
 
     // ===== ★ 2026-11-19（选项二）：conv 边界汇聚度的混合参数 =====
     /** 贴边交叉淡化宽度（wu）：conv 在边界带内换 对混合的过渡尺度。 */
-    static final double CONV_SIGMA_EDGE = 250.0;
+    static final double CONV_SIGMA_EDGE = 55.0;
     /**
      * 远种子对压制尺度（wu）：|d_i−d_j|≈0 但两种子都远的中垂线延长线不构成 p 的边界。
-     * 取 400：窗口角落种子（~3000wu）的 reach 因子 ≈ exp(−28)≈0 ⇒ 窗口滑动无阶跃。
+     *
+     * <p>★ 2026-11-19 用户裁定「板块之间碰撞不对劲」：250 → 55。
+     * 旧 σ_edge=250wu 在 2400wu 的板块上意味着"离边界 250wu 内的<b>所有</b>板块对
+     * 都在参与平均" ⇒ conv 变成"周边一大片区域的平均运动趋势"，而不是
+     * "我这一对板块撞没撞"。结果是：明明两块正面相撞，被周围其他板块对稀释成
+     * 弱值甚至符号翻转。收窄后只有<b>真正贴着这条边界</b>的那一对占主导。</p>
      */
-    static final double CONV_SIGMA_REACH = 400.0;
+    static final double CONV_SIGMA_REACH = 300.0;
     /** 圆化半径（wu）：中垂线距离在 ±r 内视为「贴边」（铁律 2 合规的平滑 |·|）。 */
     static final double CONV_MIDLINE_R = 40.0;
+    /**
+     * 顶点混合宽度（wu）：决定"两条边界在 Voronoi 顶点附近重叠多宽"。
+     *
+     * <p>取 90：远小于板块间距 2400（避免整块板都参与平均——schema156 第一版
+     * 的错），又足够让相邻两条边界在顶点 ~180wu 范围内平滑过渡。
+     * 这是修复"三板块交汇处红蓝硬分界"的关键参数。</p>
+     */
+    static final double CONV_VERTEX_SIGMA = 220.0;
+    /**
+     * <b>边界归属</b>惩罚宽度（wu）：{@code min(d_a,d_b)} 比最近距离 d1 大多少
+     * 就认为"这对种子不是最近的两块"（见 sample() 内归属判据注释）。
+     *
+     * <p>★ 2026-11-20 两参数同改：判据 max→min、160 → <b>57</b>。旧组合
+     * （max−d1, σ=160）在 order-2 边上漏 1.43%（TypedFieldDiagProbe scan 实测）；
+     * 新组合下 order-2 对的 excess=300~500 ⇒ w=e^−27~e^−76，
+     * <b>彻底沉底</b>。σ_edge 只压制"非最近两块"的对——真实边界带 (c1,c2)
+     * 的 min 恒=d1、法向任意远都满权，故收窄不影响特征带宽。</p>
+     */
+    static final double CONV_EDGE_SIGMA = 57.0;
     /** 边界距离衰减（wu）：中板块 conv 归零 ⇒ κ/divProx 静默（伪大陆根源消失）。 */
-    static final double CONV_SIGMA_AMP = 700.0;
+    static final double CONV_SIGMA_AMP = 300.0;
+
+    // ===== ★ 2026-11-20：类型化距离场（三联点架构级修复）=====
+    //
+    //   【问题】conv 是单一标量，但 Voronoi 顶点处有三条<b>性质不同</b>的边界。
+    //   convRaw = 三条 s 值的加权平均：一条汇聚(+0.5) + 一条离散(−0.5) + 一条走滑(0)
+    //   → 平均 = 0 ⇒ 顶点附近一片灰，三条边界各自的地质特征在接近顶点时
+    //   <b>互相稀释消失</b>（用户实测「三板块交汇依旧没解决」）。
+    //
+    //   【正解】按边界类型分别建「距离场 + 强度场」：
+    //     distConv  = 到最近<b>汇聚</b>边界的距离；strengthConv = 那条边界的撞击强度
+    //     distDiv   = 到最近<b>离散</b>边界的距离；strengthDiv  = 那条边界的拉张强度
+    //   顶点处两条边界（一汇一散）<b>各自</b>的距离场都到达顶点 ⇒ 各自的特征带
+    //   （造山带 / 裂谷）沿自己的边界延伸到顶点、在那里交汇——正如真实地质图
+    //   （洋中脊、海沟、造山带是三种不同的线，各自连续、各自交汇）。
+    //   ★ 关键：gate（类型门）把汇聚对与离散对<b>分箱</b>，二者的聚合互不掺水
+    //   ⇒ 汇聚带的强度不再被附近的离散边界平均稀释。
+    //
+    //   【聚合式】加权平均距离（不用 log-sum-exp soft-min）：
+    //     a_ij  = w_ij(归属) × gate(类型) × exp(−prox_ij/λ)
+    //     distX = Σ a_ij·prox_ij / Σ a_ij      （无该类边界 → INF）
+    //     strengthX = Σ a_ij·s_ij⁺ / Σ a_ij
+    //   单边界主导时 ≈ 该边界的真实 prox（soft 因子让近边界主导）；顶点处
+    //   两条同类边界 prox 都 ≈0 ⇒ 平均仍 ≈0，<b>无 ln(n) 低估</b>（soft-min
+    //   会给出 prox−λ·ln(n)，顶点处特征带被虚假加宽）。λ 取 40：prox 差
+    //   200wu 时次近边界权重 e^{−5}≈0.007 ⇒ 平均距离仅偏 1.3wu。
+    /**
+     * 聚合的近边界主导尺度（wu）：exp(−prox/λ) 让"最近的那条边界"在
+     * 加权平均距离里占绝对主导。取 40（远小于 TREND_WU=380 / OCEAN reach 420）。
+     */
+    static final double TYPE_SOFT_LAMBDA = 40.0;
+    /** 类型门的下/上沿（s_ij 值）：s 高于下沿才开始计入该类，到上沿满权。 */
+    static final double TYPE_GATE_LO = 0.10;
+    static final double TYPE_GATE_HI = 0.35;
+    /** 海洋板块陆壳度自然趋近 0，因此乘积连续排除海洋俯冲。 */
+    /**
+     * ★ 2026-11-20：{@code prox} → {@code distRaw} 的口径换算（0.5）。
+     *
+     * <p><b>为什么必须有这一项</b>：两类距离的定义不同——
+     * <ul>
+     *   <li>{@code distRaw = (d2 − d1) / 2} —— 到 Voronoi 边界的<b>真实几何距离</b>
+     *       （「到两枚种子中垂线的距离」）；</li>
+     *   <li>{@code prox} = 圆化后的 {@code |d_i − d_j|}，是<b>同一个量的 2 倍</b>
+     *       （{@code d2 − d1 = 2 × distRaw}）。</li>
+     * </ul>
+     * 类型化聚合是按 {@code prox} 累加的，而<b>所有消费方都是按 {@code distRaw}
+     * 单位标定的</b>（{@code RidgeProfile.FOOT=200wu}、{@code TectonicTrend.TREND_WU=380wu}、
+     * {@code CrustField} 海沟窗等）。若不换算就直接存 {@code prox}，
+     * 每个消费者看到的距离都<b>翻倍</b> ⇒ 特征带宽度、趋势带宽全部被腰斩，
+     * 表现为「洋中脊只剩中线一条缝」「碰撞趋势带太窄」。</p>
+     *
+     * <p>2026-11-20 实测证据：{@code RidgeViewProbe} 剖面显示脊分量只延伸到
+     * ±50~100wu（设计 FOOT=200wu）；{@code TypedFieldDiagProbe} 同点
+     * {@code distRaw=75.9 / distDiv=16.0}（换算前口径不一致）。
+     * 换算只作用于<b>存储口径</b>，聚合权重与类型门逻辑不动。</p>
+     */
+    static final double PROX_TO_DISTRAW = 0.5;
+    /** 无该类边界时的占位大距离（wu）：所有消费者的 reach 都 ≤ 500，此值等价于"不可达"。 */
+    static final double TYPE_DIST_INF = 1.0e6;
 
     /**
      * ★ 2026-09-13 第七次伪影修复：<b>连续加权投票构造的应力场</b>（处处 C^∞）。
@@ -1231,8 +1692,8 @@ public final class TectonicField {
     private double distAt(double wx, double wz) {
         double wxw = wx, wzw = wz;
         if (WARP_AMP > 0.0) {
-            wxw = wx + WARP_AMP * valueNoise(wx * WARP_FREQ, wz * WARP_FREQ, SALT_WARP);
-            wzw = wz + WARP_AMP * valueNoise(wx * WARP_FREQ + 17.3, wz * WARP_FREQ + 31.7, SALT_WARP + 1);
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
         }
         int baseX = (int) Math.floor(wxw / PLATE_SPACING);
         int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
@@ -1271,6 +1732,80 @@ public final class TectonicField {
         return d2 == Double.MAX_VALUE ? Double.MAX_VALUE : Math.max(0.0, (d2 - d1) * 0.5);
     }
 
+    /**
+     * 域扭曲 X 分量（查询点位移）—— {@link #sample} / {@link #distAt} /
+     * {@link #neighborsDebug} 三处共用的<b>唯一实现</b>。
+     *
+     * <p>表达式与原先内联式<b>逐字相同</b> ⇒ 抽方法不改变任何浮点结果
+     * （P1 SHA 对拍守护）。新增消费者一律走本方法，禁止再内联第三份扭曲式。</p>
+     */
+    private double warpX(double wx, double wz) {
+        return wx + WARP_AMP * valueNoise(wx * WARP_FREQ, wz * WARP_FREQ, SALT_WARP);
+    }
+
+    /** 域扭曲 Z 分量（见 {@link #warpX}）。 */
+    private double warpZ(double wx, double wz) {
+        return wz + WARP_AMP * valueNoise(wx * WARP_FREQ + 17.3, wz * WARP_FREQ + 31.7, SALT_WARP + 1);
+    }
+
+    // ===================== ★ 2026-11-20 诊断访问器（只读，不参与生产合成） =====================
+    //
+    //   目的：板块运动诊断层（用户批准的阶段一）需要直接采样【生产】板块数据：
+    //   种子位置、速度向量、窗口内全部种子距离（三联点识别）。此前探针各自复算
+    //   域扭曲/种子哈希（CrustTrendProbe 的 plateAt 用双线性噪声，与生产双三次
+    //   valueNoise 不同）⇒ 图上边界/顶点与生产错位。现在统一从生产类取数。
+
+    /** 诊断记录：某板块格子的种子位置（wu）与速度向量（vx, vz）。 */
+    public record PlateDebug(int cx, int cz, double sx, double sz, double vx, double vz) { }
+
+    /**
+     * 诊断访问器：某板块格子的种子位置与速度。与生产 {@code cellConst} 同源同缓存
+     * ⇒ 数值与 {@code sample()} 内部使用的完全一致。
+     */
+    public PlateDebug plateDebug(int cx, int cz) {
+        CellConst c = cellConst(cx, cz);
+        return new PlateDebug(c.cx(), c.cz(), c.sx(), c.sz(),
+                c.cosA() * c.mag(), c.sinA() * c.mag());
+    }
+
+    /** 诊断访问器：读取某板块的生产材料属性，不参与当前高度合成。 */
+    public PlateMaterial plateMaterial(int cx, int cz) {
+        return cellConst(cx, cz).material();
+    }
+
+    /** 诊断记录：查询点窗口内一颗种子的格号、距离（扭曲坐标）与种子世界坐标。 */
+    public record NeighborDebug(int cx, int cz, double dist, double sx, double sz) { }
+
+    /**
+     * 诊断访问器：该查询点 3×3 窗口内<b>全部种子</b>的距离与坐标，按距离升序。
+     *
+     * <p>与 {@link #sample} <b>同一扭曲口径</b>（warpX/warpZ）⇒ 边界与三联点
+     * 位置和生产采样逐点一致。三联点判定：{@code nb[2].dist() − nb[0].dist()}
+     * 足够小（三颗种子近乎等距，即 Voronoi 顶点）。仅供诊断探针使用，
+     * 不参与任何生产合成。</p>
+     */
+    public NeighborDebug[] neighborsDebug(double wx, double wz) {
+        double wxw = wx, wzw = wz;
+        if (WARP_AMP > 0.0) {
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
+        }
+        int baseX = (int) Math.floor(wxw / PLATE_SPACING);
+        int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
+        NeighborDebug[] out = new NeighborDebug[(2 * SEARCH_RADIUS + 1) * (2 * SEARCH_RADIUS + 1)];
+        int n = 0;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                CellConst c = cellConst(baseX + dx, baseZ + dz);
+                double ddx = wxw - c.sx(), ddz = wzw - c.sz();
+                double d = Math.sqrt(ddx * ddx + ddz * ddz);
+                out[n++] = new NeighborDebug(c.cx(), c.cz(), d, c.sx(), c.sz());
+            }
+        }
+        java.util.Arrays.sort(out, java.util.Comparator.comparingDouble(NeighborDebug::dist));
+        return out;
+    }
+
     /** 确定性哈希：cell 坐标 → 抖动后的种子世界坐标。 */
     private void plateSeed(int cx, int cz, double[] out) {
         long h = hash(cx, cz, SALT_SEED);
@@ -1280,13 +1815,12 @@ public final class TectonicField {
         out[1] = (cz + 0.5 + (jz - 0.5) * SEED_JITTER) * PLATE_SPACING;
     }
 
-    /** 确定性哈希：板块速度（随机方向 + 0.3~1.0 大小）。 */
+    /** 确定性板块速度：与 {@link #buildCellConst} 共用同一运动场公式。 */
     private void plateVelocity(int cx, int cz, double[] out) {
-        long h = hash(cx, cz, SALT_VEL);
-        double ang = unit(h) * Math.PI * 2.0;
-        double mag = 0.3 + unit(h >>> 24) * 0.7;
-        out[0] = Math.cos(ang) * mag;
-        out[1] = Math.sin(ang) * mag;
+        long hs = hash(cx, cz, SALT_SEED);
+        double sx = (cx + 0.5 + (unit(hs) - 0.5) * SEED_JITTER) * PLATE_SPACING;
+        double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * SEED_JITTER) * PLATE_SPACING;
+        fillMotionVelocity(sx, sz, cx, cz, out);
     }
 
     private long hash(int x, int z, long salt) {

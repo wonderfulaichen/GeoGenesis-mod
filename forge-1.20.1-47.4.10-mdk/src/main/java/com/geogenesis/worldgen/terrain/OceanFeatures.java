@@ -87,8 +87,8 @@ public final class OceanFeatures {
         public final double seamount;  // 海山增量
         /**
          * ★ 2026-09-13 Phase T6：俯冲带剖面增量（{@link TectonicField#oceanProfile} 透传），
-         * <b>带符号</b>：{@code >0} = 火山弧（离轴隆起，分类时可作 {@code SEAMOUNT}）；
-         * {@code <0} = 海沟窄槽（紧贴边界的深槽）。已计入 {@link #total}。
+         * <b>正部</b> = 火山弧（离轴隆起，分类时可作 {@code SEAMOUNT}）。
+         * 海沟由 {@link CrustField} 单独负责，不再通过本字段重复写入 deep 锚。
          */
         public final double arc;
         public final double baseE;     // 预特征基面 e（分类深度判定用，避免特征抬升自相矛盾）
@@ -138,11 +138,9 @@ public final class OceanFeatures {
      * @param cBiased 偏置大陆性（仅保留签名兼容，未用）
      * @param tect    构造采样结果（{@code null} 时退回"无构造版"：洋中脊无门控、无火山弧，
      *                与 T6 接入前等价，便于回滚与对照）
-     * @param arcProf {@link TectonicField#oceanProfile} 的剖面值（e 单位，负=海沟窄槽 /
-     *                正=火山弧），由调用方算出传入。本方法取<b>正部</b>作火山弧、
-     *                <b>负部</b>作海沟<b>窄槽</b>（叠加在 T1 的宽带加深之上）—— 二者语义不同，
-     *                但都只在<b>深海</b>生效，不会把海床抬出海面
-     * @return FeatureResult 包含 total / ridge / seamount / arc 分量
+     * @param arcProf {@link TectonicField#oceanProfile} 的剖面值（正=火山弧），由调用方
+     *                传入。本方法只取正部作离轴火山弧；海沟由 {@link CrustField}
+     *                负责，避免同一 deep 锚被重复开挖。
      */
     public FeatureResult compute(double wx, double wz, double eOcean, double cBiased,
                                  TectonicField.Sample tect, double arcProf) {
@@ -165,93 +163,46 @@ public final class OceanFeatures {
         // 原实现（区间反转 / 无 1-）ridgeFade 恒 0，洋中脊从未生效。
         double ridgeFade = eOcean < -0.08 ? 1.0 - smoothstep(-0.25, -0.08, eOcean) : 0.0;
         if (ridgeFade > 0) {
-            // ★★★ 2026-09-13 Phase T6：洋中脊门控由【随机低频掩码】改为【构造离散带】★★★
-            //
-            //   原实现用 ridgeMask = Simplex(1/2000) 决定洋中脊出现在哪 —— 即
-            //   **随机位置**，与"洋中脊 = 离散板块边界"的地质定义无关
-            //   （参考项目 worldgen 的洋中脊正是由 DIVERGENT 边界 + gaussian(dist,35) 驱动）。
-            //   本次对齐：位置由构造离散强度给出，噪声退居"轴向细节"。
-            //
-            //   门控 = 【离散强度】× 【到边界距离的高斯包络】，二者缺一不可：
-            //     · smoothPos(−stress)：· stress<0（离散）→ 1；stress>0（汇聚）→ 0
-            //       （汇聚处是海沟/弧，不该有洋中脊）；f(0)=0 且一阶导连续 ⇒ 无折痕。
-            //       ★ 它只是**区域尺度**（stressField 的 σ=1000）的"这片海域是离散体制"，
-            //         本身不给出"脊在哪"，必须再乘距离包络。
-            //     · gaussian(dist, RIDGE_BAND_SIGMA)：洋中脊是**沿边界线的带**
-            //       （参考项目 worldgen 用 gaussian(dist, 35px)，本项目按 wu 标定）。
-            //       ★ 教训：只乘 stress 会让"洋中脊"铺满整个离散海盆（实测 RIDGE 占比
-            //         11.29%，远超 P∩D 边界带面积）—— 因为应力场是区域量、不是边界量。
-            //       注：此处用 dist 做**单调包络**是安全的；被否决的是用 dist 当**噪声坐标**
-            //       （会产生同心波纹，见 TectonicField.CHAIN_SCALE 的硬约束）。
-            // ★ 阶段七 A（2026-11-17）：body = 构造资格 × 确定性脊翼剖面。
-            //   constitution：这片海域是否离散体制（区域应力场，σ=1000wu，连续）。
-            //   shape：离轴距离的高斯剖面（对称、轴部最高、两翼热沉降）。
-            //   ⇒ 等深线天然平行脊轴（磁条带几何），不会是噪声闭合圈。
-            // ★★ 阶段七 B 落地（2026-11-17）：脊体形改用确定性横剖面
-            //    {@link RidgeProfile}（沙箱 {@code RidgeFormProbe} 目检定稿）。
-            //
-            //   旧实现：shape = gaussian(dist+wander, σ=200) ⇒ 单峰鼓包，
-            //   且与 CrustField 的独立窄槽叠加 ⇒ 分解图实测 ridge 通道是
-            //   「噪声斑块」、最终地形像「被破坏的海沟」（用户判断）。
-            //
-            //   新实现：RidgeProfile.height(dist+wander) 给出完整横剖面
-            //   （中央 U 形地堑 + 脊肩峰 + 翼部余弦衰减），
-            //   CrustField 的独立裂谷项<b>已删除</b>（剖面内含，避免双重开挖）。
-            // ★★ 阶段七 B 落地（2026-11-17）：脊体形改用确定性横剖面 RidgeProfile
-            //   （沙箱 RidgeFormProbe 定稿：中央 U 形地堑 + 脊肩峰 + 翼部余弦衰减）。
-            //   取代旧的 gaussian 鼓包；CrustField 的独立裂谷项已删除（剖面内含）。
             double ridgeOut = 0.0;
             if (tect != null) {
-                // ★★ 2026-11-17 关键 bug 修复（两次）：
-                //   ① smoothPos(v, eps) 的定义是 `v × smoothstep(...)` —— 它返回的是
-                //      <b>应力值本身</b>（典型 0.1~0.5），不是 0~1 的资格系数！
-                //      之前把它当门控乘进脊高 ⇒ 整条脊被乘了 0.1~0.5，
-                //      实测脊肩只有 0.078e（设计 0.19e）。
-                //   ② 门槛从 0.12 收到 <b>0.30</b>（RidgeStressProbe 实测：边界上
-                //      stress 是连续分布——p25=−0.36、p50=−0.04，只有 28% 的边界
-                //      是明确离散型 stress<−0.30）。旧门槛 0.12 会把 ~55% 的边界
-                //      当成离散 ⇒ <b>汇聚边界上也在长「洋中脊」</b>（用户："像海沟"）。
-                //
-                //   地质分工：离散边界 = 造山（洋中脊）；汇聚边界 = 挖沟（海沟/火山弧）；
-                //   中间 = 走滑（转换断层）。这里只管离散侧。
-                //   ★ 2026-11-19（选项二）：资格量 stress→conv（边界汇聚度）。
-                //   旧 -stress 在种子偶极子瓣污染下，脊资格会落到瓣上而非离散边界
-                //   （RidgeStressProbe 的边界分位 p50=-0.04 即污染证据）；conv 直接
-                //   量「这条边界法向开启占比」，语义对齐后沿用旧门槛。
-                double constitution = smoothstep(0.18, 0.42, -tect.conv());
-                if (constitution > 0.0) {
-                    double along = tect.alongCoord();
-                    // ★★ 必须用 distRaw（未平滑）：
-                    //   生产 dist 经 blurDist(R=150wu) 环形平均；地堑半宽仅 25wu
-                    //   ⇒ 用 dist 会把谷底完全抹平（实测剖面谷深只剩 0.029e）。
-                    //
-                    // ★★ 2026-11-17 关键修正：<b>不再给 distRaw 加位置偏移</b>。
-                    //   distRaw = max(0, (d2−d1)/2) 是<b>无符号</b>距离（两侧都是
-                    //   d2≥d1），在它上面加 wander 在数学上不是「平移零线」：
-                    //     · wander>0 ⇒ d ≥ 90 > RIFT_HALF ⇒ 地堑整段<b>消失</b>
-                    //     · wander<0 ⇒ d=0 出现在离边界 90wu 处、且在两侧对称
-                    //       ⇒ 地堑<b>裂成两条</b>
-                    //   实测特写图上表现为轴部成片的暗斑/断口（「被破坏」感）。
-                    //   要真正平移脊轴需要<b>有符号</b>距离，TectonicField 不提供。
-                    //   故此处只用真实距离；沿轴变化交给 segment（±35%）/串珠/谷深分段。
-                    double d = tect.distRaw();
-                    // ★★ 2026-11-19（ProcGen 博客范式，用户裁定"先做出来看看"）：
-                    //   离散边界特征从"洋中脊隆起"翻转为"裂谷槽"（向下）——博客
-                    //   原文 "Divergent boundaries lower terrain as plates pull
-                    //   apart, creating rifts and rift valleys"。profile 换用
-                    //   RidgeProfile.riftHeight（负值窄槽，肩峰/翼部阶地随范式
-                    //   退役）；沿轴 segment/串珠机制保留（调制槽深有机起伏）。
-                    //   俯视图：均匀深海底上一条贴着离散边界的暗色窄线。
+                // ★★ 2026-11-20：洋中脊门控改用类型化离散场。
+            //   strengthDiv 是最近离散边界的连续拉张强度，distDiv 是到该类
+            //   边界的连续距离；二者分工明确：前者决定构造资格，后者决定
+            //   脊带横剖面。汇聚/走滑边界不会再通过 conv 混合污染脊资格。
+            //
+            //   ★ 门槛按【实测分布】标定，不照抄旧 conv 的 0.18/0.42：
+            //     StrengthDistributionProbe 在正典种子 ±7000wu 上统计
+            //     「distDiv<50wu 的离散边界带内」strengthDiv 分位：
+            //       P50=0.295  P75=0.556  P90=0.651  mean=0.363
+            //     旧门槛（0.10, 0.35）要 0.35 才满权 ⇒ 中位边界只拿 0.45 资格
+            //     （RidgeViewProbe 剖面实测 constitution=0.45，脊肩只有 0.028e
+            //     而设计 SHOULDER_H=0.085e）⇒ 脊"位置对但几乎看不见"。
+            //     现门槛 (0.05, 0.30)：P50 处 ≈满权、P25 附近仍明显衰减，
+            //     既恢复设计幅度，又保留「弱拉张脊更低」的区分度。
+            double constitution = smoothstep(0.05, 0.30, tect.strengthDiv());
+            if (constitution > 0.0 && tect.distDiv() < TectonicField.TYPE_DIST_INF) {
+                double along = tect.alongCoord();
+                // distDiv 只作为到最近离散边界的单调距离包络，不作为噪声坐标。
+                // 无离散边界时为 TYPE_DIST_INF，RidgeProfile 与包络自然归零。
+                double d = tect.distDiv();
+                    // ★★ 第 4 条（2026-11-19 用户裁定「这个可以修正」）：
+                    //   <b>洋中脊改回隆起</b>——schema159 按博客原文
+                    //   "divergent boundaries lower terrain" 翻成了"裂谷槽（向下）"，
+                    //   那是<b>游戏化简化</b>，与地质事实相反：
+                    //   NOAA《What is a mid-ocean ridge?》原文实测：脊顶平均水深
+                    //   2500m，深海平原 4000~6000m ⇒ <b>洋中脊比周围高 2~3km</b>。
+                    //   机制 = 拉张时地幔物质上涌、新洋壳生成把地形顶起来。
+                    //   ⇒ 用回 RidgeProfile.height()：脊肩隆起 + 轴部 U 形谷
+                    //   （SHOULDER_H=0.085e 脊肩、RIFT_DEPTH=0.090e 轴谷——
+                    //   对应 NOAA 说的"慢速扩张脊有深裂谷"；我们不分速率，
+                    //   统一取慢速脊形态）。
+                    //   沿轴 segment/串珠/谷深分段机制全部保留（调制起伏）。
                     // ★ 地堑深度沿轴分段（2026-11-18）：部分段谷深趋零（无谷段）
                     //   ——真实 MOR 的轴谷深度沿轴强烈变化，有的段几乎无谷。
                     //   没有它，中央暗线就是一条贯通的直线（用户圈出的「平滑曲线」）。
                     double valleyScale = 0.55 + 0.45 * smoothstep(-0.6, 0.6,
                             axSegment.compute(along * 1.4 + 21.4, 0.0));
-                    double profile = RidgeProfile.riftHeight(d, valleyScale);   // ★ 范式翻转：负值裂谷槽（相对深海平原）
-                    // ★ 2026-11-19（裂谷范式）：旧符号守卫 if (profile > 0.0) 已删——
-                    //   profile 翻转为负后该守卫把整段裂谷跳过（门禁实测 ridgeCells=0）。
-                    //   带外 profile=0 ⇒ add=0 ⇒ ridgeOut=0，自然归零。守卫改为
-                    //   带成员判定（与 envelope 的 FOOT 衰减一致）。
+                    double profile = RidgeProfile.height(d, valleyScale);   // ★ 第 4 条：隆起剖面
                     if (d < RidgeProfile.FOOT) {
                         // 轴向高度分段：段间 ±35%（真实 MOR segment 尺度 800~1500wu）
                         double segment = 0.78 + 0.45 * axSegment.compute(along, 0.0);
@@ -294,8 +245,8 @@ public final class OceanFeatures {
 
         // 3. ★ Phase T6：俯冲带剖面（火山弧 + 海沟窄槽）
         //   剖面值 arcProf 由 TectonicField.oceanProfile 给出：
-        //     正部 = 离轴火山弧（dist≈210）  负部 = 紧贴边界的海沟窄槽（dist≈0）
-        //   二者语义不同，但共用同一"深海门控" arcFade，理由见下。
+            //   正部 = 离轴火山弧（dist≈210），负部由 CrustField 的窄海沟负责。
+            //   OceanFeatures 只保留正部，避免同一 deep 锚重复开挖。
         //
         //   ★ 为何用【独立的 arcFade】而非上面那个 fade：
         //     fade = 1−smoothstep(−0.05, 0, eOcean) 的语义是"只要 eOcean<0 就几乎满值"
@@ -315,7 +266,7 @@ public final class OceanFeatures {
         //     叠加 ≤ k×0.10 ⇒ 最高 ≤ −0.16+k×0.16−… 恒 < 0。故**数学上不可能抬出海平面**。
         double arcFade = eOcean < -0.10 ? 1.0 - smoothstep(-0.16, -0.10, eOcean) : 0.0;
         if (arcFade > 0.0) {
-            double v = arcProf * arcFade;
+            double v = Math.max(0.0, arcProf) * arcFade;
             // ★ 软天花板：限制弧相对【基面 eOcean】的抬升量（防浅海露头）
             //     arc ≤ cap = (−eOcean) − MARGIN
             //   深海（|eOcean|≈0.35）cap ≫ 弧幅(0.10) ⇒ **完全不生效**，弧形态不变；
@@ -334,7 +285,7 @@ public final class OceanFeatures {
                 double cap = -eOcean - ARC_SEA_MARGIN;
                 arcDelta = cap <= 0.0 ? 0.0 : TectonicField.smoothMin(v, cap, ARC_SOFT_SAT);
             } else {
-                arcDelta = v;      // 负部 = 海沟窄槽，向下不会露头，无需限制
+                arcDelta = 0.0;       // 负部海沟由 CrustField 单独负责
             }
         }
 

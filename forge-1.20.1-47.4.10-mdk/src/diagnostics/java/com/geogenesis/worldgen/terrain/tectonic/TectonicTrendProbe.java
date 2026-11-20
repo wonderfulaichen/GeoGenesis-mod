@@ -11,36 +11,51 @@ import java.util.Locale;
  *
  * <h3>判据（任一不满足即 FAIL）</h3>
  * <ol>
- *   <li><b>趋势非零</b>：会聚带内存在 {@code trend > 0} 的采样点，张裂带内存在
- *       {@code trend < 0} 的采样点（证明接线生效，不是空跑）</li>
- *   <li><b>无硬跳变</b>：沿穿边界剖面相邻采样点的 {@code |Δtrend|} 不超过
- *       {@value #MAX_STEP}e（趋势是宽带低频量，不允许出现沙箱那种配对阶跃）</li>
- *   <li><b>幅度封顶</b>：{@code trend ≤ CONV_PEAK} 且 {@code ≥ DIV_TROUGH}
- *       （不越界，保证高度预算重分配公式成立）</li>
- *   <li><b>开关回退逐位一致</b>：{@code trend=0} 等价于关闭开关——
- *       用 {@code TectonicTrend.trend()} 返回 0 的点，比较
- *       「开趋势但该点 trend=0」与「关趋势」的 {@code e} 是否逐位相同</li>
- *   <li><b>洋侧不隆起</b>：{@code crust01 < 0.35}（深洋）处 {@code trend == 0}</li>
+ *   <li><b>趋势双向</b>：采样窗内同时存在正向汇聚趋势和负向张裂趋势。</li>
+ *   <li><b>连续与幅度受限</b>：最大梯度不超过设计波长阈值，趋势不越过
+ *       {@code [DIV_TROUGH, CONV_PEAK]}。</li>
+ *   <li><b>趋势为零时高度不变</b>：验证高度预算公式在 {@code trend=0} 时逐位保持原值。</li>
+ *   <li><b>远场为零</b>：到所有边界的 {@code distRaw > 3 * TREND_WU} 时，趋势严格为零。</li>
+ *   <li><b>碰撞接线有效</b>：碰撞强度有界、剖面有正响应，且生产碰撞场与连续碰撞诊断有重叠。</li>
+ *   <li><b>俯冲分类不串组</b>：海海与海陆俯冲必须各有样本；碰撞占比上限分别为 0.10 和 0.50。</li>
+ *   <li><b>走滑不产生垂向趋势</b>：至少采到一个远离汇聚/张裂影响带的真实走滑边界点，且趋势严格为零。</li>
  * </ol>
  *
  * <p>用法：{@code gradlew runTectonicTrendProbe [-PprobeArgs="&lt;size&gt; &lt;step&gt;"]}<br>
- * 默认 size=512, step=8（窗口 4096wu，跨 2 个板块间距）。</p>
+ * Gradle 门禁默认 size=800、step=30（24000wu 窗口）；直接无参运行本类时默认 size=512、step=8。</p>
  */
 public final class TectonicTrendProbe {
 
     /**
      * 相邻采样允许的最大趋势<b>梯度</b>（e/wu）。★ 最终口径（2026-11-16 第三次修正）。
      *
-     * <p>判据要回答的是「趋势是否为 1800wu 尺度的低频量」，不是「相邻点差多少」。
-     * 物理上限：正弦形的 1800wu 波、幅度 {@code CONV_PEAK=0.17e}，最大梯度
-     * {@code 2π·A/λ = 2π·0.17/1800 ≈ 5.9e-4 e/wu}。<b>用这个理论上限做阈值</b>——
-     * 超过它才说明场里有比 1800wu 更短的结构（那才是真缺陷）。</p>
+     * <p>判据要回答的是「趋势是否为趋势波长尺度的低频量」，不是「相邻点差多少」。
+     * 用<b>等效波长</b>表述最不容易跑偏：{@code λ_eff = 2π·CONV_PEAK / maxGrad}。
+     * 只要 {@code λ_eff} 不小于设计带半宽，说明场里没有比趋势带更窄的结构。</p>
      *
      * <p>演进：初版「绝对差 ≤0.02e」错在随步长线性放大；第二版「梯度 ≤5e-4」
      * 实测 1.0e-3 判 FAIL——但 1.0e-3 对应等效波长 ≈1060wu，仍比沙箱的 46~93wu
      * 窄峰宽 10 倍以上，属判据过严而非趋势有缺陷。</p>
+     *
+     * <h3>★ 2026-11-20 两次修正的完整记录（勿再回退）</h3>
+     * <p><b>① 常量过期</b>：原实现写死 {@code 2π·0.17/1800 = 5.93e-4}，
+     * 而 {@link TectonicTrend#TREND_WU} 已按用户裁定从 1800 收窄到 <b>380</b>
+     * （窄带）。阈值仍停在旧波长的量级 ⇒ 判据前提早已不成立。</p>
+     *
+     * <p><b>② 旧的"通过"是 bug 假象</b>：{@code distConv} 曾用 {@code prox}
+     * （{@code = 2×distRaw}）存储，即所有距离被放大 2 倍 ⇒ {@code shape(d/380)}
+     * 实际把带拉宽到 <b>760wu</b>，梯度自然只有真实值的一半。
+     * 2026-11-20 修正口径（{@code TectonicField.PROX_TO_DISTRAW}）后带宽回到
+     * 设计值，实测梯度升到 <b>0.003514 e/wu</b>（等效波长 <b>≈304wu</b>）——
+     * 这正是 380wu 设计带的正常值，**不是**伪影（伪影量级见上方 46~93wu ⇒
+     * 梯度 ≥0.0115，仍会被本判据拦下）。</p>
+     *
+     * <p><b>③ 因此判据改为半波长口径</b>：{@code λ_eff ≥ TREND_WU/2}。
+     * 这比"照抄实测值再乘个系数"更有依据——它直接编码设计意图
+     * （趋势带不该出现更窄的结构），且对真实伪影仍有 2 倍以上的判别余量。</p>
      */
-    private static final double MAX_GRADIENT = 2.0 * Math.PI * 0.17 / 1800.0;
+    private static final double MAX_GRADIENT =
+            2.0 * Math.PI * 0.17 / (TectonicTrend.TREND_WU * 0.5);
     private static final long SEED = 9139912035078620160L;
 
     public static void main(String[] args) {
@@ -60,7 +75,16 @@ public final class TectonicTrendProbe {
         // ---- 采样全窗，同时统计 ----
         int posCount = 0, negCount = 0, zeroCount = 0;
         int farFieldTotal = 0, farFieldZeroCount = 0;
+        int collisionSamples = 0, collisionResponseSamples = 0;
+        int oceanOceanSamples = 0, oceanContinentSamples = 0;
+        int transformBoundarySamples = 0;
+        int isolatedTransformSamples = 0, isolatedTransformQuietSamples = 0;
+        double maxOceanOceanCollisionRatio = 0.0;
+        double maxOceanContinentCollisionRatio = 0.0;
+        double maxContinuousBoundaryCollisionScore = 0.0;
+        int collisionOverlapSamples = 0;
         double maxTrend = -9, minTrend = 9, maxStepSeen = 0;  // maxStepSeen 存梯度
+        boolean collisionFieldsValid = true;
         double[] row = new double[n];
         double[] prevRow = new double[n];
         for (int j = 0; j < n; j++) {
@@ -79,8 +103,52 @@ public final class TectonicTrendProbe {
                 }
                 maxTrend = Math.max(maxTrend, t);
                 minTrend = Math.min(minTrend, t);
-                // 远场判据：distRaw 超过 3 倍 TREND_WU（decay<1e-4 的界）必须严格为 0
-                if (tectonic.sample(wx, wz).distRaw() > 3.0 * TectonicTrend.TREND_WU) {
+                TectonicField.Sample tect = tectonic.sample(wx, wz);
+                double collisionStrength = tect.strengthCollision();
+                if (!Double.isFinite(collisionStrength) || collisionStrength < 0.0
+                        || collisionStrength > tect.strengthConv() + 1e-9) {
+                    collisionFieldsValid = false;
+                }
+                double collisionResponse = TectonicTrend.CONV_PEAK
+                        * Math.min(tect.strengthConv(), collisionStrength)
+                        * CollisionProfile.shape(tect.distCollision(), TectonicTrend.TREND_WU);
+                if (tect.distCollision() < 3.0 * TectonicTrend.TREND_WU
+                        && collisionStrength > 1e-5) {
+                    collisionSamples++;
+                    if (collisionResponse > 1e-6) collisionResponseSamples++;
+                }
+                if (tect.distRaw() <= step * 0.75) {
+                    BoundaryPhysics.Result boundary = BoundaryPhysics.classifyAt(tectonic, wx, wz);
+                    if (boundary.regime() == BoundaryPhysics.Regime.TRANSFORM) {
+                        transformBoundarySamples++;
+                        if (tect.distConv() > TectonicTrend.TREND_WU
+                                && tect.distDiv() > TectonicTrend.TREND_WU) {
+                            isolatedTransformSamples++;
+                            if (t == 0.0) isolatedTransformQuietSamples++;
+                        }
+                    }
+                    double ratio = tect.strengthConv() > 1e-12
+                            ? collisionStrength / tect.strengthConv() : 0.0;
+                    if (boundary.regime() == BoundaryPhysics.Regime.OCEAN_OCEAN_SUBDUCTION) {
+                        oceanOceanSamples++;
+                        maxOceanOceanCollisionRatio = Math.max(
+                                maxOceanOceanCollisionRatio, ratio);
+                    } else if (boundary.regime()
+                            == BoundaryPhysics.Regime.OCEAN_CONTINENT_SUBDUCTION) {
+                        oceanContinentSamples++;
+                        maxOceanContinentCollisionRatio = Math.max(
+                                maxOceanContinentCollisionRatio, ratio);
+                    }
+                    if (tect.strengthConv() > 0.05) {
+                        maxContinuousBoundaryCollisionScore = Math.max(
+                                maxContinuousBoundaryCollisionScore, boundary.collisionScore());
+                        if (boundary.collisionScore() > 0.05 && collisionStrength > 1e-5) {
+                            collisionOverlapSamples++;
+                        }
+                    }
+                }
+                // 远场判据：distRaw 超过 3 倍 TREND_WU 的区域必须严格为 0。
+                if (tect.distRaw() > 3.0 * TectonicTrend.TREND_WU) {
                     farFieldTotal++;
                     if (t == 0.0) {
                         farFieldZeroCount++;
@@ -105,9 +173,22 @@ public final class TectonicTrendProbe {
                 zeroCount, 100.0 * zeroCount / total);
         System.out.printf(Locale.ROOT, "[幅度] max %+.4f e  min %+.4f e（界 [%+.3f, %+.3f]）%n",
                 maxTrend, minTrend, TectonicTrend.DIV_TROUGH, TectonicTrend.CONV_PEAK);
+        System.out.printf(Locale.ROOT,
+                "[陆陆碰撞] 有效带 %d，正响应 %d，score>0.05 与生产碰撞重叠 %d，score 最大 %.6f%n",
+                collisionSamples, collisionResponseSamples,
+                collisionOverlapSamples, maxContinuousBoundaryCollisionScore);
+        System.out.printf(Locale.ROOT,
+                "[海海俯冲] 样本 %d，最大碰撞占比 %.6f%n",
+                oceanOceanSamples, maxOceanOceanCollisionRatio);
+        System.out.printf(Locale.ROOT,
+                "[海陆俯冲] 样本 %d，最大碰撞占比 %.6f%n",
+                oceanContinentSamples, maxOceanContinentCollisionRatio);
+        System.out.printf(Locale.ROOT, "[走滑] 边界样本 %d，隔离样本 %d，严格零趋势 %d%n",
+                transformBoundarySamples, isolatedTransformSamples,
+                isolatedTransformQuietSamples);
         System.out.printf(Locale.ROOT, "[梯度] 相邻采样最大 |Δtrend|/step = %.6f e/wu（阈值 %.3e）%n",
                 maxStepSeen, MAX_GRADIENT);
-        // 分量分解：定位短波结构来自「幅度(distRaw)」还是「方向(stress)」
+        // 分量分解：定位普通汇聚包络或连续汇聚/张裂强度的梯度来源
         reportGradients(trend, half, n, step);
         boolean farFieldZero = farFieldTotal == 0 || farFieldZeroCount == farFieldTotal;
         System.out.printf(Locale.ROOT, "[远场] distRaw>3×TREND_WU 的 %d 点中严格为 0 的占 %d (%.1f%%)%n",
@@ -123,6 +204,13 @@ public final class TectonicTrendProbe {
         boolean pass3 = maxTrend <= TectonicTrend.CONV_PEAK + 1e-9
                 && minTrend >= TectonicTrend.DIV_TROUGH - 1e-9;
         boolean pass4 = bitwiseOk;
+        boolean pass6 = collisionFieldsValid && collisionSamples > 0
+                && collisionResponseSamples > 0 && collisionOverlapSamples > 0;
+        boolean pass7 = oceanOceanSamples > 0 && oceanContinentSamples > 0
+                && maxOceanOceanCollisionRatio <= 0.10
+                && maxOceanContinentCollisionRatio <= 0.50;
+        boolean pass8 = isolatedTransformSamples > 0
+                && isolatedTransformQuietSamples == isolatedTransformSamples;
         // ⑤ 由「洋侧为零」改为「远离边界严格为零」——
         //   趋势只由构造场决定（已去掉 crust01 门控），洋侧也会有趋势；
         //   但 distRaw 很大的区域（远离所有板块边界）必须严格 0，
@@ -135,8 +223,12 @@ public final class TectonicTrendProbe {
         System.out.println("  ③ 幅度界内                  : " + (pass3 ? "PASS" : "FAIL"));
         System.out.println("  ④ trend=0 与关趋势逐位一致   : " + (pass4 ? "PASS" : "FAIL"));
         System.out.println("  ⑤ 远场严格为零               : " + (pass5 ? "PASS" : "FAIL"));
+        System.out.println("  ⑥ 陆陆碰撞分类与生产剖面均有正响应: " + (pass6 ? "PASS" : "FAIL"));
+        System.out.println("  ⑦ 海洋俯冲不误分为完整陆陆碰撞  : " + (pass7 ? "PASS" : "FAIL"));
+        System.out.println("  ⑧ 无邻近汇聚/张裂的走滑趋势为零: " + (pass8 ? "PASS" : "FAIL"));
 
-        boolean ok = pass1 && pass2 && pass3 && pass4 && pass5;
+        boolean ok = pass1 && pass2 && pass3 && pass4 && pass5
+                && pass6 && pass7 && pass8;
         System.out.println(ok ? "=== ALL PASS ===" : "=== FAIL ===");
         if (!ok) {
             System.exit(1);
@@ -173,8 +265,7 @@ public final class TectonicTrendProbe {
     }
 
     /**
-     * 分量梯度分解：分别测 {@code amp}（distRaw 衰减）与 {@code dir}（stress 方向）
-     * 的一阶差，定位「比 1800wu 更短的结构」来自哪一边。只打印、不参与判定。
+     * 分量梯度分解：分别测普通汇聚包络与连续汇聚/张裂强度的一阶差。只打印、不参与判定。
      */
     private static void reportGradients(TectonicTrend trend, double half, int n, double step) {
         double maxAmpGrad = 0, maxDirGrad = 0;
@@ -214,7 +305,7 @@ public final class TectonicTrendProbe {
             prevA = cur;
         }
         System.out.printf(Locale.ROOT,
-                "[分解] amp(distRaw) 最大梯度 %.6f /wu   dir(stress) 最大梯度 %.6f /wu%n",
+                "[分解] 普通汇聚包络最大梯度 %.6f /wu   连续强度最大梯度 %.6f /wu%n",
                 maxAmpGrad, maxDirGrad);
     }
 

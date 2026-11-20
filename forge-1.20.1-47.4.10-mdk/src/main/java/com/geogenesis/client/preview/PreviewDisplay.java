@@ -874,7 +874,20 @@ public class PreviewDisplay extends AbstractWidget {
     //       深蓝、无宽浅海陆架。oceanDetail/shallowDetail/shoreWidth(edge) 退役
     //       （@Deprecated 保留供 A/B）。landCells 611397→621353。
     //       159 留档：a8add98c（全域）/ 85591538（陆侧）。
-    static final int CACHE_SCHEMA_VERSION = 160;
+    // 163 = 2026-11-20 阶段三 B：洋中脊改用 strengthDiv/distDiv 类型化离散场，
+    //       OceanFeatures 仅保留 oceanProfile 正部火山弧，海沟统一由 CrustField 负责，
+    //       避免同一 deep 锚的重复开挖。162 留档：a8add98c（全域）/ 85591538（陆侧）。
+    // 164 = 2026-11-20 出图暴露的两处真实缺陷修正：
+    //       ① TectonicField.PROX_TO_DISTRAW：distConv/distDiv 原以 prox（=2×distRaw）
+    //          存储 ⇒ 所有消费方（RidgeProfile.FOOT、TectonicTrend.TREND_WU）看到的
+    //          距离翻倍，特征带/趋势带被腰斩。修正后脊带恢复设计宽度 ±200wu。
+    //       ② OceanFeatures 洋中脊资格门槛按实测分布重标（0.10/0.35 → 0.05/0.30，
+    //          实测 strengthDiv 中位 0.295、P75 0.556，旧门槛令中位边界只拿 0.45 资格）。
+    //       实测：洋中脊活跃格 2234→5584、SUBMARINE_RIDGE 2642→6151。
+    // 165 = 2026-11-20 陆陆碰撞开始驱动陆地卷边趋势：汇聚强度按连续板块陆壳度乘积
+    //       分为普通汇聚与陆陆碰撞，碰撞部分使用 CollisionProfile 褶皱剖面；两部分
+    //       共用 CONV_PEAK 上限，不额外叠加高度。海海俯冲误分率探针实测 <3.3%。
+    static final int CACHE_SCHEMA_VERSION = 165;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

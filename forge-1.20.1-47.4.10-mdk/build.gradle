@@ -1823,7 +1823,7 @@ task runTectonicTrendProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     } else {
-        args = ['400', '30']
+        args = ['800', '30']
     }
 }
 
@@ -1961,6 +1961,8 @@ task runWorldgenGate {
     // 为什么必须纳入：CellGenerator 删死代码/任何地形改动都可能静默改变产出，
     // 而此前 P1CellRenderProbe 没有 gradle task、从未被门禁跑过。
     dependsOn 'runP1CellRenderProbe'
+    // 阶段二板块运动自洽性：生产与诊断必须同源，域扭曲飞地和分类分叉不得静默回归。
+    dependsOn 'runPlateKinematicsGateProbe'
     // 火山形态（2026-11-17 阶段六修正）：类型层覆盖族的锥体几何 + 生产集成判据。
     //   不加会退化：双重缩放（57 格→12 格）/ 门控缺位（~90% 锥顶被淹）/ 类型断源
     //   都只表现为"图上看不到火山"，没有判据就会静默回归。
@@ -2584,6 +2586,15 @@ task runCenterlineCrossSectionProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.hydrology.model.CenterlineCrossSectionProbe'
     maxHeapSize = '8g'
+    // 2026-11-20：该探针对照的是已退出生产的旧 RiverCenterlines.build。
+    //   当前 (-140,137) 诊断窗近乎全海（新掩码仅 ~290 格），源头间距剪枝会把
+    //   旧掩码的短连接剪断 ⇒ ③拆分数=1、⑦孤立块 2→4 的假红（同参 A/B 实测：
+    //   spacing=0 时 ③=0、⑦ 2→1，探针 ALL PASS）。
+    //   只在本诊断任务关闭剪枝，生产 D8 骨架与全局默认值不受影响；
+    //   用户显式 -Dgeogenesis.sourceSpacing=… 时仍以用户值为准（可复现原红）。
+    if (System.getProperty('geogenesis.sourceSpacing') == null) {
+        systemProperty 'geogenesis.sourceSpacing', '0'
+    }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
@@ -3263,7 +3274,154 @@ task runOceanLayerProbe(type: JavaExec) {
     }
 }
 
-// 场异常解剖探针（2026-11-19）：分层图圈出的 L0 Y 形带 / L1 尖锥的公式级定位——
+// 配对稳定性验证探针（2026-11-19）：沿边界法向打点，看 c1/c2 是否换人——
+//   这是 conv/btype 语义跳变的前提诊断。
+//   gradlew runPairStabilityProbe [-PprobeArgs="x z len"]
+task runPairStabilityProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.PairStabilityProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 板块独立性验证探针（2026-11-19）：逐像素画板块归属 + 连通块统计——
+//   回答"每块板块是不是独立拼图"（被切断的板块数应严格为 0）。
+//   gradlew runPlateTopologyProbe [-PprobeArgs="size step ox oz"]
+task runPlateTopologyProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.PlateTopologyProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// conv 场数值校验探针（2026-11-19）：沿边界法向打点，看 conv 是否真的
+//   反映"两块板相向还是背离"。用于诊断"图上红蓝与板块碰撞对不上"。
+//   gradlew runConvCheckProbe [-PprobeArgs="x z len"]
+task runConvCheckProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.ConvCheckProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 陆侧卷边趋势渲染探针（2026-11-19）：只渲染 TectonicTrend 输出，
+//   单层验收"陆-陆汇聚卷边造山"（USGS：两块大陆相撞 buckle upward）。
+//   输出 build/trend/trend.png。不入门禁（只报告）。
+//   gradlew runCrustTrendProbe [-PprobeArgs="size step ox oz"]
+task runCrustTrendProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.CrustTrendProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 类型化距离场诊断探针（2026-11-20）：打印 distConv/strengthConv/distDiv/strengthDiv，
+//   验证三联点修复的聚合正确性（order-2 边泄漏 / 顶点红刺）。
+//   gradlew runTypedFieldDiagProbe [-PprobeArgs="x z [x z ...]"]
+task runTypedFieldDiagProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.TypedFieldDiagProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 类型化强度分布（2026-11-20）：为 strengthDiv/strengthConv 的门控阈值定标。
+//   迁移洋中脊门控时直接照抄旧 conv 的 0.18/0.42，等于假设两个量同分布——
+//   实测 strengthDiv 在真离散边界带上的分位数明显更低（脊资格只剩 0.45）。
+//   本探针只报告分位数，不判 PASS/FAIL。
+//   gradlew runStrengthDistributionProbe [-PprobeArgs="span step"]
+task runStrengthDistributionProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.StrengthDistributionProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 大陆场本体 A/B 对比探针（2026-11-19）：同窗口同配色并排输出
+//   A=核链（生产默认）/ B=纯 FBM（用户模型：FBM 是地形本体），供甲方判断。
+//   不改生产代码。输出 build/continent-ab/。不入门禁（只报告）。
+//   gradlew runContinentABProbe [-PprobeArgs="size step ox oz"]
+task runContinentABProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.ContinentABProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// L0 初始起伏底图：仅渲染现有纯 FBM 信号，不接生产高度或海陆判定。
+//   输出 build/initial-relief/H0-fbm.png；不入门禁（只做视觉验收）。
+//   gradlew runInitialReliefProbe [-PprobeArgs="size step ox oz"]
+task runInitialReliefProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.InitialReliefProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 阶段一：板块运动诊断探针（2026-11-20）——直接采样生产 TectonicField，
+//   出板块归属/边界运动性质/三联点三张图 + 三联点三板清单。
+//   只读诊断，不改生产高度；不入门禁。
+//   gradlew runPlateKinematicsProbe [-PprobeArgs="size step ox oz"]
+task runPlateKinematicsProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.PlateKinematicsProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 阶段二：板块运动自洽性门禁（2026-11-20）。只验证生产板块场自身的确定性、
+//   速度值域、边界分类同源、F1/F2 距离口径、三联点拓扑和窗口内板块连通性。
+//   不加会导致运动场与诊断口径静默分叉，或域扭曲产生飞地后无人发现。
+//   gradlew runPlateKinematicsGateProbe
+//
+//   先独立运行，确认 ALL PASS 后再纳入 runWorldgenGate。
+task runPlateKinematicsGateProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.PlateKinematicsGateProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 阶段三 A：板块材料和俯冲极性诊断。只读生产板块属性，不改变最终高度。
+//   输出 build/subduction/；不入总门禁，先用于人工验收。
+//   gradlew runSubductionPolarityProbe [-PprobeArgs="size step ox oz"]
+task runSubductionPolarityProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.SubductionPolarityProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 阶段三 A：三联点 C/D/T 构型和俯冲极性诊断。只读，不改变高度。
+//   输出 build/triple-junction/；不入总门禁，先用于人工验收。
+//   gradlew runTripleJunctionTaxonomyProbe [-PprobeArgs="size step ox oz"]
+task runTripleJunctionTaxonomyProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.tectonic.TripleJunctionTaxonomyProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 //   spike 模式逐项分解 eBase（年龄律/碰撞抬升/丘陵/海沟），band 模式打印 shell 剖面。
 //   不入门禁（只报告）。
 //   gradlew runFieldAnomalyProbe [-PprobeArgs="spike x z [len step] | band z x0 x1 [step]"]

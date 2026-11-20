@@ -83,6 +83,8 @@ public final class OceanLayerProbe {
                 "L3-legacy-linear-stitch", "L4-tectonic-linear-stitch",
                 "L5-tectonic-3segment", "L6-final-production"};
         double[][][] layers = new double[names.length][size][size];
+        // ★ L1-new（方案一验证层）：陆架/陆坡/平原 FBM 剖面
+        double[][] layersL1New = new double[size][size];
 
         long t0 = System.currentTimeMillis();
         for (int py = 0; py < size; py++) {
@@ -95,7 +97,18 @@ public final class OceanLayerProbe {
                 TectonicField.Sample ts = tect.sample(x, z);
                 double eBase = CrustField.of(ts, x, z, SEED).eBase();
                 layers[1][py][px] = eBase;
-                var fr = feats.compute(x, z, Math.min(eBase, 0.0), eBase, ts, tect.oceanProfile(ts));
+                // ★ L1-new（2026-11-19，方案一：只在探针里验证）：
+                //   陆架 / 陆坡 / 深海平原 的 FBM 剖面，替代"常数深海锚"。
+                //   用户口径：「大陆架/大陆坡其实也应该是 FBM 的，可以当成大陆
+                //   底壳本身的起伏地形」。本层<b>只改 L1 的洋底基准</b>，
+                //   L2..L6 一律不动，供用户单层验收。
+                layersL1New[py][px] = oceanShelfProfile(smp.continentality(x, z),
+                        eBase, x, z);
+                // ★ 2026-11-20 同步生产口径：只取 oceanProfile 正部（火山弧）。
+                //   负部海沟由 CrustField 单独负责，探针若仍传原值，
+                //   L2 会比生产多挖一层海沟 ⇒ 分层图与实机不一致。
+                var fr = feats.compute(x, z, Math.min(eBase, 0.0), eBase, ts,
+                        Math.max(0.0, tect.oceanProfile(ts)));
                 layers[2][py][px] = eBase + fr.total;
                 // L4/L5 的绑定值（深海锚，格，钳浅水锚——与生产同式，无特征无陆缘削减）
                 bind[0] = Math.min(eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA,
@@ -135,6 +148,9 @@ public final class OceanLayerProbe {
         // 出图：L0 灰度；L1/L2 纯海床（无陆地）；L3~L6 全缝合（带海岸线描边）
         renderGray(layers[0], new File(outDir, names[0] + ".png"), size);
         renderLayer(layers[1], new File(outDir, names[1] + ".png"), size, step, false);
+        // ★ L1-new（方案一）：只改 L1 的洋底基准形态，供单层验收
+        renderLayer(layersL1New, new File(outDir, "L1-new-shelf-slope-plain.png"),
+                size, step, false);
         renderLayer(layers[2], new File(outDir, names[2] + ".png"), size, step, false);
         for (int i = 3; i < names.length; i++) {
             renderLayer(layers[i], new File(outDir, names[i] + ".png"), size, step, true);
@@ -158,6 +174,100 @@ public final class OceanLayerProbe {
         System.out.printf(Locale.ROOT, "    Δ %-24s → %-24s  max|Δ|=%.1f 格  均值|Δ|=%.3f 格%n",
                 from, to, mx, sum / n);
     }
+
+    /**
+     * <b>L1-new：陆架 / 陆坡 / 深海平原 的 FBM 剖面</b>（方案一，仅探针内验证）。
+     *
+     * <p>用户口径（2026-11-19）：「大陆架/大陆坡其实也应该是 FBM 的，可以当成
+     * 大陆底壳本身的起伏地形」——所以这三段不是三段拼接的常数面，而是
+     * <b>同一个 FBM 场</b>按区段改变<b>目标深度</b>与<b>起伏幅度</b>：</p>
+     *
+     * <pre>
+     *   c     = 大陆性 ∈[−1,1]（<0 = 海侧）
+     *   s     = smoothstep(0,1) 归一化离岸度（由 −c 换算，越大越远海）
+     *   目标深度： 陆架 −60 格  →  陆坡（过渡）  →  深海平原 = 构造锚 eBase
+     *   起伏幅度： 陆架 ±14  →  陆坡 ±26  →  平原 ±42（同一 FBM 场）
+     * </pre>
+     *
+     * <p>三段权重 smoothstep 交叉淡入 ⇒ 无接缝（单一 FBM 场，只有幅度不同）。
+     * 岸线附近（{@code s→0}）高度收向 0，保证海岸线与大陆场零点一致。</p>
+     *
+     * @param c     大陆性（负＝海侧）
+     * @param eBase 构造海床锚（e 单位，本函数用它作为深海平原目标）
+     */
+    private static double oceanShelfProfile(double c, double eBase, double x, double z) {
+        if (c >= 0.0) {
+            return eBase;                          // 陆侧不在本层范围
+        }
+        // 离岸归一化度：|c| 从 0（岸）到 ~0.6（远海）
+        double s = smoothstep(0.0, 0.62, -c);
+        // 目标深度（格）：陆架浅、平原深（构造锚）
+        double shelfBlocks = -SHELF_DEPTH_BLOCKS;
+        double plainBlocks = eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA;
+        // 三段权重（C¹ 交叉）
+        double wShelf = 1.0 - smoothstep(0.10, 0.42, s);
+        double wPlain = smoothstep(0.38, 0.75, s);
+        double wSlope = Math.max(0.0, 1.0 - wShelf - wPlain);
+        double wSum = wShelf + wSlope + wPlain;
+        if (wSum < 1e-9) wSum = 1e-9;
+        // 同一 FBM 场，分段幅度
+        double fbm = bedFbm(x, z);                 // −1..1
+        double h = (wShelf * (shelfBlocks + SHELF_FBM_BLOCKS * fbm)
+                + wSlope * (lerp(shelfBlocks, plainBlocks, 0.55) + SLOPE_FBM_BLOCKS * fbm)
+                + wPlain * (plainBlocks + PLAIN_FBM_BLOCKS * fbm)) / wSum;
+        // 岸线附近收向 0（保证 h(c=0)=0）
+        return lerp(0.0, h, smoothstep(0.0, 0.16, s));
+    }
+
+    /** 大陆底壳起伏 FBM（探针自有，与生产无关）：多尺度、返回 −1..1。 */
+    private static double bedFbm(double x, double z) {
+        double sum = 0, amp = 1, q = 0;
+        double f = 1.0 / 1200.0;
+        for (int i = 0; i < 4; i++) {
+            sum += amp * valueNoise(x * f, z * f, 0x8F31 + i * 7919L);
+            q += amp * amp;
+            f *= 2.0;
+            amp *= 0.5;
+        }
+        return sum / Math.sqrt(q);
+    }
+
+    private static double valueNoise(double x, double z, long salt) {
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+        double fx = x - ix, fz = z - iz;
+        double tx = fx * fx * (3 - 2 * fx), tz = fz * fz * (3 - 2 * fz);
+        double v00 = unit(hash(salt, ix, iz)), v10 = unit(hash(salt, ix + 1, iz));
+        double v01 = unit(hash(salt, ix, iz + 1)), v11 = unit(hash(salt, ix + 1, iz + 1));
+        double a = v00 + (v10 - v00) * tx, b = v01 + (v11 - v01) * tx;
+        return (a + (b - a) * tz) * 2.0 - 1.0;
+    }
+
+    private static long hash(long salt, int x, int z) {
+        long h = salt + (long) x * 374761393L + (long) z * 668265263L;
+        h = (h ^ (h >>> 15)) * 0x2545F4914F6CDD1DL;
+        return h ^ (h >>> 29);
+    }
+
+    private static double unit(long h) {
+        return ((h >>> 11) & ((1L << 53) - 1)) / (double) (1L << 53);
+    }
+
+    private static double smoothstep(double e0, double e1, double v) {
+        double t = (v - e0) / Math.max(1e-9, e1 - e0);
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        return t * t * (3 - 2 * t);
+    }
+
+    private static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
+    }
+
+    /** 陆架深度（格，正数）。 */
+    private static final double SHELF_DEPTH_BLOCKS = 60.0;
+    /** 三段 FBM 起伏幅度（格）。 */
+    private static final double SHELF_FBM_BLOCKS = 14.0;
+    private static final double SLOPE_FBM_BLOCKS = 26.0;
+    private static final double PLAIN_FBM_BLOCKS = 26.0;
 
     /** 灰度渲染（大陆场 c ∈ [−1,1] → 0~255）。 */
     private static void renderGray(double[][] f, File out, int size) throws Exception {

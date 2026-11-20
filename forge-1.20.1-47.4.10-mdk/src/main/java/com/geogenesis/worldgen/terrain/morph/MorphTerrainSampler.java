@@ -280,7 +280,7 @@ public final class MorphTerrainSampler {
                             if (oceanFeatures != null) {
                                 eBase += oceanFeatures.compute(x, z,
                                         Math.min(eBase, 0.0), eBase, ts,
-                                        tectonic.oceanProfile(ts)).total;
+                                        Math.max(0.0, tectonic.oceanProfile(ts))).total;
                             }
                             double deep = eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA;
                             return new MorphOceanAssembler.CrustAnchors(deep, shallowEff);
@@ -330,7 +330,7 @@ public final class MorphTerrainSampler {
         TectonicField.Sample ts = tectonic.sample(x, z);
         double eBase = CrustField.of(ts, x, z, seed).eBase();
         return oceanFeatures.compute(x, z, Math.min(eBase, 0.0), eBase, ts,
-                tectonic.oceanProfile(ts));
+                Math.max(0.0, tectonic.oceanProfile(ts)));
     }
 
     /**
