@@ -1,59 +1,215 @@
-// Invoke with: gradlew.bat -I tools/verify-base-core.gradle verifyBaseCore --offline
-// This source set has no Minecraft/Forge jars or precompiled mod classes.
+// 独立核心编译检查（纯 Java 世界核心）
+//
+// 用法：
+//   gradlew.bat -I tools/verify-base-core.gradle verifyBaseCore --offline
+//
+// 设计目的（长期维护）：
+//   项目的目标架构是「纯 Java 世界核心 → 流式运行层 → 应用层（MC / 预览 / 导出）」。
+//   本脚本负责证明「核心源码闭包不含 Minecraft / Forge 依赖」，即核心可脱离 MC 独立编译。
+//
+// ★ 为什么不再手写文件清单（2026-11-21 重写）
+//   旧版手工点名约 60 个文件。2026-11-05 写成时是对的；之后 legacy 链删除
+//   （SplineConfig / OceanSplineConfig / MidSplineConfig / UnifiedSpline），
+//   清单没人跟着改 ⇒ 检查从「守门」退化成「永远红」⇒ 被绕过。
+//   **手写清单必然腐烂。** 现在改为：自动扫描 + 少量白名单，
+//   新增文件默认就在检查范围内，不需要维护清单。
+//
+// ★ 为什么必须真实编译，不能只做文本扫描
+//   实测 `CellGenerator` 有 2 处 **全限定名** 引用
+//   （`net.minecraftforge.common.ForgeConfigSpec`，见 cfgDbl / cfgBool），
+//   纯文本扫描容易漏报（只查 import 时）或误报（查注释字样时）。
+//   ⇒ 主判据 = 用「只有普通 Java 库」的 classpath 真编译一遍。
+//
+// 白名单原则：
+//   只收录「当前确实承载 MC 适配、且已被认定为应用层」的文件。
+//   每个条目必须写明理由；条目指向的文件一旦不存在，检查会报错要求清理，
+//   防止白名单腐烂成永久豁免。
+
 allprojects {
     afterEvaluate {
-        def root = project.file('src/main/java/com/geogenesis/worldgen')
-        def coreSources = project.files(
-            project.fileTree(new File(root, 'core')) { include '**/*.java' },
-            project.fileTree(new File(root, 'terrain/morph')) { include '*.java'; exclude 'MorphCellAdapter.java' },
-            project.fileTree(new File(root, 'noise')) { include '*.java' },
-            new File(root, 'erosion/RuneErosionFilter.java'),
-            new File(root, 'erosion/ErosionEngine.java'),
-            new File(root, 'erosion/ParticleErosionParams.java'),
-            project.file('src/diagnostics/java/com/geogenesis/worldgen/erosion/RuneErosionCheck.java'),
-            ['TerrainParams', 'HeightCurve', 'ContinentField', 'SplineConfig', 'OceanSplineConfig',
-             'MidSplineConfig', 'UnifiedSpline', 'SplineUtil', 'TerrainClass', 'TectonicField',
-             'StratumField', 'RockType', 'CacheStats'].collect { new File(root, "terrain/${it}.java") },
-            ['ClimateRegion', 'Latitude', 'LatPrecipProfile', 'PrecipField', 'WhittakerType',
-             'WindField'].collect { new File(root, "climate/${it}.java") },
-            project.file('src/diagnostics/java/com/geogenesis/worldgen/core/BaseCoreCheck.java'))
-        if (coreSources.files.size() < 60 || coreSources.files.any { !it.isFile() }) {
-            throw new GradleException("Core source closure missing: ${root}")
+        // 幂等：既可用 `-I tools/verify-base-core.gradle` 单独跑，也可由 build.gradle
+        // `apply from:` 引入（那样会再走一次 configure）。两条路径只注册一次。
+        if (project.tasks.findByName('verifyBaseCore') != null) {
+            return
         }
-        // Existing noise nodes expose DFU codecs. DFU and fastutil are ordinary Java libraries,
-        // not the Minecraft runtime; codec extraction is outside this behavior-preserving step.
+        def worldgenRoot = project.file('src/main/java/com/geogenesis/worldgen')
+        def coreClassesDir = layout.buildDirectory.dir('base-core/classes')
+
+        // ------------------------------------------------------------------
+        // 1. 应用层文件白名单（相对 worldgen/ 的路径，统一 / 分隔）
+        //    ⇒ 这些文件允许出现 MC / Forge / config / client 依赖
+        //    ⇒ 其余所有 worldgen 源文件都必须能独立编译
+        //
+        //    纪律：新增条目必须写理由。没有理由的条目 = 边界正在被侵蚀。
+        // ------------------------------------------------------------------
+        def applicationLayer = [
+            // ---- MC 适配层（本就是应用层职责）----
+            'generator/GeoGenesisGenerator.java'      : 'MC ChunkGenerator 实现：落块 / 群系 / 结构委托',
+            'generator/GeoGenesisBiomeSource.java'    : 'MC BiomeSource 实现',
+            'generator/VanillaDecorationFilter.java'  : '原版装饰过滤：注入 generationSettingsGetter',
+            'generator/PreviewTerrainAdoption.java'   : '预览→世界：MC 侧地形实例交接',
+            'GeoGenesisWorldData.java'                : 'MC 存档读写（WorldData）',
+            'spawn/SpawnPositionHandler.java'         : 'MC 出生点事件处理',
+            'cave/CaveCarver.java'                    : 'MC carver 适配层（几何在 CaveShape，已纯 Java）',
+            'climate/BiomeClassifier.java'            : 'Cell → MC ResourceKey<Biome> 映射（应用层职责）',
+            'terrain/RecordSerializer.java'           : 'Cell 的 MC 字节流序列化（网络 / 存档边界）',
+            // ---- Cell 数据载体的装配层 ----
+            'terrain/morph/MorphCellAdapter.java'     : '★ 核心 Sample → Cell 的唯一桥接（唯一碰 Cell/climate 的 morph 文件）',
+            // ---- ⚠ 当前仍耦合 Forge 配置，属待迁出的技术债 ----
+            // 这批不是「设计上属于应用层」，而是「还没迁完」。
+            // 尤其 Cell → Climate → ForgeConfigSpec 是一条完整链：
+            //   Cell 是核心数据载体，但它持有 Climate；
+            //   Climate 为了读阈值 import 了 GeoGenesisConfig（Forge 类型）。
+            //   ⇒ 只要 Climate 不解耦，Cell 就无法脱离 Forge。
+            //   解法（待做）：把阈值改为显式输入（Snapshot），
+            //   Climate 只保留纯数据 + 样条计算。
+            // 迁移完成后从白名单删除（届时本脚本会要求清理）。
+            'terrain/Cell.java'                       : '⚠ 技术债：核心数据载体，但持有 Climate（后者读 Forge 配置）',
+            'terrain/WaterSurfaceUnifier.java'        : '区块装配：按 Cell[] 统一水面高度（消费 Cell，属应用侧）',
+            'climate/Climate.java'                    : '⚠ 技术债：内部直读 GeoGenesisConfig 阈值，待改为显式输入',
+            'climate/ClimateZone.java'                : '⚠ 技术债：仍直读 GeoGenesisConfig 阈值，待改为显式输入',
+            'terrain/CellGenerator.java'              : '⚠ 技术债：门面 + 仍直读 ForgeConfigSpec（cfgDbl/cfgBool），待迁出',
+            'terrain/GeoGenesisTerrain.java'          : '⚠ 技术债：区块装配 + 仍引用 GeoGenesisConfig，待收敛到适配端',
+            // 理由（2026-11-21 实测）：hydrology/** 是区域组织 + 有界缓存 + 跨区汇流，
+            // 按三层架构属**运行层**，不是核心。实测其内部深度互相耦合
+            // （RiverWidthProfile ↔ ModelHydrologyProvider ↔ HydrologyPipeline …），
+            // 且多个文件 import CellGenerator / Cell。逐个排除会连带 45 处错误，
+            // 说明它当前是一个整体耦合单元，不适合按文件切。
+            // ⇒ 整体排除，另开「运行层独立编译」作为后续验证目标。
+            // TODO(架构)：运行层与核心的契约落地后，本目录应能按显式输入独立编译。
+            'hydrology'                               : '★ 整个包：流式运行层（区域/缓存/跨区），待独立验证',
+        ]
+
+        // ------------------------------------------------------------------
+        // 2. 扫描：worldgen/ + diagnostics/ 下全部 .java，减去白名单 = 核心源码闭包
+        //
+        //    为什么要带上 diagnostics 主代码：`worldgen/hydrology/**` 直接引用
+        //    `com.geogenesis.diagnostics.HydrologyMetrics` / `WorldGenProfiler`
+        //    （性能埋点），那是纯 Java 的计数器，不依赖 MC。它属于核心的一部分
+        //    （核心要能自己统计耗时），因此必须纳入闭包，否则核心编译不可能通过。
+        // ------------------------------------------------------------------
+        def diagMainRoot = project.file('src/main/java/com/geogenesis/diagnostics')
+        // 核心自检类（无 MC 环境可跑通的冒烟检查），必须一并编译，否则运行期缺类
+        def coreCheckSources = [
+            'com.geogenesis.worldgen.core.BaseCoreCheck',
+            'com.geogenesis.worldgen.erosion.RuneErosionCheck',
+        ].collect { new File(project.file('src/diagnostics/java'), it.replace('.', '/') + '.java') }
+        def allSources = []
+        allSources.addAll(project.fileTree(worldgenRoot) { include '**/*.java' }.files)
+        allSources.addAll(project.fileTree(diagMainRoot) { include '**/*.java' }.files)
+        allSources.addAll(coreCheckSources)
+
+        def coreSources = []
+        def presentAllowlist = []
+        allSources.each { f ->
+            def isWorldgen = f.toPath().startsWith(worldgenRoot.toPath())
+            if (isWorldgen) {
+                def rel = worldgenRoot.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+                // 白名单支持两种形态：完整文件路径，或目录前缀（'hydrology' 匹配整包）
+                def hit = applicationLayer.keySet().find { key ->
+                    rel == key || rel.startsWith(key + '/')
+                }
+                if (hit != null) {
+                    presentAllowlist << rel
+                    return
+                }
+            }
+            coreSources << f
+        }
+
+        // 白名单失效提醒：条目既不是现存文件、也不是现存目录 ⇒ 必须清理，否则白名单会腐烂
+        def missingAllowlist = applicationLayer.keySet().findAll { key ->
+            def asFile = new File(worldgenRoot, key)
+            def asDir = new File(worldgenRoot, key)
+            if (key.contains('.')) {
+                return !asFile.isFile()
+            }
+            return !asDir.isDirectory()
+        }
+        if (!missingAllowlist.isEmpty()) {
+            throw new GradleException(
+                "verifyBaseCore: 白名单中的文件已不存在，请删除这些条目：\n  " +
+                missingAllowlist.sort().join('\n  '))
+        }
+        if (coreSources.isEmpty()) {
+            throw new GradleException("verifyBaseCore: 核心源码闭包为空：${worldgenRoot}")
+        }
+
+        // ------------------------------------------------------------------
+        // 3. 允许的普通 Java 支持库（不是 Minecraft 运行时）
+        //    · DFU / fastutil：noise 节点的 codec 与容器
+        //    · log4j-api：hydrology 的日志门面（纯 Java 日志库，MC 也用同一个）
+        //    若要继续削减这些依赖，属另一个行为保持步骤，不在此处扩大范围。
+        // ------------------------------------------------------------------
         def supportJars = configurations.compileClasspath.filter {
-            it.name.startsWith('datafixerupper-') || it.name.startsWith('fastutil-')
+            it.name.startsWith('datafixerupper-') ||
+            it.name.startsWith('fastutil-') ||
+            it.name.startsWith('log4j-api-')
         }
-        def compile = tasks.register('compileBaseCore', JavaCompile) {
+
+        // ------------------------------------------------------------------
+        // 4. 真实编译：classpath 只有普通 Java 库 ⇒ 任何 MC/Forge 引用必然编译失败
+        // ------------------------------------------------------------------
+        def compileCore = tasks.register('compileBaseCore', JavaCompile) {
             setSource(coreSources)
             classpath = supportJars
-            destinationDirectory.set(layout.buildDirectory.dir('base-core/classes'))
+            destinationDirectory.set(coreClassesDir)
             options.encoding = 'UTF-8'
             options.release.set(17)
             options.compilerArgs.add('-proc:none')
             doFirst {
-                if (coreSources.files.size() < 60) throw new GradleException('Core source closure unexpectedly empty')
-                coreSources.each { f ->
-                    def text = f.getText('UTF-8').replaceAll('(?s)/\\*.*?\\*/', '').replaceAll('(?m)//.*$', '')
-                    if (text =~ /\b(net\.minecraft|net\.minecraftforge|com\.geogenesis\.(config|client)|com\.geogenesis\.worldgen\.terrain\.Cell\b)/) {
-                        throw new GradleException("Application dependency in base core: ${f}")
-                    }
-                }
+                logger.lifecycle("verifyBaseCore: 核心闭包 ${coreSources.size()} 文件 / 白名单 ${presentAllowlist.size()} 文件")
             }
         }
+
+        // ------------------------------------------------------------------
+        // 5. 核心自检（在无 MC 环境下实际跑通）
+        // ------------------------------------------------------------------
+        def coreChecks = [
+            'com.geogenesis.worldgen.core.BaseCoreCheck',
+            'com.geogenesis.worldgen.erosion.RuneErosionCheck',
+        ]
+        def diagRoot = project.file('src/diagnostics/java')
+
         tasks.register('verifyBaseCore') {
-            dependsOn compile
+            group = 'verification'
+            description = '证明纯 Java 世界核心不含 MC/Forge 依赖（自动扫描 + 白名单 + 真实编译）'
+            dependsOn compileCore
             doLast {
-                def cp = project.files(compile.get().destinationDirectory.get().asFile) + supportJars
-                ['com.geogenesis.worldgen.core.BaseCoreCheck',
-                 'com.geogenesis.worldgen.erosion.RuneErosionCheck'].each { check ->
+                // 文本层守卫：给出可读定位（JDK 编译已能拦，这里补充指明是哪个文件）
+                // 先剥注释，避免「注释里提到 net.minecraft」造成误报。
+                def offenders = []
+                coreSources.each { f ->
+                    def text = f.getText('UTF-8')
+                            .replaceAll('(?s)/\\*.*?\\*/', '')
+                            .replaceAll('(?m)//.*$', '')
+                    if (text =~ /\b(net\.minecraft|net\.minecraftforge)\b/) {
+                        offenders << worldgenRoot.toPath().relativize(f.toPath()).toString()
+                    }
+                }
+                if (!offenders.isEmpty()) {
+                    throw new GradleException(
+                        "verifyBaseCore: 核心闭包出现 MC/Forge 引用（应移到应用层，或写明理由加白名单）：\n  " +
+                        offenders.sort().join('\n  '))
+                }
+
+                // 自检类缺失时不让检查静默变成「什么都没验」
+                def missingChecks = coreChecks.findAll { !new File(diagRoot, it.replace('.', '/') + '.java').isFile() }
+                if (!missingChecks.isEmpty()) {
+                    throw new GradleException(
+                        "verifyBaseCore: 核心自检类缺失，拒绝空跑：\n  " + missingChecks.join('\n  '))
+                }
+
+                def cp = project.files(coreClassesDir) + supportJars
+                coreChecks.each { check ->
                     project.javaexec {
                         classpath = cp
                         mainClass.set(check)
                         maxHeapSize = '1g'
                     }
                 }
+                logger.lifecycle("verifyBaseCore PASS: 核心 ${coreSources.size()} 文件独立编译通过；" +
+                        "白名单 ${presentAllowlist.size()} 个应用层文件")
             }
         }
     }

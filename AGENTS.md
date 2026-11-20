@@ -24,6 +24,7 @@ gradlew.bat runServer          # 启动服务器
 gradlew.bat runData            # 数据生成（输出到 src/generated/resources/）
 gradlew.bat runPreview --args=12345   # 独立预览窗口（纯 Java，不启动 MC）
 gradlew.bat runWorldgenGate    # 世界生成门禁（纳入的探针任一 FAIL 即构建失败）
+gradlew.bat verifyBaseCore     # 纯 Java 核心纯度检查（核心不得依赖 MC/Forge；已入门禁）
 ```
 
 ### ★ 实机性能诊断（查"加载变慢"用这个）
@@ -40,6 +41,32 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 ⇒ 快的块完全没有记录、看不到分布；且 `applyBiomeDecoration`（树/草/矿）与 `applyCarvers`（洞穴）
 **此前零插桩**。profiler 输出 次数/总耗时/均/P50/P95/max/占比 + 最慢块 Top8。
 **默认关闭、零开销、产出逐位不变**（不消费随机数）。
+
+## ★ 三层架构（2026-11-21 重申；动结构前必读）
+
+> 用户要求：「**要将能分离 MC 的内容都尽量放到纯 Java 环境。**
+> 模组有核心层、应用层。核心层就类似一个支持流式地形建模的软件，MC 就是应用层、是投影落地的。」
+>
+> 完整表述见 [`audit/GeoGenesis-需求对齐基线-20261121.md`](audit/GeoGenesis-需求对齐基线-20261121.md) §一·五；
+> 原始依据见 [`audit/GeoGenesis-R0-core-boundary-20261105.md`](audit/GeoGenesis-R0-core-boundary-20261105.md) §2。
+
+| 层 | 负责 | 不负责 |
+|---|---|---|
+| **纯 Java 世界核心** | 大陆/地貌、气候、地质材料、物理侵蚀、水文数学、洞穴几何、矿脉规则、阶段结果 | Forge 全局配置、MC 注册对象、UI、存档、MC 区块 |
+| **流式运行层** | 区域依赖、共享计算、有界缓存、背压、取消、完成发布 | 另写地形公式；按缓存状态决定权威内容 |
+| **应用层** | MC 坐标/高度映射、材料/群系映射、落块/注册/配置/存档；预览与导出 | 另造侵蚀/水文；重做原版已有结构装饰 |
+
+依赖方向 **应用 → 运行层 → 核心**。核心可保留结果透明的局部缓存。
+
+**守护方式：`gradlew verifyBaseCore`（已纳入 `runWorldgenGate`）。**
+不拆 Gradle 多模块；用「自动扫描 worldgen/ + 应用层白名单 + 真实编译」守边界。
+2026-11-21 实测：核心 104 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
+
+⚠ **已登记技术债**（白名单里标「⚠」的项，迁完应删除）：
+`Cell → Climate → ForgeConfigSpec` 是一条完整链——核心数据载体 `Cell` 持有 `Climate`，
+而 `Climate` 直读 Forge 配置。**只要 `Climate` 不解耦，核心就离不开 Forge。**
+解法：阈值改为显式输入（Snapshot），`Climate` 只留纯数据 + 样条计算。
+另：`hydrology/**` 整体属运行层，内部深度互耦，待独立验证。
 
 ## 架构速览
 

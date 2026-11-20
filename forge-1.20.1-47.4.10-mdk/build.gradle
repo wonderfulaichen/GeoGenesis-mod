@@ -2038,6 +2038,13 @@ task runWorldgenGate {
     //   不加会退化：oceanFeat 未赋值（类型恒 0）/ 特征被顶层叠加 / 深度门控递归——
     //   都只表现为"海上什么也看不到"，没有判据就会静默回归。
     dependsOn 'runOceanFeaturesProbe'
+    // 核心纯度（2026-11-21）：纯 Java 世界核心不得出现 MC/Forge 依赖。
+    //   目标架构是「核心 → 流式运行层 → 应用层」，核心必须能脱离 MC 独立编译与运行。
+    //   不加会退化：新增代码随手 import 一个 Forge 类型，边界就悄悄破了；
+    //   而此前唯一的守卫 tools/verify-base-core.gradle 手写文件清单早已腐烂
+    //   （点名 4 个已删除文件 → 永远红 → 被绕过）。
+    //   现改为「自动扫描 + 白名单 + 真实编译」，并做过负控（移除白名单即变红）。
+    dependsOn 'verifyBaseCore'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:
@@ -3499,3 +3506,10 @@ task runFieldAnomalyProbe(type: JavaExec) {
         setArgs(probeArgs.split(' ') as List)
     }
 }
+
+// 核心纯度检查（2026-11-21）：纯 Java 世界核心不得含 MC/Forge 依赖。
+// 自动扫描 worldgen/ 全部源码，减去已登记的应用层白名单，
+// 用「只有普通 Java 库」的 classpath 真实编译一遍。
+// 实现见 tools/verify-base-core.gradle（已做正 / 负控验证）。
+// 已纳入 runWorldgenGate；也可单跑：gradlew verifyBaseCore
+apply from: "tools/verify-base-core.gradle"
