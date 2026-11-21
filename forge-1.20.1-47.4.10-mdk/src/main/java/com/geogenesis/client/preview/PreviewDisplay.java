@@ -902,7 +902,15 @@ public class PreviewDisplay extends AbstractWidget {
     //       峡谷陡壁上侵蚀撞限格与未撞限格相邻 ⇒ 钳制平板边沿 1 块跳 62 格
     //       （delta +0.02 → −0.2155）。tanh 软饱和：小值近似恒等、大值平滑趋近
     //       ±0.22，平板消失；限幅本意（|delta| < 0.22）保留。
-    static final int CACHE_SCHEMA_VERSION = 167;
+    // 168 = 2026-11-21 阶段二：板块运动改为每板哈希刚性速度，stress 改为连续边界投票。
+    // 169 = 2026-11-21 阶段三：独立 H0 与连续壳物性接入统一高度基底。
+    // 170 = 2026-11-21 阶段三：统一海平面基准改为全局窗口校准值。
+    // 171 = 2026-11-21 阶段三复校准：采用 36000wu 窗口的 36% 全局陆地占比。
+    // 172 = 2026-11-21 阶段三：火山覆盖增量独立混入统一高度，恢复既有火山浮出海面。
+    // 173 = 2026-11-21 阶段三：纳入火山后的 36% 全局海平面复校准。
+    // 174 = 2026-11-21 阶段三：火山双门控后 36% 全局海平面最终校准。
+    // 175 = 2026-11-21 阶段三：统一陆地局部形态恢复构造趋势的 headroom 贡献。
+    static final int CACHE_SCHEMA_VERSION = 175;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

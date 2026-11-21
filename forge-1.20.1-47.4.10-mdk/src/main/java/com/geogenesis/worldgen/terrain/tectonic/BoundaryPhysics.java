@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.terrain.tectonic;
 
+import com.geogenesis.worldgen.terrain.CrustPropertyField;
 import com.geogenesis.worldgen.terrain.TectonicField;
 
 /**
@@ -90,8 +91,9 @@ public final class BoundaryPhysics {
                                   TectonicField.NeighborDebug b) {
         TectonicField.PlateDebug pa = tect.plateDebug(a.cx(), a.cz());
         TectonicField.PlateDebug pb = tect.plateDebug(b.cx(), b.cz());
-        TectonicField.PlateMaterial ma = tect.plateMaterial(a.cx(), a.cz());
-        TectonicField.PlateMaterial mb = tect.plateMaterial(b.cx(), b.cz());
+        CrustPropertyField properties = new CrustPropertyField(tect.seed());
+        CrustPropertyField.Sample ma = properties.sample(a.sx(), a.sz());
+        CrustPropertyField.Sample mb = properties.sample(b.sx(), b.sz());
         double nx = b.sx() - a.sx();
         double nz = b.sz() - a.sz();
         double length = Math.hypot(nx, nz);
@@ -178,11 +180,12 @@ public final class BoundaryPhysics {
         return convergence > SCORE_EPS ? Regime.AMBIGUOUS_CONVERGENCE : Regime.INTERIOR;
     }
 
-    private static double sinkingScore(TectonicField.PlateMaterial material) {
-        return clamp01(0.40 * material.age01()
-                + 0.30 * material.density01()
-                + 0.20 * material.thickness01()
-                + 0.10 * (1.0 - material.buoyancy01()));
+    private static double sinkingScore(CrustPropertyField.Sample material) {
+        double buoyancy = material.thickness() * (0.95 - material.density());
+        return clamp01(0.45 * material.age01()
+                + 0.30 * material.density()
+                + 0.15 * material.thickness()
+                + 0.10 * (1.0 - clamp01(buoyancy)));
     }
 
     private static double smoothPositive(double value) {

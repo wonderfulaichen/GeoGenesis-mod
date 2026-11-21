@@ -53,8 +53,9 @@ public final class TrendSeamProbe {
             var bp = com.geogenesis.worldgen.terrain.tectonic.BoundaryPhysics
                     .classifyAt(tectonic, wux, wuz);
             TectonicField.NeighborDebug[] nb = tectonic.neighborsDebug(wux, wuz);
-            var ma = tectonic.plateMaterial(nb[0].cx(), nb[0].cz());
-            var mb = tectonic.plateMaterial(nb[1].cx(), nb[1].cz());
+            var crust = new com.geogenesis.worldgen.terrain.CrustPropertyField(seed);
+            var ma = crust.sample(nb[0].sx(), nb[0].sz());
+            var mb = crust.sample(nb[1].sx(), nb[1].sz());
 
             System.out.printf(Locale.ROOT,
                     "=== 构造身份查询  wu=(%.1f,%.1f)  块=(%.1f,%.1f) ===%n",

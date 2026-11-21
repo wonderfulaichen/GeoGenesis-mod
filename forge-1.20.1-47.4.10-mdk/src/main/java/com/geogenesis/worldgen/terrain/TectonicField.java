@@ -245,46 +245,28 @@ public final class TectonicField {
 
     // ===== 哈希盐（互不干扰） =====
     private static final long SALT_SEED = 0x9E3779B97F4A7C15L;
-    /** 保留给板块局部残差方向，避免相邻板块完全同速同向。 */
+    /** 每板刚性速度的独立方向哈希。 */
     private static final long SALT_VEL = 0xBF58476D1CE4E5B9L;
-    /** 低频构造势场：梯度控制汇聚/张裂的空间分布。 */
+    /** 低频构造势场：以小权重调制每板哈希速度方向。 */
     private static final long SALT_MOTION_POTENTIAL = 0x7A3B_91D4_C6E2_F805L;
-    /** 低频流函数：旋转梯度提供有限的走滑分量。 */
+    /** 低频流函数：为连续运动调制提供有限的旋转分量。 */
     private static final long SALT_MOTION_STREAM = 0xD4E1_6B80_2F9A_C537L;
-    /** 低频速度幅度场。 */
+    /** 每板速度模长哈希。 */
     private static final long SALT_MOTION_SPEED = 0xA1C9_4E72_8B35_F60DL;
-    /** 世界级共同漂移方向；共同项在相对速度中自动抵消。 */
-    private static final long SALT_MOTION_DRIFT = 0xE8B7_23D1_5C49_A06FL;
 
-    /** 运动场波长：约 2.25 个板块间距，保证相邻板块相关但保留边界差异。 */
+    /** 连续运动调制的波长：约 2.25 个板块间距。 */
     private static final double MOTION_WAVELENGTH = PLATE_SPACING * 2.25;
     /** 梯度差分步长（运动场坐标单位），不使用任何 Voronoi 距离。 */
     private static final double MOTION_GRAD_STEP = 0.12;
-    /** 势场梯度权重：主要决定汇聚/张裂的法向变化。 */
-    private static final double MOTION_POTENTIAL_GAIN = 2.00;
-    /** 流函数旋转梯度权重：提供有限走滑分量，不让走滑主导边界。 */
+    /** 每板哈希运动的主权重；连续势场只作小幅方向调制。 */
+    static final double MOTION_HASH_WEIGHT = 0.85;
+    /** 连续运动场调制权重。 */
+    static final double MOTION_FIELD_WEIGHT = 0.15;
+    /** 流函数旋转梯度权重：限制连续调制中的走滑分量。 */
     private static final double MOTION_STREAM_GAIN = 0.18;
-    /** 每板块局部残差权重：保留板块个性，避免速度场过度同向。 */
-    private static final double MOTION_RESIDUAL_GAIN = 0.20;
-    /** 共同漂移速度，所有板块共享；设为零时方向完全由空间运动场决定。 */
-    private static final double MOTION_DRIFT_MAG = 0.0;
-    /** 速度幅度场波长，略长于运动方向场，避免箭头大小呈细碎噪声。 */
-    private static final double MOTION_SPEED_WAVELENGTH = PLATE_SPACING * 4.5;
-    /** 速度值域保持与旧模型一致：最终 |v| ∈ [0.3, 1.0]。 */
-    private static final double MOTION_SPEED_MIN = 0.30;
-    private static final double MOTION_SPEED_MAX = 1.00;
-
-    // ===== 阶段三 A：板块材料属性（只读诊断，不接入高度） =====
-    /** 板块材料场波长：比单板块更长，避免相邻板块材料完全独立。 */
-    private static final double MATERIAL_WAVELENGTH = PLATE_SPACING * 4.0;
-    /** 材料场的次级尺度，保留有限板块个性。 */
-    private static final double MATERIAL_DETAIL_WAVELENGTH = PLATE_SPACING * 1.7;
-    private static final long SALT_MATERIAL_CONTINENTAL = 0x6F31_8A2D_4C97_B5E1L;
-    private static final long SALT_MATERIAL_AGE = 0xB42C_79E1_3D56_A8F0L;
-    private static final long SALT_MATERIAL_DETAIL = 0xD83E_15A7_62C4_F9B0L;
-    /** 板块材料场的确定性平滑过渡范围。 */
-    private static final double MATERIAL_CONTINENTAL_LO = 0.28;
-    private static final double MATERIAL_CONTINENTAL_HI = 0.72;
+    /** 最终速度模长范围；方向混合后归一化，故与哈希基础值域一致。 */
+    static final double MOTION_SPEED_MIN = 0.15;
+    static final double MOTION_SPEED_MAX = 1.05;
 
     // ===== 格点常量缓存（★ 2026-11-12，纯加速，产出逐位不变）=====
     /**
@@ -324,24 +306,8 @@ public final class TectonicField {
     private final java.util.concurrent.atomic.AtomicReferenceArray<CellConst> cellSlots;
 
     /**
-     * 板块材料属性。用于边界成因诊断；陆壳度乘积也作为连续的陆陆碰撞资格，
-     * 只把既有汇聚强度分配给碰撞剖面，不另增高度预算。
-     * 所有字段都由板块种子坐标确定性派生，因此同一板块内部恒定、跨世界坐标可局部计算。
-     */
-    public record PlateMaterial(
-            double continental01,
-            double age01,
-            double thickness01,
-            double density01,
-            double buoyancy01) {
-    }
-
-    /**
-     * 一个格点的派生常量（全 final ⇒ 可安全原子发布）。
-     *
-     * <p>这些量<b>只依赖 {@code (cx,cz)}</b>，与查询点 {@code (wx,wz)} 无关。
-     * 原实现每个采样点把它们重算 25 次（5×5 窗口）⇒ 实测 {@code stressField}
-     * 1 306 → 245 ns/点。计算式与本类原内联式<b>逐字等价</b>。</p>
+     * 一个格点的派生运动常量（全 final ⇒ 可安全原子发布）。
+     * 只依赖格号与种子，不携带地壳属性。
      */
     private record CellConst(
             int cx, int cz,
@@ -353,17 +319,23 @@ public final class TectonicField {
             double cosA,
             /** 板块速度方向正弦。 */
             double sinA,
-            /** 板块速度大小（0.3~1.0）。 */
-            double mag,
-            /** 该板块的确定性材料属性。 */
-            PlateMaterial material) {
+            /** 板块速度大小（每板哈希基础值 0.15~1.05）。 */
+            double mag) {
     }
 
     public TectonicField(long seed) {
         this.seed = seed;
+        this.crustProperties = new CrustPropertyField(seed);
         this.cellSlots = CELL_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CELL_SLOTS) : null;
     }
+
+    /** 当前世界种子；只供同源诊断/连续场派生使用。 */
+    public long seed() {
+        return seed;
+    }
+
+    private CrustPropertyField crustProperties;
 
     /**
      * 换世界种子（构造格局随种子改变；调用方在 {@code seed()} 时调用）。
@@ -374,6 +346,7 @@ public final class TectonicField {
      */
     public void setSeed(long worldSeed) {
         this.seed = worldSeed;
+        this.crustProperties = new CrustPropertyField(worldSeed);
         if (cellSlots != null) {
             for (int i = 0; i < CELL_SLOTS; i++) {
                 cellSlots.set(i, null);
@@ -421,34 +394,7 @@ public final class TectonicField {
             mag = 1.0;
         }
         return new CellConst(cx, cz, sx, sz,
-                velocity[0] / mag, velocity[1] / mag, mag,
-                materialAt(sx, sz));
-    }
-
-    /**
-     * 由板块种子位置派生材料属性。材料是板块常量，不是逐点场。
-     *
-     * <p>大陆性使用长波场并混入很小的次级项；年龄、厚度和密度保持连续相关，
-     * 便于阶段三诊断检查“老、厚、密”的海洋板块更容易下沉。</p>
-     */
-    private PlateMaterial materialAt(double sx, double sz) {
-        double broad = valueNoise(sx / MATERIAL_WAVELENGTH,
-                sz / MATERIAL_WAVELENGTH, SALT_MATERIAL_CONTINENTAL);
-        double detail = valueNoise(sx / MATERIAL_DETAIL_WAVELENGTH,
-                sz / MATERIAL_DETAIL_WAVELENGTH, SALT_MATERIAL_DETAIL);
-        double continentalSignal = clamp01(0.5 + 0.5 * (0.82 * broad + 0.18 * detail));
-        double continental = smoothstep(MATERIAL_CONTINENTAL_LO,
-                MATERIAL_CONTINENTAL_HI, continentalSignal);
-
-        double ageNoise = valueNoise(sx / MATERIAL_WAVELENGTH,
-                sz / MATERIAL_WAVELENGTH, SALT_MATERIAL_AGE);
-        double age01 = clamp01(0.18 + 0.62 * (ageNoise * 0.5 + 0.5)
-                + 0.20 * continental);
-        double thickness01 = clamp01(0.18 + 0.52 * age01 + 0.30 * continental);
-        double density01 = clamp01(0.78 + 0.18 * age01 - 0.24 * continental);
-        double buoyancy01 = clamp01(0.15 + 0.70 * continental
-                + 0.20 * (1.0 - density01) - 0.25 * age01);
-        return new PlateMaterial(continental, age01, thickness01, density01, buoyancy01);
+                velocity[0] / mag, velocity[1] / mag, mag);
     }
 
     /** C¹ 过渡，供材料场使用。 */
@@ -463,11 +409,10 @@ public final class TectonicField {
     }
 
     /**
-     * 生成一个板块的确定性速度向量。
+     * 生成一个板块的确定性刚性速度向量。
      *
-     * <p>势函数梯度制造空间相关的汇聚/张裂趋势，流函数的旋转梯度提供
-     * 有限走滑分量，低幅残差保留局部个性。共同漂移只改变绝对参考系，
-     * 不直接改变任意两板块的相对速度。</p>
+     * <p>每板哈希给出独立方向与基础速度，低频势场以 15% 权重提供有限的
+     * 相邻板漂移相关性。速度只在板块种子处计算一次，因此板内保持恒定。</p>
      */
     private void fillMotionVelocity(double sx, double sz, int cx, int cz, double[] out) {
         double u = sx / MOTION_WAVELENGTH;
@@ -478,35 +423,30 @@ public final class TectonicField {
         double streamX = centralGradient(u, v, h, SALT_MOTION_STREAM, true);
         double streamZ = centralGradient(u, v, h, SALT_MOTION_STREAM, false);
 
-        long driftHash = hash(0, 0, SALT_MOTION_DRIFT);
-        double driftAngle = unit(driftHash) * Math.PI * 2.0;
-        double driftX = Math.cos(driftAngle) * MOTION_DRIFT_MAG;
-        double driftZ = Math.sin(driftAngle) * MOTION_DRIFT_MAG;
+        long directionHash = hash(cx, cz, SALT_VEL);
+        double angle = unit(directionHash) * Math.PI * 2.0;
+        double hashX = Math.cos(angle), hashZ = Math.sin(angle);
 
-        long residualHash = hash(cx, cz, SALT_VEL);
-        double residualAngle = unit(residualHash) * Math.PI * 2.0;
-        double residualX = Math.cos(residualAngle) * MOTION_RESIDUAL_GAIN;
-        double residualZ = Math.sin(residualAngle) * MOTION_RESIDUAL_GAIN;
-
-        double rawX = driftX + MOTION_POTENTIAL_GAIN * potentialX
-                - MOTION_STREAM_GAIN * streamZ + residualX;
-        double rawZ = driftZ + MOTION_POTENTIAL_GAIN * potentialZ
-                + MOTION_STREAM_GAIN * streamX + residualZ;
-        double rawMag = Math.hypot(rawX, rawZ);
-        if (rawMag < 1e-9) {
-            rawX = driftX;
-            rawZ = driftZ;
-            rawMag = Math.max(1e-9, Math.hypot(rawX, rawZ));
+        double fieldX = potentialX - MOTION_STREAM_GAIN * streamZ;
+        double fieldZ = potentialZ + MOTION_STREAM_GAIN * streamX;
+        double fieldMag = Math.hypot(fieldX, fieldZ);
+        if (fieldMag > 1e-12) {
+            fieldX /= fieldMag;
+            fieldZ /= fieldMag;
+        } else {
+            fieldX = hashX;
+            fieldZ = hashZ;
         }
-        double directionX = rawX / rawMag;
-        double directionZ = rawZ / rawMag;
-        double speedNoise = valueNoise(
-                sx / MOTION_SPEED_WAVELENGTH,
-                sz / MOTION_SPEED_WAVELENGTH,
-                SALT_MOTION_SPEED);
-        double speed01 = clamp01(speedNoise * 0.5 + 0.5);
+
+        double directionX = MOTION_HASH_WEIGHT * hashX + MOTION_FIELD_WEIGHT * fieldX;
+        double directionZ = MOTION_HASH_WEIGHT * hashZ + MOTION_FIELD_WEIGHT * fieldZ;
+        double directionMag = Math.hypot(directionX, directionZ);
+        directionX /= directionMag;
+        directionZ /= directionMag;
+
         double speed = MOTION_SPEED_MIN
-                + (MOTION_SPEED_MAX - MOTION_SPEED_MIN) * speed01;
+                + (MOTION_SPEED_MAX - MOTION_SPEED_MIN)
+                * unit(hash(cx, cz, SALT_MOTION_SPEED));
         out[0] = directionX * speed;
         out[1] = directionZ * speed;
     }
@@ -520,9 +460,10 @@ public final class TectonicField {
     }
 
 
-    /** 某板块格点的陆/洋属性（1 = 大陆 / 0 = 大洋）。 */
+    /** Continuous crust character at a plate seed; plate identity carries no crust label. */
     private double plateContAt(int cx, int cz) {
-        return cellConst(cx, cz).material().continental01();
+        CellConst cell = cellConst(cx, cz);
+        return crustProperties.sample(cell.sx(), cell.sz()).continental01();
     }
 
     // ===================== 公开工具 =====================
@@ -605,15 +546,7 @@ public final class TectonicField {
             double tangentX,
             /** 边界切向单位向量的 z 分量（见 {@link #tangentX}）。 */
             double tangentZ,
-            /**
-             * ★ 2026-09-12 新增：<b>连续应力值</b> ∈ [-1,1]（+1 纯汇聚 / -1 纯离散 / 0 走滑）。
-             *
-             * <p><b>为何需要</b>：{@link #btype} 是<b>离散枚举</b>，在边界类型切换处
-             * <b>跳变</b>；而 T1 的权重调制与 T5 的形变都按 btype 分支（{@code switch}）
-             * → 公式骤变 → 偏移跳变 → 线状疤痕（探针实测：btype 0→1 时偏移从 0 跳到 0.005e）。
-             * 本字段由 {@code dot/|(dot,cross)|} 连续给出，切换处平滑过渡，
-             * 调用方应<b>优先用它</b>做加权，而非按 btype 硬分支。</p>
-             */
+            /** 连续边界运动应力 ∈[-1,1]：成对相对速度投票并按到边界距离衰减；正汇聚、负张裂。 */
             double stress,
             /**
              * ★ 2026-09-12 新增：<b>沿走向坐标的连续代理</b> = {@code (d1+d2)/2}。
@@ -646,18 +579,9 @@ public final class TectonicField {
             /**
              * ★ 2026-11-19（选项二）：<b>边界汇聚度</b> ∈ [−1,1]（+1 纯汇聚 / −1 纯离散）。
              *
-             * <p><b>为何需要</b>：{@link #stress} 由「种子→点」径向投影投票构成
-             * （见 {@link #stressField}），在每个板块种子周围产生偶极子瓣
-             * （下游 +1 / 上游 −1）——边界上碰巧方向正确，<b>板块内部却被染色</b>。
-             * CrustField κ 无贴边门控 ⇒ 每个种子下游长出 κ=1 浅滩（伪大陆）
-             * + 瓣翻转线上的窄角楔尖锥（FieldAnomalyProbe：dist≈930 非边界处
-             * stress 在 4wu 内 +0.68→−0.09）。</p>
-             *
-             * <p><b>构造</b>：成对相对速度的连续加权混合——语义 = 「这点附近的
-             * 边界是汇聚还是离散」：见 {@link TectonicField#sample} 内的
-             * CONV_* 常量注释。所有<b>海洋侧</b>门控（κ / divProx / 海沟 /
-             * 脊资格 / 主动陆缘）应优先用本字段；{@code stress} 保留给
-             * 陆侧区域场（TectonicTrend 方向、arcVolcanism 富集——用户已验收）。</p>
+             * <p><b>构造</b>：窗口内成对相对速度连续加权混合，语义为「这点附近的边界是汇聚还是离散」；
+             * 见 {@link TectonicField#sample} 内的 CONV_* 常量注释。当前 {@link #stress} 复用其衰减结果，
+             * 本字段则保留独立的三联点类型化汇聚/离散分箱，供地壳与洋底分类消费者使用。</p>
              */
             double conv,
             /**
@@ -849,18 +773,8 @@ public final class TectonicField {
             distRaw = Math.max(0.0, (d2 - d1) * 0.5);
             dist = blurDist(wx, wz, distRaw);
 
-            // ★ 2026-09-12 结论（经四次尝试后定位到真正的根因）：
-            //   法向换用哪种公式**都无法**消除跳变——因为跳变的根源不是法向，
-            //   而是 **vrel 绑定于"一对板块"**：在 Voronoi 边界线上 d1≈d2，
-            //   "最近/次近"的判定由浮点噪声决定 → 配对 (c1,c2) 不确定 → vrel 换人 → stress 乱跳。
-            //
-            //   演进记录（保留以免后人重走）：
-            //   ① 配对法向 (s2−s1)/|s2−s1|     ② ∇(d2−d1) 解析梯度
-            //   ③ 中心差分（V 形 → 对称抵消 → 劣化 4.7×）  ④ dist 单侧差分
-            //   ⑤ 对 stress 做局部平均（旧 smoothStress，只能压制不能拓扑消除）
-            //   → **最终正解见 {@link #stressField}**：应力改为【连续加权投票构造】，
-            //     不再依赖"配对"，从构造上消除配对切换 ⇒ 无需任何事后平滑。
-            //     此处配对法向仅保留给 btype/rate 这个【离散标签】使用。
+            // 最近/次近板块法向只供 btype/rate 离散诊断分类使用。
+            // 连续 stress/conv 则由后续完整种子对集合的平滑加权投票构造。
             if (len > 1e-9) {
                 ux = nx / len; uz = nz / len;            // 配对法向（便宜）
             } else {
@@ -869,24 +783,11 @@ public final class TectonicField {
             tx = -uz; tz = ux;                       // ★ 切向 = 法线旋转 90°（沿走向）
         }
 
-        // ★ 2026-09-12：dist 与 stress 改为【全局可用】（都连续），
-        //   只有 btype/rate 这个【离散标签】才按 BOUNDARY_REACH 截断。
-        //   原因：T5 形变作用距离达 900wu > 本截断值，若在 320 处把 stress 归零
-        //   就会出现新的硬截断（此前已踩过一次）。现在：
-        //     · 近场（<reach）：btype 有效 → 岩性/分类可用；
-        //     · 远场：btype=INTERIOR，但 dist/stress 仍连续 → T5 的 decay 自然收敛。
-        // ★ 2026-09-13 第七次伪影修复：应力改为【连续加权投票构造】（见 stressField）。
-        //   旧的「最近板块对归一化速度差」是分片常数场，配对切换处沿 Voronoi 直线网阶跃。
-        double stressCont = stressField(wxw, wzw);
-
+        // btype/rate 仅为边界带内的离散诊断标签；连续构造场在下方由成对边界投票产生。
         // ===== ★ 2026-11-19（选项二）：边界汇聚度 conv —— 修「种子偶极子伪大陆」 =====
         //
-        //   旧 stressField 的每板块项 v_i·û_i(p)（û = 种子→查询点）在种子周围
-        //   产生偶极子瓣（下游 +1 / 上游 −1，σ=1000wu）：边界上碰巧方向正确，
-        //   板块内部却被染色。CrustField κ=smoothstep(0.15,0.55,stress) 无贴边
-        //   门控 ⇒ 每个种子下游侧长出 κ=1 浅滩（伪大陆，L1 分层图的光斑），
-        //   瓣翻转线的 ~12° 窄角楔即用户圈出的尖锥（FieldAnomalyProbe：dist≈930
-        //   非边界处 stress 4wu 内 +0.68→−0.09，eBase 锥尖曲率 −85 格/step²）。
+        //   阶段二前 stress 用种子→点径向投影，产生种子偶极子瓣；当前 stress
+        //   复用下方的边界投票结果，保留 conv 的距离衰减，避免把偶极子带回区域场。
         //
         //   conv 语义 =「这点附近的边界是汇聚还是离散」，由<b>成对相对速度</b>构造：
         //     s_ij  = (v_i−v_j)·n̂_ij / (mag_i+mag_j) ∈[−1,1]
@@ -900,8 +801,8 @@ public final class TectonicField {
         //   ★★ 连续性论证（第一版 K=4 成员制在这里翻过车——务必保留教训）：
         //   初版只取 K=4 近邻构成 6 对，设想「成员切换处两种子等距 ⇒ 权重相等
         //   ⇒ 无阶跃」——错：权重相等但两对的 s 值不同，比值 Σw·s/Σw 仍跳变
-        //   （实测 conv 2wu 内 −0.067→+0.514，κ 0→0.98）。这正是 stressField
-        //   当年否决「最近板块对」方案的同一根源（见上方第七次伪影修复注释）。
+        //   （实测 conv 2wu 内 −0.067→+0.514，κ 0→0.98）。这也说明连续场必须
+        //   固定使用窗口内全部种子对，不能只取最近板块对。
         //   现改为<b>窗口内全部 9 种子 × 全 36 对固定参与</b>：对集合永不切换，
         //   每对权重是 p 的光滑函数 ⇒ conv 处处连续。窗口滑动时进/出的角落
         //   种子满足 maxd ≥ ~3000wu ⇒ reach 因子 exp(−28)≈0 ⇒ 贡献双侧皆为零，
@@ -1053,9 +954,9 @@ public final class TectonicField {
                     numC += aC * Math.max(0.0, sn);
                     distC += aC * prox * PROX_TO_DISTRAW;
 
-                    // 大陆—大陆资格只分配已有汇聚强度，不额外增加高度预算。
-                    double contA = ca.material().continental01();
-                    double contB = cb.material().continental01();
+                    // Continuously sample crust character at both seeds; cell IDs carry no material.
+                    double contA = crustProperties.sample(ca.sx(), ca.sz()).continental01();
+                    double contB = crustProperties.sample(cb.sx(), cb.sz()).continental01();
                     double collisionGate = contA * contB;
                     double aCollision = aC * collisionGate;
                     if (aCollision > 0.0) {
@@ -1076,6 +977,7 @@ public final class TectonicField {
         double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
         double conv = convRaw * Math.exp(-(dist * dist)
                 / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
+        double stressCont = conv;
         // ★★★ 2026-11-20 修「类型化距离/强度的硬二分」★★★
         //
         //   【旧实现】`sumC > 1e-12 ? distC/sumC : TYPE_DIST_INF` —— 三分支硬判据：
@@ -1147,12 +1049,7 @@ public final class TectonicField {
             btype = TRANSFORM;
             rate = cross;
         }
-        // ★ 2026-09-13 第七次伪影修复：stress 不再由「逐点板块对速度差」产生
-        //   （旧式 dot/|vrel| 在配对不变的区域是**常数** ⇒ 分片常数场 ⇒ 配对切换处
-        //    沿 Voronoi 直线网阶跃，事后平滑只能压制不能拓扑消除，见 stressField 注释）。
-        //   现直接取连续加权投票场 stressCont（上方已算）。
-        //   注：dot/cross 仍用于 btype/rate —— 那是**离散标签**（供岩性等用途），
-        //   已证实不参与地形合成。
+        // 连续 stress 复用已计算的成对边界投票场；dot/cross 仍只用于 btype/rate 离散诊断标签。
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
                 distRaw, conv, convRaw, plateContAt(c1x, c1z),
                 distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision);
@@ -1295,9 +1192,8 @@ public final class TectonicField {
      * "禁止用 dist 作噪声/门控坐标"、以及 {@code oceanProfile} 弃用 {@code rate}）。
      * <b>结论：陆地火山门控只能用区域连续量。</b></p>
      *
-     * <p>地质上这也更准确：<b>弧火山作用是一条"带"（宽 100~300km）而非一条"线"</b>，
-     * 用区域尺度的应力场（{@code stressField} 的 σ=1000）表达正合适；
-     * 线状的弧轴几何只保留给<b>水下</b>地形剖面（{@code oceanProfile}，海里的直线不明显）。</p>
+     * <p>阶段二后应力只在边界影响带内显著，火山活动强度仍由该连续区域场门控；
+     * 线状的弧轴几何只保留给<b>水下</b>地形剖面（{@code oceanProfile}）。</p>
      *
      * @return 0 = 无俯冲带火山活动 / 1 = 最强（俯冲带核心区）
      */
@@ -1512,28 +1408,6 @@ public final class TectonicField {
 
     // ===================== 内部工具 =====================
 
-    // ===== 连续应力场（★ 2026-09-13 第七次伪影修复：加权投票取代"配对速度差"）=====
-    /**
-     * 投票权重的高斯 σ（wu）。
-     *
-     * <p>取 1000（= 板块间距 2000 的一半）：近邻板块权重显著、次近邻仍有参与
-     * ⇒ 应力随位置平滑变化；远场自然衰减（3000wu 处 w≈0.011）。</p>
-     */
-    private static final double STRESS_VOTE_SIGMA = 1000.0;
-    /**
-     * 投票窗口半径（格）。
-     *
-     * <p><b>必须 ≥ 2</b>：半径 1（3×3）时最近被排除的种子仅 ~1300wu 远
-     * → 权重 {@code e^{−0.845}≈0.43}，窗口平移会造成可见跳变（又生一条直线网）。
-     * 半径 2（5×5）→ 最近被排除种子 ≥ 3300wu → 权重 ≈0.0045，不可见。</p>
-     */
-    private static final int STRESS_VOTE_RADIUS = 2;
-    /**
-     * 幅度增益：把"两板块极限下的 {@code (v1−v2)·n/2}"还原到旧式 {@code dot/|vrel|} 的量级
-     * （常见 {@code |vrel|≈1}），以<b>保持既有标定</b>（CONVERGENT_BOOST / STRESS_POS_EPS 等）。
-     */
-    private static final double STRESS_VOTE_GAIN = 2.0;
-
     // ===== ★ 2026-11-19（选项二）：conv 边界汇聚度的混合参数 =====
     /** 贴边交叉淡化宽度（wu）：conv 在边界带内换 对混合的过渡尺度。 */
     static final double CONV_SIGMA_EDGE = 55.0;
@@ -1641,70 +1515,6 @@ public final class TectonicField {
     static final double PROX_TO_DISTRAW = 0.5;
     /** 无该类边界时的占位大距离（wu）：所有消费者的 reach 都 ≤ 500，此值等价于"不可达"。 */
     static final double TYPE_DIST_INF = 1.0e6;
-
-    /**
-     * ★ 2026-09-13 第七次伪影修复：<b>连续加权投票构造的应力场</b>（处处 C^∞）。
-     *
-     * <h3>为何必须换掉旧定义</h3>
-     * <p>旧式 {@code stress = dot/|vrel|}（{@code dot = (v1−v2)·n}）由「最近 + 次近板块」
-     * 这一<b>对</b>决定。而在配对不变的空间区域里，它<b>只依赖板块对、与位置无关</b>
-     * ⇒ 应力是<b>分片常数场</b>——探针实测 {@code P50|∇stress| = 7.9e-17}，
-     * 即<b>中位梯度精确为 0</b>，这是"分片常数"的铁证。</p>
-     * <p>配对在 Voronoi 边界与 order-2 边上切换 ⇒ 应力沿这些<b>直线网</b>阶跃（幅度可达 2.0）
-     * ⇒ 经 {@code boundaryStrength}(σ=110) × {@code CONVERGENT_BOOST}(2.5) 进入 eLand
-     * ⇒ 用户截图的「<b>笔直长线段 + Y 形交汇</b>」（实测 eLand {@code max|grad|=0.0026} e/wu，
-     * 与阶跃传导的理论量级吻合）。</p>
-     * <p><b>事后平滑解决不了</b>：旧 {@code smoothStress} 的环形平均只在边界带内生效
-     * （reach 处渐隐），带缘仍有 {@code (1−t)} 权重的原始阶跃漏出；
-     * 且项目注释早已写明「<i>平均只能压制、不能拓扑消除</i>」。
-     * 参考项目 worldgen 的板块属性是「每板块一个常量」、<b>从不做逐点速度差</b>
-     * ⇒ 它天然没有这个问题。本次对齐该语义。</p>
-     *
-     * <h3>新定义（无"配对"概念，故无配对切换）</h3>
-     * <pre>
-     *   w_i    = exp(−d_i² / 2σ²)                 // 邻块高斯权重（σ = STRESS_VOTE_SIGMA）
-     *   û_i    = (p − s_i) / d_i                   // 由种子 i 指向采样点
-     *   stress = GAIN · Σ w_i·(v_i · û_i) / Σ w_i  // 加权平均，钳到 [−1,1]
-     * </pre>
-     * <p>地质语义与旧式<b>同号</b>（两板块极限下 = {@code (v1−v2)·n/2}）：</p>
-     * <ul>
-     *   <li>邻块朝采样点靠近（{@code v·û > 0}）→ <b>汇聚 → 正</b></li>
-     *   <li>邻块远离（{@code v·û < 0}）→ <b>离散 → 负</b></li>
-     *   <li>邻块切向掠过（{@code v ⊥ û}）→ <b>走滑 → ≈0</b>，
-     *       与「纯走滑无垂向形变」铁律一致（无需再靠 {@code max(0,·)} 事后修正）</li>
-     * </ul>
-     *
-     * <h3>为何不再需要平滑</h3>
-     * <p>投票对每个参量连续可导；被排除的远场种子权重 &lt; 0.5%（半径 2）⇒ 窗口平移无可见跳变。
-     * 故 {@code smoothStress} 及其 12 点环形采样<b>整体删除</b>，
-     * 每次采样反而<b>少 100+ 次哈希</b>（12 点 × 11 次哈希 ≈ 132 → 25 格 × 2 次 ≈ 50），
-     * 是净性能收益。同时<b>不使用任何配对法向</b>（法向在配对切换处不连续，用它会重新引入断续）。</p>
-     *
-     * <p><b>唯一奇点</b>：恰好落在种子点上（{@code d<1e-9}）返回 0 —— 单点、无面积，不可见。</p>
-     */
-    private double stressField(double wx, double wz) {
-        int baseX = (int) Math.floor(wx / PLATE_SPACING);
-        int baseZ = (int) Math.floor(wz / PLATE_SPACING);
-        final double inv2s2 = 1.0 / (2.0 * STRESS_VOTE_SIGMA * STRESS_VOTE_SIGMA);
-        double num = 0.0, den = 0.0;
-        for (int dx = -STRESS_VOTE_RADIUS; dx <= STRESS_VOTE_RADIUS; dx++) {
-            for (int dz = -STRESS_VOTE_RADIUS; dz <= STRESS_VOTE_RADIUS; dz++) {
-                // ★ 2026-11-12：格点常量改走缓存（种子位置 + cos/sin/mag 只依赖 (cx,cz)）。
-                //   累加顺序未变（dx 外 / dz 内），参与运算的数值逐位相同 ⇒ 产出不变。
-                CellConst c = cellConst(baseX + dx, baseZ + dz);
-                double ux = wx - c.sx(), uz = wz - c.sz();
-                double d = Math.sqrt(ux * ux + uz * uz);
-                if (d < 1e-9) return 0.0;
-                double w = Math.exp(-d * d * inv2s2);
-                // 投影 = v·û（û = (p−s)/d）
-                num += w * c.mag() * (c.cosA() * ux + c.sinA() * uz) / d;
-                den += w;
-            }
-        }
-        if (den <= 1e-12) return 0.0;
-        double v = STRESS_VOTE_GAIN * num / den;
-        return v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
-    }
 
     // ===== dist 空间模糊（对齐 worldgen elevation.rs 的 blur_grid）=====
     /**
@@ -1842,11 +1652,6 @@ public final class TectonicField {
         CellConst c = cellConst(cx, cz);
         return new PlateDebug(c.cx(), c.cz(), c.sx(), c.sz(),
                 c.cosA() * c.mag(), c.sinA() * c.mag());
-    }
-
-    /** 诊断访问器：读取某板块的生产材料属性，不参与当前高度合成。 */
-    public PlateMaterial plateMaterial(int cx, int cz) {
-        return cellConst(cx, cz).material();
     }
 
     /** 诊断记录：查询点窗口内一颗种子的格号、距离（扭曲坐标）与种子世界坐标。 */

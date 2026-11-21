@@ -1857,6 +1857,18 @@ task runFeatureCloseupProbe(type: JavaExec) {
     }
 }
 
+// 阶段三统一基底生产路径出图：H0 / 壳物性 / 基底 / 最终高度 / schema168 A-B 差值。
+//   gradlew runPhaseThreeUnifiedBaseProbe [-PprobeArgs="<size> <outDir> <baselineHeightFile>"]
+task runPhaseThreeUnifiedBaseProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.PhaseThreeUnifiedBaseProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(/[ ,]+/) as List)
+    } else {
+        args = ['1401', 'build/phase3-unified-base', 'build/phase3-baseline-schema168/p1-cell-heights.f64be']
+    }
+}
+
 // 世界全览图（2026-11-16）：覆盖多个大陆块与大洋的格局视图（默认 36000wu ≈ 72000 块）。
 //   走生产路径 sampleE，8 级色带 + 5000wu 网格 + 陆架/洋盆/深海构成统计。
 //   gradlew runWorldOverviewProbe [-PprobeArgs="<size> <radiusWu> <cx> <cz>"]
@@ -1864,7 +1876,7 @@ task runWorldOverviewProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.WorldOverviewProbe'
     if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
+        setArgs(probeArgs.split(/[ ,]+/) as List)
     } else {
         args = ['700', '4000', '0', '0']
     }

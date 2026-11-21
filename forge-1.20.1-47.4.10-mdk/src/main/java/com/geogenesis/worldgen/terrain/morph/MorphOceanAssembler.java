@@ -68,43 +68,26 @@ public final class MorphOceanAssembler {
     public enum Sea { DEEP_OCEAN, SHALLOW_OCEAN, COAST, LAND }
 
     private final java.util.function.DoubleBinaryOperator land;
-    /** 大陆性采样器：可切换 FBM（生产）与 Voronoi 领地（候选）。 */
     private final EdgeSource edgeSource;
     private final MorphNoise.Node deepOcean;
-    /**
-     * ★ 阶段二（2026-11-14）：陆缘剖面绑定 —— 每点给出<b>深海锚 + 浅水锚</b>两个控制点。
-     * {@code null} = 旧 Perlin 深海路径（开关 {@code geogenesis.crustOceanEBase} 关闭时）。
-     * 经 {@link #withCrustProfile} 注入；{@link #withCrustEBase} 为兼容包装（浅水锚 = 常数）。
-     */
+    private java.util.function.DoubleBinaryOperator unifiedHeight;
     private CrustProfileFn crustProfile;
 
-    /**
-     * 陆缘剖面的两个控制点（格）：{@code deepBlocks}（深海锚，eBase×127 钳位）
-     * 与 {@code shallowBlocks}（陆架控制点，主动陆缘时被压深）。
-     */
     public record CrustAnchors(double deepBlocks, double shallowBlocks) { }
 
-    /** 陆缘剖面绑定：一次调用给出该点的两个控制点（内部只做一次构造采样）。 */
     @FunctionalInterface
     public interface CrustProfileFn {
         CrustAnchors at(double x, double z);
     }
 
-    /**
-     * ★ 阶段二（2026-11-14）：注入陆缘剖面绑定（链式）。取代
-     * {@link #withCrustEBase}——eBase 与<b>陆架控制点</b>（主动陆缘削减）出自
-     * 同一次构造采样，分开注入会造成每点两次 {@code tectonic.sample}。
-     */
     public MorphOceanAssembler withCrustProfile(CrustProfileFn fn) {
         this.crustProfile = fn;
         return this;
     }
 
-    /** 兼容旧注入口：只给 eBase、陆架控制点用常数（margin = 0）。 */
-    public MorphOceanAssembler withCrustEBase(java.util.function.DoubleBinaryOperator eBase) {
-        this.crustProfile = (x, z) -> new CrustAnchors(
-                Math.min(eBase.applyAsDouble(x, z) * BLOCKS_PER_E_SEA, shallowBlocks()),
-                shallowBlocks());
+    /** Bind the shared all-world e sampler used by the land and ocean detail layers. */
+    public MorphOceanAssembler withUnifiedHeight(java.util.function.DoubleBinaryOperator height) {
+        this.unifiedHeight = java.util.Objects.requireNonNull(height);
         return this;
     }
 
@@ -796,6 +779,10 @@ public final class MorphOceanAssembler {
      */
     public double heightBlocks(double x, double z) {
         double edge = continentEdge(x, z);
+        if (unifiedHeight != null) {
+            double e = unifiedHeight.applyAsDouble(x, z);
+            return e * (e >= 0 ? BLOCKS_PER_E_LAND : BLOCKS_PER_E_SEA);
+        }
         double landB = landE(x, z) * BLOCKS_PER_E_LAND;
 
         if (!coastalDetail) {
@@ -810,13 +797,23 @@ public final class MorphOceanAssembler {
 
     /** 完整世界 e（供 HeightCurve 用；海侧按 127 格/e、陆侧 236 格/e 反算）。 */
     public double e(double x, double z) {
+        if (unifiedHeight != null) {
+            return unifiedHeight.applyAsDouble(x, z);
+        }
         double blocks = heightBlocks(x, z);
         return blocks >= 0 ? blocks / BLOCKS_PER_E_LAND : blocks / BLOCKS_PER_E_SEA;
     }
 
+
+    static double composeUnifiedE(double base, double landWeight,
+                                  double landLocal, double oceanLocal) {
+        double landMix = clamp01(landWeight);
+        return base + landMix * landLocal + (1.0 - landMix) * oceanLocal;
+    }
+
     private static double smoothstep01(double t) {
-        double c = t < 0 ? 0 : (t > 1 ? 1 : t);
-        return c * c * (3 - 2 * c);
+        double c = clamp01(t);
+        return c * c * (3.0 - 2.0 * c);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.terrain.tectonic;
 
+import com.geogenesis.worldgen.terrain.CrustPropertyField;
 import com.geogenesis.worldgen.terrain.TectonicField;
 
 import javax.imageio.ImageIO;
@@ -28,14 +29,16 @@ public final class SubductionPolarityProbe {
         File out = new File("build/subduction");
         out.mkdirs();
         TectonicField tect = new TectonicField(SEED);
-        ResultGrid grid = scan(tect, size, step, ox, oz);
+        CrustPropertyField crust = new CrustPropertyField(SEED);
+        ResultGrid grid = scan(tect, crust, size, step, ox, oz);
         writeImages(grid, out);
         writeReport(grid, out, ox, oz, step);
         printSummary(grid.regimes);
         System.out.printf(Locale.ROOT, "输出 → %s%n", out.getAbsolutePath());
     }
 
-    private static ResultGrid scan(TectonicField tect, int size, int step, int ox, int oz) {
+    private static ResultGrid scan(TectonicField tect, CrustPropertyField crust,
+                                  int size, int step, int ox, int oz) {
         int[][] regime = new int[size][size];
         double[][] continental = new double[size][size];
         double[][] age = new double[size][size];
@@ -49,8 +52,7 @@ public final class SubductionPolarityProbe {
                 double wx = ox + x * (double) step;
                 double wz = oz + y * (double) step;
                 TectonicField.NeighborDebug[] n = tect.neighborsDebug(wx, wz);
-                TectonicField.PlateMaterial m = tect.plateMaterial(n[0].cx(), n[0].cz());
-                TectonicField.PlateMaterial other = tect.plateMaterial(n[1].cx(), n[1].cz());
+                CrustPropertyField.Sample m = crust.sample(wx, wz);
                 continental[y][x] = m.continental01();
                 age[y][x] = m.age01();
                 BoundaryPhysics.Result r = BoundaryPhysics.classifyAt(tect, wx, wz);
@@ -59,7 +61,9 @@ public final class SubductionPolarityProbe {
                 regime[y][x] = r.regime().ordinal();
                 regimes.merge(r.regime(), 1, Integer::sum);
                 if (r.regime() != BoundaryPhysics.Regime.INTERIOR) {
-                    rows.add(new Row(wx, wz, n[0], n[1], m, other, r));
+                    CrustPropertyField.Sample ma = crust.sample(n[0].sx(), n[0].sz());
+                    CrustPropertyField.Sample mb = crust.sample(n[1].sx(), n[1].sz());
+                    rows.add(new Row(wx, wz, n[0], n[1], ma, mb, r));
                 }
             }
         }
@@ -88,8 +92,8 @@ public final class SubductionPolarityProbe {
                 .append("\tnormal\ttangent\tconv\tdiv\ttransform\tcollision\tocean_cont")
                 .append("\tocean_ocean\tsink_a\tsink_b\tside\tconfidence\tarc\ttrench\tregime\n");
         for (Row row : g.rows) {
-            TectonicField.PlateMaterial ma = row.material;
-            TectonicField.PlateMaterial mb = row.otherMaterial;
+            CrustPropertyField.Sample ma = row.material;
+            CrustPropertyField.Sample mb = row.otherMaterial;
             BoundaryPhysics.Result r = row.result;
             text.append(String.format(Locale.ROOT,
                     "%.3f\t%.3f\t%d\t%d\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.5f\t"
@@ -167,8 +171,8 @@ public final class SubductionPolarityProbe {
 
     private record Row(double wx, double wz, TectonicField.NeighborDebug a,
                        TectonicField.NeighborDebug b,
-                       TectonicField.PlateMaterial material,
-                       TectonicField.PlateMaterial otherMaterial,
+                       CrustPropertyField.Sample material,
+                       CrustPropertyField.Sample otherMaterial,
                        BoundaryPhysics.Result result) {
     }
 

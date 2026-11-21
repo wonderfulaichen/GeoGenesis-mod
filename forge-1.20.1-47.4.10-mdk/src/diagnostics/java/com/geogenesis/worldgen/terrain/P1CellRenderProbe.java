@@ -274,6 +274,7 @@ public final class P1CellRenderProbe {
         // ★ 桥接 S2（2026-11-13）：陆侧逐位不变的双断言——全图 SHA（海侧变更后=新基准）
         //   与 陆侧 SHA（e>0 的单元，开关切换前后必须逐位一致）。
         MessageDigest landDigest = MessageDigest.getInstance("SHA-256");
+        byte[] biomeGrid = new byte[SIZE * SIZE];
         long landCells = 0;
         try (DataOutputStream s = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file)))) {
             for (int j = 0; j < SIZE; j++) {
@@ -287,6 +288,7 @@ public final class P1CellRenderProbe {
                     for (double w : c.typeWeights) { require(w >= 0 && Double.isFinite(w), "weight"); sum += w; }
                     require(Math.abs(sum - 1) < 1e-6, "weight sum");
                     s.writeDouble(c.height);
+                    biomeGrid[j * SIZE + i] = (byte) c.biomeType.ordinal();
                     if (c.e > 0) {
                         landCells++;
                         landDigest.update(java.nio.ByteBuffer.allocate(8).putDouble(c.height).array());
@@ -298,6 +300,7 @@ public final class P1CellRenderProbe {
         String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
         System.out.println("productionCellSha=" + sha);
         String landSha = HexFormat.of().formatHex(landDigest.digest());
+        Files.write(out.resolve("p1-biome-ordinals.bin"), biomeGrid);
         System.out.println("landCells=" + landCells + " landCellSha=" + landSha);
         require(sha.equals(EXPECTED), "P1 height drift from verified P0");
         // EXPECTED_LAND 为空 = 首次标定跑（先记值）；非空 = 断言陆侧逐位不变。

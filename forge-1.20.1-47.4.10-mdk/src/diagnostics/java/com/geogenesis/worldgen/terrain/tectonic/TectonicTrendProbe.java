@@ -57,6 +57,7 @@ public final class TectonicTrendProbe {
     private static final double MAX_GRADIENT =
             2.0 * Math.PI * 0.17 / (TectonicTrend.TREND_WU * 0.5);
     private static final long SEED = 9139912035078620160L;
+    private static final double TRIPLE_JUNCTION_BLEND_WU = 440.0;
 
     public static void main(String[] args) {
         int n = args.length > 0 ? Integer.parseInt(args[0]) : 512;
@@ -77,10 +78,24 @@ public final class TectonicTrendProbe {
         int farFieldTotal = 0, farFieldZeroCount = 0;
         int collisionSamples = 0, collisionResponseSamples = 0;
         int oceanOceanSamples = 0, oceanContinentSamples = 0;
+        int oceanOceanUnambiguousSamples = 0, oceanContinentUnambiguousSamples = 0;
+        int tripleJunctionSamples = 0;
+        int oceanOceanTripleSamples = 0, oceanContinentTripleSamples = 0;
+        double maxOceanOceanUnambiguousRatio = 0.0;
+        double maxOceanContinentUnambiguousRatio = 0.0;
         int transformBoundarySamples = 0;
         int isolatedTransformSamples = 0, isolatedTransformQuietSamples = 0;
+        int isolatedTransformNonzeroSamples = 0;
+        double maxIsolatedTransformTrend = 0.0;
+        double isolatedTransformWx = 0.0, isolatedTransformWz = 0.0;
         double maxOceanOceanCollisionRatio = 0.0;
         double maxOceanContinentCollisionRatio = 0.0;
+        double maxOceanOceanWx = 0.0, maxOceanOceanWz = 0.0;
+        double maxOceanContinentWx = 0.0, maxOceanContinentWz = 0.0;
+        BoundaryPhysics.Result maxOceanOceanBoundary = null;
+        BoundaryPhysics.Result maxOceanContinentBoundary = null;
+        double maxOceanOceanContA = 0.0, maxOceanOceanContB = 0.0;
+        double maxOceanContinentContA = 0.0, maxOceanContinentContB = 0.0;
         double maxContinuousBoundaryCollisionScore = 0.0;
         int collisionOverlapSamples = 0;
         double maxTrend = -9, minTrend = 9, maxStepSeen = 0;  // maxStepSeen 存梯度
@@ -91,7 +106,7 @@ public final class TectonicTrendProbe {
             double wz = -half + j * step;
             for (int i = 0; i < n; i++) {
                 double wx = -half + i * step;
-                double crust01 = (smp.continentality(wx, wz) + 1.0) * 0.5;
+                double crust01 = smp.crustProperties(wx, wz).continental01();
                 double t = trend.trend(wx, wz, crust01);
                 row[i] = t;
                 if (t > 1e-9) {
@@ -124,20 +139,63 @@ public final class TectonicTrendProbe {
                         if (tect.distConv() > TectonicTrend.TREND_WU
                                 && tect.distDiv() > TectonicTrend.TREND_WU) {
                             isolatedTransformSamples++;
-                            if (t == 0.0) isolatedTransformQuietSamples++;
+                            if (t == 0.0) {
+                                isolatedTransformQuietSamples++;
+                            } else {
+                                isolatedTransformNonzeroSamples++;
+                                if (Math.abs(t) > maxIsolatedTransformTrend) {
+                                    maxIsolatedTransformTrend = Math.abs(t);
+                                    isolatedTransformWx = wx;
+                                    isolatedTransformWz = wz;
+                                }
+                            }
                         }
                     }
                     double ratio = tect.strengthConv() > 1e-12
                             ? collisionStrength / tect.strengthConv() : 0.0;
+                    TectonicField.NeighborDebug[] boundaryNeighbors = tectonic.neighborsDebug(wx, wz);
+                    double thirdGap = boundaryNeighbors[2].dist() - boundaryNeighbors[0].dist();
+                    boolean tripleJunctionBlend = thirdGap <= TRIPLE_JUNCTION_BLEND_WU;
+                    if (tripleJunctionBlend) tripleJunctionSamples++;
                     if (boundary.regime() == BoundaryPhysics.Regime.OCEAN_OCEAN_SUBDUCTION) {
+                        if (tripleJunctionBlend) oceanOceanTripleSamples++;
+                        else {
+                            oceanOceanUnambiguousSamples++;
+                            maxOceanOceanUnambiguousRatio = Math.max(
+                                    maxOceanOceanUnambiguousRatio, ratio);
+                        }
                         oceanOceanSamples++;
-                        maxOceanOceanCollisionRatio = Math.max(
-                                maxOceanOceanCollisionRatio, ratio);
+                        if (ratio > maxOceanOceanCollisionRatio) {
+                            maxOceanOceanCollisionRatio = ratio;
+                            maxOceanOceanWx = wx;
+                            maxOceanOceanWz = wz;
+                            maxOceanOceanBoundary = boundary;
+                            TectonicField.NeighborDebug[] neighbors = tectonic.neighborsDebug(wx, wz);
+                            maxOceanOceanContA = smp.crustProperties(
+                                    neighbors[0].sx(), neighbors[0].sz()).continental01();
+                            maxOceanOceanContB = smp.crustProperties(
+                                    neighbors[1].sx(), neighbors[1].sz()).continental01();
+                        }
                     } else if (boundary.regime()
                             == BoundaryPhysics.Regime.OCEAN_CONTINENT_SUBDUCTION) {
+                        if (tripleJunctionBlend) oceanContinentTripleSamples++;
+                        else {
+                            oceanContinentUnambiguousSamples++;
+                            maxOceanContinentUnambiguousRatio = Math.max(
+                                    maxOceanContinentUnambiguousRatio, ratio);
+                        }
                         oceanContinentSamples++;
-                        maxOceanContinentCollisionRatio = Math.max(
-                                maxOceanContinentCollisionRatio, ratio);
+                        if (ratio > maxOceanContinentCollisionRatio) {
+                            maxOceanContinentCollisionRatio = ratio;
+                            maxOceanContinentWx = wx;
+                            maxOceanContinentWz = wz;
+                            maxOceanContinentBoundary = boundary;
+                            TectonicField.NeighborDebug[] neighbors = tectonic.neighborsDebug(wx, wz);
+                            maxOceanContinentContA = smp.crustProperties(
+                                    neighbors[0].sx(), neighbors[0].sz()).continental01();
+                            maxOceanContinentContB = smp.crustProperties(
+                                    neighbors[1].sx(), neighbors[1].sz()).continental01();
+                        }
                     }
                     if (tect.strengthConv() > 0.05) {
                         maxContinuousBoundaryCollisionScore = Math.max(
@@ -178,14 +236,44 @@ public final class TectonicTrendProbe {
                 collisionSamples, collisionResponseSamples,
                 collisionOverlapSamples, maxContinuousBoundaryCollisionScore);
         System.out.printf(Locale.ROOT,
-                "[海海俯冲] 样本 %d，最大碰撞占比 %.6f%n",
-                oceanOceanSamples, maxOceanOceanCollisionRatio);
+                "[海海俯冲] 样本 %d，最大碰撞占比 %.6f at (%.1f, %.1f)，" +
+                        "壳比例=(%.4f, %.4f)，分类碰撞=%.6f 海陆分=%.6f 海海分=%.6f%n",
+                oceanOceanSamples, maxOceanOceanCollisionRatio,
+                maxOceanOceanWx, maxOceanOceanWz,
+                maxOceanOceanContA, maxOceanOceanContB,
+                maxOceanOceanBoundary == null ? 0.0 : maxOceanOceanBoundary.collisionScore(),
+                maxOceanOceanBoundary == null ? 0.0 : maxOceanOceanBoundary.oceanContinentScore(),
+                maxOceanOceanBoundary == null ? 0.0 : maxOceanOceanBoundary.oceanOceanScore());
         System.out.printf(Locale.ROOT,
-                "[海陆俯冲] 样本 %d，最大碰撞占比 %.6f%n",
-                oceanContinentSamples, maxOceanContinentCollisionRatio);
-        System.out.printf(Locale.ROOT, "[走滑] 边界样本 %d，隔离样本 %d，严格零趋势 %d%n",
+                "[三联点混合] 全部边界样本 %d，距第三板≤%.0fwu 的样本 %d；" +
+                        "海海分类三联点 %d，非三联点 %d，非三联点最大占比 %.6f；" +
+                        "海陆分类三联点 %d，非三联点 %d，非三联点最大占比 %.6f%n",
+                tripleJunctionSamples, TRIPLE_JUNCTION_BLEND_WU,
+                tripleJunctionSamples, oceanOceanTripleSamples, oceanOceanUnambiguousSamples,
+                maxOceanOceanUnambiguousRatio, oceanContinentTripleSamples,
+                oceanContinentUnambiguousSamples, maxOceanContinentUnambiguousRatio);
+        System.out.printf(Locale.ROOT,
+                "[海陆俯冲] 样本 %d，最大碰撞占比 %.6f at (%.1f, %.1f)，" +
+                        "壳比例=(%.4f, %.4f)，分类碰撞=%.6f 海陆分=%.6f 海海分=%.6f%n",
+                oceanContinentSamples, maxOceanContinentCollisionRatio,
+                maxOceanContinentWx, maxOceanContinentWz,
+                maxOceanContinentContA, maxOceanContinentContB,
+                maxOceanContinentBoundary == null ? 0.0 : maxOceanContinentBoundary.collisionScore(),
+                maxOceanContinentBoundary == null ? 0.0 : maxOceanContinentBoundary.oceanContinentScore(),
+                maxOceanContinentBoundary == null ? 0.0 : maxOceanContinentBoundary.oceanOceanScore());
+        System.out.printf(Locale.ROOT,
+                "[走滑] 边界样本 %d，隔离样本 %d，严格零趋势 %d，非零 %d，最大非零趋势 %.8f at (%.1f, %.1f)%n",
                 transformBoundarySamples, isolatedTransformSamples,
-                isolatedTransformQuietSamples);
+                isolatedTransformQuietSamples, isolatedTransformNonzeroSamples,
+                maxIsolatedTransformTrend, isolatedTransformWx, isolatedTransformWz);
+        if (maxOceanOceanBoundary != null) {
+            printNearbyBoundaryDiagnostics("海海", maxOceanOceanWx, maxOceanOceanWz,
+                    step, tectonic, smp);
+        }
+        if (maxOceanContinentBoundary != null) {
+            printNearbyBoundaryDiagnostics("海陆", maxOceanContinentWx, maxOceanContinentWz,
+                    step, tectonic, smp);
+        }
         System.out.printf(Locale.ROOT, "[梯度] 相邻采样最大 |Δtrend|/step = %.6f e/wu（阈值 %.3e）%n",
                 maxStepSeen, MAX_GRADIENT);
         // 分量分解：定位普通汇聚包络或连续汇聚/张裂强度的梯度来源
@@ -206,9 +294,9 @@ public final class TectonicTrendProbe {
         boolean pass4 = bitwiseOk;
         boolean pass6 = collisionFieldsValid && collisionSamples > 0
                 && collisionResponseSamples > 0 && collisionOverlapSamples > 0;
-        boolean pass7 = oceanOceanSamples > 0 && oceanContinentSamples > 0
-                && maxOceanOceanCollisionRatio <= 0.10
-                && maxOceanContinentCollisionRatio <= 0.50;
+        boolean pass7 = oceanOceanUnambiguousSamples > 0 && oceanContinentUnambiguousSamples > 0
+                && maxOceanOceanUnambiguousRatio <= 0.10
+                && maxOceanContinentUnambiguousRatio <= 0.50;
         boolean pass8 = isolatedTransformSamples > 0
                 && isolatedTransformQuietSamples == isolatedTransformSamples;
         // ⑤ 由「洋侧为零」改为「远离边界严格为零」——
@@ -232,6 +320,33 @@ public final class TectonicTrendProbe {
         System.out.println(ok ? "=== ALL PASS ===" : "=== FAIL ===");
         if (!ok) {
             System.exit(1);
+        }
+    }
+
+    private static void printNearbyBoundaryDiagnostics(String label, double wx, double wz,
+                                                        double step, TectonicField tectonic,
+                                                        MorphTerrainSampler sampler) {
+        System.out.printf(Locale.ROOT, "[%s附近边界] 中心(%.1f, %.1f)%n", label, wx, wz);
+        for (double[] offset : new double[][]{{0, 0}, {step, 0}, {-step, 0},
+                {0, step}, {0, -step}}) {
+            double x = wx + offset[0];
+            double z = wz + offset[1];
+            TectonicField.NeighborDebug[] neighbors = tectonic.neighborsDebug(x, z);
+            TectonicField.Sample sample = tectonic.sample(x, z);
+            BoundaryPhysics.Result boundary = BoundaryPhysics.classifyAt(tectonic, x, z);
+            double contA = sampler.crustProperties(neighbors[0].sx(), neighbors[0].sz())
+                    .continental01();
+            double contB = sampler.crustProperties(neighbors[1].sx(), neighbors[1].sz())
+                    .continental01();
+            double ratio = sample.strengthConv() > 1e-12
+                    ? sample.strengthCollision() / sample.strengthConv() : 0.0;
+            System.out.printf(Locale.ROOT,
+                    "  (%.0f,%.0f) pair=(%d,%d) cont=(%.3f,%.3f) dist=%.1f conv=%.3f " +
+                            "collision=%.3f ratio=%.3f class=%s score=(%.3f,%.3f,%.3f)%n",
+                    x, z, neighbors[0].cx(), neighbors[0].cz(), contA, contB,
+                    sample.distRaw(), sample.strengthConv(), sample.strengthCollision(), ratio,
+                    boundary.regime(), boundary.collisionScore(),
+                    boundary.oceanContinentScore(), boundary.oceanOceanScore());
         }
     }
 

@@ -31,21 +31,35 @@ import java.util.Locale;
  *   &gt;0.50      高山     灰白
  * </pre>
  *
- * <p>用法：{@code gradlew runWorldOverviewProbe [-PprobeArgs="&lt;size&gt; &lt;radiusWu&gt; &lt;cx&gt; &lt;cz&gt;"]}<br>
+ * <p>用法：{@code gradlew runWorldOverviewProbe [-PprobeArgs="&lt;size&gt; &lt;radiusWu&gt; &lt;cx&gt; &lt;cz&gt; [outDir]"]}<br>
  * 默认 size=900, radius=18000, 中心 (0,0)（= 36000wu ≈ 72000 块的视野）。</p>
  */
 public final class WorldOverviewProbe {
 
-    private static final String OUT_DIR = "build/ocean-ab";
-    private static final long SEED = 9139912035078620160L;
+    private static final long DEFAULT_SEED = 9139912035078620160L;
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && "stats".equals(args[0])) {
+            int statsSize = args.length > 1 ? Integer.parseInt(args[1]) : 100;
+            double statsRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
+            double threshold = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;
+            printRegionalLandStats(statsSize, statsRadius, threshold);
+            return;
+        }
+        if (args.length > 0 && "calibrate".equals(args[0])) {
+            int calibrationSize = args.length > 1 ? Integer.parseInt(args[1]) : 360;
+            double calibrationRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
+            printGlobalCalibration(calibrationSize, calibrationRadius);
+            return;
+        }
         int n = args.length > 0 ? Integer.parseInt(args[0]) : 900;
         double radius = args.length > 1 ? Double.parseDouble(args[1]) : 18000.0;
         double cx = args.length > 2 ? Double.parseDouble(args[2]) : 0.0;
         double cz = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;
+        Path outDir = args.length > 4 ? Path.of(args[4]) : Path.of("build/ocean-ab");
+        long seed = args.length > 5 ? Long.parseLong(args[5]) : DEFAULT_SEED;
 
-        MorphTerrainSampler sampler = new MorphTerrainSampler(SEED,
+        MorphTerrainSampler sampler = new MorphTerrainSampler(seed,
                 TerrainParams.defaults(), -64, 320);
 
         long t0 = System.nanoTime();
@@ -88,7 +102,6 @@ public final class WorldOverviewProbe {
                 "[构成] 陆地 %.1f%%  陆架 %.1f%%  洋盆 %.1f%%  深海 %.1f%%    e 范围 [%.3f, %.3f]%n",
                 100.0 * land / total, 100.0 * shelf / total,
                 100.0 * sea / total, 100.0 * deep / total, minE, maxE);
-
         BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
@@ -113,14 +126,68 @@ public final class WorldOverviewProbe {
                 "WORLD OVERVIEW  %.0fx%.0f wu  (5000wu grid)  land %.0f%%",
                 2 * radius, 2 * radius, 100.0 * land / total));
 
-        Path dir = Path.of(OUT_DIR);
-        java.nio.file.Files.createDirectories(dir);
-        Path file = dir.resolve("world-overview.png").normalize();
-        if (!file.startsWith(dir.normalize())) {
+        java.nio.file.Files.createDirectories(outDir);
+        Path file = outDir.resolve("world-overview.png").normalize();
+        if (!file.startsWith(outDir.normalize())) {
             throw new IllegalArgumentException("output escapes dir: " + file);
         }
         ImageIO.write(img, "png", file.toFile());
         System.out.println("image -> " + file.toAbsolutePath());
+    }
+
+    private static void printGlobalCalibration(int size, double radius) {
+        MorphTerrainSampler sampler = new MorphTerrainSampler(DEFAULT_SEED,
+                TerrainParams.defaults(), -64, 320);
+        double[] samples = new double[size * size];
+        int at = 0;
+        for (int y = 0; y < size; y++) {
+            double wz = -radius + 2.0 * radius * y / (size - 1);
+            for (int x = 0; x < size; x++) {
+                double wx = -radius + 2.0 * radius * x / (size - 1);
+                samples[at++] = sampler.sampleE(wx, wz);
+            }
+        }
+        java.util.Arrays.sort(samples);
+        for (double targetLandPct : new double[]{31.5, 36.0, 40.0}) {
+            int thresholdIndex = (int) Math.floor((1.0 - targetLandPct / 100.0) * samples.length);
+            double threshold = samples[Math.max(0, Math.min(samples.length - 1, thresholdIndex))];
+            double calibratedB0 = CrustField.UNIFIED_BUOYANCY_SEA_LEVEL
+                    + threshold / CrustField.UNIFIED_E_PER_BUOYANCY;
+            System.out.printf(Locale.ROOT,
+                    "size=%d radius=%.0f targetLandPct=%.1f finalEThreshold=%.6f fixedB0=%.6f%n",
+                    size, radius, targetLandPct, threshold, calibratedB0);
+        }
+    }
+
+    private static void printRegionalLandStats(int size, double radius, double landThreshold) {
+        long[] seeds = {DEFAULT_SEED, 42L, 20261121L};
+        double[][] centers = {{0.0, 0.0}, {36000.0, 0.0}, {-36000.0, 0.0},
+                {0.0, 36000.0}, {0.0, -36000.0}};
+        for (long seed : seeds) {
+            MorphTerrainSampler sampler = new MorphTerrainSampler(seed,
+                    TerrainParams.defaults(), -64, 320);
+            for (int ci = 0; ci < centers.length; ci++) {
+                double cx = centers[ci][0];
+                double cz = centers[ci][1];
+                long land = 0;
+                double minE = Double.POSITIVE_INFINITY;
+                double maxE = Double.NEGATIVE_INFINITY;
+                for (int y = 0; y < size; y++) {
+                    double wz = cz - radius + 2.0 * radius * y / (size - 1);
+                    for (int x = 0; x < size; x++) {
+                        double wx = cx - radius + 2.0 * radius * x / (size - 1);
+                        double e = sampler.sampleE(wx, wz);
+                        if (e > landThreshold) land++;
+                        minE = Math.min(minE, e);
+                        maxE = Math.max(maxE, e);
+                    }
+                }
+                System.out.printf(Locale.ROOT,
+                        "seed=%d center=(%.0f,%.0f) size=%d radius=%.0f threshold=%.6f landPct=%.2f e=[%.3f,%.3f]%n",
+                        seed, cx, cz, size, radius, landThreshold,
+                        100.0 * land / (size * (double) size), minE, maxE);
+            }
+        }
     }
 
     /** e → RGB（8 级色带）。 */

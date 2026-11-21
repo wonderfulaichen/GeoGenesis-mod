@@ -2,10 +2,12 @@ package com.geogenesis.worldgen.terrain.morph;
 
 import com.geogenesis.worldgen.terrain.ContinentField;
 import com.geogenesis.worldgen.terrain.CrustField;
+import com.geogenesis.worldgen.terrain.CrustPropertyField;
 import com.geogenesis.worldgen.terrain.HeightCurve;
 import com.geogenesis.worldgen.terrain.OceanFeatures;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.UnifiedBaseField;
 import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
 
 /**
@@ -84,6 +86,7 @@ public final class MorphTerrainSampler {
     private final MorphAssembly assembly;
     private final MorphLandField land;
     private final ContinentField continent;
+    private final UnifiedBaseField unifiedBase;
     private final TectonicField tectonic;
     private final TectonicTrend trend;
     private final MorphOceanAssembler ocean;
@@ -117,6 +120,9 @@ public final class MorphTerrainSampler {
      * 特征幅度 ⇒ 完全不生效（形态不变），只在 {@code eLand≈0} 的矛盾点压缩。</p>
      */
     private static final double SEABED_MARGIN = 0.02;
+    /** Shared zero-centred local relief range used to reinterpret the Morph field over H0. */
+    static final double MORPH_LOCAL_CENTER_E = 0.5;
+    static final double MORPH_LOCAL_SCALE = 0.20;
     /** {@code smoothMin} 的软饱和宽度（e），C¹ 避免折痕。 */
     private static final double SEABED_SOFT_SAT = 0.03;
 
@@ -206,6 +212,7 @@ public final class MorphTerrainSampler {
         // 大陆性与正典同源：同一个 ContinentField 实现、同一个 seed、同一个 params。
         this.continent = new ContinentField(params);
         this.continent.seed(seed);
+        this.unifiedBase = new UnifiedBaseField(seed);
 
         // ★ 桥接 S2（2026-11-13）：构造场自持实例——与 BaseWorldSampler.tectonic 同种子，
         //   确定性纯函数 ⇒ 两份实例逐位等价（R3 双 sampler 经同一构造路径自动覆盖）。
@@ -215,85 +222,41 @@ public final class MorphTerrainSampler {
         //   必须在 land 之前建：趋势回调要同时读 tectonic 与 continent。
         //   开关 false ⇒ trendFn=null ⇒ land 与 schema134 逐位相同。
         //
-        // crust01 由本 sampler 现算（持有 ContinentField，是唯一权威来源）；
-        // MorphLandField 传 NaN 表示"请回调自负其责"。
+        // 构造趋势的陆壳门控读独立的连续物性场，不读海陆分布场。
         this.trend = TECTONIC_TREND ? new TectonicTrend(tectonic) : null;
         MorphLandField.TrendFn trendFn = trend == null ? null
-                : (x, z, ignored) -> trend.trend(x, z, crust01Of(x, z));
+                : (x, z, ignored) -> trend.trend(x, z,
+                        unifiedBase.crustProperties(x, z).continental01());
         this.land = new MorphLandField(catalog, assembly, regionScale,
                 new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(), true), trendFn);
-        // ★ 阶段六修正（2026-11-17）：火山中心的陆上门控——接 ContinentField 原始 c。
-        //   为什么不用 covered/landE：生产的陆海汇合在 MorphOceanAssembler（edge 坐标，
-        //   edge=(c+1)/2），edge > CP_INLAND(0.502) 才完全取陆地层；混合带内锥体被海岸
-        //   剖面压向海床（门控缺位实测 ~90% 火山不可见）。门控收到全可见线：c > 0.004。
-        //   （VolcanoShapeProbe 会断言每座火山锥顶 sampleE > 0——门控失守立刻红。）
-        this.land.setVolcanoLandProbe(continent::sample);
+        // Volcanic centers must follow the same unified base sign as final land/sea.
+        this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
+                unifiedBase.sample(x, z).eBase()));
 
-        // 深海噪声用 seed+3（正典口径）；近岸细节噪声用原 seed。
-        // ★ 桥接 S2：开关默认开时注入 CrustField.eBase（e 量纲）接管海床 deep 来源（A3：
-        //   三段剖面逐位保留，只换 deep）；null = 旧 Perlin 路径（A/B 与回退）。
-        // ★ 阶段六修正（2026-11-17）：只保留<b>洋侧</b>特征接线（海山/洋中脊/弧沟）。
-        //   陆侧火山已归位到<b>类型层</b>（{@code VolcanoRecipe} 覆盖族 +
-        //   {@code MorphLandField} 的火山 overlay）——LandFeatures 是"外挂特征层"，
-        //   尺度与类型系统不匹配（网格 800wu / 半径 140~300wu / 高 47~99 格），
-        //   用户裁定为架构错误。
-        //
-        //   洋侧保留的理由：海山/洋中脊属于洋底几何（MorphOceanAssembler 的职责域），
-        //   且海洋内容已由用户裁定"够了"——用特征方式注入是既有已验收的做法。
         if (TECTONIC_FEATURES) {
             this.oceanFeatures = new OceanFeatures();
             this.oceanFeatures.seed(seed);
-            // 海山中心深度门控：中心必须够深（e ≤ −0.20）才生成，否则浅海会长疙瘩
-            // ★ 修正三：改用 CrustField 裸 eBase（构造基面，不含任何特征）——
-            //   原实现 (x,z)->ocean.e 在特征并入 deep 锚后会递归
-            //   （ocean.e → crustProfile → compute → checker → ocean.e → …）。
-            this.oceanFeatures.setSeamountDepthChecker(
-                    (x, z) -> CrustField.of(tectonic.sample(x, z), x, z, seed).eBase());
+            this.oceanFeatures.setSeamountDepthChecker((x, z) ->
+                    unifiedBase.sample(x, z).eBase()
+                            + CrustField.oceanLocalDelta(tectonic.sample(x, z), x, z, seed,
+                                    unifiedBase.crustProperties(x, z).age01()));
         } else {
             this.oceanFeatures = null;
         }
 
         this.ocean = new MorphOceanAssembler(land::e, continent::sample, seed + OCEAN_SEED_OFFSET)
                 .enableCoastalDetail(seed)
-                .withCrustProfile(CRUST_OCEAN_EBASE
-                        ? (x, z) -> {
-                            var ts = tectonic.sample(x, z);
-                            var cs = CrustField.of(ts, x, z, seed);
-                            // 深海锚：平台模型 eBase（e 量纲）→ 格，钳到浅水锚之上（S2 近似保留）
-                            // 浅水锚：−7 格 − 主动陆缘削减（margin × 25.4 格 = 2200 地质米）
-                            //   margin = smoothstep(0.25,0.85,stress)·exp(−(distRaw/90)²)
-                            //   （阶段二陆缘剖面：主动陆缘没有陆架——海岸直接临 2~4km 深水）
-                            double shallowEff = MorphOceanAssembler.shallowBlocks()
-                                    - marginFactor(ts) * ACTIVE_SHELF_DROP_BLOCKS;
-                            // ★ 阶段六修正三（2026-11-17）：海山/洋中脊/弧沟归位到
-                            //   洋底几何层——特征增量并入 deep 锚（海床剖面的一部分），
-                            //   不再在 sampleE 顶层叠加。
-                            // ★★ 2026-11-19（岛链，用户裁定）：去掉
-                            //   min(eBase·127, shallowEff) 的<b>向上钳位</b>——旧钳位把
-                            //   一切洋底特征封在 shallowEff（−7 格）以下，是"海山不露头"
-                            //   的守护机制，但也把 CrustField 岛链（κ 抬到海面以上）
-                            //   压回水下 ⇒ L1 有岛、L6 无岛。现在 eBase 直通 deep 锚：
-                            //   普通洋底（−56 格）行为不变；岛链峰值（+16 格）穿过
-                            //   剖面出露为离散岛。弧/海山的软上限各自保留（弧相对
-                            //   基面 smoothMin cap；海山由自身 fade/深度门控约束）。
-                            double eBase = cs.eBase();
-                            if (oceanFeatures != null) {
-                                eBase += oceanFeatures.compute(x, z,
-                                        Math.min(eBase, 0.0), eBase, ts,
-                                        Math.max(0.0, tectonic.oceanProfile(ts))).total;
-                            }
-                            double deep = eBase * MorphOceanAssembler.BLOCKS_PER_E_SEA;
-                            return new MorphOceanAssembler.CrustAnchors(deep, shallowEff);
-                        }
-                        : null);
-
+                .withUnifiedHeight(this::sampleE);
         this.curve = new HeightCurve(params, minY, maxY);
 
     }
 
-    /** 陆壳度 ∈[0,1]：由大陆场 c ∈[−1,1] 换算（0.5 = 海岸）。 */
-    private double crust01Of(double x, double z) {
-        return (continent.sample(x, z) + 1.0) * 0.5;
+    public UnifiedBaseField.Sample unifiedBase(double x, double z) {
+        return unifiedBase.sample(x, z);
+    }
+
+    public CrustPropertyField.Sample crustProperties(double x, double z) {
+        return unifiedBase.crustProperties(x, z);
     }
 
     // ============================================================ 主查询
@@ -309,29 +272,60 @@ public final class MorphTerrainSampler {
      * 水面位置与 {@code c = 0} 之间存在随陆高变化的偏移（见类注释）。</p>
      */
     public double sampleE(double wuX, double wuZ) {
-        // ★ 阶段六修正三（2026-11-17）：海山/洋中脊/弧沟已归位到洋底几何层——
-        //   特征增量进入 crustProfile 的 deep 锚（MorphOceanAssembler 海床剖面），
-        //   不再是顶层叠加。海床守护由锚 clamp(shallowEff=−7 格) 承担
-        //   （旧顶层实现用软限 cap=−eBase−0.02 + oceanWeightAt 淡出，已删除）。
-        return ocean.e(wuX, wuZ);
+        return terrainSample(wuX, wuZ).e();
     }
 
-    /**
-     * 海洋特征分量（分类用）：与 crustProfile 同一调用式，独立求值（无状态采样）。
-     *
-     * <p>{@code OceanFeatures.compute} 是纯函数（无缓存、无随机状态），
-     * 重复求值只花 CPU、不影响产出。分类与几何同源的关键就在这：类型判定
-     * 读的分量 == 并入 deep 锚的分量。</p>
-     */
-    private OceanFeatures.FeatureResult oceanFeatureAt(double x, double z) {
-        if (oceanFeatures == null) {
-            return null;
-        }
-        TectonicField.Sample ts = tectonic.sample(x, z);
-        double eBase = CrustField.of(ts, x, z, seed).eBase();
-        return oceanFeatures.compute(x, z, Math.min(eBase, 0.0), eBase, ts,
-                Math.max(0.0, tectonic.oceanProfile(ts)));
+    public TerrainComponents terrainComponents(double wuX, double wuZ) {
+        TerrainSample sample = terrainSample(wuX, wuZ);
+        return new TerrainComponents(sample.base(), sample.landWeight(), sample.landLocalE(),
+                sample.crustOceanLocalE(), sample.oceanFeatureE(), sample.features(), sample.e());
     }
+
+    public record TerrainComponents(UnifiedBaseField.Sample base, double landWeight,
+                                    double landLocalE, double crustOceanLocalE,
+                                    double oceanFeatureE, OceanFeatures.FeatureResult features,
+                                    double finalE) { }
+
+    /** All unified-height components are sampled once and reused by type classification. */
+    private TerrainSample terrainSample(double x, double z) {
+        UnifiedBaseField.Sample base = unifiedBase.sample(x, z);
+        CrustPropertyField.Sample properties = base.properties();
+        TectonicField.Sample ts = tectonic.sample(x, z);
+        double crustDelta = CrustField.oceanLocalDelta(ts, properties, x, z, seed);
+        double featureBaseE = base.eBase() + crustDelta;
+        OceanFeatures.FeatureResult features = oceanFeatures == null ? null
+                : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
+                        Math.max(0.0, tectonic.oceanProfile(ts)));
+        double landWeight = properties.continental01();
+        double oceanWeight = 1.0 - landWeight;
+        MorphLandField.Sample landSample = land.sample(x, z);
+        double landBaseE = Math.max(MorphScale.GROUND_E
+                + landSample.coveredHeight() * MorphScale.E_SPAN, 0.0);
+        double landHeadroom = Math.max(0.0, 1.0 - landBaseE / MorphScale.LAND_E_CAP);
+        double landWithTrendE = Math.max(landBaseE + landSample.trend() * landHeadroom, 0.0);
+        double landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE;
+        double volcanoEdifice = landSample.volcanoEdifice();
+        double oceanFeature = features == null ? 0.0 : features.total;
+        double oceanLocal = crustDelta + oceanFeature;
+        double e = MorphOceanAssembler.composeUnifiedE(base.eBase(), landWeight,
+                landLocal, oceanLocal) + volcanoEdifice;
+        OceanFeatures.FeatureResult weightedFeatures = scaleFeatures(features, oceanWeight);
+        return new TerrainSample(base, landWeight, landLocal, crustDelta * oceanWeight,
+                oceanFeature * oceanWeight, weightedFeatures, e);
+    }
+
+    private static OceanFeatures.FeatureResult scaleFeatures(OceanFeatures.FeatureResult f,
+                                                              double scale) {
+        if (f == null || scale == 1.0) return f;
+        return new OceanFeatures.FeatureResult(f.total * scale, f.ridge * scale,
+                f.seamount * scale, f.arc * scale, f.baseE,
+                f.ridgeEnvelope * scale);
+    }
+
+    private record TerrainSample(UnifiedBaseField.Sample base, double landWeight,
+                                 double landLocalE, double crustOceanLocalE,
+                                 double oceanFeatureE, OceanFeatures.FeatureResult features,
+                                 double e) { }
 
     /**
      * 世界点的高度 Y：{@code curve.heightFromE(sampleE(wuX, wuZ))}，<b>不做任何额外换算</b>。
@@ -378,7 +372,8 @@ public final class MorphTerrainSampler {
         var c = new com.geogenesis.worldgen.core.BaseColumn();
         // ★ 阶段六修正（2026-11-17）：e 直接走 sampleE（洋侧特征在 sampleE 内合成；
         //   陆侧火山在类型层 MorphLandField 的火山覆盖族内，随 land.e 一起产出）
-        c.e = sampleE(x, z);
+        TerrainSample terrain = terrainSample(x, z);
+        c.e = terrain.e();
         c.height = curve.heightFromE(c.e);
         c.continent = continentality(x, z);
         c.landE = landE(x, z);
@@ -397,7 +392,7 @@ public final class MorphTerrainSampler {
             //   {@link TerrainClass#oceanFromFeatures}，与侵蚀重分类共用同一口径
             //   （重分类旧实现用高度硬阈值，会把地堑谷底翻回 OCEAN）。
             //   本处逐位不变：公式、比较顺序（升序/严格 >）、归一化方式与旧内联实现一致。
-            var of = oceanFeatureAt(x, z);
+            var of = terrain.features();
             c.oceanFeat = of;
             c.terrainType = com.geogenesis.worldgen.terrain.TerrainClass.oceanFromFeatures(
                     c.e, of, c.typeWeights);

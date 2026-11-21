@@ -106,17 +106,11 @@ public final class MorphLandField {
      * {@code null} = 关闭（逐位复现旧产出）。
      */
     private final VolcanoRecipe volcanoRecipe;
-    /** 火山中心的陆上门控回调（sampler 注入，用 ContinentField 判）。 */
+    /** 火山中心的海陆门控回调（sampler 注入，必须与统一基底同源）。 */
     private java.util.function.DoubleBinaryOperator volcanoLandProbe;
     /**
-     * 火山中心的最低陆上度（ContinentField 原始 c，∈[−1,1]）。
-     *
-     * <p><b>0.004 = 全可见线</b>：生产陆海汇合在 {@code MorphOceanAssembler}，
-     * {@code edge = (c+1)/2 > CP_INLAND(0.502)} 才完全取陆地层 ⇒ 中心过线，
-     * 整座锥体（0.21e ≈ 49 格）才能完整出现在生产高度里。
-     * 中心若落在混合带（edge 0.25~0.502），锥体被海岸剖面 lerp 压向海床
-     * （门控缺位实测 ~90% 火山不可见——其中不少在深海里完全被吞）。
-     * 探针：{@code VolcanoShapeProbe} 断言锥顶 {@code sampleE > 0}。</p>
+     * 火山中心门控阈值。Sampler 同时检查形态分布场与统一地质基底，都必须大于此值。
+     * 形态场避免火山落在旧大陆之外，基底场保证火山中心不在地质海床上。
      */
     private static final double VOLCANO_MIN_LAND = 0.004;
     private final double blendLow;
@@ -359,7 +353,7 @@ public final class MorphLandField {
             e = Math.max(base + (trend + volcanoEdifice) * headroom, 0.0);
         }
         Sample s = new Sample(region, covered, e, select, alphaOf(select), dominant(merged),
-                merged, activeCount(merged), trend, volcanoGate);
+                merged, activeCount(merged), trend, volcanoGate, volcanoEdifice);
         synchronized (tileLock) {
             lastX = x;
             lastZ = z;
@@ -370,8 +364,7 @@ public final class MorphLandField {
     }
 
     /**
-     * ★ 阶段六：注入火山中心的陆上门控（sampler 持有 ContinentField）。
-     * 必须在 {@code sample()} 首次调用前设置。
+     * 注入火山中心的统一海陆门控。必须在 {@code sample()} 首次调用前设置。
      */
     public void setVolcanoLandProbe(java.util.function.DoubleBinaryOperator probe) {
         this.volcanoLandProbe = probe;
@@ -650,14 +643,14 @@ public final class MorphLandField {
      */
     public record Sample(double regionHeight, double coveredHeight, double e, double mask, double alpha,
                          int dominantEntry, double[] weight, int activeEntries, double trend,
-                         double volcanoGate) {
+                         double volcanoGate, double volcanoEdifice) {
 
         @Override public String toString() {
             return String.format(Locale.ROOT,
                     "Sample(region=%.6f covered=%.6f e=%.6f mask=%.4f alpha=%.4f dom=%d active=%d"
-                            + " trend=%+.4f volc=%.3f)",
+                            + " trend=%+.4f volc=%.3f edifice=%.4f)",
                     regionHeight, coveredHeight, e, mask, alpha, dominantEntry, activeEntries,
-                    trend, volcanoGate);
+                    trend, volcanoGate, volcanoEdifice);
         }
     }
 

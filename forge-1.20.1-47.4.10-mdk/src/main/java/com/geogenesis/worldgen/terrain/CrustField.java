@@ -233,6 +233,90 @@ public final class CrustField {
     public record Sample(double age, double kappa, double thickness, double density,
                          double buoyancy, double eBase) { }
 
+    /** Unified, plate-independent base from continuous crust properties and H0. */
+    public record BaseSample(CrustPropertyField.Sample properties, double buoyancy,
+                             double crustE, double backgroundE, double eBase) { }
+
+    /** Fixed global calibration: seed 9139912035078620160, 36000wu window, 36% land. */
+    public static final double UNIFIED_BUOYANCY_SEA_LEVEL = 0.237823;
+    public static final double UNIFIED_E_PER_BUOYANCY = 3.0;
+
+    public static BaseSample base(CrustPropertyField.Sample properties, double backgroundE) {
+        double buoyancy = properties.thickness() * (DENSITY_MANTLE - properties.density());
+        double crustE = (buoyancy - UNIFIED_BUOYANCY_SEA_LEVEL) * UNIFIED_E_PER_BUOYANCY;
+        return new BaseSample(properties, buoyancy, crustE, backgroundE, crustE + backgroundE);
+    }
+
+    /** Existing ocean-floor detail retained as a local contribution over the new base. */
+    public static double oceanLocalDelta(TectonicField.Sample ts,
+                                         CrustPropertyField.Sample properties,
+                                         double wx, double wz, long seed) {
+        double age = properties.age01();
+        double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
+                / (KAPPA_ARC_WU * KAPPA_ARC_WU));
+        double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
+        double base = matureOceanE();
+        double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
+                seed ^ SALT_ISLANDS);
+        double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
+        double e = base + (islandTargetM / METERS_PER_E - base) * kappa;
+
+        double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
+                seed ^ SALT_HILLS)
+                + 0.5 * valueNoise(wx / (ABYSS_HILL_SCALE * 2.1),
+                        wz / (ABYSS_HILL_SCALE * 2.1), seed ^ (SALT_HILLS + 7919L))
+                + 0.25 * valueNoise(wx / (ABYSS_HILL_SCALE * 4.4),
+                        wz / (ABYSS_HILL_SCALE * 4.4), seed ^ (SALT_HILLS + 15811L));
+        double fine = (valueNoise(wx / 150.0, wz / 150.0,
+                seed ^ (SALT_HILLS + 21401L)) - 0.5)
+                + 0.5 * (valueNoise(wx / 75.0, wz / 75.0,
+                        seed ^ (SALT_HILLS + 25219L)) - 0.5);
+        double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
+        e += (ABYSS_HILLS_M / METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+        e -= (TRENCH_M / METERS_PER_E)
+                * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
+                * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
+        return e - base;
+    }
+
+    public static double matureOceanE() {
+        double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
+                * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
+        return -(matureM / METERS_PER_E);
+    }
+
+    public static double oceanLocalDelta(TectonicField.Sample ts, double wx, double wz, long seed,
+                                         double age) {
+        double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
+                / (KAPPA_ARC_WU * KAPPA_ARC_WU));
+        double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
+        double base = matureOceanE();
+        double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
+                seed ^ SALT_ISLANDS);
+        double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
+        double e = base + (islandTargetM / METERS_PER_E - base) * kappa;
+        e += oceanReliefE(wx, wz, seed, age);
+        e -= (TRENCH_M / METERS_PER_E)
+                * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
+                * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
+        return e - base;
+    }
+
+    private static double oceanReliefE(double wx, double wz, long seed, double age) {
+        double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
+                seed ^ SALT_HILLS)
+                + 0.5 * valueNoise(wx / (ABYSS_HILL_SCALE * 2.1),
+                        wz / (ABYSS_HILL_SCALE * 2.1), seed ^ (SALT_HILLS + 7919L))
+                + 0.25 * valueNoise(wx / (ABYSS_HILL_SCALE * 4.4),
+                        wz / (ABYSS_HILL_SCALE * 4.4), seed ^ (SALT_HILLS + 15811L));
+        double fine = (valueNoise(wx / 150.0, wz / 150.0,
+                seed ^ (SALT_HILLS + 21401L)) - 0.5)
+                + 0.5 * (valueNoise(wx / 75.0, wz / 75.0,
+                        seed ^ (SALT_HILLS + 25219L)) - 0.5);
+        double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
+        return (ABYSS_HILLS_M / METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+    }
+
     // ============================================================ 主查询
 
     /**

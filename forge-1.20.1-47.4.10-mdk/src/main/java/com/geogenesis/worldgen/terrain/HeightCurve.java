@@ -45,21 +45,20 @@ public final class HeightCurve {
     }
 
     /**
-     * 由世界高度 Y 反解 e（非对称二分逆解，MC 用）。
-     * e ∈ [-1,0] → [minY, seaLevel]; e ∈ [0,+1] → [seaLevel, maxY]。
+     * 反解 {@link #heightFromE(double)} 的世界高度映射。
+     * 超出可映射范围的高度钳到对应端点；陆侧触顶平台返回开始触顶的最小 e。
      */
     public double eFromHeightF(double worldY) {
         if (worldY <= seaLevelY) {
-            double denom = seaLevelY - minY;
-            if (denom <= 0) return -1.0;
-            double t = (worldY - minY) / denom; // [0,1]
-            return -1.0 + t; // [-1, 0]
-        } else {
-            double denom = maxY - seaLevelY;
-            if (denom <= 0) return 1.0;
-            double t = (worldY - seaLevelY) / denom; // [0,1]
-            return t; // [0, +1]
+            double range = seaLevelY - minY;
+            if (range <= 0.0 || worldY <= minY) return -1.0;
+            return -1.0 + (worldY - minY) / range;
         }
+
+        double range = (maxY - seaLevelY) * peakFraction;
+        if (range <= 0.0) return 1.0;
+        double scaledE = Math.max(0.0, Math.min(1.0, (worldY - seaLevelY) / range));
+        return scaledE / Math.max(1.0e-9, verticalScale);
     }
 
     /**

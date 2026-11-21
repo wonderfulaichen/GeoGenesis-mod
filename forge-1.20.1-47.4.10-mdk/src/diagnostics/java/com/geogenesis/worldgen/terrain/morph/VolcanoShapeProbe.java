@@ -103,9 +103,10 @@ public final class VolcanoShapeProbe {
                     && m.summitDry && m.isVolcanoType;
             allOk &= ok;
             System.out.printf(Locale.ROOT,
-                    "  (%6.0f,%6.0f) 锥顶=%.3fe 火口凹=%.3fe R=%4.0fwu 淹顶=%s 类型=%s  %s%n",
-                    c[0], c[1], m.peak, m.craterDip, m.radius,
-                    m.summitDry ? "否" : "是✗",
+                    "  (%6.0f,%6.0f) 锥顶=%.3fe 火口凹=%.3fe R=%4.0fwu " +
+                            "最终e=%+.3f 基底e=%+.3f continental=%.3f 淹顶=%s 类型=%s  %s%n",
+                    c[0], c[1], m.peak, m.craterDip, m.radius, m.summitE, m.baseE,
+                    m.continental01, m.summitDry ? "否" : "是✗",
                     m.isVolcanoType ? "VOLCANO" : "其他✗",
                     ok ? "ok" : "✗判据");
         }
@@ -233,14 +234,18 @@ public final class VolcanoShapeProbe {
 
         // 生产集成：锥顶不淹 + 类型同源
         double eSummit = smp.sampleE(bx, bz);
+        double baseE = smp.unifiedBase(bx, bz).eBase();
+        double continental01 = smp.crustProperties(bx, bz).continental01();
         boolean summitDry = eSummit > 0.0;
         var col = smp.sampleColumn(bx, bz);
         boolean isVolcanoType = col != null && col.terrainType == TerrainClass.VOLCANO;
 
-        return new Measured(peak, craterDip, radius, summitDry, isVolcanoType);
+        return new Measured(peak, craterDip, radius, eSummit, baseE, continental01,
+                summitDry, isVolcanoType);
     }
 
     private record Measured(double peak, double craterDip, double radius,
+                            double summitE, double baseE, double continental01,
                             boolean summitDry, boolean isVolcanoType) { }
 
     private VolcanoShapeProbe() { }

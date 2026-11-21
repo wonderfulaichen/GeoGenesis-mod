@@ -141,6 +141,7 @@ public final class PlateKinematicsProbe {
                     "[相邻板块方向相关] 边界邻接样本 %d，方向余弦均值 %+.4f%n",
                     correlationN, correlationSum / correlationN);
         }
+        printPlateSpeedRange(tect, size, step, ox, oz);
 
         // ---- 图 ----
         renderPlates(owner, junction, size, new File(out, "plates.png"));
@@ -164,6 +165,31 @@ public final class PlateKinematicsProbe {
             edgeLine("C-A", j.c, j.a, tect);
         }
         System.out.printf(Locale.ROOT, "%n输出 → %s%n", out.getAbsolutePath());
+    }
+
+    private static void printPlateSpeedRange(TectonicField tect, int size, int step,
+                                             int ox, int oz) {
+        int x0 = (int) Math.floor(ox / (double) TectonicField.PLATE_SPACING) - 1;
+        int x1 = (int) Math.floor((ox + (size - 1L) * step)
+                / TectonicField.PLATE_SPACING) + 1;
+        int z0 = (int) Math.floor(oz / (double) TectonicField.PLATE_SPACING) - 1;
+        int z1 = (int) Math.floor((oz + (size - 1L) * step)
+                / TectonicField.PLATE_SPACING) + 1;
+        double min = Double.POSITIVE_INFINITY, max = 0.0, sum = 0.0;
+        int count = 0;
+        for (int cz = z0; cz <= z1; cz++) {
+            for (int cx = x0; cx <= x1; cx++) {
+                TectonicField.PlateDebug p = tect.plateDebug(cx, cz);
+                double speed = Math.hypot(p.vx(), p.vz());
+                min = Math.min(min, speed);
+                max = Math.max(max, speed);
+                sum += speed;
+                count++;
+            }
+        }
+        System.out.printf(Locale.ROOT,
+                "[窗口板块速度] %d 个格，min=%.3f max=%.3f mean=%.3f%n",
+                count, min, max, sum / Math.max(1, count));
     }
 
     private static void writeReport(File out, TectonicField tect,

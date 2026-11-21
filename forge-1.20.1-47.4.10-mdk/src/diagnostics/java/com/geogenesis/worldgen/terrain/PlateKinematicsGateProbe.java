@@ -51,18 +51,25 @@ public final class PlateKinematicsGateProbe {
         int z0 = (int) Math.floor(ORIGIN_Z / (double) TectonicField.PLATE_SPACING) - 2;
         int z1 = (int) Math.floor((ORIGIN_Z + (SIZE - 1L) * STEP)
                 / TectonicField.PLATE_SPACING) + 2;
+        double minSpeed = Double.POSITIVE_INFINITY, maxSpeed = 0.0;
         for (int cz = z0; cz <= z1; cz++) {
             for (int cx = x0; cx <= x1; cx++) {
                 TectonicField.PlateDebug p = tect.plateDebug(cx, cz);
                 double mag = Math.hypot(p.vx(), p.vz());
-                if (!Double.isFinite(mag) || mag < 0.3 - EPS || mag > 1.0 + EPS) {
+                minSpeed = Math.min(minSpeed, mag);
+                maxSpeed = Math.max(maxSpeed, mag);
+                if (!Double.isFinite(mag)
+                        || mag < TectonicField.MOTION_SPEED_MIN - EPS
+                        || mag > TectonicField.MOTION_SPEED_MAX + EPS) {
                     failures++;
                 }
                 seen.add(pack(cx, cz));
             }
         }
+        if (minSpeed >= 0.25 || maxSpeed <= 0.9) failures++;
         System.out.printf(Locale.ROOT,
-                "[速度值域] 检查 %d 个板块，FAIL=%d%n", seen.size(), failures);
+                "[速度值域] 检查 %d 个板块，min=%.3f max=%.3f，目标 min<0.25/max>0.9，FAIL=%d%n",
+                seen.size(), minSpeed, maxSpeed, failures);
         return failures;
     }
 
@@ -98,7 +105,9 @@ public final class PlateKinematicsGateProbe {
                 if (Math.abs(expectedRaw - s.distRaw()) > EPS) {
                     failures++;
                 }
-                if (!bounded(s.conv()) || !bounded(s.convRaw()) || !bounded(s.stress())) {
+                if (!bounded(s.conv()) || !bounded(s.convRaw()) || !bounded(s.stress())
+                        || Double.doubleToLongBits(s.stress())
+                        != Double.doubleToLongBits(s.conv())) {
                     failures++;
                 }
                 if (s.btype() != TectonicField.INTERIOR) {
