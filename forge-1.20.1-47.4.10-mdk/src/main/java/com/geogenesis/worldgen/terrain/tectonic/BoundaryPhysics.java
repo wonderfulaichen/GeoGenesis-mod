@@ -91,7 +91,8 @@ public final class BoundaryPhysics {
                                   TectonicField.NeighborDebug b) {
         TectonicField.PlateDebug pa = tect.plateDebug(a.cx(), a.cz());
         TectonicField.PlateDebug pb = tect.plateDebug(b.cx(), b.cz());
-        CrustPropertyField properties = new CrustPropertyField(tect.seed());
+        CrustPropertyField properties = new CrustPropertyField(tect.seed(),
+                com.geogenesis.worldgen.terrain.TerrainParams.defaults());
         CrustPropertyField.Sample ma = properties.sample(a.sx(), a.sz());
         CrustPropertyField.Sample mb = properties.sample(b.sx(), b.sz());
         double nx = b.sx() - a.sx();

@@ -28,8 +28,10 @@ public final class SubductionPolarityProbe {
         int oz = args.length > 3 ? Integer.parseInt(args[3]) : -5600;
         File out = new File("build/subduction");
         out.mkdirs();
-        TectonicField tect = new TectonicField(SEED);
-        CrustPropertyField crust = new CrustPropertyField(SEED);
+        com.geogenesis.worldgen.terrain.TerrainParams params =
+                com.geogenesis.worldgen.terrain.TerrainParams.defaults();
+        TectonicField tect = new TectonicField(SEED, params);
+        CrustPropertyField crust = new CrustPropertyField(SEED, params);
         ResultGrid grid = scan(tect, crust, size, step, ox, oz);
         writeImages(grid, out);
         writeReport(grid, out, ox, oz, step);

@@ -237,9 +237,23 @@ public final class CrustField {
     public record BaseSample(CrustPropertyField.Sample properties, double buoyancy,
                              double crustE, double backgroundE, double eBase) { }
 
-    /** Fixed global calibration: seed 9139912035078620160, 36000wu window, 36% land. */
-    public static final double UNIFIED_BUOYANCY_SEA_LEVEL = 0.237823;
-    public static final double UNIFIED_E_PER_BUOYANCY = 3.0;
+    /**
+     * Fixed global calibration: seed 9139912035078620160, 36000wu window, 36% land.
+     *
+     * <p>2026-11-22：大陆多尺度骨架进入连续壳物性后重新标定（旧值 0.237823）。</p>
+     */
+    public static final double UNIFIED_BUOYANCY_SEA_LEVEL = 0.103121;
+
+    /**
+     * 浮力 → e 的换算系数。
+     *
+     * <p>为什么由 3.0 提到 8.0：洋壳成熟浮力 ≈0.053、陆壳 ≈0.248，差 ≈0.195。
+     * 系数 3 时该差只折合 0.58e，海侧再乘 127 格/e ⇒ 最深不过几十格，
+     * 整片海洋退化成浅色浅海（实测 36000wu 全览无深海、全是碎岛浅滩）。
+     * 取 8.0 后差 ≈1.56e：洋底可到 −0.6e（≈−76 格），陆核可到 +0.9e，
+     * 深海与大陆两个量级都能容纳。</p>
+     */
+    public static final double UNIFIED_E_PER_BUOYANCY = 8.0;
 
     public static BaseSample base(CrustPropertyField.Sample properties, double backgroundE) {
         double buoyancy = properties.thickness() * (DENSITY_MANTLE - properties.density());
@@ -255,6 +269,10 @@ public final class CrustField {
         double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
                 / (KAPPA_ARC_WU * KAPPA_ARC_WU));
         double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
+        // ★ 海洋局部形态只属于洋壳：大陆壳占比高时连续渐隐。
+        //   否则岛链抬升会在浅海/大陆架处冒出细长刀片状山脊（实测用户可见伪影）：
+        //   那是“海底特征”叠在近岸基底上的结果，不是大陆地形。
+        double oceanGate = 1.0 - smoothstep(0.30, 0.70, properties.continental01());
         double base = matureOceanE();
         double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
                 seed ^ SALT_ISLANDS);
@@ -276,7 +294,7 @@ public final class CrustField {
         e -= (TRENCH_M / METERS_PER_E)
                 * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
                 * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
-        return e - base;
+        return (e - base) * oceanGate;
     }
 
     public static double matureOceanE() {

@@ -910,7 +910,9 @@ public class PreviewDisplay extends AbstractWidget {
     // 173 = 2026-11-21 阶段三：纳入火山后的 36% 全局海平面复校准。
     // 174 = 2026-11-21 阶段三：火山双门控后 36% 全局海平面最终校准。
     // 175 = 2026-11-21 阶段三：统一陆地局部形态恢复构造趋势的 headroom 贡献。
-    static final int CACHE_SCHEMA_VERSION = 175;
+    // 176 = 2026-11-22 阶段三：大陆多尺度骨架接入连续壳物性（海岸由最终 e 过零决定），
+    //       Morph 改为基底之上的真实局部增量，海洋局部项受海床守护，重标固定 B0。
+    static final int CACHE_SCHEMA_VERSION = 176;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

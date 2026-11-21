@@ -120,9 +120,23 @@ public final class MorphTerrainSampler {
      * 特征幅度 ⇒ 完全不生效（形态不变），只在 {@code eLand≈0} 的矛盾点压缩。</p>
      */
     private static final double SEABED_MARGIN = 0.02;
-    /** Shared zero-centred local relief range used to reinterpret the Morph field over H0. */
-    static final double MORPH_LOCAL_CENTER_E = 0.5;
-    static final double MORPH_LOCAL_SCALE = 0.20;
+    /**
+     * Morph 局部形态的参考高度（e）：把类型层给出的<b>绝对</b>陆地高度换成
+     * <b>相对基准的局部增量</b>。取 {@code GROUND_E}（共享地面的 e 值）而不是 0.5：
+     * 类型场自己的低地 ≈ 0.02e，因此“平地”增量为 0，山地才是正增量、洼地才是负增量，
+     * 不会再出现整块陆地被基准平移压低的现象。
+     */
+    static final double MORPH_LOCAL_CENTER_E = MorphScale.GROUND_E;
+    /**
+     * 局部形态幅度（e 单位）。
+     *
+     * <p>取 0.55：基底（壳浮力 + H0）在陆地上已贡献中位 ≈0.25e（约 59 格），
+     * 若 Morph 再全量叠加（1.0），陆地整体被推到 0.38e（≈89 格）——
+     * 同窗实测"低于 40 格的平原只占 11%，而阶段二占 62%"，整块大陆读作高原。
+     * 0.55 让 Morph 只贡献约 20 格起伏：基底提供大陆台阶，类型层提供
+     * 平原/丘陵/山地的层次对比，两者比例回到阶段二观感。</p>
+     */
+    static final double MORPH_LOCAL_SCALE = 0.55;
     /** {@code smoothMin} 的软饱和宽度（e），C¹ 避免折痕。 */
     private static final double SEABED_SOFT_SAT = 0.03;
 
@@ -212,11 +226,11 @@ public final class MorphTerrainSampler {
         // 大陆性与正典同源：同一个 ContinentField 实现、同一个 seed、同一个 params。
         this.continent = new ContinentField(params);
         this.continent.seed(seed);
-        this.unifiedBase = new UnifiedBaseField(seed);
+        this.unifiedBase = new UnifiedBaseField(seed, params);
 
         // ★ 桥接 S2（2026-11-13）：构造场自持实例——与 BaseWorldSampler.tectonic 同种子，
         //   确定性纯函数 ⇒ 两份实例逐位等价（R3 双 sampler 经同一构造路径自动覆盖）。
-        this.tectonic = new TectonicField(seed);
+        this.tectonic = new TectonicField(seed, params);
 
         // ★ 阶段五（2026-11-16）：构造趋势注入——板块边界 → 整体地势趋势。
         //   必须在 land 之前建：趋势回调要同时读 tectonic 与 continent。
@@ -292,26 +306,52 @@ public final class MorphTerrainSampler {
         CrustPropertyField.Sample properties = base.properties();
         TectonicField.Sample ts = tectonic.sample(x, z);
         double crustDelta = CrustField.oceanLocalDelta(ts, properties, x, z, seed);
-        double featureBaseE = base.eBase() + crustDelta;
+        double crustDeltaRelativeBase = crustDelta;
+        double featureBaseE = base.eBase() + crustDeltaRelativeBase;
         OceanFeatures.FeatureResult features = oceanFeatures == null ? null
                 : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
                         Math.max(0.0, tectonic.oceanProfile(ts)));
         double landWeight = properties.continental01();
         double oceanWeight = 1.0 - landWeight;
         MorphLandField.Sample landSample = land.sample(x, z);
-        double landBaseE = Math.max(MorphScale.GROUND_E
+        // ★ 陆地类型高度是「基准之上的局部形态」，按与共享地面基准的差转成增量；
+        //   不按 continental01 缩放幅度（那会把连续壳物性变成第二套高度来源，
+        //   违反“分布只管分布、高度由类型决定”）。趋势/火山沿用 MorphLandField
+        //   自己的 headroom 公式，避免峰顶超 LAND_E_CAP。
+        double landAbsE = Math.max(MorphScale.GROUND_E
                 + landSample.coveredHeight() * MorphScale.E_SPAN, 0.0);
-        double landHeadroom = Math.max(0.0, 1.0 - landBaseE / MorphScale.LAND_E_CAP);
-        double landWithTrendE = Math.max(landBaseE + landSample.trend() * landHeadroom, 0.0);
-        double landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE;
+        double landHeadroom = Math.max(0.0, 1.0 - landAbsE / MorphScale.LAND_E_CAP);
+        double landWithTrendE = Math.max(landAbsE + landSample.trend() * landHeadroom, 0.0);
+        // ★ 局部形态门控：类型场是覆盖全平面的 Voronoi 几何，在大陆壳很薄或不存在处
+        //   （浅海/洋中）仍会给出“山地高度”。用比海陆混合更强的连续门控把它压掉，
+        //   否则恢复幅度后会在浅海长出刀片状窄山脊。仍只由连续场决定，不设 c 阈值。
+        double morphGate = smoothstep(0.45, 0.85, landWeight);
+        // ★ 高度预算：基底已经占了 eBase，Morph 只能吃剩余余量，否则峰顶超
+        //   LAND_E_CAP 会被 HeightCurve 钳成高原平台（实测 P90 直接顶到 236 格）。
+        double budget = Math.max(0.0, MorphScale.LAND_E_CAP - Math.max(base.eBase(), 0.0));
+        double landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE
+                * morphGate * budget;
         double volcanoEdifice = landSample.volcanoEdifice();
         double oceanFeature = features == null ? 0.0 : features.total;
-        double oceanLocal = crustDelta + oceanFeature;
+        double oceanLocal = crustDeltaRelativeBase + oceanFeature;
+        // ★ 海床守护：海洋局部抬升最多把「该点最终高度」抬到海平面以下
+        //   {@link #SEABED_MARGIN}。用与基底同量纲的差值做上限，而不是拿绝对高度
+        //   当基准（后者会把整片深海顶成平板）。只限制正部，负部（海沟/深盆）原样保留。
+        double headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN);
+        double positive = Math.max(oceanLocal, 0.0);
+        if (positive > headroomToSea) {
+            positive = headroomToSea + TectonicField.smoothMin(
+                    positive - headroomToSea, 0.0, SEABED_SOFT_SAT);
+        }
+        oceanLocal = Math.min(oceanLocal, 0.0) + positive;
+        double oceanFeatureForType = Math.min(oceanFeature,
+                Math.max(0.0, oceanLocal - crustDeltaRelativeBase));
         double e = MorphOceanAssembler.composeUnifiedE(base.eBase(), landWeight,
                 landLocal, oceanLocal) + volcanoEdifice;
         OceanFeatures.FeatureResult weightedFeatures = scaleFeatures(features, oceanWeight);
-        return new TerrainSample(base, landWeight, landLocal, crustDelta * oceanWeight,
-                oceanFeature * oceanWeight, weightedFeatures, e);
+        return new TerrainSample(base, landWeight, landLocal,
+                crustDeltaRelativeBase * oceanWeight,
+                oceanFeatureForType * oceanWeight, weightedFeatures, e);
     }
 
     private static OceanFeatures.FeatureResult scaleFeatures(OceanFeatures.FeatureResult f,

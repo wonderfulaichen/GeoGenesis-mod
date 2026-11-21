@@ -6,9 +6,9 @@ public final class UnifiedBaseField {
     private final BackgroundReliefField background;
     private final CrustPropertyField crust;
 
-    public UnifiedBaseField(long seed) {
+    public UnifiedBaseField(long seed, TerrainParams params) {
         background = new BackgroundReliefField(seed);
-        crust = new CrustPropertyField(seed);
+        crust = new CrustPropertyField(seed, params);
     }
 
     public Sample sample(double x, double z) {

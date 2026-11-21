@@ -66,7 +66,7 @@ public final class PhaseThreeUnifiedBaseProbe {
         if (args.length > 0 && "base-stats".equals(args[0])) {
             int statsSize = args.length > 1 ? Integer.parseInt(args[1]) : 1024;
             double targetLandPct = args.length > 2 ? Double.parseDouble(args[2]) : 31.5;
-            printBaseDistribution(statsSize, targetLandPct);
+            printBaseDistribution(statsSize, targetLandPct, loadParams(Path.of("tools/p1-frozen-input.toml")));
             return;
         }
         if (args.length > 0 && "calibrate".equals(args[0])) {
@@ -113,9 +113,9 @@ public final class PhaseThreeUnifiedBaseProbe {
         }
     }
 
-    private static void printBaseDistribution(int size, double targetLandPct) {
+    private static void printBaseDistribution(int size, double targetLandPct, TerrainParams params) {
         BackgroundReliefField relief = new BackgroundReliefField(SEED);
-        CrustPropertyField crust = new CrustPropertyField(SEED);
+        CrustPropertyField crust = new CrustPropertyField(SEED, params);
         double[] sorted = new double[size * size];
         double min = Double.POSITIVE_INFINITY;
         double max = Double.NEGATIVE_INFINITY;

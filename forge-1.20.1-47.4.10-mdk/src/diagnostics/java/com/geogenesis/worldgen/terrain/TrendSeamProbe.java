@@ -53,7 +53,7 @@ public final class TrendSeamProbe {
             var bp = com.geogenesis.worldgen.terrain.tectonic.BoundaryPhysics
                     .classifyAt(tectonic, wux, wuz);
             TectonicField.NeighborDebug[] nb = tectonic.neighborsDebug(wux, wuz);
-            var crust = new com.geogenesis.worldgen.terrain.CrustPropertyField(seed);
+            var crust = new com.geogenesis.worldgen.terrain.CrustPropertyField(seed, p);
             var ma = crust.sample(nb[0].sx(), nb[0].sz());
             var mb = crust.sample(nb[1].sx(), nb[1].sz());
 

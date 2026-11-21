@@ -324,8 +324,18 @@ public final class TectonicField {
     }
 
     public TectonicField(long seed) {
+        this(seed, TerrainParams.defaults());
+    }
+
+    /**
+     * @param params 大陆骨架参数——必须与 {@link UnifiedBaseField} 同一来源，
+     *               否则“板块陆洋属性”和“统一基底大陆性”会来自两套不同尺度的
+     *               {@link ContinentField}。诊断探针不传参时退回 {@link TerrainParams#defaults()}。
+     */
+    public TectonicField(long seed, TerrainParams params) {
         this.seed = seed;
-        this.crustProperties = new CrustPropertyField(seed);
+        this.params = params;
+        this.crustProperties = new CrustPropertyField(seed, params);
         this.cellSlots = CELL_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CELL_SLOTS) : null;
     }
@@ -336,6 +346,8 @@ public final class TectonicField {
     }
 
     private CrustPropertyField crustProperties;
+    /** 大陆骨架参数（与统一基底同源；{@code setSeed} 重建物性场时沿用）。 */
+    private final TerrainParams params;
 
     /**
      * 换世界种子（构造格局随种子改变；调用方在 {@code seed()} 时调用）。
@@ -346,7 +358,7 @@ public final class TectonicField {
      */
     public void setSeed(long worldSeed) {
         this.seed = worldSeed;
-        this.crustProperties = new CrustPropertyField(worldSeed);
+        this.crustProperties = new CrustPropertyField(worldSeed, params);
         if (cellSlots != null) {
             for (int i = 0; i < CELL_SLOTS; i++) {
                 cellSlots.set(i, null);
