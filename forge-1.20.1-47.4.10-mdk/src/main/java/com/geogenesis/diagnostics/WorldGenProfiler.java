@@ -54,9 +54,9 @@ public final class WorldGenProfiler {
         SAMPLE("地形采样"),
         EXTRACT("侵蚀tile提取"),
         HYDRO("水文雕刻"),
-        PLACE("方块铺设"),
+        PLACE("方块铺设与洞穴雕刻"),
         DECORATE("原版装饰"),
-        CARVE("洞穴雕刻"),
+        CARVE("洞穴雕刻（未使用）"),
         SURFACE("地表构建"),
         MOBS("初始生物"),
         /**

@@ -24,7 +24,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
  *   <li>先按列算 {@code depth} 窗口（只在地下带 {@code [DEPTH_MIN, DEPTH_MAX]} 内遍历）；</li>
  *   <li>隧道判定有<b>短路</b>：{@code |n1| ≥ t1} 时不求 {@code n2}（多数体素在此返回）；</li>
  *   <li>洞室/孔洞只在前两级未命中时才求（顺序即便宜到贵）；</li>
- *   <li>岩性/地表取自 {@code terrain.peekChunk}（<b>只读已就绪</b>，不触发生成）。</li>
+ *   <li>岩性/地表取自 {@code fillFromNoise} 已使用的 Cell（不读缓存、不重复生成）。</li>
  * </ul>
  * <p>实测成本见 {@code CavePerfProbe}。</p>
  */
@@ -38,7 +38,7 @@ public final class CaveCarver {
      * 雕刻整个 chunk 的洞穴。
      *
      * @param chunk     目标 chunk（已由 {@code fillFromNoise} 填好地形）
-     * @param cells     本 chunk 的 {@link Cell}（来自 {@code terrain.peekChunk}，只读）
+     * @param cells     本 chunk 的 {@link Cell}（来自 fillFromNoise 的当前生成结果，只读）
      * @param worldMinY 世界最低 Y
      * @param seaLevel  海平面 Y（地表低于此的列跳过 —— 无 aquifer，挖海底会留干空腔）
      */

@@ -768,20 +768,6 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     // Seed state lives exclusively in WORLD_LIFECYCLE; zero is a valid bound seed.
 
     /**
-     * ★ 2026-09-15：{@code applyCarvers} 因"地形未就绪"跳过洞穴的次数。
-     *
-     * <p>正常情况下应恒为 0（管道顺序保证同 chunk 的 {@code fillFromNoise} 先跑）。
-     * 持续增长即说明前提被破坏 —— 见 {@code applyCarvers} 的注释。</p>
-     */
-    private static final java.util.concurrent.atomic.AtomicLong caveSkipped =
-            new java.util.concurrent.atomic.AtomicLong();
-
-    /** 洞穴跳过计数（诊断/测试用）。 */
-    public static long caveSkippedCount() {
-        return caveSkipped.get();
-    }
-
-    /**
      * ★ 2026-09-15：解析洞穴配置（档位 + 旋钮）为纯数据 {@link CaveConfig}。
      *
      * <h3>档位与旋钮的关系（游戏性优先）</h3>
@@ -992,18 +978,25 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                         stableWaterSurface, unifiedTop[lx * 16 + lz]);
             }
         }
+        acceptanceWaterTrace("NOISE", chunk, cells);
+        acceptanceWaterTrace("BEFORE_CARVERS", chunk, cells);
+        long caveStart = System.nanoTime();
+        CaveCarver.carve(chunk, cells, WORLD_MIN_Y, getSeaLevel());
+        long caveNanos = System.nanoTime() - caveStart;
+        acceptanceWaterTrace("AFTER_CARVERS", chunk, cells);
         long t4 = System.nanoTime();
-        acceptanceWaterTrace("NOISE", chunk);
+        long placeNanos = t4 - t3;
 
         // ★ 2026-09-18 全流程诊断：无条件记账（既有插桩只在 >100ms 时打印 ⇒ 看不到分布）
         WGP.record(WGP.Stage.ENSURE, t1 - t0);
-        WGP.record(WGP.Stage.PLACE, t4 - t3);
+        WGP.record(WGP.Stage.PLACE, placeNanos);
         WGP.endChunk(pos.x, pos.z, t4 - t0);      // 单块总耗时（并可能触发滚动汇总）
 
-        if ((t3 - t2) > 100000000L || (t4 - t3) > 100000000L) {
-            LOGGER.info("[PERF] fillFromNoise chunk({},{}): ensure={}ms cells={}ms place={}ms total={}ms",
+        if ((t3 - t2) > 100000000L || placeNanos > 100000000L) {
+            LOGGER.info("[PERF] fillFromNoise chunk({},{}): ensure={}ms cells={}ms place={}ms cave={}ms total={}ms",
                 pos.x, pos.z,
-                (t1-t0)/1000000, (t3-t2)/1000000, (t4-t3)/1000000, (t4-t0)/1000000);
+                (t1-t0)/1000000, (t3-t2)/1000000, placeNanos/1000000,
+                caveNanos/1000000, (t4-t0)/1000000);
         }
 
         // ★ 2026-09-14：本 chunk 已生成完毕 → 释放【出生点预热】的等待。
@@ -1331,14 +1324,15 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         var pos=source.getPos();
         if (Math.abs(pos.x+37)>1 || Math.abs(pos.z-36)>1 || !level.hasChunk(-37,36))return;
         var target=level.getChunk(-37,36,net.minecraft.world.level.chunk.ChunkStatus.EMPTY,false);
-        if (target!=null)acceptanceWaterTrace(stage+" source="+pos+" thread="+Thread.currentThread().getName(),target);
+        if (target!=null)acceptanceWaterTrace(stage+" source="+pos+" thread="+Thread.currentThread().getName(),
+                target, terrain.peekChunk(-37,36));
     }
-    private void acceptanceWaterTrace(String stage, ChunkAccess chunk) {
+    private void acceptanceWaterTrace(String stage, ChunkAccess chunk, Cell[] cells) {
         if (!Boolean.getBoolean("geogenesis.acceptance") || chunk.getPos().x != -37 || chunk.getPos().z != 36)return;
         var p = new BlockPos(-588,64,580);
-        var cell = terrain.peekChunk(-37,36);
+        var cell = cells == null || cells.length <= 4 * 16 + 4 ? null : cells[4 * 16 + 4];
         String message = "G48-D stage="+stage+" state="+chunk.getBlockState(p)+" below="+chunk.getBlockState(p.below())
-                +" above="+chunk.getBlockState(p.above())+" cell="+(cell==null?"missing":cell[4*16+4].height+","+cell[4*16+4].riverSurfaceY);
+                +" above="+chunk.getBlockState(p.above())+" cell="+(cell==null?"missing":cell.height+","+cell.riverSurfaceY);
         LOGGER.info("[ACCEPT-PHASE] {}",message);
         try {
             java.nio.file.Files.writeString(java.nio.file.Path.of("D:/Office software/Development Project/GeoGenesis-mod/debug-agent.log"),
@@ -1352,48 +1346,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public void applyCarvers(WorldGenRegion level, long seed, RandomState random,
                               BiomeManager biomeManager, StructureManager structures,
                               ChunkAccess chunk, GenerationStep.Carving carving) {
-        // ★ 2026-09-15：洞穴雕刻（此前是"暂不实现"的空实现）。
-        //
-        //   ① 只处理 AIR 阶段：原版把 applyCarvers 调两次（AIR / LIQUID），
-        //      后者供"水/熔岩雕刻器"使用；本 impl 不涉流体雕刻 ⇒ 直接返回
-        //      （重复雕刻不仅浪费，还会把已灌的水挖掉）。
-        //   ② 为何不能用原版 WorldCarver：本项目是自定义 ChunkGenerator，没有
-        //      NoiseSettings/NoiseChunk ⇒ super.applyCarvers 是空实现、且原版
-        //      cave/canyon carver 依赖 NoiseChunk。故自研（见 CaveCarver 注释）。
-        //   ③ 复用本 chunk 的 Cell 以取得"地表高度"与"岩性门控"。
-        //
-        //   ★★ 2026-09-15 性能实测修正（用户质问"性能没测试吗？"）：
-        //      初版用 getChunkCells 并注释"此处必命中"—— 那是【未经证实的假设】。
-        //      CavePerfProbe 实测：热取 0.6μs，但【冷取 avg 24.7ms / max 594ms】
-        //      （因为 getChunkCells 在 miss 时会【主动生成】侵蚀 tile）。
-        //      管道顺序上本方法紧随同 chunk 的 fillFromNoise，LRU 通常命中，
-        //      但"通常"不是保证（并发驱逐 / 其它路径扰动）。按本类的既定教训
-        //      （见 getBaseHeight 的 P0-1 止血注释）：
-        //      【下游只读已就绪数据，绝不反向触发昂贵上游生成】。
-        //      故改用 peekChunk（不生成）；未就绪则本 chunk 跳过洞穴。
-        if (carving != GenerationStep.Carving.AIR) return;
-        if (terrain == null) return;
-        // ★ 2026-09-18 全流程诊断：洞穴雕刻此前零插桩
-        long tCarve = WGP.begin();
-        ChunkPos cpos = chunk.getPos();
-        Cell[] cells = terrain.peekChunk(cpos.x, cpos.z);
-        if (cells == null) {
-            // 地形未就绪 → 跳过（不触发 ~600ms 冷生成）。
-            // ★ 必须【可观测】：若此计数持续增长，说明"紧随 fillFromNoise"的假设
-            //   不成立（缓存被驱逐），届时应改为在 fillFromNoise 内联雕洞、
-            //   或把洞穴所需字段（height/rockTypeId）随 Cell 一起留存。
-            long n = caveSkipped.incrementAndGet();
-            if (n == 1 || n % 1000 == 0) {
-                LOGGER.warn("applyCarvers: chunk({},{}) 地形未就绪，跳过洞穴（累计 {} 次）",
-                        cpos.x, cpos.z, n);
-            }
-            WGP.end(WGP.Stage.CARVE, tCarve);
-            return;
-        }
-        acceptanceWaterTrace("BEFORE_CARVERS", chunk);
-        CaveCarver.carve(chunk, cells, WORLD_MIN_Y, getSeaLevel());
-        acceptanceWaterTrace("AFTER_CARVERS", chunk);
-        WGP.end(WGP.Stage.CARVE, tCarve);
+        // 洞穴已在 fillFromNoise 中使用同一份 Cell[] 雕刻，避免依赖可淘汰的 chunk 缓存。
     }
 
     @Override
