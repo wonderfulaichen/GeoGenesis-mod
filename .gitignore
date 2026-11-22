@@ -53,7 +53,9 @@ forge-1.20.1-47.4.10-mdk/err.txt
 forge-1.20.1-47.4.10-mdk/.trae/
 
 # Research notes / work notes
-docs/
+# 2026-11-22：docs/ 已升级为受版本保护的官方文档区；仅旧的本地工作笔记留在
+# docs/_local-legacy/（不进 git，含历史聊天记录等大文件）。
+docs/_local-legacy/
 .workbuddy/
 
 # Build artifacts / diagnostics

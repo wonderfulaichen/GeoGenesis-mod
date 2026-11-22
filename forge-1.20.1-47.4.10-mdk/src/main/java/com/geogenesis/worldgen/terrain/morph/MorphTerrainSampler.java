@@ -282,8 +282,9 @@ public final class MorphTerrainSampler {
      * 完成 —— 本类不知道 {@code horizontalScale}，也不该知道。</p>
      *
      * <p>⚠ {@code e > 0} 才是"陆地"的权威判据。{@code c = 0} <b>不是</b>海岸线：
-     * 装配器把 {@code c} 映射成 {@code edge = (c+1)/2} 后再走三段剖面，
-     * 水面位置与 {@code c = 0} 之间存在随陆高变化的偏移（见类注释）。</p>
+     * 阶段三起高度走统一基底（{@code UnifiedBaseField}：连续壳物性 + H0）加局部形态，
+     * 水面由最终 {@code e} 穿越 0 的位置决定，不由任何 {@code c}/壳值阈值划定
+     * （见 [ADR-001]；旧 "edge=(c+1)/2 → 三段剖面" 描述已随 schema160 退役）。</p>
      */
     public double sampleE(double wuX, double wuZ) {
         return terrainSample(wuX, wuZ).e();

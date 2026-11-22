@@ -53,7 +53,7 @@
 | 项 | 内容 | 证据 |
 |---|---|---|
 | 类 | `worldgen/terrain/tectonic/TectonicTrend`，持有 `TectonicField` | `TectonicTrend.java:41,103` |
-| 常量 | `CONV_PEAK=0.17`（会聚隆起）/ `DIV_TROUGH=−0.025`（张裂凹陷）/ `TREND_WU=1800`（波长 ≈0.9 板块间距）。⚠ 提交信息里的 −0.06 是初版，**以代码常量为准** | `TectonicTrend.java:44,53,69` |
+| 常量 | `CONV_PEAK=0.17`（会聚隆起）/ `DIV_TROUGH=−0.025`（张裂凹陷）/ `TREND_WU` **现为 380**（本文成文时为 1800）。⚠ 提交信息里的 −0.06 是初版，**以代码常量为准** | `TectonicTrend.java:85` |
 | 注入 | `MorphTerrainSampler` 持有 `trend`，作 `TrendFn` 传进 `MorphLandField` 构造器 | `MorphTerrainSampler.java:88,125`；`MorphLandField.java:128,182` |
 | 进高度 | `e = GROUND_E + covered·E_SPAN·(1−trend/MAX_LAND_HI_E) + trend`（**共用高度预算**，非朴素加法；trend=0 走独立分支保证逐位不变） | `MorphLandField.java:319-345` |
 | 进类型 | `biasByTrend(merged, trend)` 票槽同源偏置（趋势高处山地/高原权重升，Σw 仍=1） | `MorphLandField.java:331,533` |

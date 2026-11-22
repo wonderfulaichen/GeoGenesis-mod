@@ -35,7 +35,9 @@
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
-| **[GeoGenesis-20261121-阶段二交接.md](GeoGenesis-20261121-阶段二交接.md)** | ★★ **2026-11-21 最新交接：进入阶段二「板块运动模型 v2」**。含：文档对齐（新建 `audit/需求对齐基线-20261121`、补 18 份索引、ARCHITECTURE 失效横幅）；核心纯度检查重写（自动扫描+白名单+真实编译，负控验证，已入门禁）；阶段一诊断结论（36 板块、速度模 0.300~0.587 缺方差 ⇒ 走滑泛滥的根因判断）；**已批准但未开工的方案 C 三步**；验收口径；两条既存门禁红的归因纪律 | ✅ **最新**；HEAD `4df5178`、工作区干净、18 未推送；**用户已批准方案但尚未下达开工指令——接手先确认再动手** |
+| **[GeoGenesis-20261122-阶段三交接.md](GeoGenesis-20261122-阶段三交接.md)** | ★ **最新交接：阶段三统一基底完成**。大陆多尺度骨架进入连续壳物性、岸线只由最终高度过零；含两提交（`56a2970`/`d6a7706`）、常量现值、验证结果与阶段四待办 | ✅ **最新**；裁定见 [ADR-001](../docs/decisions/ADR-001-岸线由最终高度过零.md) |
+| **[GeoGenesis-20261121-阶段二交接.md](GeoGenesis-20261121-阶段二交接.md)** | **2026-11-21 阶段二「板块运动模型 v2」交接**：文档对齐、核心纯度检查重写、阶段一诊断结论、方案 C 三步、验收口径 | 🕘 **历史快照；已被阶段三超越**：方案 C 已实施、CACHE 现 176、阶段三已开工（`56a2970` / `d6a7706`）。现状看 `docs/` 与最新 git 提交 |
+| **[../docs/decisions/ADR-001-岸线由最终高度过零.md](../docs/decisions/ADR-001-岸线由最终高度过零.md)** | ★ **2026-11-22 阶段三 C3 裁定**：大陆多尺度骨架进入连续壳物性，岸线只由最终高度过零决定 | ✅ **最新裁定**；见 `docs/decisions/` 与 `git log` |
 | **[../audit/GeoGenesis-需求对齐基线-20261121.md](../audit/GeoGenesis-需求对齐基线-20261121.md)** | ★★ **当前唯一需求口径**（配合上行交接一起读）：目标（地质可信 + MC 尺度 + 无限世界）、H1–H13 硬约束、三层架构、分层链条、5 阶段实施、**每份旧文档的效力表** | ✅ 现行权威；与任何旧文档冲突以此为准 |
 | **[../audit/GeoGenesis-模组结构核查-20261118.md](../audit/GeoGenesis-模组结构核查-20261118.md)** | ★ **2026-11-18 模组结构核查（取代 11-12 版）**：构造→高度三条活通道确认（CrustField 海床 / TectonicTrend 陆地趋势 / OceanFeatures 洋中脊海山弧沟，全默认开单读取点）；CellGenerator 死区残留清单；类型可达 10/17（+VOLCANO/SEAMOUNT/SUBMARINE_RIDGE）；**新发现双分类路径口径冲突**——侵蚀重分类 `classifyTerrain` 用高度硬阈值，与 schema153 包络口径冲突，chunk 里是类型最终定论（地堑谷底 SUBMARINE_RIDGE 可能翻回 OCEAN）；`trenchDepth` 死参数。AGENTS.md 结构事实一节已同步改写 | ✅ 现行；只读核查，P1 PASS（`2dd0cecd…`/`5dd95cec…`）；**§4.2 不一致已随 schema154 修复**（`TerrainClass.oceanFromFeatures` 统一口径 + `OceanFeaturesProbe` 新增合成回归/逐格同源判据入门禁） |
 | **[GeoGenesis-ocean-ridge-20261118.md](GeoGenesis-ocean-ridge-20261118.md)** | ★ **2026-11-18 洋中脊修复收尾交接**（衔接分界线 + 轴谷宽度，两条均已修复验证）。schema152 `8c5cf46` 统一纹理（脊带内外共用 CrustField 丘陵场）；schema153 `79d11f6` 轴谷收窄 `RIFT_HALF` 60→25 对齐真实 MAR；`d288bf8` 归档 Mimosa 12 处 medium 归类（诊断探针，零处进 jar）。含冷启动必需的门禁/P1 SHA/铁律/回滚 | ✅ 现行；`runWorldgenGate` 12m55s 全绿、P1 陆侧 SHA `5dd95cec…` 逐位不变；schema153 实机目检待用户复核 |
@@ -80,6 +82,22 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [research/legacy-river-mechanism-20261026.md](research/legacy-river-mechanism-20261026.md) | 已移除的 legacy 河流机制研究：可继承经验与被撤回的结论 | 有效；**不整体恢复旧链** |
+
+## 2026-10-30 ~ 11-09 专项记录（2026-11-22 补登记）
+
+> 这 9 份此前漏登记，违反本文件"逐份状态表"纪律；现补齐。均为历史快照。
+
+| 文件 | 内容 | 状态 |
+|---|---|---|
+| [plan-sandbox-spline-transition-20261030.md](plan-sandbox-spline-transition-20261030.md) | 沙箱样条过渡计划 | 🕘 历史方案稿 |
+| [coast-distribution-audit-20261101.md](coast-distribution-audit-20261101.md) | 海岸分布审计（用户设计定稿转述） | ⚠ 用户裁定有效；细节见现行需求基线 |
+| [theseus-tech-proposal-20261102.md](theseus-tech-proposal-20261102.md) | Theseus 技术方案（归档版另见 `-ARCHIVED-20261111`） | 🕘 历史提案 |
+| [GeoGenesis-config-panel-redesign-20261108.md](GeoGenesis-config-panel-redesign-20261108.md) | 配置面板重设计（`status: in-progress`） | 🕘 当时进行中，现状看代码 |
+| [GeoGenesis-sandbox-lod-analysis-20261108.md](GeoGenesis-sandbox-lod-analysis-20261108.md) | 沙盘 LOD 分析 | ⚠ 分析结论有效，数值会漂移 |
+| [GeoGenesis-yardsite-diff-audit-20261108.md](GeoGenesis-yardsite-diff-audit-20261108.md) | yardsite 参考项目差异审计 | 🕘 历史快照 |
+| [yardsite-research-20261108.md](yardsite-research-20261108.md) | yardsite 研究 | 🕘 历史快照 |
+| [GeoGenesis-preview-unified-redesign-20261109.md](GeoGenesis-preview-unified-redesign-20261109.md) | 预览统一重设计（`status: done`） | 🕘 当时已完成，现状看代码 |
+| [GeoGenesis-preview-unified-redesign-plan-20261109.md](GeoGenesis-preview-unified-redesign-plan-20261109.md) | 预览统一重设计计划 | 🕘 历史方案稿 |
 
 ## 出图基准检查点
 

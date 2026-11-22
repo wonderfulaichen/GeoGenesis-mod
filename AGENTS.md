@@ -77,12 +77,13 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 | `worldgen/generator/VanillaDecorationFilter.java` | 注入给 `ChunkGenerator` 的**过滤版 `generationSettingsGetter`**：① 剔除 9 个会打散 `StratumField` 岩层的原版"岩块团块"特征；② `oreOverrideVanilla=true` 时额外剔除 18 个 `minecraft` 金属矿特征（零 Mixin）。⚠ **多模组兼容**：只剔 `minecraft` 命名空间 |
 | `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。⚠ 11-12 死场清理后**仍残留一小圈死对象**（`continent`+`landFactorAt`/`lfEntries`、`terrainEQuick`、`climateRegion`+3 个气候噪声），改那些**不会影响产出** —— 清单见 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) §2.2 |
 | `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。⚠ 每世界有**两份实例**（`CellGenerator:175` 供 chunk 采样——**全限定名构造，搜 `new BaseWorldSampler` 会漏掉它**；`ProcessContext:72` 供侵蚀 B 输入）⇒ 改地形必须两份都覆盖 |
-| `worldgen/terrain/morph/**` | 陆地形态生产链：`MorphCatalog`(18 条目) + `MorphAssembly`(45 票槽/山形遮罩/台地覆盖) + `MorphLandField`(1024wu tile LRU) + `MorphOceanAssembler`(深海/陆架/岸段三段) + `MorphKernel`。**陆海高度都在这里产出** |
+| `worldgen/terrain/UnifiedBaseField.java` + `CrustPropertyField.java` + `BackgroundReliefField.java` | ★ **阶段三统一基底**：大陆多尺度骨架（`ContinentField.productionShell`）→ 连续壳物性（厚度/密度）→ 浮力基底 + 独立 H0。海岸由最终高度过零决定，无 `c` 阈值。详见 [`docs/decisions/ADR-001`](docs/decisions/ADR-001-岸线由最终高度过零.md) |
+| `worldgen/terrain/morph/**` | 陆地形态生产链：`MorphCatalog`(18 条目) + `MorphAssembly`(45 票槽/山形遮罩/台地覆盖) + `MorphLandField`(1024wu tile LRU，陆地类型高度) + `MorphOceanAssembler`(海岸剖面/Sea 分类；⚠ 旧三段剖面已于 schema160 退役，生产高度走统一基底) + `MorphKernel` |
 | `worldgen/terrain/StratumField.java` | 地层/岩性（纯数据层）。生产实例在 `BaseWorldSampler:45`，不在 `CellGenerator` |
 | `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（≈236 格/e），海侧不吃（127 格/e），两者不对称；预览另有两份复制实现 |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
-| `worldgen/hydrology/**` | **水文：见 [`HYDROLOGY.md`](HYDROLOGY.md)**（生产两条链 / 正典规格 / 铁律）|
+| `worldgen/hydrology/**` | **水文：见 [`HYDROLOGY.md`](HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
 | `worldgen/climate/**` | 零依赖气候分类（Köppen 简版 / 纬度 / Whittaker / 成土母质）+ `BiomeClassifier`（`classify(Cell)→BiomeClass`）|
@@ -349,6 +350,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 
 | 位置 | 内容 |
 |---|---|
+| **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部 13 个含文档位置（含 `audit/`/`handoff/`/`_archive/` 与本地工具目录 `.codebuddy`/`.openbitfun`/`.prism`/`.zcode`/`参考`/`_shots`）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
 | **`audit/GeoGenesis-需求对齐基线-20261121.md`** | ★★ **当前唯一的需求对齐口径**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、**每份旧文档的效力表**。**开工前第一份读它**；与任何旧文档冲突时以它为准 |
 | `README.md` | 仓库门面：特性 · 安装 · 使用（快捷键/预览操作）· 构建 · 门禁 · 许可。★ 2026-11-11 重写：开发向目录地图与历史纠错注记已移入 `_archive/readme-2026-notes-20261111.md`，**不再复述代码结构与数值** |
 | `HYDROLOGY.md` | ★ **水文唯一事实来源**：§〇 用户口径 · §二 生产唯一链 · §三 铁律 · §四 正典规格 · §〇b* 最近实施记录 · §七 接手须知 |
@@ -359,7 +361,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 | `handoff/` | 交接与专项记录（**全部是历史快照**，见其 `README.md` 的逐份状态表）|
 | `_archive/hydrology/` | 历史水文文档（只读，结论多已被推翻）|
 | `_archive/hydrology/HYDROLOGY-history-20261028.md` | `HYDROLOGY.md` 移出的 61 段逐日实验记录（编号与主文件一致）|
-| `docs/` | 本地研究/工作笔记区（⚠ 被 `.gitignore` 忽略，**不进版本库**；含约 1.5 MB 聊天记录，勿当规格）。其 `用户需求记录.md` 是 `audit/` 副本的旧拷贝，**只看 audit 版** |
+| `docs/_local-legacy/` | 2026-11-22 前的本地工作笔记（⚠ 被 `.gitignore` 忽略，**不进版本库**；含约 1.5 MB 聊天记录，勿当规格）。旧笔记里的 `用户需求记录.md` 是 `audit/` 副本的旧拷贝，**只看 audit 版** |
 | `参考/` | 参考项目源码与调研（⚠ 被忽略）|
 
 > ⚠ **`HYDROLOGY.md` 的分工（2026-10-28 整理后）**：主文件只写当前事实与用户裁定；

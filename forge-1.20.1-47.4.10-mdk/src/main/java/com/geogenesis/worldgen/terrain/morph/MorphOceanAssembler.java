@@ -4,6 +4,12 @@ package com.geogenesis.worldgen.terrain.morph;
  * 第 6 步：<b>海陆衔接</b> —— 把陆地层（{@link MorphAssembly}）与海洋层按参考的
  * {@code ContinentLerper3 + ContinentLerper2} 组装成完整世界。
  *
+ * <p><b>⚠ 效力注记（阶段三起）：下方"参考的分层"是本项目早期的设计出处，
+ * 不再是现行生产路径。现行高度走 {@code UnifiedBaseField} 统一基底 + 局部形态，
+ * 岸线只由最终 {@code e} 穿越 0 决定；{@code withUnifiedHeight} 绑定后
+ * {@code coastalProfile}/{@code oceanBlocks} 等三段剖面在生产中已旁路。
+ * 保留原文只为追溯设计来源，勿照它改代码。</p>
+ *
  * <h3>参考的分层（{@code Heightmap.java:168-182}）</h3>
  * <pre>
  * // 1) 三种海洋按 continentEdge 分配

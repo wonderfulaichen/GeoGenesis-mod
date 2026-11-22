@@ -1,4 +1,4 @@
-+# 噪声与地形热路径性能实测（2026-11-12）
+# 噪声与地形热路径性能实测（2026-11-12）
 
 > 起因：用户询问 FastNoiseLite（`weigert/FastNoiseLite`，实为 `Auburn/FastNoiseLite` 的旧 fork）
 > 是否有值得借鉴的**性能**优化。

@@ -15,11 +15,12 @@
 > | 项目规则 / 硬约束 / 架构速览 | [`AGENTS.md`](AGENTS.md) |
 > | 代码结构事实（构造→高度三条活通道等） | [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) |
 > | 水文 | [`HYDROLOGY.md`](HYDROLOGY.md) |
+> | 现行架构速览 / 决策记录 | [`docs/README.md`](docs/README.md) / [`docs/decisions/`](docs/decisions/INDEX.md) |
 >
 > **本文中已知失效的具体条目**（不逐条改写，避免制造第三份"半新半旧"的描述）：
 > - `TypeLandShape` / `SeaBedDetail` / `LandShape` → **已删除**
-> - 海洋深度"完全由 `HeightCurve.eFromC(c)` 样条控制" → 已被 `CrustField` + `MorphOceanAssembler` 取代
-> - 地形产线入口描述 → 现为 `MorphTerrainSampler` / `MorphLandField` / `MorphOceanAssembler` / `CellGenerator` / `BaseWorldSampler`
+> - 海洋深度"完全由 `HeightCurve.eFromC(c)` 样条控制" → 已被 `CrustField` + `UnifiedBaseField` 统一基底取代（岸线只看最终高度过零，见 [ADR-001](docs/decisions/ADR-001-岸线由最终高度过零.md)）
+> - 地形产线入口描述 → 现为 `MorphTerrainSampler` / `MorphLandField` / `MorphOceanAssembler` / `CellGenerator` / `BaseWorldSampler`（2026-11-22 起基底另有 `UnifiedBaseField` / `CrustPropertyField` / `BackgroundReliefField`）
 >
 > 下文保留原文**不作删改**，作为历史记录。
 > ---
