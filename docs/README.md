@@ -13,11 +13,12 @@
 
 | 位置 | 规模 | 放什么 | 能不能当现状 |
 |---|---|---|---|
-| **本目录 `docs/`** | 7 文件 | 官方宪章 + 四类现行文档（架构/需求/指南/决策） | ✅ 现行事实入口 |
-| 根目录 6 份 md | 6 | `README` 门面 · `AGENTS` 规则 · `HYDROLOGY` 水文唯一源 · `ARCHITECTURE`（⚠ 失效横幅）· `HYDRO-REFERENCE-RESEARCH` · `THIRD-PARTY-NOTICES` | ✅/⚠ 看各自横幅 |
+| **本目录 `docs/`** | 8 文件 | 官方宪章 + 四类现行文档（架构/需求/指南/决策）+ `reference/`（长篇参考文档） | ✅ 现行事实入口 |
+| 根目录 **4 份文件** | 4 | `README.md` 门面 · `AGENTS.md` 规则 · `.gitignore` · `THIRD-PARTY-NOTICES.md` 法律 | ✅ 根只放门面/规则/法律/构建项 |
+| `docs/reference/HYDROLOGY.md` | 1 | 水文历史基线（⚠ 2026-11-22 效力降级：10 月文档，数值多为快照，详见其横幅） | ⚠ 用户口径/铁律有效，数值以代码为准 |
 | [`audit/`](../audit/README.md) | 33 md + 245 附件 | 审计/需求台账，带效力标注（现行/部分有效/已被取代） | ✅ 按效力列 |
 | [`handoff/`](../handoff/README.md) | 55 md + 1524 附件 | 交接快照（历史，不是现状） | 🕘 历史 |
-| [`_archive/`](../_archive/) | 24 md + 150 归档文件 | 已删除代码/过期主文档的归档 | ❌ 不得当现状 |
+| [`_archive/`](../_archive/) | 25 md + 150 归档文件 | 已删除代码/过期主文档（含 `ARCHITECTURE.md`、`HYDRO-REFERENCE-RESEARCH`）的归档 | ❌ 不得当现状 |
 | `forge-.../CHANGELOG.md` | 1 | Forge MDK 自带版本记录 | 🕘 非本项目内容 |
 
 ### B. 本地工作区（被 gitignore，无版本保护，⚠ 不得当规格）
@@ -33,8 +34,29 @@
 | `_shots/` | 1 md + 截图 | 历史对照图归档（"实测证据、大部分已过期"） | 🕘 证据，非规格 |
 | `build/`（md 输出） | 6 md | 构建/诊断临时输出 | ❌ 临时产物 |
 
+### C. 根目录 / MDK 的一次性文件（全部已被 gitignore）
+
+> 这些是肉眼可见的"项目文件夹没整理完"的来源。全部**不进 git**。
+> 分两类：**有文档引用 = 过程证据，保留**；**零引用 = 可清理**（需用户确认后才动）。
+
+| 文件/目录 | 引用 | 处置建议 |
+|---|---|---|
+| 根 `debug-agent.log`（80MB） | 27 处文档引用，含 SHA256 取证 | **保留**（历史证据；注意它混了三轮运行，不能整块当单次统计） |
+| 根 `geogenesis-width-count.txt`（17KB） | 2 处引用 | **保留**（诊断输出） |
+| MDK `geogenesis-wgp.txt` / `geogenesis-width-count.txt`（6.5MB） | 5 / 2 处引用 | **保留**（性能诊断/宽度统计） |
+| `_shots/`、`backups/`、MDK 自带 `CREDITS.txt`/`LICENSE.txt`/`README.txt`/`changelog.txt` | 有 README 或模板自带 | **保留** |
+| `logs/`、`river_check/`、`sca_smoke/`、`.vscode/`、`.mimosa/` | 0–3 处（多为"忽略它"式提及） | 工具本地数据，**保留目录本身** |
+| `_extracted_edits/`（19 个 `.java.txt` 编辑残留） | 0 | **可清理**（已无引用） |
+| MDK 根 `build-process-*.log`（5 个）、`prof.txt`、`r3.txt`、`run.txt`、`run_client_{out,err}.txt` | 0 | **可清理**（一次性构建/运行输出） |
+
+> ⚠ **清理需用户确认**：以上"可清理"项仅做登记，未移动、未删除。
+> 清理时一律**先移入 `build/_oneoff-archive/`**（build 已被 gitignore），确认无用后再删。
+
 > **一句话**：**现行事实**看 `docs/` + `audit/` + 根目录三大文件（`AGENTS`/`HYDROLOGY`/需求基线）；
-> **历史**看 `handoff/` + `_archive/`；**本地工具数据**（B 表）一律不得当规格。
+> **历史**看 `handoff/` + `_archive/`；**本地工具数据/一次性文件**（B、C 表）一律不得当规格。
+>
+> ★ **要完整看清项目里 189,059 个文件都在哪（含 71 个 build 实验目录、MDK 运行数据、
+> 工具缓存），看 [PROJECT-LAYOUT.md](PROJECT-LAYOUT.md)**——本文只登记文档，那份逐目录全展开。
 
 ## 四个分类
 
@@ -44,6 +66,7 @@
 | `requirements/` | 需求与设计裁定；权威口径仍以 `audit/GeoGenesis-需求对齐基线-20261121.md` 为准，本目录只放其后的增量裁定 | [INDEX](requirements/INDEX.md) |
 | `guides/` | 操作向：构建、门禁、出图、预览操作、如何写探针、如何更新文档 | [INDEX](guides/INDEX.md) |
 | `decisions/` | 决策记录（ADR）：背景 → 裁定 → 后果 → 日期 | [INDEX](decisions/INDEX.md) |
+| `reference/` | 长篇参考文档（如水文历史基线，⚠ 带效力声明） | [INDEX](reference/INDEX.md) |
 
 ## 统一状态词表（所有带状态的索引都用这五个）
 

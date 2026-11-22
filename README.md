@@ -20,7 +20,7 @@
 
 **水文**
 - D8 汇流场派生河网、瀑布/峡谷横截面、洼地湖；确定性骨架，支持无限世界
-- 详细规格与铁律见 [HYDROLOGY.md](HYDROLOGY.md)
+- 详细规格与铁律见 [HYDROLOGY.md](docs/reference/HYDROLOGY.md)
 
 **洞穴**
 - 洞穴几何与 MC 适配器分离（`CaveShape` / `CaveCarver`）：空腔 + 层调制 + 隧道
@@ -72,7 +72,7 @@
 
 ### 配置文件
 
-`config/geogenesis-common.toml`（Forge common 配置）。键表见 [ARCHITECTURE.md](ARCHITECTURE.md)；只被客户端读取或无人读取的假键由 `runConfigKeyGuardProbe` 门禁拦截。
+`config/geogenesis-common.toml`（Forge common 配置）。键定义以 `GeoGenesisConfig.java` 源码为准（`_archive/ARCHITECTURE.md` 的旧键表已随 legacy 链失效）；只被客户端读取或无人读取的假键由 `runConfigKeyGuardProbe` 门禁拦截。
 
 ---
 
@@ -122,10 +122,10 @@ gradlew.bat runWorldgenGate       # 世界生成门禁：纳入的探针任一 F
 |---|---|
 | **[需求对齐基线](audit/GeoGenesis-需求对齐基线-20261121.md)** | ★★ **开工第一份**：唯一需求口径、硬约束、分层链条、旧文档效力表 |
 | **[docs/](docs/README.md)** | ★★ **全仓文档总索引（唯一入口）**：13 个含文档位置的职责/规模/状态登记 + 官方文档区宪章 + 架构/需求/指南/决策四类 + 变更台账。任何文档先在这里找归属 |
-| [HYDROLOGY.md](HYDROLOGY.md) | ★ 水文唯一事实来源：用户口径 · 生产链 · 铁律 · 正典规格 |
+| [HYDROLOGY.md](docs/reference/HYDROLOGY.md) | ★ 水文唯一事实来源：用户口径 · 生产链 · 铁律 · 正典规格 |
 | [AGENTS.md](AGENTS.md) | 项目规则、架构速览、硬约束、调试与探针铁律 |
 | [audit/](audit/README.md) | ★ 受版本保护的审计与需求台账（改动世界生成前必读），先看 `[需求对齐基线]` |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | ⚠ **已加失效横幅**：描述 legacy 链（均已删除），仅作历史背景；现行地形链见需求对齐基线与 docs/ |
+| [ARCHITECTURE.md](_archive/ARCHITECTURE.md) | ⚠ **已加失效横幅**：描述 legacy 链（均已删除），仅作历史背景；现行地形链见需求对齐基线与 docs/ |
 | [handoff/](handoff/README.md) | 交接与专项记录（历史快照，逐份状态见其 README） |
 | [CHANGELOG.md](forge-1.20.1-47.4.10-mdk/CHANGELOG.md) | 版本发布记录 |
 

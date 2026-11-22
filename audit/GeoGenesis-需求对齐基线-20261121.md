@@ -259,7 +259,7 @@ verifyBaseCore PASS: 核心 104 文件独立编译通过；白名单 62 个应�
 
 | 文档 | 问题 |
 |---|---|
-| `ARCHITECTURE.md`（2026-11-06） | 仍把 `TypeLandShape` / `SeaBedDetail` 标为 ACTIVE，二者**已随 legacy 链删除**；海洋深度模型段落仍写 `eFromC` 样条，已被 `CrustField` 取代 |
+| `../_archive/ARCHITECTURE.md`（2026-11-06） | 仍把 `TypeLandShape` / `SeaBedDetail` 标为 ACTIVE，二者**已随 legacy 链删除**；海洋深度模型段落仍写 `eFromC` 样条，已被 `CrustField` 取代 |
 | `docs/用户需求记录.md` 与 `audit/用户需求记录-2026-07-15.md` | 同一份内容两份拷贝（`docs/` 被 gitignore）；只覆盖到 2026-07-15 |
 | `audit/README.md` 索引 | **12 份现行文档未登记**（含构造基底设计、结构核查 11-18、板块沙箱、海洋需求基线等） |
 | `.prism/plans/complete-world-terrain.plan.md` | 地貌清单与分层仍有效；但 O7 岛弧等海洋细项优先级已被“先做构造基底”降级 |
@@ -277,7 +277,7 @@ verifyBaseCore PASS: 核心 104 文件独立编译通过；白名单 62 个应�
 |---|---|---|
 | **本文** `audit/GeoGenesis-需求对齐基线-20261121.md` | ★ 权威 | 需求与阶段口径以本文为准 |
 | `AGENTS.md` | 有效 | 项目规则、硬约束、结构速览；§结构事实随代码漂移，用前核对符号名 |
-| `HYDROLOGY.md` | 有效 | 水文唯一事实源；**本阶段不动水文** |
+| `../docs/reference/HYDROLOGY.md` | 有效 | 水文唯一事实源；**本阶段不动水文** |
 | `README.md` | 有效 | 门面（特性/安装/快捷键/构建/门禁） |
 | `audit/GeoGenesis-模组结构核查-20261118.md` | 有效 | 最新结构事实（三条构造活通道、双分类口径已修）；⚠ schema 已到 167，行号会漂 |
 | `audit/GeoGenesis-构造基底架构设计-20261112.md` | 部分有效 | 有效的：均衡一阶近似公式（A1）、保留剖面形状（A3）、R1–R7 风险；**被本文 §2.2 更新的**：`shellS` 由 `c` 派生驱动海岸 |
@@ -315,7 +315,7 @@ verifyBaseCore PASS: 核心 104 文件独立编译通过；白名单 62 个应�
 按“风险从低到高”排：
 
 1. **补 `audit/README.md` 索引**（零风险，纯登记）——把 12 份未收录的现行文档补进去。
-2. **给 `ARCHITECTURE.md` 头部加失效横幅**（零代码风险）——指明它描述的是 legacy 链，
+2. **给 `../_archive/ARCHITECTURE.md` 头部加失效横幅**（零代码风险）——指明它描述的是 legacy 链，
    当前地形链见 `AGENTS.md` 与本文；不删原文（保留历史）。
 3. **`docs/用户需求记录.md` 加一行指向 audit 版**（避免两份分叉）。
 4. **不动**任何 `handoff/**`、`_archive/**`、`attachments/**`（冻结证据）。

@@ -1,7 +1,7 @@
 # HYDRO 参考项目调研笔记（2026-10-14）
 
 > **文档性质：调研快照，不是事实来源。**
-> 本文只记录"读了哪些参考源码、逐条核实到什么"，**不覆盖、不改写 [`HYDROLOGY.md`](HYDROLOGY.md)**
+> 本文只记录"读了哪些参考源码、逐条核实到什么"，**不覆盖、不改写 [`../../docs/reference/HYDROLOGY.md`](../../docs/reference/HYDROLOGY.md)**
 > —— 后者仍是水文唯一事实来源。本文**不宣称**任何进行中的"方向层 / 湖节点权威"工作已完成。
 
 ## 0. 核实基线
@@ -13,7 +13,7 @@
   （标题 2026-10-14 local commit and reference research）。⚠ 该文件在 `build/` 下，被
   [`forge-1.20.1-47.4.10-mdk/.gitignore:17`](forge-1.20.1-47.4.10-mdk/.gitignore#L17)（`build`）忽略，**不入版本库**；
   其开头段落仍写 `HEAD 0bf8402`，**状态只以第 94–98 行为准**。
-- `参考/` 整体被根 [`.gitignore:39`](.gitignore#L39) 忽略（`git check-ignore -v` 可复核）。
+- `参考/` 整体被根 [`.gitignore:39`](../../.gitignore#L39) 忽略（`git check-ignore -v` 可复核）。
 - **未运行、未导入任何参考代码**，全程只读阅读。
 - 补注（不修改 HYDROLOGY.md）：其 §一 仍记 `HEAD 332fe44`，**已落后于当前 HEAD**。
 
@@ -87,7 +87,7 @@
 
 - DW 许可 = All Rights Reserved（§4 #21）⇒ **不复制任何实现代码**。
 - 但**共享锚点这一设计思想可以独立借鉴**：本区汇点 = 邻区源点，**同种子公式 ⇒ 逐位相同**
-  —— [`HYDROLOGY.md` §五](HYDROLOGY.md) 已记此思路（与 Streams 的跨区续流同源）；其区域尺度可作对照
+  —— [`../../docs/reference/HYDROLOGY.md` §五](../../docs/reference/HYDROLOGY.md) 已记此思路（与 Streams 的跨区续流同源）；其区域尺度可作对照
   （`REGION_SIZE = 640`，山地 = 256）。
 
 ## 3. 我方当前状态（不得说成已完成）
@@ -125,7 +125,7 @@ HEAD `e07cfbb`（`feat(hydro): 保存边界容量摘要与河湖生命周期诊�
 | 17 | Streams Dijkstra 累加边权（非 minimax） | [`参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/segments/TributaryBasin.scala:29-34`](参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/segments/TributaryBasin.scala#L29-L34)；[`参考/river/Farseek-Mods/src/main/scala/farseek/util/graphs.scala:12-29`](参考/river/Farseek-Mods/src/main/scala/farseek/util/graphs.scala#L12-L29) |
 | 18 | `StreamsGenerator:122-127` 非无界东递归 | [`参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/StreamsGenerator.scala:104-105,122-127`](参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/StreamsGenerator.scala#L104-L127) |
 | 19 | `likelyInSea` 自认封闭洞穴假阳性 | [`参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/StreamsGenerator.scala:77-82`](参考/river/Farseek-Mods/src/mainStreams/scala/streams/world/gen/StreamsGenerator.scala#L77-L82) |
-| 20 | DW 共享锚点思路（概念可借）+ 尺度 | [`HYDROLOGY.md` §五](HYDROLOGY.md)；[`参考/river/dynamicwaters-11.1.2/HydrologyManager.txt:3,9`](参考/river/dynamicwaters-11.1.2/HydrologyManager.txt#L3) |
+| 20 | DW 共享锚点思路（概念可借）+ 尺度 | [`../../docs/reference/HYDROLOGY.md` §五](../../docs/reference/HYDROLOGY.md)；[`参考/river/dynamicwaters-11.1.2/HydrologyManager.txt:3,9`](参考/river/dynamicwaters-11.1.2/HydrologyManager.txt#L3) |
 | 21 | DW 许可 = All Rights Reserved | [`参考/river/dynamicwaters-11.1.2/META-INF/mods.toml`](参考/river/dynamicwaters-11.1.2/META-INF/mods.toml) |
 | 22 | HEAD / 分支 | `git rev-parse HEAD` → `e07cfbb41bc0b2dc97cb3e329e74f486de808b9a`，分支 `fix/port-lake-p2-2` |
 | 23 | checkpoint 来源与忽略状态 | [`forge-1.20.1-47.4.10-mdk/build/hierarchical-evaluation/lifecycle-implementation-checkpoint.txt:94-98`](forge-1.20.1-47.4.10-mdk/build/hierarchical-evaluation/lifecycle-implementation-checkpoint.txt#L94-L98)；`git check-ignore -v` → [`forge-1.20.1-47.4.10-mdk/.gitignore:17`](forge-1.20.1-47.4.10-mdk/.gitignore#L17) |
@@ -157,7 +157,7 @@ HEAD `e07cfbb`（`feat(hydro): 保存边界容量摘要与河湖生命周期诊�
 
 ---
 
-*上文为 2026-10-14 调研快照；[HYDROLOGY.md](HYDROLOGY.md) 仍是水文唯一事实来源。*
+*上文为 2026-10-14 调研快照；[HYDROLOGY.md](../../docs/reference/HYDROLOGY.md) 仍是水文唯一事实来源。*
 
 ## 7. 2026-10-23补查：独立入流发现与几何权威（批注16）
 
@@ -202,4 +202,4 @@ HEAD `e07cfbb`（`feat(hydro): 保存边界容量摘要与河湖生命周期诊�
 
 进一步隔离测试：为所有潜在边框锚点预先声明世界格心，可在实窗反例中消除后来入流对较早shape的钉点影响。
 **这是改变亚格几何的候选策略，不是零变化修复，未被采纳进生产。** 未证明源可达、JOIN/溢流守卫闭包、
-完整发现/总预算完成，未做真实形态大图/湿列。新事实及复跑路径见 [HYDROLOGY.md](HYDROLOGY.md) §〇ai。
+完整发现/总预算完成，未做真实形态大图/湿列。新事实及复跑路径见 [HYDROLOGY.md](../../docs/reference/HYDROLOGY.md) §〇ai。

@@ -58,7 +58,7 @@ dab25d5 fix(terrain): 修三处无趋势支撑的异常突变 + 判据升级（s
   —— **当前唯一的需求口径**。含 12 条硬约束（H1–H12）+ **H13 三层架构**、
   分层链条、5 阶段实施、**每份旧文档的效力表**。
 - `audit/README.md`：补登记 **18 份**此前未登记的文档，按主题分组标效力。
-- `ARCHITECTURE.md`：加失效横幅（它描述的 `TypeLandShape`/`SeaBedDetail`/
+- `../_archive/ARCHITECTURE.md`：加失效横幅（它描述的 `TypeLandShape`/`SeaBedDetail`/
   `eFromC` 样条**均已删除**），原文保留作历史。
 - `AGENTS.md`：文档地图更新 + 新增「★ 三层架构」一节。
 

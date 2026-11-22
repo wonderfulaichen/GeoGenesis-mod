@@ -225,7 +225,7 @@ if (cell 不可走/已覆盖) 沿 dir 微调    // 格只作为约束
 
 | 项 | 卡在谁 |
 |---|---|
-| `HYDROLOGY.md` 有 92 行 markdown 格式化改动（无实质内容），是否要提交 | 用户 |
+| `../docs/reference/HYDROLOGY.md` 有 92 行 markdown 格式化改动（无实质内容），是否要提交 | 用户 |
 | `Trace.contPath` 字段现在无人使用（回退遗留），是否删除 | 用户 |
 | `continuousAnchor` / `inertialD8` / `gradientDir` 三个失败开关的代码是否删除 | 用户 |
 

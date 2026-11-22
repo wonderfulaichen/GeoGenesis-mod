@@ -75,7 +75,7 @@ e1f8b70  水文：修复骨架端口开关默认相反导致的水系残缺，�
 > [baseline-schema119-metadata-20261029.txt](attachments/baseline-schema119-metadata-20261029.txt)。
 
 ⚠ **`ab404ad7…`（river=41928）不是标准图**，那是"端口开关只开一半"的坏几何。
-历史文档多处把它当基准，已在 `HYDROLOGY.md` §〇bu 标注纠正。
+历史文档多处把它当基准，已在 `../docs/reference/HYDROLOGY.md` §〇bu 标注纠正。
 
 **实测命令（本轮真跑过）**：
 ```
@@ -91,9 +91,9 @@ python build/bisect/verify-default.py
 |---|---|
 | **schema 119（抽稀 0.7）实机效果** | ✅ **2026-10-29 已进游戏并由用户认可**（左侧水系正常、支流密度合适）⇒ 见 §2.3 与 [元数据](attachments/baseline-schema119-metadata-20261029.txt) |
 | **`ff3239a` 的 0.2% 残余差异** | ❌ 未归因。相对标准图，`ff3239a` 起 river 59250→58918（少 2867 px，左带 352，均为沿湖岸零散单点）。已证明不是本次开关修复引入。已知单独关 `riverCrossSection` 回不到标准图，说明差异不只来自断面开关。**用户明确说「不需要扣这点像素」。** |
-| **源头「成排」** | ❌ 未修。已量化（轴对齐比 3.33，见 §6.3），已记录在 `HYDROLOGY.md` §〇bv 末尾。 |
+| **源头「成排」** | ❌ 未修。已量化（轴对齐比 3.33，见 §6.3），已记录在 `../docs/reference/HYDROLOGY.md` §〇bv 末尾。 |
 | **源头多样性** | 🅿️ 用户 2026-10-29 明确「搁置」，半成品代码已回退（见 §6.4）。 |
-| **Forge 实机验收** | ❌ 无自动化入口。`runAcceptance` 硬编码 `hierarchicalHydrology=true`，与生产默认不符（详见 `HYDROLOGY.md` §〇bt 末段）。 |
+| **Forge 实机验收** | ❌ 无自动化入口。`runAcceptance` 硬编码 `hierarchicalHydrology=true`，与生产默认不符（详见 `../docs/reference/HYDROLOGY.md` §〇bt 末段）。 |
 
 ### 2.5 证据文件清单（★ 关键 6 张已于 2026-10-29 归档进版本库）
 
@@ -231,7 +231,7 @@ python build/check-head.py 7de6849 e1f8b70 e3fed62
 游戏正常启动不带 `-D` ⇒ Provider 按"端口开"走双 pass + typed 接力，骨架却从不发端口，**半接线**。
 后果：左带河道 24824 → 10771，**左侧水系成片消失**，还伴随平行直线束。
 
-**这条在 `HYDROLOGY.md` §〇bg 里早就被记成「开关不一致（未修）」，但一直没人量化后果。**
+**这条在 `../docs/reference/HYDROLOGY.md` §〇bg 里早就被记成「开关不一致（未修）」，但一直没人量化后果。**
 
 现在 `AGENTS.md` §「开关（-D）四条铁律」已写死规则：
 1. 同一属性名只许一个默认值（默认开用 `!"false".equals(...)`，默认关用 `Boolean.getBoolean(...)`，**不许混用**）

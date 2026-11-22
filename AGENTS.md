@@ -2,7 +2,7 @@
 
 > Minecraft Forge 1.20.1 模组，自定义 `ChunkGenerator` + `BiomeSource`，程序化生成地形，按气候驱动生物群系。
 >
-> **本文是项目级规则与速览**（稳定内容）。**水文系统的全部当前事实见 [`HYDROLOGY.md`](HYDROLOGY.md)**。
+> **本文是项目级规则与速览**（稳定内容）。**水文系统的全部当前事实见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**。
 > 历史开发笔记（逐日「当前工作焦点」，1100+ 行）已归档到 `_archive/hydrology/AGENTS.md`（只读）。
 >
 > ⚠️ **历史教训**：那份旧 `AGENTS.md` 因为混入大量逐日笔记，长期落后于代码
@@ -83,7 +83,7 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 | `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（≈236 格/e），海侧不吃（127 格/e），两者不对称；预览另有两份复制实现 |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
-| `worldgen/hydrology/**` | **水文：见 [`HYDROLOGY.md`](HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
+| `worldgen/hydrology/**` | **水文：见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
 | `worldgen/climate/**` | 零依赖气候分类（Köppen 简版 / 纬度 / Whittaker / 成土母质）+ `BiomeClassifier`（`classify(Cell)→BiomeClass`）|
@@ -224,7 +224,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > **事故**：`geogenesis.boundaryPorts` 被两处读取，Provider 默认**开**、骨架默认**关**。
 > 游戏正常启动不带 `-D` ⇒ 端口半接线，1401² 生产图左带河道 24824→10771，
 > **左侧水系成片消失**（还伴随平行直线束）。它毁掉的是"已认可标准图"，且
-> `HYDROLOGY.md` 里早就把它记成"开关不一致（未修）"却无人量化 —— 见 §〇bu。
+> `docs/reference/HYDROLOGY.md` 里早就把它记成"开关不一致（未修）"却无人量化 —— 见 §〇bu。
 
 1. **同一属性名，必须只有一个默认值。** 新增/修改开关前先全仓 `grep` 该属性名，
    确认**每一处读取**的默认口径完全一致。两种惯用法只许选一种：
@@ -246,7 +246,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
   显式带 `-Dgeogenesis.boundaryPorts=true`；**已不是基准**，只能用于历史对拍。
 - 任何"正典大图"记录**必须写明该臂的完整 JVM 属性**（"一个都不带"也要写明），否则无法复现。
 - **`ab404ad7…`（river=41928）是旧默认半接线几何，从来不是标准图。** 历史文档多处误当基准，
-  已在 `HYDROLOGY.md` §〇bt/§〇bu 标注；引用旧 SHA 前先确认其属性口径。
+  已在 `docs/reference/HYDROLOGY.md` §〇bt/§〇bu 标注；引用旧 SHA 前先确认其属性口径。
 - 判"水文坏了"的**首选量化**：1401² 图里**左带（x<430, y 500..1390）河道像素**。
   现行标准 23064（抽稀前为 24507~24824）；跌破 ~11000 ⇒ 端口半接线。
 
@@ -335,7 +335,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 5. **安全与 Git**：生成项目必配 `.gitignore`（排除依赖/环境/IDE 配置）。
    禁止硬编码密钥，统一用环境变量。
 6. **★ 渲染图 = 游戏实机**：预览出图必须走**生产路径**，否则图不可作为验收依据
-   （水文的具体做法见 [`HYDROLOGY.md`](HYDROLOGY.md) §三）。
+   （水文的具体做法见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md) §三）。
 7. **★ 不要频繁问**：能自行判断的就自行判断并执行，不要每一步都来问。
    只在**真正的取舍**（有明确的不同后果、且需要业务偏好）时才问。
 8. **★ 水文的三条用户口径**（2026-10-09 第三次重申，**最高优先级**）：
@@ -344,27 +344,28 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
      判据首选「骨架是否正确/连续/位置对」，**不要**先纠结宽度
    - ③ **model 链是 legacy 链的升级版**（取代关系，非平行方案）
      ⇒ legacy 的既有优点（如跨区机制）**必须被 model 继承**
-   > 详见 [`HYDROLOGY.md`](HYDROLOGY.md) §〇。**这三条推翻了我此前多次的错误表述，不得再用旧说法。**
+   > 详见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md) §〇。**这三条推翻了我此前多次的错误表述，不得再用旧说法。**
 
 ## 文档地图
 
 | 位置 | 内容 |
 |---|---|
 | **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部 13 个含文档位置（含 `audit/`/`handoff/`/`_archive/` 与本地工具目录 `.codebuddy`/`.openbitfun`/`.prism`/`.zcode`/`参考`/`_shots`）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
+| `docs/PROJECT-LAYOUT.md` | ★ **项目完整目录地图**（2026-11-22 全盘普查）：189,059 文件按顶层分布、71 个 build 实验目录、MDK/参考/工具缓存逐目录说明与清理四原则。要看"项目文件夹里都是什么"看它 |
 | **`audit/GeoGenesis-需求对齐基线-20261121.md`** | ★★ **当前唯一的需求对齐口径**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、**每份旧文档的效力表**。**开工前第一份读它**；与任何旧文档冲突时以它为准 |
 | `README.md` | 仓库门面：特性 · 安装 · 使用（快捷键/预览操作）· 构建 · 门禁 · 许可。★ 2026-11-11 重写：开发向目录地图与历史纠错注记已移入 `_archive/readme-2026-notes-20261111.md`，**不再复述代码结构与数值** |
-| `HYDROLOGY.md` | ★ **水文唯一事实来源**：§〇 用户口径 · §二 生产唯一链 · §三 铁律 · §四 正典规格 · §〇b* 最近实施记录 · §七 接手须知 |
-| `ARCHITECTURE.md` | ⚠ **2026-11-21 起已加失效横幅**：本文描述 legacy 链（`TypeLandShape`/`SeaBedDetail`/`eFromC` 样条），**均已删除**；只作历史架构背景，当前地形链见需求对齐基线与结构核查 |
+| `docs/reference/HYDROLOGY.md` | ★ **水文唯一事实来源**：§〇 用户口径 · §二 生产唯一链 · §三 铁律 · §四 正典规格 · §〇b* 最近实施记录 · §七 接手须知 |
+| `_archive/ARCHITECTURE.md` | ⚠ **2026-11-21 起已加失效横幅**：本文描述 legacy 链（`TypeLandShape`/`SeaBedDetail`/`eFromC` 样条），**均已删除**；只作历史架构背景，当前地形链见需求对齐基线与结构核查 |
 | `AGENTS.md`（本文件）| 项目规则、架构速览、硬约束、用户规则 |
 | `forge-.../CHANGELOG.md` | 版本发布记录 |
 | `audit/` | ★ **需要版本保护的审计/需求台账**。**先看 `audit/README.md` 的分组索引**（构造/地形主线 · 性能否定结论 · 沙盘预览），每份都标了「现行 / 部分有效 / 已被取代」 |
 | `handoff/` | 交接与专项记录（**全部是历史快照**，见其 `README.md` 的逐份状态表）|
 | `_archive/hydrology/` | 历史水文文档（只读，结论多已被推翻）|
-| `_archive/hydrology/HYDROLOGY-history-20261028.md` | `HYDROLOGY.md` 移出的 61 段逐日实验记录（编号与主文件一致）|
+| `_archive/hydrology/HYDROLOGY-history-20261028.md` | `docs/reference/HYDROLOGY.md` 移出的 61 段逐日实验记录（编号与主文件一致）|
 | `docs/_local-legacy/` | 2026-11-22 前的本地工作笔记（⚠ 被 `.gitignore` 忽略，**不进版本库**；含约 1.5 MB 聊天记录，勿当规格）。旧笔记里的 `用户需求记录.md` 是 `audit/` 副本的旧拷贝，**只看 audit 版** |
 | `参考/` | 参考项目源码与调研（⚠ 被忽略）|
 
-> ⚠ **`HYDROLOGY.md` 的分工（2026-10-28 整理后）**：主文件只写当前事实与用户裁定；
+> ⚠ **`docs/reference/HYDROLOGY.md` 的分工（2026-10-28 整理后）**：主文件只写当前事实与用户裁定；
 > 逐日实验流水移入 `_archive/hydrology/HYDROLOGY-history-20261028.md`，
 > 主文件为每个已归档编号保留一行「结论 + 指针」，**编号不变**，按 `§〇` + 编号的引用仍可定位。
 > 引用归档段前必须确认该结论是否已被后续段落推翻。

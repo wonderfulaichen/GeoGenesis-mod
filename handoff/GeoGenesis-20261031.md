@@ -428,7 +428,7 @@ git revert 9b6e937          # 只退"接入完整沙箱"这一层
 | 位置 | 内容 |
 |---|---|
 | `AGENTS.md` | 项目规则、架构速览、硬约束、开关（-D）四条铁律 |
-| `HYDROLOGY.md` | ★ 水文唯一事实来源（与本轮无关，但改 `src/main` 前要读） |
+| `../docs/reference/HYDROLOGY.md` | ★ 水文唯一事实来源（与本轮无关，但改 `src/main` 前要读） |
 | `handoff/terrain-morph-final-20261031.md` | 本轮 A/B/C 定稿裁定与性能实测 |
 | `handoff/plan-sandbox-spline-transition-20261030.md` | 样条过渡方案（未实施） |
 | `handoff/attachments/` 下 12 个 `*-20261031/` 目录 | 各层图档；除 `morph-final`（只有 manifest+perf）与 `rollback-*` 外，每份含 `provenance.txt` + `verification.*` |

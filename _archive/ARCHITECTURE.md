@@ -12,9 +12,9 @@
 > | 主题 | 权威文档 |
 > |---|---|
 > | 需求与实施阶段 | [`audit/GeoGenesis-需求对齐基线-20261121.md`](audit/GeoGenesis-需求对齐基线-20261121.md) |
-> | 项目规则 / 硬约束 / 架构速览 | [`AGENTS.md`](AGENTS.md) |
+> | 项目规则 / 硬约束 / 架构速览 | [`AGENTS.md`](../AGENTS.md) |
 > | 代码结构事实（构造→高度三条活通道等） | [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) |
-> | 水文 | [`HYDROLOGY.md`](HYDROLOGY.md) |
+> | 水文 | [`../docs/reference/HYDROLOGY.md`](../docs/reference/HYDROLOGY.md) |
 > | 现行架构速览 / 决策记录 | [`docs/README.md`](docs/README.md) / [`docs/decisions/`](docs/decisions/INDEX.md) |
 >
 > **本文中已知失效的具体条目**（不逐条改写，避免制造第三份"半新半旧"的描述）：

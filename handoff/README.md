@@ -1,6 +1,6 @@
 # handoff/ —— 交接与归档记录（按时间倒序）
 
-> ⚠ **这里全部是历史记录，不是现状**。当前事实看仓库根的 [`HYDROLOGY.md`](../HYDROLOGY.md) 与 [`AGENTS.md`](../AGENTS.md)。
+> ⚠ **这里全部是历史记录，不是现状**。当前事实看仓库根的 [`../docs/reference/HYDROLOGY.md`](../HYDROLOGY.md) 与 [`AGENTS.md`](../AGENTS.md)。
 >
 > 每份交接都是**当时那一刻**的快照。里面的 HEAD、schema 版本、探针计数、覆盖率都会过期；
 > 大多数文件已在开头自行标注失效或被后续段落推翻。**引用前先读它的开头**。

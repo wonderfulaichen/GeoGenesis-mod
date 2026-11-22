@@ -131,7 +131,7 @@ ahead/behind    1 / 0     ← 本地领先 1 个提交，未推送
 | # | 要改什么 | 必读 |
 |---|---|---|
 | 1 | 项目规则、硬约束、命令 | [`AGENTS.md`](../AGENTS.md)（地质 6 条禁令、`-D` 开关四条铁律、探针铁律、文档地图 `:271`） |
-| 2 | 水文 | [`HYDROLOGY.md`](../HYDROLOGY.md)（唯一事实来源） |
+| 2 | 水文 | [`../docs/reference/HYDROLOGY.md`](../HYDROLOGY.md)（唯一事实来源） |
 | 3 | 视口 / 相机 | `client/preview/PreviewCamera.java:56-77`（`originX/Z`、`alignDown`、`copy`、`isTopDown`）；唯一构造点 `PreviewDisplay.java:1264` |
 | 4 | 平面 ⇄ 沙盘切换 | `client/preview/ViewTransition.java`（纯函数）+ `PreviewDisplay.java:146/159/171/743/981-1000/1086/1150/1184` + `sandbox/PreviewVignette.java` |
 | 5 | 沙盘几何/绘制 | `sandbox/SandboxGeometry.java`（纯函数 798 行）、`raster/SandboxRasterizer.java:595/720/818/896`、`TerrainFieldData.java:160-243` |
@@ -251,4 +251,4 @@ foreach ($t in @('runNavRailLayoutProbe','runPreviewCameraProbe','runViewTransit
 
 ---
 
-*建立于 2026-11-11。本文件是快照，不随代码自动更新；现行事实以代码、`AGENTS.md`、`HYDROLOGY.md` 为准。*
+*建立于 2026-11-11。本文件是快照，不随代码自动更新；现行事实以代码、`AGENTS.md`、`../docs/reference/HYDROLOGY.md` 为准。*
