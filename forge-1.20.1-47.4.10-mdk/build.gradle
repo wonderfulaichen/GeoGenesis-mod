@@ -124,7 +124,13 @@ mixin {
 }
 
 // Keep diagnostics in a separate source tree while retaining package names and run tasks.
-sourceSets {    diagnostics {
+sourceSets {
+    v2Preview {
+        java.srcDirs = ['src/v2/java']
+        compileClasspath = files()
+        runtimeClasspath = output
+    }
+    diagnostics {
         java.srcDirs = ['src/diagnostics/java']
         compileClasspath += sourceSets.main.output
         // �?2026-09-15：补�?MC 类路径�?
@@ -808,10 +814,101 @@ task runHydrologyBoundaryDiagProbe(type: JavaExec) {
 
 
 
-// Standalone terrain preview window (no Minecraft launch required).
-// Runs the pure-Java GeoGenesisTerrain through a Swing heatmap.
-// Usage: gradlew runPreview            (default seed)
-//        gradlew runPreview --args=98765
+// V2 samplers, candidates, previews and checks compile with JDK classes only.
+def v2PreviewSourceSet = sourceSets.v2Preview
+tasks.named(v2PreviewSourceSet.compileJavaTaskName, JavaCompile).configure {
+    options.encoding = 'UTF-8'
+    options.release.set(17)
+}
+
+// V2 has its own gate and does not block the production worldgen gate.
+task verifyV2 {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    dependsOn 'runV2FieldContractCheck'
+    dependsOn 'runV2PlateContractCheck'
+    dependsOn 'runV2PlateKinematicsCheck'
+    dependsOn 'runV2CrustContractCheck'
+    dependsOn 'runV2BaseHeightContractCheck'
+}
+
+task runV2Preview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PngPreview'
+    systemProperty 'java.awt.headless', 'true'
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.toString().split(' ') as List)
+    }
+}
+
+task runV2FieldContractCheck(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2FieldContractCheck'
+    systemProperty 'java.awt.headless', 'true'
+}
+
+task runV2PlateContractCheck(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateContractCheck'
+}
+
+task runV2PlateKinematicsCheck(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateKinematicsCheck'
+}
+
+task runV2PlatePreview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlatePreview'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.toString().split(' ') as List)
+    }
+}
+
+task runV2CrustContractCheck(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2CrustContractCheck'
+}
+
+task runV2CrustPreview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2CrustPreview'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.toString().split(' ') as List)
+    }
+}
+
+task runV2BaseHeightContractCheck(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2BaseHeightContractCheck'
+    systemProperty 'java.awt.headless', 'true'
+}
+
+task runV2BaseHeightPreview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2BaseHeightPreview'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.toString().split(' ') as List)
+    }
+}
+
+// Standalone legacy terrain preview window (no Minecraft launch required).
+// This is the pre-V2 path and samples GeoGenesisTerrain.
+// Usage: gradlew runPreview --args=98765
 task runPreview(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.client.preview.TerrainPreview'
