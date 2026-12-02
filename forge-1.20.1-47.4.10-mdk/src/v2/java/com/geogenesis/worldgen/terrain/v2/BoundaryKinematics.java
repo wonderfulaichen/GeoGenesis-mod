@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.terrain.v2;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +46,8 @@ public final class BoundaryKinematics {
     }
 
     /** A weighted boundary sample. {@code support == 0} means no edge was within reach. */
-    public record Sample(double normalRate, double signedShear, double support, double nearestDistance) {
+    public record Sample(double normalRate, double signedShear, double support, double nearestDistance,
+                         double weightedNormalRate, double weightedSignedShear) {
         public boolean present() {
             return support > 0.0;
         }
@@ -59,7 +61,13 @@ public final class BoundaryKinematics {
         }
     }
 
-    private static final Sample EMPTY = new Sample(0.0, 0.0, 0.0, Double.POSITIVE_INFINITY);
+    private static final Sample EMPTY = new Sample(0.0, 0.0, 0.0, Double.POSITIVE_INFINITY, 0.0, 0.0);
+
+    @FunctionalInterface
+    public interface ContributionConsumer {
+        void accept(KinematicEdge edge, double closestX, double closestZ, double distance,
+                    double spatialWeight, double normalRate, double signedShear);
+    }
 
     public record KinematicEdge(PlateEdge geometry, PlateCandidate low, PlateCandidate high) {
         public Components componentsAt(double fraction) {
@@ -106,10 +114,12 @@ public final class BoundaryKinematics {
     public static final class Prepared {
         private final List<KinematicEdge> edges;
         private final double reachBlocks;
-        private final Map<Long, List<Integer>> buckets = new HashMap<>();
+        private final Map<BucketKey, List<Integer>> buckets = new HashMap<>();
 
         private Prepared(List<KinematicEdge> edges, double reachBlocks) {
-            this.edges = List.copyOf(edges);
+            this.edges = edges.stream()
+                    .sorted(Comparator.comparing(edge -> edge.geometry().pair(), PlatePair.order()))
+                    .toList();
             this.reachBlocks = reachBlocks;
             for (int index = 0; index < this.edges.size(); index++) indexEdge(index);
         }
@@ -139,7 +149,7 @@ public final class BoundaryKinematics {
             }
             for (long bz = bucketMinZ; bz <= bucketMaxZ; bz++) {
                 for (long bx = bucketMinX; bx <= bucketMaxX; bx++) {
-                    buckets.computeIfAbsent(bucketKey(bx, bz), ignored -> new ArrayList<>()).add(index);
+                    buckets.computeIfAbsent(new BucketKey(bx, bz), ignored -> new ArrayList<>()).add(index);
                 }
             }
         }
@@ -148,7 +158,7 @@ public final class BoundaryKinematics {
             if (!Double.isFinite(xBlocks) || !Double.isFinite(zBlocks)) {
                 throw new IllegalArgumentException("sample coordinates must be finite");
             }
-            List<Integer> candidates = buckets.get(bucketKey(bucket(xBlocks), bucket(zBlocks)));
+            List<Integer> candidates = buckets.get(new BucketKey(bucket(xBlocks), bucket(zBlocks)));
             if (candidates == null || candidates.isEmpty()) return EMPTY;
             double reachSquared = reachBlocks * reachBlocks;
             double sumRate = 0.0;
@@ -158,8 +168,9 @@ public final class BoundaryKinematics {
             for (int candidate : candidates) {
                 KinematicEdge edge = edges.get(candidate);
                 PlateEdge geometry = edge.geometry();
-                double qx = closestX(geometry, xBlocks, zBlocks);
-                double qz = closestZ(geometry, xBlocks, zBlocks);
+                double fraction = segmentFraction(geometry, xBlocks, zBlocks);
+                double qx = geometry.x1() + (geometry.x2() - geometry.x1()) * fraction;
+                double qz = geometry.z1() + (geometry.z2() - geometry.z1()) * fraction;
                 double dx = xBlocks - qx;
                 double dz = zBlocks - qz;
                 double distanceSquared = dx * dx + dz * dz;
@@ -173,18 +184,41 @@ public final class BoundaryKinematics {
                 sumRate += weight * components.normalRate();
                 sumShear += weight * components.signedShear();
                 sumWeight += weight;
-                if (distance < nearestDistance) nearestDistance = distance;
+                nearestDistance = Math.min(nearestDistance, distance);
             }
             if (!(sumWeight > 0.0)) return EMPTY;
-            return new Sample(sumRate / sumWeight, sumShear / sumWeight, sumWeight, nearestDistance);
+            double support = -Math.expm1(-sumWeight);
+            return new Sample(sumRate / sumWeight, sumShear / sumWeight, support, nearestDistance,
+                    sumRate / sumWeight * support, sumShear / sumWeight * support);
         }
 
-        private double closestX(PlateEdge edge, double x, double z) {
-            return edge.x1() + (edge.x2() - edge.x1()) * segmentFraction(edge, x, z);
-        }
-
-        private double closestZ(PlateEdge edge, double x, double z) {
-            return edge.z1() + (edge.z2() - edge.z1()) * segmentFraction(edge, x, z);
+        public void forEachContribution(double xBlocks, double zBlocks, ContributionConsumer consumer) {
+            if (!Double.isFinite(xBlocks) || !Double.isFinite(zBlocks)) {
+                throw new IllegalArgumentException("sample coordinates must be finite");
+            }
+            java.util.Objects.requireNonNull(consumer, "consumer");
+            List<Integer> candidates = buckets.get(new BucketKey(bucket(xBlocks), bucket(zBlocks)));
+            if (candidates == null || candidates.isEmpty()) return;
+            double reachSquared = reachBlocks * reachBlocks;
+            for (int candidate : candidates) {
+                KinematicEdge edge = edges.get(candidate);
+                PlateEdge geometry = edge.geometry();
+                double fraction = segmentFraction(geometry, xBlocks, zBlocks);
+                double qx = geometry.x1() + (geometry.x2() - geometry.x1()) * fraction;
+                double qz = geometry.z1() + (geometry.z2() - geometry.z1()) * fraction;
+                double dx = xBlocks - qx;
+                double dz = zBlocks - qz;
+                double distanceSquared = dx * dx + dz * dz;
+                if (distanceSquared > reachSquared) continue;
+                double distance = Math.sqrt(distanceSquared);
+                double t = 1.0 - distance / reachBlocks;
+                double weight = t * t * (3.0 - 2.0 * t);
+                double relativeX = edge.low().velocityXAt(qx, qz) - edge.high().velocityXAt(qx, qz);
+                double relativeZ = edge.low().velocityZAt(qx, qz) - edge.high().velocityZAt(qx, qz);
+                double normalRate = relativeX * geometry.normalX() + relativeZ * geometry.normalZ();
+                double signedShear = -relativeX * geometry.normalZ() + relativeZ * geometry.normalX();
+                consumer.accept(edge, qx, qz, distance, weight, normalRate, signedShear);
+            }
         }
 
         private double segmentFraction(PlateEdge edge, double x, double z) {
@@ -201,7 +235,6 @@ public final class BoundaryKinematics {
         }
     }
 
-    private static long bucketKey(long x, long z) {
-        return (x << 32) ^ (z & 0xffffffffL);
+    private record BucketKey(long x, long z) {
     }
 }

@@ -31,113 +31,132 @@ import java.util.Locale;
  *   &gt;0.50      高山     灰白
  * </pre>
  *
- * <p>用法：{@code gradlew runWorldOverviewProbe [-PprobeArgs="&lt;size&gt; &lt;radiusWu&gt; &lt;cx&gt; &lt;cz&gt; [outDir]"]}<br>
- * 默认 size=900, radius=18000, 中心 (0,0)（= 36000wu ≈ 72000 块的视野）。</p>
+ * <p>使用 {@code run/config/geogenesis-common.toml} 的 TerrainParams 快照；只采样基础 B 高度，
+ * 不触发粒子侵蚀 P 与水文水体落块。命令行：{@code gradlew runWorldOverviewProbe
+ * [-PprobeArgs="&lt;size&gt; &lt;radiusWu&gt; &lt;cx&gt; &lt;cz&gt; [seed]"]}。<br>
+ * 默认 size=900, radius=18000, 中心 (0,0)（= 36000wu 视野）。图片固定输出到 build/phase1-overview。</p>
  */
 public final class WorldOverviewProbe {
 
     private static final long DEFAULT_SEED = 9139912035078620160L;
 
     public static void main(String[] args) throws Exception {
-        if (args.length > 0 && "stats".equals(args[0])) {
-            int statsSize = args.length > 1 ? Integer.parseInt(args[1]) : 100;
-            double statsRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
-            double threshold = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;
-            printRegionalLandStats(statsSize, statsRadius, threshold);
-            return;
+        try (TerrainProbeConfig config = TerrainProbeConfig.openDefault()) {
+            TerrainParams params = config.params();
+            if (args.length > 0 && "stats".equals(args[0])) {
+                config.printSummary("42,20261121,9139912035078620160");
+                int statsSize = args.length > 1 ? Integer.parseInt(args[1]) : 100;
+                double statsRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
+                double threshold = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;
+                printRegionalLandStats(statsSize, statsRadius, threshold, params);
+                return;
+            }
+            if (args.length > 0 && "calibrate".equals(args[0])) {
+                config.printSummary(DEFAULT_SEED);
+                int calibrationSize = args.length > 1 ? Integer.parseInt(args[1]) : 360;
+                double calibrationRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
+                printGlobalCalibration(calibrationSize, calibrationRadius, params);
+                return;
+            }
+            long seed = args.length > 4 ? Long.parseLong(args[4]) : DEFAULT_SEED;
+            config.printSummary(seed);
+            renderOverview(args, seed, config);
         }
-        if (args.length > 0 && "calibrate".equals(args[0])) {
-            int calibrationSize = args.length > 1 ? Integer.parseInt(args[1]) : 360;
-            double calibrationRadius = args.length > 2 ? Double.parseDouble(args[2]) : 18000.0;
-            printGlobalCalibration(calibrationSize, calibrationRadius);
-            return;
-        }
+    }
+
+    private static void renderOverview(String[] args, long seed, TerrainProbeConfig config) throws Exception {
+        TerrainParams params = config.params();
         int n = args.length > 0 ? Integer.parseInt(args[0]) : 900;
         double radius = args.length > 1 ? Double.parseDouble(args[1]) : 18000.0;
         double cx = args.length > 2 ? Double.parseDouble(args[2]) : 0.0;
         double cz = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;
-        Path outDir = args.length > 4 ? Path.of(args[4]) : Path.of("build/ocean-ab");
-        long seed = args.length > 5 ? Long.parseLong(args[5]) : DEFAULT_SEED;
+        Path outDir = Path.of("build/phase1-overview");
+        if (n < 3) throw new IllegalArgumentException("size must be at least 3");
 
-        MorphTerrainSampler sampler = new MorphTerrainSampler(seed,
-                TerrainParams.defaults(), -64, 320);
-
+        MorphTerrainSampler sampler = new MorphTerrainSampler(seed, params, -64, 320);
         long t0 = System.nanoTime();
-        double[][] e = new double[n][n];
-        double half = radius;
-        for (int j = 0; j < n; j++) {
-            double wz = cz - half + 2 * half * j / (n - 1);
-            for (int i = 0; i < n; i++) {
-                double wx = cx - half + 2 * half * i / (n - 1);
-                e[j][i] = sampler.sampleE(wx, wz);
-            }
-        }
+        double[][] e = sampleGrid(sampler, n, radius, cx, cz);
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         double wuPerPx = 2 * radius / (n - 1);
         System.out.printf(Locale.ROOT,
-                "=== 世界全览  %d²  视野 %.0f×%.0f wu（%.0f×%.0f 块）  分辨率 %.1f wu/px  %d ms ===%n",
-                n, 2 * radius, 2 * radius, 4 * radius, 4 * radius, wuPerPx, ms);
+                "=== 世界全览 %d² 视野 %.0f×%.0f wu（%.0f×%.0f blocks）分辨率 %.1f wu/px %d ms ===%n%n",
+                n, 2 * radius, 2 * radius, 2 * radius * params.horizontalScale(),
+                2 * radius * params.horizontalScale(), wuPerPx, ms);
 
-        // 统计
-        int land = 0, sea = 0, shelf = 0, deep = 0;
-        double maxE = -9, minE = 9;
-        for (int j = 0; j < n; j++) {
-            for (int i = 0; i < n; i++) {
-                double v = e[j][i];
-                maxE = Math.max(maxE, v);
-                minE = Math.min(minE, v);
-                if (v > 0) {
-                    land++;
-                } else if (v > -0.12) {
-                    shelf++;
-                } else if (v > -0.30) {
-                    sea++;
-                } else {
-                    deep++;
-                }
+        int land = 0, shelf = 0, ocean = 0, deep = 0;
+        double maxE = -9, minE = 9, maxY = -Double.MAX_VALUE, minY = Double.MAX_VALUE;
+        for (double[] row : e) {
+            for (double value : row) {
+                maxE = Math.max(maxE, value);
+                minE = Math.min(minE, value);
+                double y = config.heightFromE(value);
+                maxY = Math.max(maxY, y);
+                minY = Math.min(minY, y);
+                if (value > 0) land++;
+                else if (value > -0.12) shelf++;
+                else if (value > -0.30) ocean++;
+                else deep++;
             }
         }
         int total = n * n;
         System.out.printf(Locale.ROOT,
-                "[构成] 陆地 %.1f%%  陆架 %.1f%%  洋盆 %.1f%%  深海 %.1f%%    e 范围 [%.3f, %.3f]%n",
-                100.0 * land / total, 100.0 * shelf / total,
-                100.0 * sea / total, 100.0 * deep / total, minE, maxE);
+                "[构成] 陆地 %.2f%% 陆架 %.2f%% 洋盆 %.2f%% 深海 %.2f%% e=[%.4f,%.4f] Y=[%.1f,%.1f]%n",
+                100.0 * land / total, 100.0 * shelf / total, 100.0 * ocean / total,
+                100.0 * deep / total, minE, maxE, minY, maxY);
+        TerrainMaskStats.analyze(e, wuPerPx, params.horizontalScale())
+                .print(n, wuPerPx, params.horizontalScale());
+
         BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
         for (int j = 0; j < n; j++) {
-            for (int i = 0; i < n; i++) {
-                img.setRGB(i, j, colorOf(e[j][i]));
-            }
+            for (int i = 0; i < n; i++) img.setRGB(i, j, colorOf(e[j][i]));
         }
-        shade(img, e, n);
-
-        // 经纬网格（每 5000wu 一条，辅助判断尺度）
-        int stepPx = (int) Math.round(5000.0 / wuPerPx);
-        if (stepPx > 20) {
-            java.awt.Graphics2D g = img.createGraphics();
-            g.setColor(new java.awt.Color(255, 255, 255, 40));
-            for (int k = stepPx; k < n; k += stepPx) {
-                g.drawLine(k, 0, k, n);
-                g.drawLine(0, k, n, k);
-            }
-            g.dispose();
-        }
-
+        shade(img, e, n, wuPerPx, config);
+        drawWorldGrid(img, wuPerPx);
         drawLabel(img, String.format(Locale.ROOT,
-                "WORLD OVERVIEW  %.0fx%.0f wu  (5000wu grid)  land %.0f%%",
-                2 * radius, 2 * radius, 100.0 * land / total));
-
+                "BASE B | %.0fwu | land %.1f%% | HS %.2f",
+                2 * radius, 100.0 * land / total, params.horizontalScale()));
         java.nio.file.Files.createDirectories(outDir);
-        Path file = outDir.resolve("world-overview.png").normalize();
-        if (!file.startsWith(outDir.normalize())) {
+        Path normalizedOut = outDir.toAbsolutePath().normalize();
+        Path normalizedBuild = Path.of("build").toAbsolutePath().normalize();
+        if (!normalizedOut.startsWith(normalizedBuild)) {
+            throw new IllegalArgumentException("overview output must remain under build/: " + normalizedOut);
+        }
+        Path file = normalizedOut.resolve("world-overview.png").normalize();
+        if (!file.startsWith(normalizedOut)) {
             throw new IllegalArgumentException("output escapes dir: " + file);
         }
         ImageIO.write(img, "png", file.toFile());
         System.out.println("image -> " + file.toAbsolutePath());
     }
 
-    private static void printGlobalCalibration(int size, double radius) {
+    private static double[][] sampleGrid(MorphTerrainSampler sampler, int size, double radius,
+                                         double cx, double cz) {
+        double[][] e = new double[size][size];
+        for (int z = 0; z < size; z++) {
+            double wz = cz - radius + 2.0 * radius * z / (size - 1);
+            for (int x = 0; x < size; x++) {
+                double wx = cx - radius + 2.0 * radius * x / (size - 1);
+                e[z][x] = sampler.sampleE(wx, wz);
+            }
+        }
+        return e;
+    }
+
+    private static void drawWorldGrid(BufferedImage img, double wuPerPx) {
+        int stepPx = (int) Math.round(5000.0 / wuPerPx);
+        if (stepPx <= 20) return;
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(255, 255, 255, 40));
+        for (int k = stepPx; k < img.getWidth(); k += stepPx) {
+            g.drawLine(k, 0, k, img.getHeight());
+            g.drawLine(0, k, img.getWidth(), k);
+        }
+        g.dispose();
+    }
+
+    private static void printGlobalCalibration(int size, double radius, TerrainParams params) {
         MorphTerrainSampler sampler = new MorphTerrainSampler(DEFAULT_SEED,
-                TerrainParams.defaults(), -64, 320);
+                params, -64, 320);
         double[] samples = new double[size * size];
         int at = 0;
         for (int y = 0; y < size; y++) {
@@ -159,13 +178,13 @@ public final class WorldOverviewProbe {
         }
     }
 
-    private static void printRegionalLandStats(int size, double radius, double landThreshold) {
+    private static void printRegionalLandStats(int size, double radius, double landThreshold,
+                                               TerrainParams params) {
         long[] seeds = {DEFAULT_SEED, 42L, 20261121L};
         double[][] centers = {{0.0, 0.0}, {36000.0, 0.0}, {-36000.0, 0.0},
                 {0.0, 36000.0}, {0.0, -36000.0}};
         for (long seed : seeds) {
-            MorphTerrainSampler sampler = new MorphTerrainSampler(seed,
-                    TerrainParams.defaults(), -64, 320);
+            MorphTerrainSampler sampler = new MorphTerrainSampler(seed, params, -64, 320);
             for (int ci = 0; ci < centers.length; ci++) {
                 double cx = centers[ci][0];
                 double cz = centers[ci][1];
@@ -217,7 +236,8 @@ public final class WorldOverviewProbe {
     }
 
     /** NW 光照（只照陆地，海拔差用 e）。 */
-    private static void shade(BufferedImage img, double[][] e, int n) {
+    private static void shade(BufferedImage img, double[][] e, int n, double wuPerPx,
+                              TerrainProbeConfig config) {
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
                 if (e[j][i] <= 0) {
@@ -225,8 +245,10 @@ public final class WorldOverviewProbe {
                 }
                 int i0 = Math.max(0, i - 2), i1 = Math.min(n - 1, i + 2);
                 int j0 = Math.max(0, j - 2), j1 = Math.min(n - 1, j + 2);
-                double gx = (e[j][i1] - e[j][i0]) * 236.0 / Math.max(1, i1 - i0);
-                double gy = (e[j1][i] - e[j0][i]) * 236.0 / Math.max(1, j1 - j0);
+                double gx = (config.heightFromE(e[j][i1]) - config.heightFromE(e[j][i0]))
+                        / Math.max(1.0e-9, (i1 - i0) * wuPerPx * config.params().horizontalScale());
+                double gy = (config.heightFromE(e[j1][i]) - config.heightFromE(e[j0][i]))
+                        / Math.max(1.0e-9, (j1 - j0) * wuPerPx * config.params().horizontalScale());
                 double nx = -gx, ny = -gy, nz = 1.0;
                 double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 double dd = (-nx * 0.5 - ny * 0.5 + nz * 0.7071) / len;
@@ -243,8 +265,9 @@ public final class WorldOverviewProbe {
     private static void drawLabel(BufferedImage img, String label) {
         java.awt.Graphics2D g = img.createGraphics();
         g.setColor(java.awt.Color.WHITE);
-        g.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 15));
-        g.drawString(label, 10, 24);
+        int size = Math.min(15, Math.max(8, img.getWidth() / 24));
+        g.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, size));
+        g.drawString(label, 8, Math.max(size + 2, 18));
         g.dispose();
     }
 

@@ -3,10 +3,12 @@ package com.geogenesis.worldgen.terrain;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.toml.TomlFormat;
 import com.geogenesis.config.GeoGenesisConfig;
+import com.geogenesis.diagnostics.ProbePaths;
 import com.geogenesis.worldgen.GeoGenesisWorldData;
 import com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -165,8 +167,9 @@ public final class P1CellRenderProbe {
     private static final String EXPECTED_LAND = "c63ed047f1a08b4ddab39f4ff7e433ac3ca0f83a9bda91c1171428b558519b5f";
 
     public static void main(String[] args) throws Exception {
-        Path out = Path.of(args[1]);
-        Files.createDirectories(out);
+        // ★ 2026-12-02 安全加固：输出目录经 ProbePaths 校验，必须落在仓库 build/ 之内，
+        //   防止外部参数构出 ../ 之类的路径写到仓库外（静态扫描的 path-traversal 告警）。
+        File out = ProbePaths.outputDir(args[1]);
         try (CommentedFileConfig cfg = CommentedFileConfig.of(Path.of(args[0]), TomlFormat.instance())) {
             cfg.load();
             require(GeoGenesisConfig.SPEC.isCorrect(cfg), "frozen config invalid");
@@ -269,14 +272,14 @@ public final class P1CellRenderProbe {
         return null;
     }
 
-    private static void render(GeoGenesisTerrain terrain, TerrainParams p, Path out) throws Exception {
-        Path file = out.resolve("p1-cell-heights.f64be");
+    private static void render(GeoGenesisTerrain terrain, TerrainParams p, File out) throws Exception {
+        File file = ProbePaths.outputFile(out, "p1-cell-heights.f64be");
         // ★ 桥接 S2（2026-11-13）：陆侧逐位不变的双断言——全图 SHA（海侧变更后=新基准）
         //   与 陆侧 SHA（e>0 的单元，开关切换前后必须逐位一致）。
         MessageDigest landDigest = MessageDigest.getInstance("SHA-256");
         byte[] biomeGrid = new byte[SIZE * SIZE];
         long landCells = 0;
-        try (DataOutputStream s = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file)))) {
+        try (DataOutputStream s = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file.toPath())))) {
             for (int j = 0; j < SIZE; j++) {
                 for (int i = 0; i < SIZE; i++) {
                     double x = -3642.5 + i * 5.0, z = -3365.5 + j * 5.0;
@@ -297,10 +300,10 @@ public final class P1CellRenderProbe {
                 if (j % 200 == 0) System.out.println("P1 row=" + j);
             }
         }
-        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath())));
         System.out.println("productionCellSha=" + sha);
         String landSha = HexFormat.of().formatHex(landDigest.digest());
-        Files.write(out.resolve("p1-biome-ordinals.bin"), biomeGrid);
+        Files.write(ProbePaths.outputFile(out, "p1-biome-ordinals.bin").toPath(), biomeGrid);
         System.out.println("landCells=" + landCells + " landCellSha=" + landSha);
         require(sha.equals(EXPECTED), "P1 height drift from verified P0");
         // EXPECTED_LAND 为空 = 首次标定跑（先记值）；非空 = 断言陆侧逐位不变。
@@ -309,7 +312,7 @@ public final class P1CellRenderProbe {
         }
     }
 
-    private static void checkChunks(GeoGenesisTerrain terrain, CellGenerator gen, TerrainParams p, Path out) throws Exception {
+    private static void checkChunks(GeoGenesisTerrain terrain, CellGenerator gen, TerrainParams p, File out) throws Exception {
         MessageDigest metadata = MessageDigest.getInstance("SHA-256");
         MorphTerrainSampler reference = new MorphTerrainSampler(SEED, p, -64, 320);
         int count = 0;
@@ -340,7 +343,7 @@ public final class P1CellRenderProbe {
         }
         require(maxSlope > 0, "missing slope");
         String hash = HexFormat.of().formatHex(metadata.digest());
-        Files.writeString(out.resolve("cell-metadata.sha256"), hash + "\n");
+        Files.writeString(ProbePaths.outputFile(out, "cell-metadata.sha256").toPath(), hash + "\n");
         System.out.println("completeChunkCells=" + count + " bitDifferent=0 maxSlope=" + maxSlope);
         System.out.println("cellMetadataSha=" + hash);
     }

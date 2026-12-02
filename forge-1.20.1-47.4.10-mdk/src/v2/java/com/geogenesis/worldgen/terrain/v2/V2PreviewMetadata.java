@@ -8,30 +8,25 @@ final class V2PreviewMetadata {
     private V2PreviewMetadata() {
     }
 
-    static String json(long seed, V2PlateField field, V2PreviewFrame frame, Path outputDirectory,
-                       String kind, String layer, String... extraMembers) {
-        V2PlateField.Parameters parameters = field.parameters();
-        String[] plateMembers = {
-                "  \"layout\": \"" + parameters.layout().name() + "\"",
-                "  \"spacingBlocks\": " + format(parameters.spacingBlocks()),
-                "  \"jitterFraction\": " + format(parameters.jitterFraction()),
-                "  \"searchRadiusCells\": " + V2PlateField.searchRadiusCells(),
-                "  \"jitterBoundBlocks\": " + format(parameters.spacingBlocks() * parameters.jitterFraction()),
-                "  \"motionModel\": \"" + field.motionModel().name() + "\"",
-                "  \"maxSpeed\": " + format(parameters.maxSpeed()),
-                "  \"angularFraction\": " + format(field.angularFraction())
-        };
-        return json(seed, frame, outputDirectory, kind, layer, plateMembers, extraMembers);
-    }
-
     static String json(long seed, V2PreviewFrame frame, Path outputDirectory,
                        String kind, String layer, String... extraMembers) {
         return json(seed, frame, outputDirectory, kind, layer, new String[0], extraMembers);
     }
 
+    static String jsonWithImage(long seed, V2PreviewFrame frame, Path outputDirectory,
+                                String imageFileName, String kind, String layer, String... extraMembers) {
+        String png = outputDirectory.resolve(imageFileName).toString().replace('\\', '/');
+        return json(seed, frame, kind, layer, new String[0], extraMembers, png);
+    }
+
     private static String json(long seed, V2PreviewFrame frame, Path outputDirectory,
                                String kind, String layer, String[] baseMembers, String[] extraMembers) {
         String png = outputDirectory.resolve(layer + ".png").toString().replace('\\', '/');
+        return json(seed, frame, kind, layer, baseMembers, extraMembers, png);
+    }
+
+    private static String json(long seed, V2PreviewFrame frame, String kind, String layer,
+                               String[] baseMembers, String[] extraMembers, String png) {
         StringBuilder text = new StringBuilder();
         text.append("{\n");
         member(text, "kind", quote(kind), false);
@@ -44,7 +39,7 @@ final class V2PreviewMetadata {
         member(text, "layer", quote(layer), true);
         for (String baseMember : baseMembers) member(text, null, baseMember, true);
         for (String extraMember : extraMembers) member(text, null, extraMember, true);
-        member(text, "png", quote(png), true);
+        if (png != null) member(text, "png", quote(png), true);
         text.append("}\n");
         return text.toString();
     }

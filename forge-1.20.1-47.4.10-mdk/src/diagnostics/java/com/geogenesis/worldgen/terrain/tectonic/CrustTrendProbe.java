@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.terrain.tectonic;
 
+import com.geogenesis.diagnostics.ProbePaths;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
@@ -31,8 +32,9 @@ public final class CrustTrendProbe {
         int step = args.length > 1 ? Integer.parseInt(args[1]) : 8;
         int ox = args.length > 2 ? Integer.parseInt(args[2]) : -5604;
         int oz = args.length > 3 ? Integer.parseInt(args[3]) : -5604;
-        // 路径写死为仓库内固定目录（无外部输入参与构路径）；显式 canonicalize 以通过安全扫描。
-        File out = new File("build/trend").getCanonicalFile();
+        // 路径固定为仓库内 build/trend，并经 ProbePaths 做 canonical + 根目录校验
+        // （无外部输入参与构路径；同时消除静态扫描的 path-traversal 污点流）。
+        File out = ProbePaths.outputDir("build/trend");
         //noinspection ResultOfMethodCallIgnored
         out.mkdirs();
 
@@ -68,10 +70,10 @@ public final class CrustTrendProbe {
         System.out.printf(Locale.ROOT,
                 "  （maxY=320 时 1e ≈ 236 格 ⇒ 峰值 %.1f 格）%n", mx * 236.0);
 
-        render(f, new File(out, "trend.png"), size);
+        render(f, "trend.png", size);
         // ★ 叠加层（2026-11-19 用户要求「把板块边缘描出来，并弄板块运动方向箭头，
         //   我要观察哪错了」）：在趋势图上叠板块边界（黑线）+ 每块板中心的速度箭头
-        renderWithPlates(f, new File(out, "trend-with-plates.png"), size, step, ox, oz);
+        renderWithPlates(f, "trend-with-plates.png", size, step, ox, oz);
         // ★★ 2026-11-19（用户裁定「这出2个图不就好了，一个翻转，一个修好的」）：
         //   同一窗口输出两种 conv 算法的原始符号图，供直接对比。
         renderConvAB(size, step, ox, oz);
@@ -90,9 +92,6 @@ public final class CrustTrendProbe {
      * 同一物理量在边界两侧符号一致。</p>
      */
     private static void renderConvAB(int size, int step, int ox, int oz) throws Exception {
-        // ★ 2026-11-21：输出路径不再经参数传入（方法内写死），消除污点流；
-        //   本探针无外部输入参与构路径，目录恒为本仓库内 build/trend。
-        File out = new File("build/trend").getCanonicalFile();
         double[][] a = new double[size][size];
         double[][] b = new double[size][size];
         for (int py = 0; py < size; py++) {
@@ -139,8 +138,8 @@ public final class CrustTrendProbe {
             }
             if (py % 200 == 0) System.out.printf(Locale.ROOT, "  AB 行 %d/%d%n", py, size);
         }
-        renderSigned(a, new File(out, "convA-current.png"), size, "A 当前实现");
-        renderSigned(b, new File(out, "convB-fixed.png"), size, "B 修正实现");
+        renderSigned(a, "convA-current.png", size, "A 当前实现");
+        renderSigned(b, "convB-fixed.png", size, "B 修正实现");
     }
 
     private static double clamp1(double v) {
@@ -148,7 +147,8 @@ public final class CrustTrendProbe {
     }
 
     /** 原始符号图：红=汇聚(+) 蓝=离散(−) 灰=0，中点固定 0。 */
-    private static void renderSigned(double[][] f, File file, int size, String label) throws Exception {
+    private static void renderSigned(double[][] f, String fileName, int size, String label) throws Exception {
+        File file = ProbePaths.outputFile("build/trend", fileName);
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
         for (int py = 0; py < size; py++) {
             for (int px = 0; px < size; px++) {
@@ -229,8 +229,9 @@ public final class CrustTrendProbe {
      * <p>边界：{@code dist < 12wu} 画深色线（用与生产同参的复算）。
      * 箭头：每块板种子处画其速度方向（长度 ∝ 速度模）。</p>
      */
-    private static void renderWithPlates(double[][] f, File file, int size, int step,
+    private static void renderWithPlates(double[][] f, String fileName, int size, int step,
                                          int ox, int oz) throws Exception {
+        File file = ProbePaths.outputFile("build/trend", fileName);
         double lim = 1e-9;
         for (double[] r : f) for (double v : r) lim = Math.max(lim, Math.abs(v));
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
@@ -298,7 +299,8 @@ public final class CrustTrendProbe {
     }
 
     /** 红=正（卷边抬升）蓝=负（张裂下陷），灰=零。中点固定 0，便于判断符号。 */
-    private static void render(double[][] f, File file, int size) throws Exception {
+    private static void render(double[][] f, String fileName, int size) throws Exception {
+        File file = ProbePaths.outputFile("build/trend", fileName);
         double lim = 1e-9;
         for (double[] r : f) for (double v : r) lim = Math.max(lim, Math.abs(v));
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);

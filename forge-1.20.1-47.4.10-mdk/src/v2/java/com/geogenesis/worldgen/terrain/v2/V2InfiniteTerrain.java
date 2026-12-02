@@ -1,0 +1,160 @@
+package com.geogenesis.worldgen.terrain.v2;
+
+import com.geogenesis.worldgen.terrain.TectonicField;
+
+/**
+ * The reference's elevation recipe as an endless point function: crust → base elevation → tectonic
+ * uplift → ridge roughness → coast detail. No tile precompute, no global pass — any block position
+ * can be evaluated on its own.
+ *
+ * <p>Sea level is fixed at 0 metres (the crust field is already calibrated), so land fraction
+ * varies a little per continent instead of being pinned by a global quantile. Erosion, speck
+ * removal, enclosed-sea filling and coastal landforms are whole-field passes and are therefore
+ * deferred to the caller's tile-scale pipeline, matching how the existing world generator already
+ * handles erosion.</p>
+ *
+ * <p>Plate geometry comes from a caller-supplied production {@link TectonicField}; this class no
+ * longer constructs its own plate field. The V2 crust field remains the redesign candidate for
+ * continent distribution/crust properties.</p>
+ */
+public final class V2InfiniteTerrain {
+    /** 2026-12-02 用户确认的统一步长：3600 格（HS=2 ⇒ 1800wu）。 */
+    public static final double PLATE_SPACING_BLOCKS = 3_600.0;
+    private static final double DEFAULT_HORIZONTAL_SCALE = 2.0;
+    /**
+     * Baseline skeleton parameters translated into production units:
+     * V2 1300 blocks (650wu at HS=2), half-jitter 0.45, 5×5 search, rotation 0.6,
+     * and <b>V2_REFERENCE</b> layout so the accepted plate seeds/motion are reproduced by the
+     * single TectonicField implementation. Production's warp stays off; V2's response-domain
+     * warp is applied in {@link V2InfiniteUpliftField}.
+     */
+    private static final TectonicField.Parameters V2_PLATE_PARAMETERS =
+            new TectonicField.Parameters(
+                    PLATE_SPACING_BLOCKS / DEFAULT_HORIZONTAL_SCALE,
+                    0.45,
+                    0.0,
+                    1_000.0,
+                    0.6, 2, TectonicField.LayoutMode.V2_REFERENCE);
+
+    /** Reference base-elevation noise frequencies, converted from sphere coordinates to degrees. */
+    private static final double BASE_NOISE_WAVELENGTH = 500.0;
+    private static final double DETAIL_WAVELENGTH = 125.0;
+    private static final double COAST_DETAIL_WAVELENGTH = 50.0;
+    private static final double RIDGE_WAVELENGTH = 286.0;
+    private static final double SHEAR_WAVELENGTH = 800.0;
+
+    private final long worldSeed;
+    private final V2InfiniteCrustField crust;
+    private final V2InfiniteUpliftField uplift;
+    private final V2ReferencePlanet.Simplex3 baseNoise;
+    private final V2ReferencePlanet.Simplex3 interiorNoise;
+    private final V2ReferencePlanet.Simplex3 basinNoise;
+    private final V2ReferencePlanet.Simplex3 ridgeNoise;
+    private final V2ReferencePlanet.Simplex3 detailNoise;
+    private final V2ReferencePlanet.Simplex3 coastNoise;
+
+    /** Compatibility constructor: unified 2600-block skeleton, production-default motion. */
+    public V2InfiniteTerrain(long worldSeed) {
+        this(worldSeed, new TectonicField(worldSeed,
+                com.geogenesis.worldgen.terrain.TerrainParams.defaults(), V2_PLATE_PARAMETERS),
+                DEFAULT_HORIZONTAL_SCALE);
+    }
+
+    /** Unified-skeleton constructor: caller supplies the production plate field and unit scale. */
+    public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale) {
+        this.worldSeed = worldSeed;
+        crust = new V2InfiniteCrustField(worldSeed);
+        uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
+        baseNoise = new V2ReferencePlanet.Simplex3(worldSeed + 15);
+        interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);
+        basinNoise = new V2ReferencePlanet.Simplex3(worldSeed + 16);
+        ridgeNoise = new V2ReferencePlanet.Simplex3(worldSeed + 21);
+        detailNoise = new V2ReferencePlanet.Simplex3(worldSeed + 22);
+        coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 23);
+    }
+
+    public V2InfiniteCrustField crustField() {
+        return crust;
+    }
+
+    /** Terrain height in metres at any block position of the endless world. */
+    public double height(double xBlocks, double zBlocks) {
+        double c = crust.crust(xBlocks, zBlocks);
+        double u = uplift.uplift(worldSeed, xBlocks, zBlocks);
+        double e = baseElevation(c, xBlocks, zBlocks);
+        double mountain = Math.min(1.0, Math.abs(u) / 1800.0);
+        double rug = mountain > 0.0005
+                ? 0.5 + (ridged3(ridgeNoise, xBlocks / RIDGE_WAVELENGTH,
+                zBlocks / RIDGE_WAVELENGTH, 0.0, 4) - 0.5) * smooth(0.0, 0.08, mountain)
+                : 0.5;
+        e += u * (0.45 + 1.05 * rug);
+        double detail = fbm3(detailNoise, xBlocks / DETAIL_WAVELENGTH,
+                zBlocks / DETAIL_WAVELENGTH, 0.0, 3, 2.0, 0.5);
+        double near = Math.exp(-Math.abs(e) / 500.0);
+        e += detail * (e > 40.0 ? 160.0 + 260.0 * mountain : 260.0)
+                + near * 120.0 * fbm3(coastNoise, xBlocks / COAST_DETAIL_WAVELENGTH,
+                zBlocks / COAST_DETAIL_WAVELENGTH, 0.0, 2, 2.0, 0.5);
+        return e;
+    }
+
+    /** Reference base elevation by crust value, with the interior=1 relief terms. */
+    private double baseElevation(double c, double xBlocks, double zBlocks) {
+        double e;
+        if (c < 0.3) {
+            e = -4500.0 + 700.0 * fbm3(baseNoise, xBlocks / BASE_NOISE_WAVELENGTH,
+                    zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 3, 2.0, 0.5);
+        } else if (c < 0.45) {
+            e = -4500.0 + 4340.0 * smooth(0.3, 0.45, c);
+        } else if (c < 0.52) {
+            e = -160.0 + 200.0 * (c - 0.45) / 0.07;
+        } else {
+            e = 40.0 + 520.0 * (c - 0.52) / 0.48;
+        }
+        if (c > 0.5) {
+            double land = smooth(0.5, 0.65, c);
+            e += 1150.0 * land * smooth(0.22, 0.42,
+                    fbm3(interiorNoise, xBlocks / BASE_NOISE_WAVELENGTH,
+                            zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 4, 2.0, 0.5));
+            e -= 300.0 * land * smooth(0.25, 0.5,
+                    -fbm3(basinNoise, xBlocks / BASE_NOISE_WAVELENGTH,
+                            zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 3, 2.0, 0.5));
+        }
+        return e;
+    }
+
+    private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
+                               int octaves, double lacunarity, double persistence) {
+        double amplitude = 1.0;
+        double frequency = 1.0;
+        double sum = 0.0;
+        double norm = 0.0;
+        for (int o = 0; o < octaves; o++) {
+            sum += amplitude * noise.noise(x * frequency, y * frequency, z * frequency);
+            norm += amplitude;
+            amplitude *= persistence;
+            frequency *= lacunarity;
+        }
+        return norm > 0.0 ? sum / norm : 0.0;
+    }
+
+    private static double ridged3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
+                                  int octaves) {
+        double amplitude = 1.0;
+        double frequency = 1.0;
+        double sum = 0.0;
+        double norm = 0.0;
+        for (int o = 0; o < octaves; o++) {
+            double value = 1.0 - Math.abs(noise.noise(x * frequency, y * frequency, z * frequency));
+            sum += amplitude * value * value;
+            norm += amplitude;
+            amplitude *= 0.5;
+            frequency *= 2.0;
+        }
+        return norm > 0.0 ? sum / norm : 0.0;
+    }
+
+    private static double smooth(double low, double high, double value) {
+        double t = Math.max(0.0, Math.min(1.0, (value - low) / (high - low)));
+        return t * t * (3.0 - 2.0 * t);
+    }
+}

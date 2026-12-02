@@ -86,6 +86,16 @@ public final class V2CrustField {
         return parameters;
     }
 
+    public double continentalAtWavelength(long seed, double xBlocks, double zBlocks, double wavelengthBlocks) {
+        requireCoordinates(xBlocks, zBlocks);
+        if (!(wavelengthBlocks > 0.0) || !Double.isFinite(wavelengthBlocks)) {
+            throw new IllegalArgumentException("wavelength must be finite and positive");
+        }
+        double raw = valueNoise(seed, xBlocks, zBlocks, wavelengthBlocks,
+                0x2d358dccaa6c78a5L, 0.37);
+        return clamp01(smootherstep(parameters.continentalLow(), parameters.continentalHigh(), raw));
+    }
+
     public Sample sample(long seed, double xBlocks, double zBlocks) {
         requireCoordinates(xBlocks, zBlocks);
         double continentalRaw = CONTINENT_LONG_WEIGHT * valueNoise(seed, xBlocks, zBlocks,

@@ -253,9 +253,10 @@ public final class TectonicField {
     private static final long SALT_MOTION_STREAM = 0xD4E1_6B80_2F9A_C537L;
     /** 每板速度模长哈希。 */
     private static final long SALT_MOTION_SPEED = 0xA1C9_4E72_8B35_F60DL;
+    /** 每板角速度符号哈希（默认 angularFraction=0 时不参与速度）。 */
+    private static final long SALT_SPIN = 0x6A09_E667_F3BC_C909L;
 
-    /** 连续运动调制的波长：约 2.25 个板块间距。 */
-    private static final double MOTION_WAVELENGTH = PLATE_SPACING * 2.25;
+    /** 连续运动调制的波长比例：约 2.25 个板块间距（实例派生）。 */
     /** 梯度差分步长（运动场坐标单位），不使用任何 Voronoi 距离。 */
     private static final double MOTION_GRAD_STEP = 0.12;
     /** 每板哈希运动的主权重；连续势场只作小幅方向调制。 */
@@ -265,8 +266,66 @@ public final class TectonicField {
     /** 流函数旋转梯度权重：限制连续调制中的走滑分量。 */
     private static final double MOTION_STREAM_GAIN = 0.18;
     /** 最终速度模长范围；方向混合后归一化，故与哈希基础值域一致。 */
-    static final double MOTION_SPEED_MIN = 0.15;
-    static final double MOTION_SPEED_MAX = 1.05;
+    public static final double MOTION_SPEED_MIN = 0.15;
+    public static final double MOTION_SPEED_MAX = 1.05;
+
+    public enum LayoutMode {
+        /** 生产默认：格点哈希 + 低频运动场 + 每板平移。 */
+        PRODUCTION,
+        /** 2026-12-02 基线复刻：V2PlateField 的种子哈希/抖动/随机速度/刚性旋转。 */
+        V2_REFERENCE
+    }
+
+    /**
+     * 板块骨架的可注入参数（V2 骨架统一用；生产默认必须逐位不变）。
+     *
+     * <p>默认值与 2026-11-19 用户裁定的生产常量一致：2400wu、jitter 0.7、
+     * 域扭曲 500wu / 1000wu 波长、无每板角速度。V2 以不同参数构造同一骨架，
+     * 不再另写一套板块算法。</p>
+     *
+     * <p>{@code seedJitter} 的口径随 {@code layoutMode}：PRODUCTION 是全幅
+     * （{@code (unit−0.5)·jitter}），V2_REFERENCE 是半幅（{@code (unit·2−1)·jitter}）。</p>
+     */
+    public record Parameters(double plateSpacingWu, double seedJitter,
+                             double warpAmplitudeWu, double warpWavelengthWu,
+                             double angularFraction, int searchRadius,
+                             LayoutMode layoutMode) {
+        public static final Parameters DEFAULT = new Parameters(
+                PLATE_SPACING, SEED_JITTER, WARP_AMP, 1.0 / WARP_FREQ, 0.0,
+                SEARCH_RADIUS, LayoutMode.PRODUCTION);
+
+        /** 兼容构造：生产布局。 */
+        public Parameters(double plateSpacingWu, double seedJitter,
+                          double warpAmplitudeWu, double warpWavelengthWu,
+                          double angularFraction, int searchRadius) {
+            this(plateSpacingWu, seedJitter, warpAmplitudeWu, warpWavelengthWu,
+                    angularFraction, searchRadius, LayoutMode.PRODUCTION);
+        }
+
+        public Parameters {
+            if (!(plateSpacingWu > 0.0) || !Double.isFinite(plateSpacingWu)) {
+                throw new IllegalArgumentException("plateSpacingWu must be finite and positive");
+            }
+            if (seedJitter < 0.0 || seedJitter >= 1.0 || !Double.isFinite(seedJitter)) {
+                throw new IllegalArgumentException("seedJitter must be finite and in [0, 1)");
+            }
+            if (warpAmplitudeWu < 0.0 || !Double.isFinite(warpAmplitudeWu)) {
+                throw new IllegalArgumentException("warpAmplitudeWu must be finite and >= 0");
+            }
+            if (!(warpWavelengthWu > 0.0) || !Double.isFinite(warpWavelengthWu)) {
+                throw new IllegalArgumentException("warpWavelengthWu must be finite and positive");
+            }
+            if (angularFraction < 0.0 || angularFraction > 2.0 || !Double.isFinite(angularFraction)) {
+                throw new IllegalArgumentException("angularFraction must be finite and in [0, 2]");
+            }
+            if (searchRadius < 1 || searchRadius > 3) {
+                throw new IllegalArgumentException("searchRadius must be in [1, 3]");
+            }
+            if (layoutMode == null) {
+                throw new IllegalArgumentException("layoutMode must not be null");
+            }
+        }
+    }
 
     // ===== 格点常量缓存（★ 2026-11-12，纯加速，产出逐位不变）=====
     /**
@@ -291,6 +350,17 @@ public final class TectonicField {
     private static final int CELL_MASK = CELL_SLOTS - 1;
 
     private long seed;
+
+    /** 本实例的骨架参数（默认构造 = 生产常量，逐位不变）。 */
+    private final Parameters plateParameters;
+    private final double plateSpacing;
+    private final double seedJitter;
+    private final double warpAmplitude;
+    private final double warpFrequency;
+    private final double motionWavelength;
+    private final double angularFraction;
+    private final int searchRadius;
+    private final LayoutMode layoutMode;
 
     /**
      * 有界<b>直接映射</b>缓存：槽位 {@code (cx,cz)} 哈希定位，存该格点的派生常量。
@@ -320,7 +390,9 @@ public final class TectonicField {
             /** 板块速度方向正弦。 */
             double sinA,
             /** 板块速度大小（每板哈希基础值 0.15~1.05）。 */
-            double mag) {
+            double mag,
+            /** 每板刚性角速度；默认 0 = 纯平移（生产默认逐位不变）。 */
+            double omega) {
     }
 
     public TectonicField(long seed) {
@@ -333,6 +405,22 @@ public final class TectonicField {
      *               {@link ContinentField}。诊断探针不传参时退回 {@link TerrainParams#defaults()}。
      */
     public TectonicField(long seed, TerrainParams params) {
+        this(seed, params, Parameters.DEFAULT);
+    }
+
+    /**
+     * 可注入骨架参数的构造（V2 骨架统一用）。默认参数必须与两参构造逐位等价。
+     */
+    public TectonicField(long seed, TerrainParams params, Parameters plateParameters) {
+        this.plateParameters = java.util.Objects.requireNonNull(plateParameters, "plateParameters");
+        this.plateSpacing = plateParameters.plateSpacingWu();
+        this.seedJitter = plateParameters.seedJitter();
+        this.warpAmplitude = plateParameters.warpAmplitudeWu();
+        this.warpFrequency = 1.0 / plateParameters.warpWavelengthWu();
+        this.motionWavelength = this.plateSpacing * 2.25;
+        this.angularFraction = plateParameters.angularFraction();
+        this.searchRadius = plateParameters.searchRadius();
+        this.layoutMode = plateParameters.layoutMode();
         this.seed = seed;
         this.params = params;
         this.crustProperties = new CrustPropertyField(seed, params);
@@ -340,9 +428,48 @@ public final class TectonicField {
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CELL_SLOTS) : null;
     }
 
+    /** 本实例的骨架参数（只读）。 */
+    public Parameters parameters() {
+        return plateParameters;
+    }
+
     /** 当前世界种子；只供同源诊断/连续场派生使用。 */
     public long seed() {
         return seed;
+    }
+
+    /**
+     * 诊断只读：与 {@link #sample} 同口径（域扭曲 + 3×3 邻居）的最近板块格与种子。
+     *
+     * <p>不参与生成、不改缓存语义；仅供板块布局对照图使用。若 {@link #sample} 的
+     * 扭曲或搜索半径改变，本方法必须同步，否则对照图会与生产板块错位。</p>
+     */
+    record DiagnosticOwner(int cellX, int cellZ, double seedX, double seedZ) { }
+
+    DiagnosticOwner diagnosticOwner(double wx, double wz) {
+        double wxw = wx, wzw = wz;
+        if (warpAmplitude > 0.0) {
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
+        }
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
+        double best = Double.MAX_VALUE;
+        CellConst bestCell = null;
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
+                CellConst c = cellConst(baseX + dx, baseZ + dz);
+                double ddx = wxw - c.sx();
+                double ddz = wzw - c.sz();
+                double d = ddx * ddx + ddz * ddz;
+                if (d < best) {
+                    best = d;
+                    bestCell = c;
+                }
+            }
+        }
+        return bestCell == null ? null
+                : new DiagnosticOwner(bestCell.cx(), bestCell.cz(), bestCell.sx(), bestCell.sz());
     }
 
     private CrustPropertyField crustProperties;
@@ -394,9 +521,12 @@ public final class TectonicField {
      * 拥有彼此完全无关的随机箭头。</p>
      */
     private CellConst buildCellConst(int cx, int cz) {
+        if (layoutMode == LayoutMode.V2_REFERENCE) {
+            return buildV2CellConst(cx, cz);
+        }
         long hs = hash(cx, cz, SALT_SEED);
-        double sx = (cx + 0.5 + (unit(hs) - 0.5) * SEED_JITTER) * PLATE_SPACING;
-        double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * SEED_JITTER) * PLATE_SPACING;
+        double sx = (cx + 0.5 + (unit(hs) - 0.5) * seedJitter) * plateSpacing;
+        double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * seedJitter) * plateSpacing;
         double[] velocity = new double[2];
         fillMotionVelocity(sx, sz, cx, cz, velocity);
         double mag = Math.hypot(velocity[0], velocity[1]);
@@ -405,8 +535,55 @@ public final class TectonicField {
             velocity[1] = 0.0;
             mag = 1.0;
         }
+        double omega = 0.0;
+        if (angularFraction > 0.0) {
+            // 在"一个板块间距处"的旋转速度 = angularFraction × 本板平移速度，
+            // 速度上界约为 (1 + 3×angularFraction)×mag（抖动格点单板跨度 ≤3 spacing）。
+            double sign = (hash(cx, cz, SALT_SPIN) & 1L) == 0L ? 1.0 : -1.0;
+            omega = sign * angularFraction * mag / plateSpacing;
+        }
         return new CellConst(cx, cz, sx, sz,
-                velocity[0] / mag, velocity[1] / mag, mag);
+                velocity[0] / mag, velocity[1] / mag, mag, omega);
+    }
+
+    /**
+     * V2_REFERENCE 布局：逐位复刻 V2PlateField 的种子哈希、半幅抖动、随机速度与刚性旋转。
+     * 只改变本实例的格点常量；生产默认布局不受影响。
+     */
+    private CellConst buildV2CellConst(int cx, int cz) {
+        long cellSeed = mix64(seed ^ mix64((long) cx + 0x632BE59BD9B4E019L)
+                ^ Long.rotateLeft(mix64((long) cz), 27));
+        double jitter = seedJitter * plateSpacing;
+        double offsetX = (unit(cellSeed) * 2.0 - 1.0) * jitter;
+        double offsetZ = (unit(mix64(cellSeed + 0x9E3779B97F4A7C15L)) * 2.0 - 1.0) * jitter;
+        double sx = (cx + 0.5) * plateSpacing + offsetX;
+        double sz = (cz + 0.5) * plateSpacing + offsetZ;
+        double angle = unit(mix64(cellSeed ^ 0x94D049BB133111EBL)) * Math.PI * 2.0;
+        double speed = 0.25 + 0.75 * unit(mix64(cellSeed ^ 0xBF58476D1CE4E5B9L));
+        double omega = 0.0;
+        if (angularFraction > 0.0) {
+            // V2PlateField: ω = sign · angularFraction · maxSpeed / spacing（maxSpeed = 1）。
+            double sign = unit(mix64(cellSeed ^ 0x94D049BB133111EBL)) * 2.0 - 1.0;
+            omega = sign * angularFraction / plateSpacing;
+        }
+        return new CellConst(cx, cz, sx, sz, Math.cos(angle), Math.sin(angle), speed, omega);
+    }
+
+    /** V2PlateField 的 mix64（无 SplitMix 加常数），V2_REFERENCE 逐位复刻用。 */
+    private static long mix64(long value) {
+        value = (value ^ (value >>> 30)) * 0xBF58476D1CE4E5B9L;
+        value = (value ^ (value >>> 27)) * 0x94D049BB133111EBL;
+        return value ^ (value >>> 31);
+    }
+
+    private static int compareCell(CellConst a, CellConst b) {
+        int x = Integer.compare(a.cx(), b.cx());
+        return x != 0 ? x : Integer.compare(a.cz(), b.cz());
+    }
+
+    private static long v2CellId(int cellX, int cellZ) {
+        return mix64((long) cellX * 0x9E3779B97F4A7C15L
+                ^ Long.rotateLeft((long) cellZ * 0xBF58476D1CE4E5B9L, 31));
     }
 
     /** C¹ 过渡，供材料场使用。 */
@@ -427,8 +604,8 @@ public final class TectonicField {
      * 相邻板漂移相关性。速度只在板块种子处计算一次，因此板内保持恒定。</p>
      */
     private void fillMotionVelocity(double sx, double sz, int cx, int cz, double[] out) {
-        double u = sx / MOTION_WAVELENGTH;
-        double v = sz / MOTION_WAVELENGTH;
+        double u = sx / motionWavelength;
+        double v = sz / motionWavelength;
         double h = MOTION_GRAD_STEP;
         double potentialX = centralGradient(u, v, h, SALT_MOTION_POTENTIAL, true);
         double potentialZ = centralGradient(u, v, h, SALT_MOTION_POTENTIAL, false);
@@ -701,12 +878,12 @@ public final class TectonicField {
         //   本次补上）。对<b>查询点</b>做域扭曲（连续映射）→ 边界变有机曲线，
         //   且 dist/alongCoord 的连续性不受影响（扭曲是连续变换）。
         double wxw = wx, wzw = wz;
-        if (WARP_AMP > 0.0) {
+        if (warpAmplitude > 0.0) {
             wxw = warpX(wx, wz);
             wzw = warpZ(wx, wz);
         }
-        int baseX = (int) Math.floor(wxw / PLATE_SPACING);
-        int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
 
         // 找最近(d1)与次近(d2)种子
         double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
@@ -716,13 +893,13 @@ public final class TectonicField {
         // ★ 2026-11-19（选项二）：conv 成对混合需要窗口内全部种子的距离与格号。
         //   9 种子 → C(9,2)=36 对全参与（无成员制——见 conv 块的连续性注释）；
         //   与下方 d1/d2 链并存（dist 路径逐位不动）。
-        final int CONV_SEEDS = (2 * SEARCH_RADIUS + 1) * (2 * SEARCH_RADIUS + 1);
+        final int CONV_SEEDS = (2 * searchRadius + 1) * (2 * searchRadius + 1);
         double[] wnD = new double[CONV_SEEDS];
         int[] wnCx = new int[CONV_SEEDS], wnCz = new int[CONV_SEEDS];
         int wnCount = 0;
 
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int cx = baseX + dx, cz = baseZ + dz;
                 // ★ 2026-11-12：种子位置走格点缓存（与 plateSeed 逐位等价）。
                 CellConst c = cellConst(cx, cz);
@@ -1045,8 +1222,8 @@ public final class TectonicField {
 
         // 分类：dot/cross 分解
         double[] v1 = new double[2], v2 = new double[2];
-        plateVelocity(c1x, c1z, v1);
-        plateVelocity(c2x, c2z, v2);
+        plateVelocityAt(c1x, c1z, wxw, wzw, v1);
+        plateVelocityAt(c2x, c2z, wxw, wzw, v2);
         double vrx = v1[0] - v2[0], vrz = v1[1] - v2[1];
 
         double dot = vrx * ux + vrz * uz;
@@ -1589,15 +1766,15 @@ public final class TectonicField {
      */
     private double distAt(double wx, double wz) {
         double wxw = wx, wzw = wz;
-        if (WARP_AMP > 0.0) {
+        if (warpAmplitude > 0.0) {
             wxw = warpX(wx, wz);
             wzw = warpZ(wx, wz);
         }
-        int baseX = (int) Math.floor(wxw / PLATE_SPACING);
-        int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
         double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 // ★ 2026-11-12：只用种子位置，走格点缓存（与 plateSeed 逐位等价）。
                 CellConst c = cellConst(baseX + dx, baseZ + dz);
                 double ddx = wxw - c.sx(), ddz = wzw - c.sz();
@@ -1615,11 +1792,11 @@ public final class TectonicField {
      * 不求种子坐标与速度，因而更轻。</p>
      */
     private double edgeDistRaw(double wx, double wz) {
-        int baseX = (int) Math.floor(wx / PLATE_SPACING);
-        int baseZ = (int) Math.floor(wz / PLATE_SPACING);
+        int baseX = (int) Math.floor(wx / plateSpacing);
+        int baseZ = (int) Math.floor(wz / plateSpacing);
         double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 // ★ 2026-11-12：只用种子位置，走格点缓存（与 plateSeed 逐位等价）。
                 CellConst c = cellConst(baseX + dx, baseZ + dz);
                 double ddx = wx - c.sx(), ddz = wz - c.sz();
@@ -1638,12 +1815,13 @@ public final class TectonicField {
      * （P1 SHA 对拍守护）。新增消费者一律走本方法，禁止再内联第三份扭曲式。</p>
      */
     private double warpX(double wx, double wz) {
-        return wx + WARP_AMP * valueNoise(wx * WARP_FREQ, wz * WARP_FREQ, SALT_WARP);
+        return wx + warpAmplitude * valueNoise(wx * warpFrequency, wz * warpFrequency, SALT_WARP);
     }
 
     /** 域扭曲 Z 分量（见 {@link #warpX}）。 */
     private double warpZ(double wx, double wz) {
-        return wz + WARP_AMP * valueNoise(wx * WARP_FREQ + 17.3, wz * WARP_FREQ + 31.7, SALT_WARP + 1);
+        return wz + warpAmplitude * valueNoise(wx * warpFrequency + 17.3,
+                wz * warpFrequency + 31.7, SALT_WARP + 1);
     }
 
     // ===================== ★ 2026-11-20 诊断访问器（只读，不参与生产合成） =====================
@@ -1679,16 +1857,17 @@ public final class TectonicField {
      */
     public NeighborDebug[] neighborsDebug(double wx, double wz) {
         double wxw = wx, wzw = wz;
-        if (WARP_AMP > 0.0) {
+        if (warpAmplitude > 0.0) {
             wxw = warpX(wx, wz);
             wzw = warpZ(wx, wz);
         }
-        int baseX = (int) Math.floor(wxw / PLATE_SPACING);
-        int baseZ = (int) Math.floor(wzw / PLATE_SPACING);
-        NeighborDebug[] out = new NeighborDebug[(2 * SEARCH_RADIUS + 1) * (2 * SEARCH_RADIUS + 1)];
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
+        NeighborDebug[] out =
+                new NeighborDebug[(2 * searchRadius + 1) * (2 * searchRadius + 1)];
         int n = 0;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 CellConst c = cellConst(baseX + dx, baseZ + dz);
                 double ddx = wxw - c.sx(), ddz = wzw - c.sz();
                 double d = Math.sqrt(ddx * ddx + ddz * ddz);
@@ -1704,16 +1883,115 @@ public final class TectonicField {
         long h = hash(cx, cz, SALT_SEED);
         double jx = unit(h);
         double jz = unit(h >>> 24);
-        out[0] = (cx + 0.5 + (jx - 0.5) * SEED_JITTER) * PLATE_SPACING;
-        out[1] = (cz + 0.5 + (jz - 0.5) * SEED_JITTER) * PLATE_SPACING;
+        out[0] = (cx + 0.5 + (jx - 0.5) * seedJitter) * plateSpacing;
+        out[1] = (cz + 0.5 + (jz - 0.5) * seedJitter) * plateSpacing;
     }
 
     /** 确定性板块速度：与 {@link #buildCellConst} 共用同一运动场公式。 */
     private void plateVelocity(int cx, int cz, double[] out) {
         long hs = hash(cx, cz, SALT_SEED);
-        double sx = (cx + 0.5 + (unit(hs) - 0.5) * SEED_JITTER) * PLATE_SPACING;
-        double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * SEED_JITTER) * PLATE_SPACING;
+        double sx = (cx + 0.5 + (unit(hs) - 0.5) * seedJitter) * plateSpacing;
+        double sz = (cz + 0.5 + (unit(hs >>> 24) - 0.5) * seedJitter) * plateSpacing;
         fillMotionVelocity(sx, sz, cx, cz, out);
+    }
+
+    /**
+     * 查询点处的板块速度（含每板刚性旋转）。默认 {@code angularFraction==0}
+     * 时走旧 {@link #plateVelocity}，保证生产默认逐位不变。
+     */
+    private void plateVelocityAt(int cx, int cz, double wx, double wz, double[] out) {
+        if (angularFraction == 0.0) {
+            plateVelocity(cx, cz, out);
+            return;
+        }
+        CellConst c = cellConst(cx, cz);
+        double vx = c.cosA() * c.mag();
+        double vz = c.sinA() * c.mag();
+        if (c.omega() != 0.0) {
+            vx -= c.omega() * (wz - c.sz());
+            vz += c.omega() * (wx - c.sx());
+        }
+        out[0] = vx;
+        out[1] = vz;
+    }
+
+    /** 只读板引用：V2 骨架统一用的配对输入。 */
+    public record PlateRef(long id, int cellX, int cellZ, double seedX, double seedZ,
+                           double velocityX, double velocityZ, double angularVelocity) { }
+
+    /**
+     * 最近两板的只读配对样本（生产默认不消费；V2 骨架统一用）。
+     *
+     * <p>距离用<b>未平滑</b>的 {@code (d2−d1)/2}（wu），窄特征直接可用；法向由
+     * 两板种子差归一化，切向为法向旋转 90°。速度在查询点求值（含角速度）。
+     * 本方法与 {@link #sample()} 共用同一域扭曲与 {@code cellConst} 缓存，
+     * 但不改变 {@code sample()} 的任何返回。</p>
+     */
+    public record PairSample(PlateRef first, PlateRef second,
+                             double distRawWu, double boundaryDistanceWu,
+                             double normalX, double normalZ,
+                             double tangentX, double tangentZ,
+                             double signedNormalRate, double signedShear,
+                             double alongCoord, double warpedX, double warpedZ) { }
+
+    /** 最近两板配对采样；窗口内找不到第二块板时返回 {@code null}。 */
+    public PairSample samplePair(double wx, double wz) {
+        double wxw = wx, wzw = wz;
+        if (warpAmplitude > 0.0) {
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
+        }
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
+        double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
+        CellConst c1 = null, c2 = null;
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
+                CellConst c = cellConst(baseX + dx, baseZ + dz);
+                double ddx = wxw - c.sx(), ddz = wzw - c.sz();
+                double d = Math.sqrt(ddx * ddx + ddz * ddz);
+                // 等距时按 (cellX, cellZ) 定序，保证配对身份与遍历顺序无关
+                // （V2PlateField 的 tie-break 同式）。
+                if (d < d1 || (d == d1 && c1 != null && compareCell(c, c1) < 0)) {
+                    d2 = d1; c2 = c1;
+                    d1 = d; c1 = c;
+                } else if (d < d2 || (d == d2 && c2 != null && compareCell(c, c2) < 0)) {
+                    d2 = d; c2 = c;
+                }
+            }
+        }
+        if (c1 == null || c2 == null) return null;
+
+        double nx = c2.sx() - c1.sx(), nz = c2.sz() - c1.sz();
+        double len = Math.hypot(nx, nz);
+        if (len < 1e-12) return null;
+        nx /= len;
+        nz /= len;
+        double tx = -nz, tz = nx;
+
+        double[] v1 = new double[2], v2 = new double[2];
+        plateVelocityAt(c1.cx(), c1.cz(), wxw, wzw, v1);
+        plateVelocityAt(c2.cx(), c2.cz(), wxw, wzw, v2);
+        double vrx = v1[0] - v2[0], vrz = v1[1] - v2[1];
+        double normalRate = vrx * nx + vrz * nz;
+        double shear = vrx * tx + vrz * tz;
+
+        double mx = (c1.sx() + c2.sx()) * 0.5;
+        double mz = (c1.sz() + c2.sz()) * 0.5;
+        double boundaryDistance = Math.abs((wxw - mx) * nx + (wzw - mz) * nz);
+        return new PairSample(
+                ref(c1, v1), ref(c2, v2),
+                Math.max(0.0, (d2 - d1) * 0.5), boundaryDistance,
+                nx, nz, tx, tz, normalRate, shear,
+                (d1 + d2) * 0.5, wxw, wzw);
+    }
+
+    private PlateRef ref(CellConst c, double[] velocity) {
+        long id = layoutMode == LayoutMode.V2_REFERENCE
+                ? v2CellId(c.cx(), c.cz())
+                : ((long) c.cx() << 32) ^ (c.cz() & 0xFFFFFFFFL);
+        return new PlateRef(id, c.cx(), c.cz(), c.sx(), c.sz(),
+                velocity[0], velocity[1], c.omega());
     }
 
     private long hash(int x, int z, long salt) {

@@ -124,15 +124,62 @@ mixin {
 }
 
 // Keep diagnostics in a separate source tree while retaining package names and run tasks.
+// 2026-12-02 骨架统一：这些重复/被取代的 V2 类不再参与编译。
+// 文件保留在 src/v2 里作为设计历史（Mimosa 禁止直接移动源码）；
+// 说明见 _archive/terrain-v2/README.md。当前运行时只依赖生产 TectonicField。
+def v2ArchivedSources = [
+        'BoundaryKinematics.java',
+        'PlateCandidate.java',
+        'PlateEdge.java',
+        'PlateEdgeSet.java',
+        'PlateJunction.java',
+        'PlatePair.java',
+        'V2BaseHeightContractCheck.java',
+        'V2BaseHeightPreview.java',
+        'V2BoundaryModeAllocator.java',
+        'V2BoundaryPreview.java',
+        'V2CrustContractCheck.java',
+        'V2CrustPreview.java',
+        'V2DivergenceResponseContractCheck.java',
+        'V2DivergenceResponseField.java',
+        'V2DivergenceResponsePreview.java',
+        'V2OrogenicResponseContractCheck.java',
+        'V2OrogenicResponseField.java',
+        'V2OrogenicResponsePreview.java',
+        'V2PlateContractCheck.java',
+        'V2PlateCrustField.java',
+        'V2PlateField.java',
+        'V2PlateKinematicsCheck.java',
+        'V2PlatePalette.java',
+        'V2PlatePreview.java',
+        'V2PlateTopology.java',
+        'V2PreviewDraw.java',
+        'V2SubductionContractCheck.java',
+        'V2SubductionField.java',
+        'V2SubductionPreview.java',
+        'V2TectonicCompositeContractCheck.java',
+        'V2TectonicCompositePreview.java',
+        'V2TectonicHeightField.java'
+]
+
 sourceSets {
     v2Preview {
         java.srcDirs = ['src/v2/java']
-        compileClasspath = files()
-        runtimeClasspath = output
+        java.exclude v2ArchivedSources.collect {
+            "com/geogenesis/worldgen/terrain/v2/${it}"
+        }
+        // 2026-12-02 骨架统一：V2 消费生产 TectonicField/Sample，不再另造板块算法。
+        // 只加 main.output + main.compileClasspath（CrustPropertyField 传递依赖 noise/Codec）；
+        // V2 自身仍不得 import MC/Forge，由 verifyV2Purity 文本守卫。
+        compileClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
     diagnostics {
         java.srcDirs = ['src/diagnostics/java']
         compileClasspath += sourceSets.main.output
+        // 影子采样探针同时引用生产链与 V2 原型（V2 已依赖 main，见上）。
+        compileClasspath += sourceSets.v2Preview.output
         // �?2026-09-15：补�?MC 类路径�?
         //
         //   此前只有 `sourceSets.main.output`（本项目自己�?class），**不含 MC jar**
@@ -150,7 +197,7 @@ sourceSets {
         //     类路径保留：它让【不需要注册表】的 MC 耦合逻辑（纯数学/�?Cell 消费�?
         //     至少能编译与测试�?
         compileClasspath += sourceSets.main.compileClasspath
-        runtimeClasspath += output + sourceSets.main.runtimeClasspath
+        runtimeClasspath += output + sourceSets.main.runtimeClasspath + sourceSets.v2Preview.output
     }
 }
 
@@ -814,7 +861,7 @@ task runHydrologyBoundaryDiagProbe(type: JavaExec) {
 
 
 
-// V2 samplers, candidates, previews and checks compile with JDK classes only.
+// V2 samplers/previews compile against main core (unified plate skeleton) + JDK.
 def v2PreviewSourceSet = sourceSets.v2Preview
 tasks.named(v2PreviewSourceSet.compileJavaTaskName, JavaCompile).configure {
     options.encoding = 'UTF-8'
@@ -825,10 +872,9 @@ tasks.named(v2PreviewSourceSet.compileJavaTaskName, JavaCompile).configure {
 task verifyV2 {
     dependsOn v2PreviewSourceSet.classesTaskName
     dependsOn 'runV2FieldContractCheck'
-    dependsOn 'runV2PlateContractCheck'
-    dependsOn 'runV2PlateKinematicsCheck'
-    dependsOn 'runV2CrustContractCheck'
-    dependsOn 'runV2BaseHeightContractCheck'
+    dependsOn 'runV2TectonicPairContractCheck'
+    dependsOn 'runV2MetreMappingCheck'
+    dependsOn 'verifyV2Purity'
 }
 
 task runV2Preview(type: JavaExec) {
@@ -841,6 +887,68 @@ task runV2Preview(type: JavaExec) {
     }
 }
 
+// V2 已依赖 main（骨架统一），但 V2 源码本身仍不得 import MC/Forge/Mojang。
+// verifyBaseCore 只扫物理 main 路径，覆盖不到 src/v2，故加这个文本守卫。
+task verifyV2Purity {
+    doLast {
+        def banned = ['net.minecraft', 'net.minecraftforge', 'com.mojang']
+        def offenders = []
+        fileTree('src/v2/java').matching { include '**/*.java' }.each { f ->
+            def text = f.getText('UTF-8')
+            banned.each { token ->
+                if (text.contains(token)) offenders << "${f}: ${token}"
+            }
+        }
+        if (!offenders.isEmpty()) {
+            throw new GradleException("V2 source must not reference MC/Forge/Mojang:\n"
+                    + offenders.join('\n'))
+        }
+        println 'V2 PURITY PASS'
+    }
+}
+
+// V2 板块尺度 A/B（只读设计对照，不是验收图）。
+task runV2PlateScalePreview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateScalePreview'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('scaleArgs')) {
+        setArgs(scaleArgs.toString().split(' ') as List)
+    }
+}
+
+// 选定尺度（2600 格）的 tile 版观感图（侵蚀/重映射/海岸后处理）。
+task runV2ChosenScaleTilePreview(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2ChosenScaleTilePreview'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('tileArgs')) {
+        setArgs(tileArgs.toString().replace(',', ' ').split(' ') as List)
+    }
+}
+
+task runV2TileSeamProbe(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2TileSeamProbe'
+}
+
+// V2 点函数地形探针（复现观感基线 / 对比统一骨架）。
+task runV2InfiniteTerrainProbe(type: JavaExec) {
+    dependsOn v2PreviewSourceSet.classesTaskName
+    classpath = v2PreviewSourceSet.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrainProbe'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.toString().replace(',', ' ').split(' ') as List)
+    }
+}
+
 task runV2FieldContractCheck(type: JavaExec) {
     dependsOn v2PreviewSourceSet.classesTaskName
     classpath = v2PreviewSourceSet.runtimeClasspath
@@ -848,22 +956,22 @@ task runV2FieldContractCheck(type: JavaExec) {
     systemProperty 'java.awt.headless', 'true'
 }
 
-task runV2PlateContractCheck(type: JavaExec) {
+task runV2TectonicPairContractCheck(type: JavaExec) {
     dependsOn v2PreviewSourceSet.classesTaskName
     classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateContractCheck'
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2TectonicPairContractCheck'
 }
 
-task runV2PlateKinematicsCheck(type: JavaExec) {
+task runV2MetreMappingCheck(type: JavaExec) {
     dependsOn v2PreviewSourceSet.classesTaskName
     classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateKinematicsCheck'
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2MetreMappingCheck'
 }
 
-task runV2PlatePreview(type: JavaExec) {
+task runV2ReferenceShapePreview(type: JavaExec) {
     dependsOn v2PreviewSourceSet.classesTaskName
     classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlatePreview'
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2ReferenceShapePreview'
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
     if (project.hasProperty('v2Args')) {
@@ -871,38 +979,27 @@ task runV2PlatePreview(type: JavaExec) {
     }
 }
 
-task runV2CrustContractCheck(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2CrustContractCheck'
-}
-
-task runV2CrustPreview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2CrustPreview'
+// V2 影子采样（R002 §10.2 第 1 步）：同坐标比较 V2 参考米制高度与生产 e/Y，只统计不改生产。
+task runV2ShadowSamplerProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2ShadowSamplerProbe'
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
-    if (project.hasProperty('v2Args')) {
-        setArgs(v2Args.toString().split(' ') as List)
+    if (project.hasProperty('shadowArgs')) {
+        setArgs(shadowArgs.toString().split(' ') as List)
     }
 }
 
-task runV2BaseHeightContractCheck(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2BaseHeightContractCheck'
-    systemProperty 'java.awt.headless', 'true'
-}
-
-task runV2BaseHeightPreview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2BaseHeightPreview'
+// V2 板块布局对照图（只读诊断）：V2 抬升板块 vs 生产 TectonicField，同一窗口。
+task runV2PlateLayoutComparePreview(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2PlateLayoutComparePreview'
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
-    if (project.hasProperty('v2Args')) {
-        setArgs(v2Args.toString().split(' ') as List)
+    if (project.hasProperty('layoutArgs')) {
+        setArgs(layoutArgs.toString().split(' ') as List)
     }
 }
 
@@ -1966,16 +2063,17 @@ task runPhaseThreeUnifiedBaseProbe(type: JavaExec) {
     }
 }
 
-// 世界全览图（2026-11-16）：覆盖多个大陆块与大洋的格局视图（默认 36000wu ≈ 72000 块）。
+// 世界全览图：当前实机配置快照，覆盖多个大陆块与大洋（默认 36000wu 视野，约 241 blocks/px）。
 //   走生产路径 sampleE，8 级色带 + 5000wu 网格 + 陆架/洋盆/深海构成统计。
-//   gradlew runWorldOverviewProbe [-PprobeArgs="<size> <radiusWu> <cx> <cz>"]
+//   gradlew runWorldOverviewProbe [-PprobeArgs="<size> <radiusWu> <cx> <cz> [seed]"]
 task runWorldOverviewProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.WorldOverviewProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(/[ ,]+/) as List)
     } else {
-        args = ['700', '4000', '0', '0']
+        args = ['300', '18000', '0', '0']
     }
 }
 
@@ -2996,7 +3094,7 @@ task runSourceDistributionProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.hydrology.model.SourceDistributionProbe'
     maxHeapSize = '8g'
-    jvmArgs '-Dfile.encoding=UTF-8'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
@@ -3433,13 +3531,14 @@ task runTerrainScanProbe(type: JavaExec) {
     }
 }
 
-// 海岸坡度 / 海陆占比统计探针（2026-11-18）：量化"海岸是不是台阶/墙"。
-//   输出海陆占比、坡度分位、平台面积、最陡 Top10。不入门禁（只报告）。
+// 海岸坡度 / 海陆占比统计探针：读取当前实机配置快照，只测基础 B 地形。
+//   默认 ±16000wu、64wu 步长；输出海陆构成、坡度分位、平台面积、最陡 Top10。不入门禁。
 //   gradlew runCoastSlopeProbe [-PprobeArgs="halfSpan step"]
 task runCoastSlopeProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.CoastSlopeProbe'
     maxHeapSize = '2g'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }

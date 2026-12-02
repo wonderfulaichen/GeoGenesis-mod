@@ -231,9 +231,16 @@ public final class V2PlateKinematicsCheck {
                 double z = mz + geometry.normalZ() * offset * step;
                 BoundaryKinematics.Sample sample = prepared.sample(x, z);
                 if (!sample.present()) {
+                    require(sample.weightedNormalRate() == 0.0 && sample.weightedSignedShear() == 0.0,
+                            "unsupported boundary samples must have zero weighted components");
                     previous = Double.NaN;
                     continue;
                 }
+                double expectedWeightedNormal = sample.normalRate() * sample.support();
+                double expectedWeightedShear = sample.signedShear() * sample.support();
+                require(Math.abs(sample.weightedNormalRate() - expectedWeightedNormal) < 1.0e-12
+                                && Math.abs(sample.weightedSignedShear() - expectedWeightedShear) < 1.0e-12,
+                        "weighted boundary components do not include smooth support");
                 if (!Double.isNaN(previous)) {
                     maxJump = Math.max(maxJump, Math.abs(sample.normalRate() - previous));
                     sampled++;
