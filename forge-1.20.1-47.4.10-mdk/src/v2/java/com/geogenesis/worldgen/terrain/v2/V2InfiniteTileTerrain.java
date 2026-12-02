@@ -95,6 +95,21 @@ public final class V2InfiniteTileTerrain {
      * Builds the one height map every tile shares: sample the point-function terrain over a large
      * window, collect the land-height histogram, and map each 10 m band to the reference's
      * terrestrial percentile profile (lowland / hill / mountain proportions).
+     *
+     * <h2>★ 2026-12-03 修平顶色块：空档必须插值，不能保持常数</h2>
+     *
+     * <p><b>症状</b>：{@code runV2ChosenScaleTilePreview} 的 relief.png 上出现整块纯色方块
+     * （实测 (102,153,79) ≈ 228 m，即 LAND_LOW→LAND_MID 之间一个固定色）。</p>
+     *
+     * <p><b>机理</b>：本方法用 128×64 个采样点统计直方图，每桶 10 m。若某个 10 m 桶
+     * <b>一个样本也没有</b>，累计占比 {@code acc} 在该桶不增加 ⇒ {@code heightMap[k]} 与
+     * {@code heightMap[k-1]} <b>完全相等</b> ⇒ 原始高度落在该桶内的所有格子被映射成
+     * <b>同一个高度</b> ⇒ 画出来就是一块纯色。旧实现靠"点函数高度分布较散"碰巧没暴露；
+     * Stage 2 换成连续场后高度分布更集中，空档变多，色块就显形了。</p>
+     *
+     * <p><b>修法</b>：先按累计占比算出"每个非空桶的映射值"，再对<b>空档区间做线性插值</b>
+     * 填充。这样 {@code heightMap} 全局严格单调（除非整个输入高度域本来就是平的），
+     * 任何高度差都会保留成输出差 ⇒ 不可能再出现整块同色。</p>
      */
     private void calibrateHeightMap() {
         int width = 128;
@@ -114,12 +129,16 @@ public final class V2InfiniteTileTerrain {
                 total += 1.0;
             }
         }
-        double[][] table = {{0, 0}, {0.1, 40}, {0.25, 150}, {0.5, 420},
-                {0.75, 950}, {0.9, 1800}, {0.97, 3000}, {0.995, 4500}};
         if (total <= 0.0) {
             for (int k = 0; k <= HEIGHT_BINS; k++) heightMap[k] = k * 10.0f;
             return;
         }
+        double[][] table = {{0, 0}, {0.1, 40}, {0.25, 150}, {0.5, 420},
+                {0.75, 950}, {0.9, 1800}, {0.97, 3000}, {0.995, 4500}};
+
+        // Pass 1: percentile mapping for every bucket that actually has samples.
+        double[] mapped = new double[HEIGHT_BINS + 1];
+        boolean[] populated = new boolean[HEIGHT_BINS + 1];
         double acc = 0.0;
         for (int k = 0; k <= HEIGHT_BINS; k++) {
             double p = Math.min(1.0, acc / total);
@@ -129,8 +148,35 @@ public final class V2InfiniteTileTerrain {
             double v0 = table[j - 1][1];
             double p1 = table[j][0];
             double v1 = table[j][1];
-            heightMap[k] = (float) (v0 + (v1 - v0) * (p1 > p0 ? (p - p0) / (p1 - p0) : 0.0));
+            mapped[k] = v0 + (v1 - v0) * (p1 > p0 ? (p - p0) / (p1 - p0) : 0.0);
+            populated[k] = k < HEIGHT_BINS && histogram[k] > 0.0;
             if (k < HEIGHT_BINS) acc += histogram[k];
+        }
+
+        // Pass 2: span every empty run by linear interpolation between its bracketing
+        // populated buckets, so a gap in the histogram can never flatten a height range.
+        int k = 0;
+        while (k <= HEIGHT_BINS) {
+            if (populated[k]) {
+                heightMap[k] = (float) mapped[k];
+                k++;
+                continue;
+            }
+            int start = k;
+            while (k <= HEIGHT_BINS && !populated[k]) k++;
+            int end = k;                       // exclusive; may be HEIGHT_BINS + 1
+            double loV = start > 0 ? mapped[start - 1] : mapped[0];
+            double hiV = end <= HEIGHT_BINS ? mapped[end] : mapped[HEIGHT_BINS];
+            int span = end - start;
+            for (int i = start; i < end; i++) {
+                double t = span <= 0 ? 1.0 : (i - start + 1.0) / (span + 1.0);
+                heightMap[i] = (float) (loV + (hiV - loV) * t);
+            }
+        }
+
+        // Guarantee non-decreasing output even if a population spike inverted the table.
+        for (int i = 1; i <= HEIGHT_BINS; i++) {
+            if (heightMap[i] < heightMap[i - 1]) heightMap[i] = heightMap[i - 1];
         }
     }
 

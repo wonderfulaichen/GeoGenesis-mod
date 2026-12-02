@@ -77,6 +77,19 @@ public final class V2InfiniteTerrain {
         return crust;
     }
 
+    /**
+     * Diagnostic accessor: the raw tectonic uplift (metres) at a block position, i.e. the
+     * response-layer contribution <b>before</b> base elevation and detail noise are added.
+     *
+     * <p>Read-only and side-effect free: it calls exactly the same {@link V2InfiniteUpliftField#uplift}
+     * the height path uses, so a continuity probe sees the production response layer, not a copy.
+     * Kept separate from {@link #height} so the Stage 2 acceptance check can isolate this layer
+     * from the base-field and noise terms.</p>
+     */
+    public double upliftAt(double xBlocks, double zBlocks) {
+        return uplift.uplift(worldSeed, xBlocks, zBlocks);
+    }
+
     /** Terrain height in metres at any block position of the endless world. */
     public double height(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);

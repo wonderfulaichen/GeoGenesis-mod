@@ -3,13 +3,40 @@ package com.geogenesis.worldgen.terrain.v2;
 import com.geogenesis.worldgen.terrain.TectonicField;
 
 /**
- * Tectonic uplift as a pure point function over the <b>production plate skeleton</b>.
+ * Tectonic uplift as a pure point function over the <b>production continuous fields</b>.
  *
  * <p>This class keeps the reference's response table (orogen / trench + arc / subduction /
- * mid-ocean ridge / rift + shoulders / shear) but no longer owns a plate implementation:
- * nearest-pair geometry, plate seeds, velocities and the production domain warp come from
- * {@link TectonicField#samplePair(double, double)}. The V2 continuous crust field still decides
- * whether each side is continental — the plate record itself carries no land/ocean label.</p>
+ * mid-ocean ridge / rift + shoulders / shear) but reads its drivers from
+ * {@link TectonicField#sample(double, double)}'s <b>continuous</b> boundary fields instead of a
+ * nearest-pair record. The V2 continuous crust field still decides whether each side is
+ * continental — the plate record carries no land/ocean label.</p>
+ *
+ * <h2>★ Stage 2 (2026-12-03): nearest-pair → continuous fields</h2>
+ *
+ * <p><b>Why</b>: the previous version read {@code samplePair()} — the nearest two plates. That
+ * pairing is <b>piecewise constant</b> in space, so it steps along the Voronoi medial lines and
+ * paints straight seams with Y-junctions (the artifact banned by project rule H6 / the
+ * "禁止最近邻配对" constraint). The production {@code Sample} instead builds every driver by
+ * <b>continuous weighted voting</b> over all nearby boundaries, so no quantity jumps when the
+ * nearest pair changes.</p>
+ *
+ * <p><b>Mapping</b> (one-for-one, shape preserved):</p>
+ * <table border="1">
+ *   <caption>pair input → continuous input</caption>
+ *   <tr><th>old (pair)</th><th>new (continuous)</th><th>meaning</th></tr>
+ *   <tr><td>{@code signedNormalRate()}</td><td>{@code convRaw}</td>
+ *       <td>signed convergence, undecayed so this class owns the width</td></tr>
+ *   <tr><td>{@code boundaryDistanceWu()}</td><td>{@code distConv} / {@code distDiv} / {@code dist}</td>
+ *       <td>per-branch distance: convergent belts read {@code distConv}, rifts {@code distDiv},
+ *           shear {@code dist}</td></tr>
+ *   <tr><td>both sides continental</td><td>{@code strengthCollision}</td>
+ *       <td>collision contribution already isolated by the production field</td></tr>
+ *   <tr><td>one side continental</td><td>{@code strengthConv} − {@code strengthCollision}</td>
+ *       <td>subduction = convergence that is not collision</td></tr>
+ *   <tr><td>extension</td><td>{@code strengthDiv}</td><td>rift / mid-ocean ridge drive</td></tr>
+ *   <tr><td>transform</td><td>{@code stress} ≈ 0 within reach, and {@code rate}</td>
+ *       <td>shear band, sign taken from the existing shear noise</td></tr>
+ * </table>
  *
  * <p><b>Response scale</b>: the reference authored its bump widths in degrees on a planet whose
  * tile scale was {@code 1° = 500 blocks}. The infinite V2 crust field compressed the planet to
@@ -19,9 +46,9 @@ import com.geogenesis.worldgen.terrain.TectonicField;
  * 0.6° ≈ 300 blocks, 4–6° ≈ 2000–3000 blocks. This is a game-scale calibration choice, not a
  * reference constant.</p>
  *
- * <p>⚠ This stage still uses the reference's nearest-pair response (H6 technical debt). Stage 2
- * replaces it with production continuous fields ({@code convRaw/stress/strength*}); until then
- * the pair identity can switch at Voronoi vertices.</p>
+ * <p>⚠ {@code samplePair()} is still used by the two <b>diagnostic</b> accessors below
+ * ({@link #ownerAt}, {@link #boundaryDistanceBlocks}) for overlay drawing only; nothing in
+ * {@link #uplift} reads it any more.</p>
  */
 public final class V2InfiniteUpliftField {
     /**
@@ -93,47 +120,75 @@ public final class V2InfiniteUpliftField {
     /** Uplift in metres at a block position. */
     public double uplift(long seed, double xBlocks, double zBlocks) {
         double[] warped = warpedPoint(xBlocks, zBlocks);
-        TectonicField.PairSample pair = tectonic.samplePair(
+        // Continuous fields: no nearest-pair record ⇒ nothing steps when the pair changes.
+        TectonicField.Sample s = tectonic.sample(
                 warped[0] / horizontalScale, warped[1] / horizontalScale);
-        if (pair == null) return 0.0;
 
-        double d = pair.boundaryDistanceWu() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
-        if (d > RESPONSE_REACH_DEGREES) return 0.0;
+        double conv = s.convRaw();                // signed convergence, undecayed (we own the width)
+        double div = s.strengthDiv();             // extension drive
+        double coll = s.strengthCollision();      // land–land collision share of convergence
+        double sub = Math.max(0.0, s.strengthConv() - coll);  // oceanic subduction share
 
-        double conv = pair.signedNormalRate();
-        double shear = Math.abs(pair.signedShear());
+        // Which side is continental stays V2's own continuous crust decision.
+        double ownCrust = crust.crust(xBlocks, zBlocks);
 
-        // Plate records carry no land/ocean label; the V2 continuous crust decides per side.
-        boolean own = crust.crust(pair.first().seedX() * horizontalScale,
-                pair.first().seedZ() * horizontalScale) > 0.5;
-        boolean oth = crust.crust(pair.second().seedX() * horizontalScale,
-                pair.second().seedZ() * horizontalScale) > 0.5;
-        boolean firstIsHigher = pair.first().id() > pair.second().id();
+        // Shear: the continuous stress is near zero inside a transform band, so use the
+        // production rate as the activity proxy and the V2 shear noise for the sign.
+        double shear = Math.abs(s.stress()) < 0.05 ? s.rate() : 0.0;
 
         double u = 0.0;
-        if (conv > 0.05) {
-            double s = Math.min(1.6, conv / 0.9);
-            if (own && oth) {
-                u = s * (4000.0 * bump(d, 0.6, 3.0) + 1500.0 * bump(d, 4.0, 6.0));
-            } else if (own) {
-                u = s * (3900.0 * bump(d, 1.6, 2.2) - 600.0 * bump(d, 0.0, 0.6));
-            } else if (oth) {
-                u = -s * 3600.0 * bump(d, 0.0, 1.1);
-            } else {
-                u = firstIsHigher
-                        ? s * (3700.0 * bump(d, 1.5, 1.0) - 1200.0 * bump(d, 0.0, 0.5))
-                        : -s * 3800.0 * bump(d, 0.0, 0.9);
+
+        // ---- convergence: collision (both continental) then subduction (one side) ----
+        if (coll > 1e-6) {
+            double d = s.distCollision() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                double sc = Math.min(1.6, coll / 0.9);
+                u += sc * (4000.0 * bump(d, 0.6, 3.0) + 1500.0 * bump(d, 4.0, 6.0));
             }
-        } else if (conv < -0.05) {
-            double s = Math.min(1.6, -conv / 0.9);
-            if (own) {
-                u = s * (-1000.0 * bump(d, 0.0, 1.2) + 450.0 * bump(d, 1.8, 1.0));
-            } else {
-                u = s * 1900.0 * bump(d, 0.0, 4.5);
+        }
+        if (sub > 1e-6) {
+            double d = s.distConv() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                double ss = Math.min(1.6, sub / 0.9);
+                // Continental side (arc/plateau) vs oceanic side (trench): the V2 crust value
+                // decides which; the response table is the reference's, unchanged.
+                if (ownCrust > 0.5) {
+                    u += ss * (3900.0 * bump(d, 1.6, 2.2) - 600.0 * bump(d, 0.0, 0.6));
+                } else {
+                    u -= ss * 3600.0 * bump(d, 0.0, 1.1);
+                }
             }
-        } else {
-            u = shear * 380.0 * bump(d, 0.0, 1.0)
-                    * (shearNoise.noise(xBlocks / 800.0, zBlocks / 800.0, 0.0) > 0 ? 1.0 : -0.6);
+        }
+
+        // ---- extension: continental rift (shoulders) vs mid-ocean ridge ----
+        if (div > 1e-6) {
+            double d = s.distDiv() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                double sd = Math.min(1.6, div / 0.9);
+                if (ownCrust > 0.5) {
+                    u += sd * (-1000.0 * bump(d, 0.0, 1.2) + 450.0 * bump(d, 1.8, 1.0));
+                } else {
+                    u += sd * 1900.0 * bump(d, 0.0, 4.5);
+                }
+            }
+        }
+
+        // ---- transform: low-amplitude ridged shear, sign from the V2 noise ----
+        if (shear > 1e-6 && u == 0.0) {
+            double d = s.dist() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                u = Math.min(1.6, shear / 0.9) * 380.0 * bump(d, 0.0, 1.0)
+                        * (shearNoise.noise(xBlocks / 800.0, zBlocks / 800.0, 0.0) > 0 ? 1.0 : -0.6);
+            }
+        }
+
+        // Fallback for a pure sign-of-conv region the typed fields do not cover: a weak
+        // convergence still lifts slightly so belts do not end abruptly.
+        if (u == 0.0 && conv > 0.05) {
+            double d = s.dist() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                u = Math.min(1.6, conv / 0.9) * 400.0 * bump(d, 0.6, 1.6);
+            }
         }
         return u;
     }

@@ -3721,3 +3721,15 @@ task runFieldAnomalyProbe(type: JavaExec) {
 // 实现见 tools/verify-base-core.gradle（已做正 / 负控验证）。
 // 已纳入 runWorldgenGate；也可单跑：gradlew verifyBaseCore
 apply from: "tools/verify-base-core.gradle"
+
+// V2 平顶色块定位（Stage 2 连续场改动后的诊断，2026-12-03）
+
+// 右下矩形纯色块定位（2026-12-03）
+
+// Stage 2 验收：uplift 连续场（非分片）判据探针（2026-12-03）
+task runV2UpliftContinuityProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2UpliftContinuityProbe'
+    maxHeapSize = '1g'
+}
