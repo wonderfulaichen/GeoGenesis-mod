@@ -357,12 +357,6 @@ public final class MorphTerrainSampler {
         }
         CrustPropertyField.Sample properties = base.properties();
         TectonicField.Sample ts = tectonic.sample(x, z);
-        double crustDelta = CrustField.oceanLocalDelta(ts, properties, x, z, seed);
-        double crustDeltaRelativeBase = crustDelta;
-        double featureBaseE = base.eBase() + crustDeltaRelativeBase;
-        OceanFeatures.FeatureResult features = oceanFeatures == null ? null
-                : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
-                        Math.max(0.0, tectonic.oceanProfile(ts)));
         // ★ 2026-12-03：海陆混合权重必须与高度<b>同源</b>。
         //
         //   此前 landWeight 固定读生产的 properties.continental01()，而 eBase 可来自另一个
@@ -376,8 +370,18 @@ public final class MorphTerrainSampler {
         //
         //   默认 ProductionBaseProvider 返回的正是 properties.continental01()，
         //   因此生产路径逐位不变。
+        //
+        //   ★ 提前到这里计算：海侧特征（oceanLocalDelta）的门控也要用同一个值，
+        //     否则岛链/海沟会被铺到 V2 的陆地上（同一类不同源错误）。
         double landWeight = baseProvider.continental01(x, z, properties.continental01());
         double oceanWeight = 1.0 - landWeight;
+        double crustDelta = CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
+                x, z, seed);
+        double crustDeltaRelativeBase = crustDelta;
+        double featureBaseE = base.eBase() + crustDeltaRelativeBase;
+        OceanFeatures.FeatureResult features = oceanFeatures == null ? null
+                : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
+                        Math.max(0.0, tectonic.oceanProfile(ts)));
         MorphLandField.Sample landSample = land.sample(x, z);
         // ★ 陆地类型高度是「基准之上的局部形态」，按与共享地面基准的差转成增量；
         //   不按 continental01 缩放幅度（那会把连续壳物性变成第二套高度来源，

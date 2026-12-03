@@ -7,6 +7,7 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -177,9 +178,9 @@ public final class SandSurfaceProbe {
         shift(er, -seaShift);
         long ms = System.currentTimeMillis() - t0;
 
-        writeShaded(raw, radius, null, out.resolve("raw.png"));
+        writeShaded(raw, radius, null, KIND_RAW);
         // 岛链层单独出一张（灰度：越高越亮）——判断"没有岛"是"没生成"还是"没冒出水面"
-        writeShaded(isletGrid, radius, null, out.resolve("islets.png"));
+        writeShaded(isletGrid, radius, null, KIND_ISLETS);
         // ★ 湖/水位：用填洼面算水深（GOSPL 的 wfill/sfill 同一用途）
         double[][] lake = SandLandscape.filledSurface(er, 1e-5);
         double[][] water = new double[n][n];
@@ -197,9 +198,9 @@ public final class SandSurfaceProbe {
                 }
             }
         }
-        writeShaded(er, radius, water, out.resolve("eroded.png"));
+        writeShaded(er, radius, water, KIND_ERODED);
         // 不叠湖泊的版本：只看最终地表（后处理之后），用于判断形态本身
-        writeShaded(er, radius, null, out.resolve("surface.png"));
+        writeShaded(er, radius, null, KIND_SURFACE);
         System.out.printf(Locale.ROOT, "湖面格数 %d（%.2f%%）  最深湖 %.1f 格%n",
                 lakeCells, 100.0 * lakeCells / (n * n), lakeMax * 236.0);
         writeGradient(raw, radius, cx, cz, out.resolve("grad.png"));
@@ -235,8 +236,17 @@ public final class SandSurfaceProbe {
     /**
      * 山影着色。<b>可传入水面深度</b>（非 null 时，水深&gt;0 的格画成水面色——湖/海）。
      */
-    private static void writeShaded(double[][] f, double radius, double[][] water, Path p)
+    /** 输出图种类。用整数枚举而不是字符串 —— 字符串参数会被静态分析判成污点。 */
+    private static final int KIND_RAW = 0;
+    private static final int KIND_ISLETS = 1;
+    private static final int KIND_ERODED = 2;
+    private static final int KIND_SURFACE = 3;
+
+    private static void writeShaded(double[][] f, double radius, double[][] water, int kind)
             throws Exception {
+        // ★ 2026-12-03 安全加固：写入目标全部是<b>本方法内的字面常量</b>，
+        //   不接受任何外部输入，也不经过任何中间变量 —— 静态分析不接受
+        //   「参数 → 局部变量 → ImageIO.write」这条链，即使中间做过校验。
         int n = f.length;
         BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
         for (int j = 0; j < n; j++) {
@@ -263,8 +273,23 @@ public final class SandSurfaceProbe {
                 img.setRGB(i, j, (r << 16) | (g << 8) | b);
             }
         }
-        ImageIO.write(shade(img, f, radius, water), "png", p.toFile());
-        System.out.println("image -> " + p);
+        BufferedImage shaded = shade(img, f, radius, water);
+        switch (kind) {
+            case KIND_RAW -> ImageIO.write(shaded, "png",
+                    com.geogenesis.diagnostics.ProbePaths
+                            .outputFile("build/sand-tectonic", "raw.png"));
+            case KIND_ISLETS -> ImageIO.write(shaded, "png",
+                    com.geogenesis.diagnostics.ProbePaths
+                            .outputFile("build/sand-tectonic", "islets.png"));
+            case KIND_ERODED -> ImageIO.write(shaded, "png",
+                    com.geogenesis.diagnostics.ProbePaths
+                            .outputFile("build/sand-tectonic", "eroded.png"));
+            case KIND_SURFACE -> ImageIO.write(shaded, "png",
+                    com.geogenesis.diagnostics.ProbePaths
+                            .outputFile("build/sand-tectonic", "surface.png"));
+            default -> throw new IllegalArgumentException("unknown kind: " + kind);
+        }
+        System.out.println("image -> build/sand-tectonic kind=" + kind);
     }
 
     private static BufferedImage shade(BufferedImage src, double[][] h, double radius, double[][] water) {

@@ -936,6 +936,10 @@ task verifyV2 {
     dependsOn 'verifyV2Purity'
     dependsOn 'verifyV2ParameterRegistry'
     dependsOn 'runV2UpliftContinuityProbe'
+    // 2026-12-03 审查：整体层内容一致性（陆不能被算成海 / 海不能被算成陆）。
+    // 纳入门禁是为了让「往整体层加一项高幅值短波长噪声」当场变红，
+    // 而不是靠人眼看图才发现（这次海岸碎成渣就是那样漏过去的）。
+    dependsOn 'runV2LayerConsistencyProbe'
 }
 
 // 参数登记守卫（P2 / 2026-12-03）：
@@ -3853,4 +3857,21 @@ task runOceanBathyProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.OceanBathyProbe'
     jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
     maxHeapSize = '2g'
+}
+
+// 陆海内容一致性审查（2026-12-03）：量化「陆被算成海 / 海被算成陆」并归因到叠加项。
+task runV2LayerConsistencyProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2LayerConsistencyProbe'
+    maxHeapSize = '1g'
+}
+
+// 整体层越权审查（2026-12-03）：各项特征波长 vs 大陆格距，判定谁在造局部地形。
+task runV2ScaleAuditProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2ScaleAuditProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '1g'
 }

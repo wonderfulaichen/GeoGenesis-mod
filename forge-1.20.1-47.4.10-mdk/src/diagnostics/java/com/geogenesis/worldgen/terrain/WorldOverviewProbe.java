@@ -210,49 +210,83 @@ public final class WorldOverviewProbe {
     }
 
     /** e → RGB（8 级色带）。 */
+    /**
+     * 连续色带（★ 2026-12-03 由 7 段硬色带改为连续插值）。
+     *
+     * <p><b>为什么必须连续</b>：硬色带在<b>缓坡</b>上会画出一圈圈等深线 ——
+     * 用户看 V2 图时以为"海洋出现同心弧伪影"，实际是配色量化造成的假象
+     * （关掉海侧特征后弧带依旧，说明与地形无关）。
+     * 连续渐变不会产生任何等值线，形态与起伏才看得清。</p>
+     */
     private static int colorOf(double e) {
         if (e < -0.30) {
-            return 0x0E2B4A;            // 深海
+            // 深海：0x0E2B4A → 更深处略加深
+            return lerpColor(0x1B4E79, 0x0A2138, Math.min(1.0, (-e - 0.30) / 0.30));
         }
         if (e < -0.12) {
-            return 0x1B4E79;            // 洋盆
+            // 洋盆 → 深海：e 从 −0.12（洋盆色）降到 −0.30（深海色）
+            return lerpColor(0x4A8FC0, 0x1B4E79, (-e - 0.12) / 0.18);
         }
         if (e < -0.02) {
-            return 0x4A8FC0;            // 陆架
+            // 陆架 → 洋盆
+            return lerpColor(0x87C4DC, 0x4A8FC0, (-e - 0.02) / 0.10);
         }
         if (e < 0.0) {
-            return 0x87C4DC;            // 海岸浅滩
+            // 海岸浅滩 → 陆架
+            return lerpColor(0xD8E8C8, 0x87C4DC, (-e) / 0.02);
         }
         if (e < 0.08) {
-            return 0x4C8B3F;            // 平原
+            return lerpColor(0x4C8B3F, 0x7FA84A, e / 0.08);
         }
         if (e < 0.25) {
-            return 0x7FA84A;            // 丘陵
+            return lerpColor(0x7FA84A, 0xBCA76A, (e - 0.08) / 0.17);
         }
         if (e < 0.50) {
-            return 0xBCA76A;            // 山地
+            return lerpColor(0xBCA76A, 0xE8E4DC, (e - 0.25) / 0.25);
         }
-        return 0xE8E4DC;                // 高山
+        return lerpColor(0xE8E4DC, 0xFFFFFF, Math.min(1.0, (e - 0.50) / 0.30));
+    }
+
+    private static int lerpColor(int a, int b, double t) {
+        double c = Math.max(0.0, Math.min(1.0, t));
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        int r = (int) Math.round(ar + (br - ar) * c);
+        int g = (int) Math.round(ag + (bg - ag) * c);
+        int bl = (int) Math.round(ab + (bb - ab) * c);
+        return (r << 16) | (g << 8) | bl;
     }
 
     /** NW 光照（只照陆地，海拔差用 e）。 */
+    /** 阴影用的垂直放大系数（纯可视化，不改地形）。 */
+    private static final double VERTICAL_EXAGGERATION = 6.0;
+
+    /**
+     * 山体阴影。★ 2026-12-03 修：此前只对陆地生效、且<b>没有垂直放大</b>
+     * —— 在大窗口（几十格/像素）下，1:100 的缓坡几乎产生不了阴影，
+     * 所以图上只有色带、看不出任何起伏形态（用户直接指出"这图看不出起伏"）。
+     *
+     * <p>两处修正：① 海侧也参与光照（海底同样有洋盆/洋脊/海沟的形态）；
+     * ② 梯度按 {@link #VERTICAL_EXAGGERATION} 放大，让缓坡在阴影里可见。
+     * 这只是诊断可视化手段，<b>不改变任何地形数值</b>。</p>
+     */
     private static void shade(BufferedImage img, double[][] e, int n, double wuPerPx,
                               TerrainProbeConfig config) {
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
-                if (e[j][i] <= 0) {
-                    continue;
-                }
                 int i0 = Math.max(0, i - 2), i1 = Math.min(n - 1, i + 2);
                 int j0 = Math.max(0, j - 2), j1 = Math.min(n - 1, j + 2);
                 double gx = (config.heightFromE(e[j][i1]) - config.heightFromE(e[j][i0]))
                         / Math.max(1.0e-9, (i1 - i0) * wuPerPx * config.params().horizontalScale());
                 double gy = (config.heightFromE(e[j1][i]) - config.heightFromE(e[j0][i]))
                         / Math.max(1.0e-9, (j1 - j0) * wuPerPx * config.params().horizontalScale());
-                double nx = -gx, ny = -gy, nz = 1.0;
+                double nx = -gx * VERTICAL_EXAGGERATION;
+                double ny = -gy * VERTICAL_EXAGGERATION;
+                double nz = 1.0;
                 double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-                double dd = (-nx * 0.5 - ny * 0.5 + nz * 0.7071) / len;
-                double sh = 0.55 + 0.75 * Math.max(0, Math.min(1, dd));
+                // NW 光（左上方），与 V2 layers 的 hillshade 同一照明方向
+                double dd = (nx * -0.5 + ny * 0.5 + nz * 0.7071) / len;
+                double sh = 0.35 + 0.85 * Math.max(0, Math.min(1, dd));
                 int c = img.getRGB(i, j);
                 int r = Math.min(255, (int) (((c >> 16) & 0xFF) * sh));
                 int g = Math.min(255, (int) (((c >> 8) & 0xFF) * sh));

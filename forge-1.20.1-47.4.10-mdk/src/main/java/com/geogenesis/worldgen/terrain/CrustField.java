@@ -265,14 +265,39 @@ public final class CrustField {
     public static double oceanLocalDelta(TectonicField.Sample ts,
                                          CrustPropertyField.Sample properties,
                                          double wx, double wz, long seed) {
-        double age = properties.age01();
+        return oceanLocalDelta(ts, properties.age01(), properties.continental01(),
+                wx, wz, seed);
+    }
+
+    /**
+     * 同上，但<b>门控值由调用方提供</b>（2026-12-03 加入）。
+     *
+     * <p><b>为什么需要这个重载</b>：海侧特征（岛链/海沟/深海丘陵）必须只出现在
+     * <b>真正是海</b>的地方，而「哪里是海」由整体层提供。生产路径下整体层是
+     * {@code CrustPropertyField}，所以先前的 {@code properties.continental01()} 是对的；
+     * 但整体层换成 V2 以后，V2 的大陆位置与生产<b>完全不同</b>
+     * （影子采样实测海陆符号一致率仅 60.4%），继续用生产值会把岛链/海沟
+     * 铺到 V2 的陆地上 —— 与陆侧 {@code landWeight} 同一类「不同源」错误。</p>
+     *
+     * <p>调用方应传<b>与 {@code eBase} 同源</b>的陆壳占比：生产传
+     * {@code properties.continental01()}，V2 传其连续地壳值。默认重载保持原行为，
+     * 生产路径逐位不变。</p>
+     *
+     * @param age01         洋壳成熟度代理（仍取生产的年龄场：V2 没有等价物，
+     *                      该量只调制沉积物厚度，不决定陆海）
+     * @param continental01 与高度同源的陆壳占比 ∈[0,1]
+     */
+    public static double oceanLocalDelta(TectonicField.Sample ts,
+                                         double age01, double continental01,
+                                         double wx, double wz, long seed) {
+        double age = age01;
         double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
                 / (KAPPA_ARC_WU * KAPPA_ARC_WU));
         double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
         // ★ 海洋局部形态只属于洋壳：大陆壳占比高时连续渐隐。
         //   否则岛链抬升会在浅海/大陆架处冒出细长刀片状山脊（实测用户可见伪影）：
         //   那是“海底特征”叠在近岸基底上的结果，不是大陆地形。
-        double oceanGate = 1.0 - smoothstep(0.30, 0.70, properties.continental01());
+        double oceanGate = 1.0 - smoothstep(0.30, 0.70, continental01);
         double base = matureOceanE();
         double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
                 seed ^ SALT_ISLANDS);

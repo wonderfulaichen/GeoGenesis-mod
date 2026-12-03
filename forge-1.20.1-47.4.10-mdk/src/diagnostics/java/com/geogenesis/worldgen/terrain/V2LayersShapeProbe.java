@@ -3,7 +3,6 @@ package com.geogenesis.worldgen.terrain;
 import com.geogenesis.diagnostics.ProbePaths;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
-import com.geogenesis.worldgen.terrain.v2.V2LandHeightRemap;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -73,11 +72,9 @@ public final class V2LayersShapeProbe {
         double[] height = new double[SIZE * SIZE];
         // ★ 2026-12-03：高度图必须走<b>生产实际路径</b>，否则图不能作为验收依据。
         //
-        //   生产接入（V2BaseProvider）用的是 baseHeightMetres + V2LandHeightRemap，
-        //   不是 terrain.height()（后者含 detail/coast 细节噪声、且不含分位重映射）。
-        //   此前本探针画 terrain.height()，图上的白色雪原在生产里根本不会出现 ——
-        //   图与实机不一致，看它只会误判。现在两层都出，直接用生产口径的那张作验收。
-        V2LandHeightRemap remap = new V2LandHeightRemap(terrain::baseHeightMetres);
+        //   生产接入（V2BaseProvider）用的是 baseHeightMetres（基底 + 生产 TectonicTrend），
+        //   不含 detail/coast 细节噪声、也不做分位重映射（审查后移除，见 V2BaseProvider）。
+        //   此前本探针画 terrain.height()（含细节噪声），与实机不一致。
         double uMin = 0.0;
         double uMax = 0.0;
         for (int j = 0; j < SIZE; j++) {
@@ -85,12 +82,12 @@ public final class V2LayersShapeProbe {
             for (int i = 0; i < SIZE; i++) {
                 double x = cx - half + (i + 0.5) * bpp;
                 crust[j * SIZE + i] = terrain.crustField().crust(x, z);
-                double u = terrain.upliftAt(x, z);
+                double u = terrain.trendMetres(x, z);
                 uplift[j * SIZE + i] = u;
                 uMin = Math.min(uMin, u);
                 uMax = Math.max(uMax, u);
                 h0[j * SIZE + i] = terrain.landBackgroundAt(x, z);
-                height[j * SIZE + i] = remap.apply(terrain.baseHeightMetres(x, z));
+                height[j * SIZE + i] = terrain.baseHeightMetres(x, z);
             }
         }
 
@@ -135,12 +132,74 @@ public final class V2LayersShapeProbe {
             return lerpColor(0xDCDCD7, 0xF5F8FA, Math.min(1.0, (h - 3000) / 3000));
         });
 
+        // 5) hillshade：★ 唯一能看<b>形态</b>的图。
+        //
+        //   用户 2026-12-03 指出：前面的色带图只能看出"哪里是陆/海"，看不出起伏形态。
+        //   这里用山体阴影（NW 光）叠色：陆地按高度着色再压暗/提亮，海洋按深度着色。
+        //   梯度按「格」归一（bpp 已在采样步长里），所以光照不随窗口缩放变化。
+        writeHillshade("5-hillshade.png", height, bpp);
+
         System.out.printf(Locale.ROOT,
-                "=== 四层形态图已输出 ===%n"
+                "=== 层形态图已输出 ===%n"
                         + "  窗口: 中心(%.0f, %.0f) 跨度 %.0f 格 (%.1f 格/像素)%n"
                         + "  uplift: %.0f ~ %.0f 米 | h0: ±%.0f 米%n"
                         + "  → build/v2-preview/layers/%n",
                 cx, cz, span, bpp, uMin, uMax, hMax);
+    }
+
+    /**
+     * 山体阴影渲染（NW 光）。陆海都参与光照，但按高度/深度着色：
+     * 陆地绿→棕→白，海洋浅蓝→深蓝。这正是 Minecraft 里"看起来像什么"的近似。
+     */
+    private static void writeHillshade(String name, double[] data, double bpp) throws Exception {
+        final double lx = -0.5;
+        final double ly = 0.7;
+        final double lz = 0.51;
+        BufferedImage img = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_RGB);
+        for (int j = 0; j < SIZE; j++) {
+            for (int i = 0; i < SIZE; i++) {
+                int i0 = Math.max(0, i - 1);
+                int i1 = Math.min(SIZE - 1, i + 1);
+                int j0 = Math.max(0, j - 1);
+                int j1 = Math.min(SIZE - 1, j + 1);
+                double dhx = (data[j * SIZE + i1] - data[j * SIZE + i0]) / ((i1 - i0) * bpp);
+                double dhz = (data[j1 * SIZE + i] - data[j0 * SIZE + i]) / ((j1 - j0) * bpp);
+                // 垂直放大以显现缓坡（真实坡度 1:100 在阴影里几乎无差别）
+                final double zScale = 8.0;
+                double nx = -dhx * zScale;
+                double ny = 1.0;
+                double nz = -dhz * zScale;
+                double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                double d = (nx * lx + ny * ly + nz * lz) / Math.max(1e-9, len);
+                double lightF = 0.35 + 0.65 * Math.max(0.0, d);
+                double v = data[j * SIZE + i];
+                int base = v <= 0 ? seaColor(v) : landColor(v);
+                int r = (base >> 16) & 255;
+                int g = (base >> 8) & 255;
+                int b = base & 255;
+                img.setRGB(i, j, rgb((int) (r * lightF), (int) (g * lightF), (int) (b * lightF)));
+            }
+        }
+        File out = ProbePaths.outputFile("build/v2-preview/layers", name);
+        ImageIO.write(img, "png", out);
+        System.out.println("  wrote " + name);
+    }
+
+    private static int seaColor(double metres) {
+        double d = Math.min(-metres, 5000.0) / 5000.0;
+        if (d < 0.15) return lerpColor(0x5C8FB8, 0x2C6E96, d / 0.15);
+        if (d < 0.5) return lerpColor(0x2C6E96, 0x1B4A70, (d - 0.15) / 0.35);
+        return lerpColor(0x1B4A70, 0x0E2A48, (d - 0.5) / 0.5);
+    }
+
+    private static int landColor(double metres) {
+        double h = Math.min(metres, 4000.0);
+        if (h < 5) return 0xE0D8B0;
+        if (h < 300) return lerpColor(0x4E8A3E, 0x74A85A, (h - 5) / 295);
+        if (h < 900) return lerpColor(0x74A85A, 0x9CB070, (h - 300) / 600);
+        if (h < 1600) return lerpColor(0x9CB070, 0xB49A78, (h - 900) / 700);
+        if (h < 2600) return lerpColor(0xB49A78, 0xC8C0B8, (h - 1600) / 1000);
+        return lerpColor(0xC8C0B8, 0xF2F5F8, Math.min(1.0, (h - 2600) / 1400));
     }
 
     private static V2InfiniteTerrain buildTerrain() {

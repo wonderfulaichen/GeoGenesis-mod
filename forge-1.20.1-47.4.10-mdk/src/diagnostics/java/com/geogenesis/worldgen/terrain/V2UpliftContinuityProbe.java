@@ -66,7 +66,9 @@ public final class V2UpliftContinuityProbe {
             double z = WIN_Z0 + (j + 0.5) * STEP;
             for (int i = 0; i < STEPS; i++) {
                 double x = WIN_X0 + (i + 0.5) * STEP;
-                u[j][i] = terrain.upliftAt(x, z);
+                // 2026-12-03 审查：uplift 已换成生产 TectonicTrend（e→米），本探针随之改测趋势层。
+                // 原意不变：验证「响应层是连续场、非最近邻分片」。
+                u[j][i] = terrain.trendMetres(x, z);
             }
         }
 
