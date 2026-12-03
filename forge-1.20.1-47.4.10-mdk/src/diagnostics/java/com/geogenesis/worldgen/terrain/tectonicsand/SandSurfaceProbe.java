@@ -33,7 +33,9 @@ public final class SandSurfaceProbe {
     private static final int SHADE_HALF = 4;
 
     public static void main(String[] args) throws Exception {
-        Path out = Path.of(args.length > 0 ? args[0] : "build/sand-tectonic");
+        // ★ 2026-12-03 安全加固：输出目录固定，不读外部参数（避免 path-traversal 污点）。
+        Path out = com.geogenesis.diagnostics.ProbePaths
+                .outputDir("build/sand-tectonic").toPath();
         int n = args.length > 1 ? Integer.parseInt(args[1]) : 1000;
         double cx = args.length > 2 ? Double.parseDouble(args[2]) : 0.0;
         double cz = args.length > 3 ? Double.parseDouble(args[3]) : 0.0;

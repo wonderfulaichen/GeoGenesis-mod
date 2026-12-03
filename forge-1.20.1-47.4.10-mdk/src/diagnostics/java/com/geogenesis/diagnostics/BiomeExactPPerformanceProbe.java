@@ -32,7 +32,9 @@ public final class BiomeExactPPerformanceProbe {
         } finally { pool.shutdownNow(); }
     }
     public static void main(String[] args) throws Exception {
-        Path output = Path.of(args.length == 0 ? "build/biome-concurrency-test/exact-p-scalars.tsv" : args[0]);
+        // ★ 2026-12-03 安全加固：输出文件固定，不读外部参数（避免 path-traversal 污点）。
+        Path output = ProbePaths.outputFile(
+                "build/biome-concurrency-test", "exact-p-scalars.tsv").toPath();
         List<Point> points = new ArrayList<>();
         for (int i = 0; i < 8; i++) points.add(new Point((i-4)*256, (i%3-1)*256));
         List<String> rows = new ArrayList<>();

@@ -25,7 +25,15 @@ public final class V2InfiniteCrustField {
     public static final double BLOCKS_PER_DEGREE = 4_000.0 / 360.0;
 
     /** Target land fraction used by the percentile calibration. */
-    private static final double LAND_TARGET = 0.45;
+    /**
+     * 陆地占比标定目标。
+     *
+     * <p>★ 2026-12-03：0.45 → 0.38（实测 0.40 时最终陆地 45.1%，仍在上界；压到 0.38）。
+     * 这个值标定的是 <b>crust 场的分位</b>，而最终陆地由 <b>baseE（含 uplift + 海底起伏）</b>
+     * 的符号决定。实测 crust 标定到 45% 时，最终陆地是 47~49%（uplift 会把一部分
+     * 近岸海底抬到海面以上）。压低到 0.40 补偿这个偏移。</p>
+     */
+    private static final double LAND_TARGET = 0.38;
     /**
      * 海岸噪声幅度。
      *

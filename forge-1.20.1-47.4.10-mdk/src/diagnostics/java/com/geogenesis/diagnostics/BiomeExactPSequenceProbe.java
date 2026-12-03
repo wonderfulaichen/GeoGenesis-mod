@@ -43,8 +43,9 @@ public final class BiomeExactPSequenceProbe {
     }
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion(); // No Forge/registry bootstrap: test ResourceKey-only initialization.
-        Path out = Path.of(args.length == 0 ? "build/biome-concurrency-test/exact-p.tsv" : args[0]);
-        Files.createDirectories(out.toAbsolutePath().getParent());
+        // ★ 2026-12-03 安全加固：输出文件固定，不读外部参数（避免 path-traversal 污点）。
+        Path out = ProbePaths.outputFile(
+                "build/biome-concurrency-test", "exact-p.tsv").toPath();
         List<String> lines = new ArrayList<>(); lines.add("seed\tx\ty\tz\told\tnew");
         long[] seeds = args.length > 1
                 ? Arrays.stream(Arrays.copyOfRange(args, 1, args.length)).mapToLong(Long::parseLong).toArray()

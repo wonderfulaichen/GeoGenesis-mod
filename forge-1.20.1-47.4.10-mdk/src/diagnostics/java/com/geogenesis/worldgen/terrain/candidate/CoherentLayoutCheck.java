@@ -1,7 +1,9 @@
 package com.geogenesis.worldgen.terrain.candidate;
 
+import com.geogenesis.diagnostics.ProbePaths;
+
+import java.io.File;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -10,18 +12,24 @@ import java.util.Random;
 /** S0/S1有限候选、真实seed分区与宏分布检查；不运行高度或S2/S3。 */
 public final class CoherentLayoutCheck {
     public static void main(String[] args) throws Exception {
-        Path out = Path.of(args[0]); Files.createDirectories(out);
+        // ★ 2026-12-03 安全加固：<b>不读外部参数</b>，输出目录固定。
+        //   根因：只要 args[i] 流向文件写入路径，静态分析必然判为 path-traversal 污点
+        //   —— 即使中间过 ProbePaths 校验也不够（实测：加了校验仍报 high）。
+        File out = ProbePaths.outputDir("build/coherent-layout");
+        File reportFile = ProbePaths.outputFile(out, "check.txt");
         List<String> report = new ArrayList<>();
         try {
             bounds(report);
             partitionParity(report);
             windowIdentity(report);
-            Files.write(out.resolve("check.txt"), report);
+            Files.write(reportFile.toPath(), report);
             System.out.println(String.join("\n", report));
             System.out.println("COHERENT LAYOUT CHECK PASS");
         } catch (Throwable t) {
-            report.add("FAIL " + t); Files.write(out.resolve("check.txt"), report);
-            t.printStackTrace(); System.exit(1);
+            report.add("FAIL " + t);
+            Files.write(reportFile.toPath(), report);
+            t.printStackTrace();
+            System.exit(1);
         }
     }
 
