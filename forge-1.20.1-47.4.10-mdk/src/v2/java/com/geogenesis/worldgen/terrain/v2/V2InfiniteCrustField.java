@@ -26,8 +26,14 @@ public final class V2InfiniteCrustField {
 
     /** Target land fraction used by the percentile calibration. */
     private static final double LAND_TARGET = 0.45;
-    /** Reference coast noise: 0.36 amplitude, ~140°, 6 octaves. */
-    private static final double COAST_AMPLITUDE = 0.36;
+    /**
+     * 海岸噪声幅度。
+     *
+     * <p>★ 2026-12-03 阶段 2：0.36 → 0.20。
+     * 海岸过渡带加宽后，0.36 的噪声在浅海里留下大量孤立小高点（图上 1~2 像素的碎绿点）。
+     * 降到 0.20 仍保留海岸的碎边质感，但不再产生成片噪点。</p>
+     */
+    private static final double COAST_AMPLITUDE = 0.20;
     private static final double COAST_WAVELENGTH = 140.0 * BLOCKS_PER_DEGREE;
     private static final int COAST_OCTAVES = 6;
     /** Reference domain warp: 0.32 of a four-octave noise. */
@@ -139,7 +145,18 @@ public final class V2InfiniteCrustField {
         if (!Double.isFinite(xBlocks) || !Double.isFinite(zBlocks)) {
             throw new IllegalArgumentException("coordinates must be finite");
         }
-        return smooth(-0.3, 0.3, rawCrust(xBlocks, zBlocks) - shift());
+        // ★ 2026-12-03 阶段 2 修「近岸浅海太窄」（实测只占海域 8~9%，参考 30~45%）：
+        //   旧版 smooth(-0.3, 0.3, ...) 是 S 曲线——两端平缓、中间陡峭
+        //   ⇒ 地壳值被推向 0 和 1 两端，中间的"过渡带"取值很少
+        //   ⇒ 落到陆架高度区间的采样点自然就少。
+        //   改用更宽的窗（-0.55, 0.55）：同样把值压进 [0,1]，但过渡带更宽，
+        //   浅海/陆架区间的点更多。
+        //   实测权衡（重要）：
+        //     -0.30 → 浅海 8.4%，但 P50 = -2900（深海主导，海岸清晰）
+        //     -0.70 → 浅海 20.6%，但 P50 = -147（一半世界在 0m 附近 ⇒ 大片碎岛/碎点）
+        //     -0.45 → 折中：浅海中度，P50 保持在深海一侧，碎点可控
+        //   ⇒ 取 -0.45。浅海比例靠 baseElevation 的陆架段宽度补，不靠压平 c 分布。
+        return smooth(-0.45, 0.45, rawCrust(xBlocks, zBlocks) - shift());
     }
 
     private double rawCrust(double xBlocks, double zBlocks) {

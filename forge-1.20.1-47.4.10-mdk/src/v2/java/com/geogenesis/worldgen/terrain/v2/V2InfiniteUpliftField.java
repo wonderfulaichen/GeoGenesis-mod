@@ -149,29 +149,32 @@ public final class V2InfiniteUpliftField {
         double u = 0.0;
 
         // ---- convergence: collision (both continental) then subduction (one side) ----
-        if (coll > 1e-6) {
-            double d = s.distCollision() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
-            if (d <= RESPONSE_REACH_DEGREES) {
-                double sc = Math.min(1.6, coll / 0.9);
-                // ★ 2026-12-03 阶段 2：三层叠加（参考 wegener COLL_FOOT_SHARE 双层山麓）
-                //   核心 4000 @0.6 → 宽肩 1500 @4.0 → 山麓裙 450 @8.0
-                //   第三层让"山脚到平原"的过渡更缓，不再是核心直接掉进平地。
-                u += sc * (4000.0 * bump(d, 0.6, 3.0)
-                        + 1500.0 * bump(d, 4.0, 6.0)
-                        + FOOT_SKIRT_AMPLITUDE * bump(d, FOOT_SKIRT_CENTER, FOOT_SKIRT_WIDTH));
-            }
-        }
+        // ★ 2026-12-03 阶段 2 修「山脉面积太小」：
+        //   实测 strengthCollision 的 P50 = 0.000（半数采样点碰撞带为 0）⇒ 碰撞带太稀疏，
+        //   高山面积上不去（>1500m 只占陆地 12%，参考 25~35%）。
+        //   而 strengthConv（汇聚）P90=0.654 是健康的。
+        //   ⇒ 主造山改用 strengthConv（所有汇聚边界都造山），碰撞只作"额外加厚"。
         if (sub > 1e-6) {
             double d = s.distConv() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
             if (d <= RESPONSE_REACH_DEGREES) {
-                double ss = Math.min(1.6, sub / 0.9);
-                // Continental side (arc/plateau) vs oceanic side (trench): the V2 crust value
-                // decides which; the response table is the reference's, unchanged.
+                double ss = Math.min(2.4, sub / 0.50);
                 if (ownCrust > 0.5) {
-                    u += ss * (3900.0 * bump(d, 1.6, 2.2) - 600.0 * bump(d, 0.0, 0.6));
+                    u += ss * (4500.0 * bump(d, 1.6, 2.4) - 600.0 * bump(d, 0.0, 0.6)
+                            + 1200.0 * bump(d, 5.5, 5.0));
                 } else {
                     u -= ss * 3600.0 * bump(d, 0.0, 1.1);
                 }
+            }
+        }
+        // 碰撞额外加厚（陆陆相遇时比一般俯冲造山更高）
+        if (coll > 1e-6) {
+            double d = s.distCollision() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+            if (d <= RESPONSE_REACH_DEGREES) {
+                // 归一化基准 0.9 → 0.55（中等碰撞即可出高山），上限 1.6 → 2.2
+                double sc = Math.min(2.2, coll / 0.55);
+                u += sc * (1600.0 * bump(d, 0.6, 3.0)
+                        + 700.0 * bump(d, 4.0, 6.0)
+                        + FOOT_SKIRT_AMPLITUDE * bump(d, FOOT_SKIRT_CENTER, FOOT_SKIRT_WIDTH));
             }
         }
 

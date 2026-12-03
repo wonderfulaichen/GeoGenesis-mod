@@ -158,20 +158,28 @@ public final class V2InfiniteTerrain {
      * @param c 地壳值（{@code >0.5} 偏陆壳，{@code <0.5} 偏洋壳）
      */
     private double baseElevation(double c, double xBlocks, double zBlocks) {
-        // 锚点与原实现一致
+        // 锚点与原实现一致（深海 −4500 / 陆架 −160 / 陆地 40 / 内陆 560）
         final double abyss = -4500.0;   // 深海
         final double shelf = -160.0;    // 陆架/浅海
         final double coast = 40.0;      // 海岸以上陆地起点
         final double inland = 560.0;    // 内陆
 
+        // ★ 2026-12-03 阶段 2（第二次修）：
+        //   第一次把陆架拓宽到 0.42~0.55 后，浅海只从 5.4% 升到 7.7%，仍远低于参考的 30~45%。
+        //   根因：abyss(−4500) → shelf(−160) 是 4340 米落差，而 shelf → coast 只有 200 米
+        //   ⇒ 海域绝大部分落在"深海"，浅水带自然很窄。
+        //   修：把陆坡段压到 c ∈ [0.30, 0.40]（深海区收窄），陆架占 [0.40, 0.55]，
+        //   让"−300m 以内的浅水"覆盖更宽的 c 区间。
         double e = abyss
-                + (shelf - abyss) * smooth(0.30, 0.45, c)   // 陆坡（原 0.30~0.45）
-                + (coast - shelf) * smooth(0.45, 0.52, c)   // 陆架→海岸（原 0.45~0.52）
-                + (inland - coast) * smooth(0.52, 1.00, c); // 内陆（原 0.52 之后斜率 520/0.48）
+                + (shelf - abyss) * smooth(0.30, 0.40, c)   // 陆坡（陡且窄）
+                + (coast - shelf) * smooth(0.40, 0.58, c)   // 陆架（宽）
+                + (inland - coast) * smooth(0.58, 1.00, c); // 内陆
 
         if (c > 0.5) {
             double land = smooth(0.5, 0.65, c);
-            e += 1150.0 * land * smooth(0.22, 0.42,
+            // ★ 2026-12-03：内陆起伏 1150 → 1500。陆地过渡带变宽后，
+            //   海岸附近的低地比例上升，靠内陆抬升把"山地占比"补回来。
+            e += 1500.0 * land * smooth(0.22, 0.42,
                     fbm3(interiorNoise, xBlocks / BASE_NOISE_WAVELENGTH,
                             zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 4, 2.0, 0.5));
             e -= 300.0 * land * smooth(0.25, 0.5,

@@ -285,12 +285,16 @@ public final class V2InfiniteTileTerrain {
         // → coastal landforms → shelf → extreme-height compression. The remap uses one global
         // table so adjacent tiles map the same height to the same result and the seam stays smooth.
         remapAbsolute(elevation);
-        V2ReferenceCoastal.removeSpecks(elevation, paddedWidth, paddedHeight, 4);
         if (!"false".equals(System.getProperty("geogenesis.v2InlandSeas"))) {
             V2ReferenceCoastal.fillInlandSeas(elevation, paddedWidth, paddedHeight);
         }
         V2ReferenceCoastal.carveCoastalLandforms(elevation, paddedWidth, paddedHeight, 1, tileSeed);
         V2ReferenceCoastal.applyNearShoreShelf(elevation, paddedWidth, paddedHeight);
+        // ★ 2026-12-03 阶段 2：碎屑清理挪到「海岸地貌雕刻」之后。
+        //   旧顺序是先清理再雕刻，而 carveCoastalLandforms 会再造出细小岛礁
+        //   ⇒ 预览图上成片 1~2 像素的碎绿点。放到最后清一次才能真正去掉。
+        //   阈值 12 格 ≈ 94×94 块（格距 7.8 块/格）。
+        V2ReferenceCoastal.removeSpecks(elevation, paddedWidth, paddedHeight, 12);
         for (int i = 0; i < elevation.length; i++) {
             float e = elevation[i];
             if (e > 5500.0f) {

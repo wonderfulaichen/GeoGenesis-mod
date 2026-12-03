@@ -3784,3 +3784,12 @@ task runV2FeedbackProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.V2FeedbackProbe'
     maxHeapSize = '2g'
 }
+
+// 形态差距量化（2026-12-03）
+task runV2MorphologyGapProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2MorphologyGapProbe'
+    maxHeapSize = '2g'
+}
+
