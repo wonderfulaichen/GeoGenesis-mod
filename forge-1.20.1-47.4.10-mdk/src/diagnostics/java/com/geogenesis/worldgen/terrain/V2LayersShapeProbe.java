@@ -34,7 +34,15 @@ import java.util.Locale;
  * <p>覆盖：{@code gradlew runV2LayersShapeProbe -Pv2Args="25300 16201 -55775"}</p>
  */
 public final class V2LayersShapeProbe {
-    private static final long SEED = 12_345L;
+    /**
+     * 默认种子 = <b>生产探针同一个种子</b>。
+     *
+     * <p>★ 2026-12-04 修：此前用 {@code 12345}，而 {@code WorldOverviewProbe} 用
+     * {@code 9139912035078620160} —— 两张图是<b>两个不同的世界</b>，
+     * 放在一起对照自然毫无关联（用户直接指出）。现在默认一致，
+     * 并可用命令行第一个参数覆盖。</p>
+     */
+    private static final long DEFAULT_SEED = 9_139_912_035_078_620_160L;
     private static final double HS = 2.0;
     private static final double SPACING = 3_600.0;
     /** 输出图片边长（像素）。 */
@@ -47,15 +55,17 @@ public final class V2LayersShapeProbe {
 
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
-        V2InfiniteTerrain terrain = buildTerrain();
+        // 参数：<seed> [span] [cx] [cz]   —— seed 必须与生产图一致才能对照
+        long seed = args.length >= 1 ? Long.parseLong(args[0]) : DEFAULT_SEED;
+        V2InfiniteTerrain terrain = buildTerrain(seed);
 
-        double span = args.length >= 1 ? Double.parseDouble(args[0])
+        double span = args.length >= 2 ? Double.parseDouble(args[1])
                 : V2InfiniteCrustField.DEFAULT_CONTINENT_GRID * DEFAULT_SPAN_PER_CONTINENT;
         double cx;
         double cz;
-        if (args.length >= 3) {
-            cx = Double.parseDouble(args[1]);
-            cz = Double.parseDouble(args[2]);
+        if (args.length >= 4) {
+            cx = Double.parseDouble(args[2]);
+            cz = Double.parseDouble(args[3]);
         } else {
             double[] centre = findContinentCentre(terrain, span);
             cx = centre[0];
@@ -129,13 +139,25 @@ public final class V2LayersShapeProbe {
         writeHillshade("4-hillshade.png", height, bpp);
         // 对照：同样的光照，但不含构造趋势 —— 若这张没有楔形/直边，伪影就来自趋势层。
         writeHillshade("5-hillshade-no-trend.png", baseOnly, bpp);
+        // 基面的纯 ramp（不含构造带）—— 判定那些深色线是 ramp 还是 belt 造成的
+        double[] rampOnly = new double[SIZE * SIZE];
+        for (int j = 0; j < SIZE; j++) {
+            double z = cz - half + (j + 0.5) * bpp;
+            for (int i = 0; i < SIZE; i++) {
+                double x = cx - half + (i + 0.5) * bpp;
+                rampOnly[j * SIZE + i] = terrain.baseComponents(
+                        terrain.crustField().crust(x, z), x, z).ramp();
+            }
+        }
+        writeHillshade("6-hillshade-ramp-only.png", rampOnly, bpp);
 
         System.out.printf(Locale.ROOT,
                 "=== 层形态图已输出 ===%n"
+                        + "  seed: %d%n"
                         + "  窗口: 中心(%.0f, %.0f) 跨度 %.0f 格 (%.1f 格/像素)%n"
                         + "  belt: ±%.0f 米%n"
                         + "  → build/v2-preview/layers/%n",
-                cx, cz, span, bpp, hMax);
+                seed, cx, cz, span, bpp, hMax);
     }
 
     /**
@@ -193,12 +215,12 @@ public final class V2LayersShapeProbe {
         return lerpColor(0xC8C0B8, 0xF2F5F8, Math.min(1.0, (h - 2600) / 1400));
     }
 
-    private static V2InfiniteTerrain buildTerrain() {
-        TectonicField tectonic = new TectonicField(SEED,
+    private static V2InfiniteTerrain buildTerrain(long seed) {
+        TectonicField tectonic = new TectonicField(seed,
                 TerrainParams.defaults(),
                 new TectonicField.Parameters(SPACING / HS, 0.45, 0.0, 1_000.0, 0.6, 2,
                         TectonicField.LayoutMode.V2_REFERENCE));
-        return new V2InfiniteTerrain(SEED, tectonic, HS,
+        return new V2InfiniteTerrain(seed, tectonic, HS,
                 V2InfiniteCrustField.DEFAULT_CONTINENT_GRID,
                 V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS, 1.0);
     }

@@ -185,7 +185,6 @@ planet-simulation 没有这一层（基底全由 crust 分段决定），这是�
 
 | 名称 | 含义 | 单位 | 默认值 | 来源 |
 |---|---|---|---|---|
-| `BELT_REACH_BLOCKS` | 造山带半宽：离汇聚边界超过即归零 | 格 | 760 | 生产 `TectonicTrend.TREND_WU=380wu` ×HS=2；≈板间距 3600 格的 1/5 |
 | `V2_CONV_PEAK_E` | 造山带峰值（e 单位） | e | 0.17 | 生产 `TectonicTrend.CONV_PEAK` |
 | `V2_DIV_TROUGH_E` | 裂谷沉降谷值（e 单位，负） | e | −0.025 | 生产 `TectonicTrend.DIV_TROUGH` |
 | `V2_CONV_GATE_LO` | 汇聚渐入门限下沿（convRaw） | — | 0.02 | 连续门控（无跳变） |
@@ -194,8 +193,12 @@ planet-simulation 没有这一层（基底全由 crust 分段决定），这是�
 | `V2_DIV_GATE_HI` | 拉张渐入门限上沿（−convRaw） | — | 0.20 | 同上 |
 | `V2_RIFT_INLAND_LO` | 裂谷内陆门控下沿（地壳值） | — | 0.60 | 生产 `DIV_INLAND_LO` 同款解法：沿海低地不压成水下 |
 | `V2_RIFT_INLAND_HI` | 裂谷内陆门控上沿（地壳值） | — | 0.85 | 同上 |
+| `V2_BELT_LAND_LO` | 构造带陆壳门控下沿 | — | 0.42 | 本层只造陆上造山带/裂谷；海侧形态归生产 oceanLocalDelta/OceanFeatures |
+| `V2_BELT_LAND_HI` | 构造带陆壳门控上沿 | — | 0.62 | 同上 |
 
-**公式**：`belt = CONV_PEAK_E × gate(convRaw) × env(distConv) − 0.025e × gate(−convRaw) × inland(c) × env`。
+**公式**：`belt = landGate(c) × [CONV_PEAK_E × gate(conv) + DIV_TROUGH_E × gate(−conv) × inland(c)]`。
+宽度由 `TectonicField.conv` 内建的 `exp(−(dist/300)²)` 提供，不自设距离窗
+（自设的 cos²(distConv) 会在 Voronoi 单元界留下直边矩形条，实测教训）。
 两项均连续 ⇒ 无直边楔形（生产 TectonicTrend 的 strengthConv 比值跳变教训记录在 `beltAt` javadoc）。
 
 **2026-12-04 用户口径重申**：整体层 = 板块因果（地壳分布 + 构造带），**不是噪声**。

@@ -45,13 +45,8 @@ public final class V2InfiniteTerrain {
                     0.6, 2, TectonicField.LayoutMode.V2_REFERENCE);
 
     // ===== 构造带（整体层的「分布」由它表达；2026-12-04 重建）=====
-    /**
-     * 造山带半宽（格）：到最近汇聚边界的距离超过它，构造带归零。
-     *
-     * <p>与生产 {@code TectonicTrend.TREND_WU = 380wu} 同值（×HS=2 ⇒ 760 格），
-     * 约为板间距 3600 格的 1/5 —— 山带沿边界成<b>带</b>，不铺满板块。</p>
-     */
-    private static final double BELT_REACH_BLOCKS = 760.0;
+    // 造山带宽度由 {@code TectonicField.conv} 内建的 exp(−(dist/300)²) 提供，
+    // 不再自设距离窗（自设会在 Voronoi 单元界留下直边等值线，实测教训）。
     /**
      * 造山带峰值（e 单位）＝ 生产 {@code TectonicTrend.CONV_PEAK}（0.17）。
      *
@@ -81,6 +76,15 @@ public final class V2InfiniteTerrain {
      */
     private static final double V2_RIFT_INLAND_LO = 0.60;
     private static final double V2_RIFT_INLAND_HI = 0.85;
+    /**
+     * 构造带的<b>陆壳门控</b>（地壳值）：陆陆造山带/陆内裂谷只在陆壳上生效。
+     *
+     * <p>海侧形态归生产 {@code oceanLocalDelta} / {@code OceanFeatures}
+     * （岛链/海沟/洋中脊/海山），本层不再叠第二套 —— 否则两套海底纹理打架，
+     * 表现为海里出现不该有的粗线条（2026-12-04 实测）。</p>
+     */
+    private static final double V2_BELT_LAND_LO = 0.42;
+    private static final double V2_BELT_LAND_HI = 0.62;
 
     private final long worldSeed;
     private final double horizontalScale;
@@ -170,16 +174,32 @@ public final class V2InfiniteTerrain {
     private double beltAt(double c, double xBlocks, double zBlocks) {
         TectonicField.Sample s = tectonic.sample(
                 xBlocks / horizontalScale, zBlocks / horizontalScale);
-        double dBlocks = s.distConv() * horizontalScale;
-        double env = dBlocks >= BELT_REACH_BLOCKS ? 0.0
-                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
-        // 汇聚 → 造山带（抬升）；张裂 → 裂谷（沉降，仅大陆内部）。
-        // 两支都用连续渐入门控（无跳变），不用 convRaw 幅值直接当高度
-        // （它是归一化比值，板内饱和 ⇒ 会画出整板同色，实测教训）。
-        double orogeny = smooth(V2_CONV_GATE_LO, V2_CONV_GATE_HI, s.convRaw());
-        double rifting = smooth(V2_DIV_GATE_LO, V2_DIV_GATE_HI, -s.convRaw())
+        // ★ 2026-12-04 第二次修「直边矩形条」：
+        //
+        //   此前用 env = cos²(distConv / reach) 自己造宽度 —— 但 <b>距离场的等值线
+        //   忠实复制 Voronoi 单元的直线几何</b>（单元内线性、单元界梯度折），
+        //   于是构造带变成直边矩形条。教训：<b>连续 ≠ 无方向性伪影</b>。
+        //
+        //   改用 {@code conv} / {@code strengthDiv}：它们由<b>成对相对速度投票合成</b>
+        //   （各向同性，无 Voronoi 方向性），且 {@code conv} 自带
+        //   {@code exp(−(dist/300)²)} 衰减 —— 宽度已内建，不能再乘距离窗
+        //   （那会双重衰减，生产注释专门警告过）。
+        // ★ 2026-12-04 第三次修「海里的粗黑线」：
+        //
+        //   判据（6-hillshade-ramp-only 对照）：纯基面无任何线；加上构造带后海侧出线
+        //   ⇒ 是构造带在洋侧也造了形。但<b>海侧形态已有归属</b>：生产链的
+        //   {@code CrustField.oceanLocalDelta}（岛链/海沟/深海丘陵）与
+        //   {@code OceanFeatures}（海山/洋中脊/弧沟）始终在跑，且门控已与本层同源。
+        //   本层再造一套 ⇒ 两套海底纹理打架（正是之前移除 V2 bathymetry 的同一理由）。
+        //
+        //   所以整体层的构造带<b>只作用于陆壳</b>（陆陆汇聚造山带、陆内裂谷），
+        //   用与海侧同一道陆壳门控渐隐，海岸带自然过渡。
+        double landGate = smooth(V2_BELT_LAND_LO, V2_BELT_LAND_HI, c);
+        if (landGate <= 0.0) return 0.0;
+        double orogeny = smooth(V2_CONV_GATE_LO, V2_CONV_GATE_HI, s.conv());
+        double rifting = smooth(V2_DIV_GATE_LO, V2_DIV_GATE_HI, -s.conv())
                 * smooth(V2_RIFT_INLAND_LO, V2_RIFT_INLAND_HI, c);
-        return (V2_CONV_PEAK_E * orogeny + V2_DIV_TROUGH_E * rifting) * env * METRES_PER_E;
+        return landGate * (V2_CONV_PEAK_E * orogeny + V2_DIV_TROUGH_E * rifting) * METRES_PER_E;
     }
 
     /**
