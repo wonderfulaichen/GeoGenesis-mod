@@ -142,6 +142,28 @@ public final class V2InfiniteTerrain {
     }
 
     /**
+     * ★ 2026-12-03：<b>整体层高度</b>（米，0 = 海平面），不含局部细节噪声。
+     *
+     * <p>与 {@link #height} 的区别：这里只给「基底 + 构造抬升」，
+     * <b>不加</b> detail/coast 噪声。用途是供生产链的
+     * {@code BaseTerrainProvider} 接入 —— 局部细节在那个体系里由
+     * {@code MorphLandField}（地形类型）负责，不该被整体层重复提供。</p>
+     *
+     * @return 米制高度；正值陆地、负值海洋、0 为海岸线
+     */
+    public double baseHeightMetres(double xBlocks, double zBlocks) {
+        double c = crust.crust(xBlocks, zBlocks);
+        double u = uplift.uplift(worldSeed, xBlocks, zBlocks);
+        double e = baseElevation(c, xBlocks, zBlocks);
+        double mountain = Math.min(1.0, Math.abs(u) / 1800.0);
+        double rug = mountain > 0.0005
+                ? 0.5 + (ridged3(ridgeNoise, xBlocks / RIDGE_WAVELENGTH,
+                zBlocks / RIDGE_WAVELENGTH, 0.0, 4) - 0.5) * smooth(0.0, 0.08, mountain)
+                : 0.5;
+        return e + u * (0.45 + 1.05 * rug);
+    }
+
+    /**
      * 高程基面：地壳值 → 海拔（米）。
      *
      * <h2>★ 2026-12-03 只改过渡方式，不改高度带</h2>

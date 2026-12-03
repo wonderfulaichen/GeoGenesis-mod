@@ -87,6 +87,14 @@ public final class MorphTerrainSampler {
     private final MorphLandField land;
     private final ContinentField continent;
     private final UnifiedBaseField unifiedBase;
+    /**
+     * ★ 2026-12-03：<b>整体层提供者</b>（基底 + 陆壳占比）。
+     *
+     * <p>抽成接口是为了让 V2 的整体层实现可以替换生产实现，而不必改
+     * {@link #terrainSample} 的其余部分。默认实现 {@link ProductionBaseProvider}
+     * 包装 {@link #unifiedBase}，行为与接入前逐位一致。</p>
+     */
+    private final BaseTerrainProvider baseProvider;
     private final TectonicField tectonic;
     private final TectonicTrend trend;
     private final MorphOceanAssembler ocean;
@@ -197,6 +205,23 @@ public final class MorphTerrainSampler {
     }
 
     /**
+     * ★ 2026-12-03：整体层实现开关（读系统属性，默认生产）。
+     *
+     * <p>放在本类而不是调用方，是因为{@code MorphTerrainSampler} 有多个构造点
+     * （生产 {@code BaseWorldSampler}、各诊断探针）。若开关只在上游，
+     * 探针就绕过去了 —— 实际踩过：{@code WorldOverviewProbe} 直接 new 本类，
+     * 出图完全不反映 V2。</p>
+     */
+    private static final String BASE_PROVIDER =
+            System.getProperty("geogenesis.baseProvider", "production");
+
+    /** 按系统属性创建整体层提供者；{@code null} ⇒ 用生产默认实现。 */
+    private static BaseTerrainProvider configuredBaseProvider(long seed, TerrainParams params) {
+        if (!"v2".equals(BASE_PROVIDER)) return null;
+        return V2BaseProvider.create(seed, params.horizontalScale());
+    }
+
+    /**
      * @param seed  世界种子
      * @param params 地形参数（由 {@code GeoGenesisConfig.buildParams()} 或
      *               {@link TerrainParams#defaults()} 提供；本类不读配置、不持有静态状态）
@@ -204,7 +229,7 @@ public final class MorphTerrainSampler {
      * @param maxY  世界最大 Y（同上）
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY) {
-        this(seed, params, minY, maxY, REGION_SCALE);
+        this(seed, params, minY, maxY, REGION_SCALE, configuredBaseProvider(seed, params));
     }
 
     /**
@@ -213,6 +238,18 @@ public final class MorphTerrainSampler {
      * @param regionScale 区域尺度（块），必须 &gt; 0
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY, float regionScale) {
+        this(seed, params, minY, maxY, regionScale, null);
+    }
+
+    /**
+     * ★ 2026-12-03：可注入整体层实现。
+     *
+     * @param baseProviderOverride 整体层提供者；{@code null} ⇒ 用生产的
+     *                             {@link ProductionBaseProvider}（行为与接入前逐位一致）。
+     *                             传入 V2 实现即可把整体层换成 V2 的成因链。
+     */
+    public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY, float regionScale,
+                               BaseTerrainProvider baseProviderOverride) {
         if (params == null) throw new IllegalArgumentException("params is required");
         if (!(regionScale > 0) || !Float.isFinite(regionScale)) {
             throw new IllegalArgumentException("region scale must be finite and > 0: " + regionScale);
@@ -227,6 +264,11 @@ public final class MorphTerrainSampler {
         this.continent = new ContinentField(params);
         this.continent.seed(seed);
         this.unifiedBase = new UnifiedBaseField(seed, params);
+        // ★ 2026-12-03：整体层提供者。默认包装 unifiedBase（零行为变化）；
+        //   传 null 以外即替换整体层。
+        this.baseProvider = baseProviderOverride != null
+                ? baseProviderOverride
+                : new ProductionBaseProvider(unifiedBase);
 
         // ★ 桥接 S2（2026-11-13）：构造场自持实例——与 BaseWorldSampler.tectonic 同种子，
         //   确定性纯函数 ⇒ 两份实例逐位等价（R3 双 sampler 经同一构造路径自动覆盖）。
@@ -304,6 +346,15 @@ public final class MorphTerrainSampler {
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
         UnifiedBaseField.Sample base = unifiedBase.sample(x, z);
+        // ★ 2026-12-03：整体层替换点。
+        //   baseProvider 默认是 ProductionBaseProvider（返回 base.eBase()，零行为变化）。
+        //   换成 V2 实现时，用「V2 的基底 − 生产基底」的差值叠加到 eBase 上，
+        //   这样 base 的其余分量（properties / crustProperties）仍走生产，
+        //   Morph 局部层不受影响（用户口径：局部由地形类型决定）。
+        double providerBaseE = baseProvider.baseE(x, z);
+        if (providerBaseE != base.eBase()) {
+            base = base.withEBase(providerBaseE);
+        }
         CrustPropertyField.Sample properties = base.properties();
         TectonicField.Sample ts = tectonic.sample(x, z);
         double crustDelta = CrustField.oceanLocalDelta(ts, properties, x, z, seed);

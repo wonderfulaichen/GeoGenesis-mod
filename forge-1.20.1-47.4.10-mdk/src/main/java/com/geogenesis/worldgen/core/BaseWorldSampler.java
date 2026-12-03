@@ -31,16 +31,50 @@ public final class BaseWorldSampler {
             !"false".equals(System.getProperty("geogenesis.baseSampleCache"));
 
     /** 直接映射表：一次原子发布完整条目，避免同槽并发替换时键值撕裂；null 为空槽。 */
-    private record Entry(long x, long z, long bits) {}
-    private final java.util.concurrent.atomic.AtomicReferenceArray<Entry> sampleCache;
+    private record Entry(long x, long z, long bits) {}    private final java.util.concurrent.atomic.AtomicReferenceArray<Entry> sampleCache;
     private static final int CACHE_BITS = 18;                     // 262144 槽
     private static final int CACHE_SIZE = 1 << CACHE_BITS;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
 
+    /**
+     * ★ 2026-12-03：整体层实现开关。
+     *
+     * <p>默认 {@code production} —— 用生产的 {@code UnifiedBaseField}（浮力基底 + H0）。
+     * 设 {@code -Dgeogenesis.baseProvider=v2} 则整体层换成 V2 的成因链地形
+     * （复合瓣大陆 + 漂移 + 构造反馈 + 连续场抬升），局部地貌仍由 Morph 提供。</p>
+     *
+     * <p>⚠ 只有显式 "v2" 才切换；任何其他值（含未设置）走生产，
+     * 保证默认产出与接入前逐位一致（P1 SHA 已验）。</p>
+     */
+    private static final String BASE_PROVIDER =
+            System.getProperty("geogenesis.baseProvider", "production");
+
+    /** 与 {@code MorphTerrainSampler.REGION_SCALE} 同值（后者包私有，跨包只能复制）。 */
+    private static final float DEFAULT_REGION_SCALE = 1200f;
+
+    /**
+     * 创建整体层提供者。
+     *
+     * @return V2 实现（{@code -Dgeogenesis.baseProvider=v2}）或 {@code null}
+     *         （null ⇒ {@link MorphTerrainSampler} 内部用生产实现，零行为变化）
+     */
+    private static com.geogenesis.worldgen.terrain.morph.BaseTerrainProvider createBaseProvider(
+            long seed, TerrainParams params) {
+        if (!"v2".equals(BASE_PROVIDER)) return null;
+        return com.geogenesis.worldgen.terrain.morph.V2BaseProvider.create(
+                seed, params.horizontalScale());
+    }
+
     public BaseWorldSampler(long seed, TerrainParams params, int minY, int maxY, BaseWorldSettings settings) {
         this.params = params;
         this.settings = settings;
-        terrain = new MorphTerrainSampler(seed, params, minY, maxY);
+        com.geogenesis.worldgen.terrain.morph.BaseTerrainProvider provider =
+                createBaseProvider(seed, params);
+        // DEFAULT_REGION_SCALE = 1200f，与 MorphTerrainSampler.REGION_SCALE 相同
+        // （后者是包私有，无法跨包直接引用）。
+        terrain = provider == null
+                ? new MorphTerrainSampler(seed, params, minY, maxY)
+                : new MorphTerrainSampler(seed, params, minY, maxY, DEFAULT_REGION_SCALE, provider);
         tectonic = new TectonicField(seed);
         strata = new StratumField(seed);
         tempFreq = 1.0 / params.latitudeScale();
