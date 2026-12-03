@@ -186,6 +186,10 @@ def v2ArchivedSources = [
         'V2FieldSamples.java',
         'V2ScalarField.java',
         'V2MetreToE.java',
+        // 陆地高度分位重映射（2026-12-03 审查后零使用：分位表在局部窗口上不具代表性，
+        // 且其原始理由「压 9962 米抬升」已随 uplift→TectonicTrend 消失）。
+        // tile 管线有自己的等价实现，故本类退出编译。
+        'V2LandHeightRemap.java',
         // 上述候选对应的探针/预览/校验
         'V2BandProbe.java',
         'V2BaseGradientProbe.java',
@@ -1062,9 +1066,15 @@ task runV2PlateLayoutComparePreview(type: JavaExec) {
 // Standalone legacy terrain preview window (no Minecraft launch required).
 // This is the pre-V2 path and samples GeoGenesisTerrain.
 // Usage: gradlew runPreview --args=98765
+// ★ 2026-12-03：透传 geogenesis.* 系统属性 —— 否则 `-Dgeogenesis.baseProvider=v2`
+//   进不了这个 fork 出的 JVM，预览看到的仍是生产地形（用户「我在游戏看不到俯视效果」
+//   的等价问题：预览窗口就是俯视图，但必须真的切到 V2 才看到 V2）。
 task runPreview(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.client.preview.TerrainPreview'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
     // Optional: pass seed via command line args
     // args = ['12345']
 }

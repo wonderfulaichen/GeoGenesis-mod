@@ -1,0 +1,16 @@
+chore(v2): 归档死代码 V2LandHeightRemap + runPreview 透传 geogenesis.* 属性
+
+## V2LandHeightRemap 归档
+审查后零使用（生产接入已移除分位重映射：局部窗口分位不具代表性，
+且原始理由「压 9962 米抬升」随 uplift→TectonicTrend 一并消失）。
+tile 管线有自己的等价实现，故本类退出编译。
+
+## runPreview 透传系统属性
+此前 runPreview 不透传 -D，用户即使带 -Dgeogenesis.baseProvider=v2 运行，
+fork 出的 JVM 也收不到该属性 —— 预览永远是生产地形。
+这正是「跑 runClient 看不到俯视 V2 效果」的同类问题：
+预览窗口才是俯视图，但必须先能真正切到 V2。
+实测用 runP1CellRenderProbe -Dgeogenesis.baseProvider=v2 验证：
+chunk 路径指纹 0584ed82 → 921123，证明该路径确实切到了 V2。
+
+验证：verifyV2 全 PASS。
