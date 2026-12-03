@@ -63,6 +63,39 @@ public final class V2InfiniteUpliftField {
      */
     private static final double RESPONSE_REACH_DEGREES = 14.0;
 
+    // ===== 2026-12-03：海洋响应的独立尺度 =====
+    //
+    // 【为什么需要】
+    // 实测（OceanReliefProbe，20000 格窗口）：
+    //   生产模式：海域起伏极差 117 格、空间相关长度 ~500 格
+    //   V2 模式：海域起伏极差 202 格、空间相关长度 ~230 格
+    // 两者都是"500 格以内的碎起伏"，**没有 2000+ 格的大地貌**。
+    //
+    // 根因：所有响应都乘 RESPONSE_REACH_DEGREES × RESPONSE_BLOCKS_PER_DEGREE
+    // = 14 × 11.11 ≈ 155 格 —— 洋中脊的 bump 宽度只有 50 格。
+    //
+    // 陆上的 155 格响应是**历史验收过的观感基线**（见 RESPONSE_BLOCKS_PER_DEGREE 注释），
+    // 不该动；但**海洋需要的是另一种尺度**：
+    //   洋中脊 2000~5000 格宽、深海沟 300~600 格、海山 200~600 格。
+    //
+    // ⇒ 海洋响应直接用**块数**表达（不经度数换算），与陆上解耦。
+    /** 洋中脊隆起带的半宽（格）。参考地球洋脊宽 1500~4000 km。 */
+    private static final double OCEAN_RIDGE_WIDTH_BLOCKS = 2_200.0;
+    /** 洋中脊轴部抬升（米）。 */
+    private static final double OCEAN_RIDGE_HEIGHT_M = 900.0;
+    /** 洋中脊轴谷的深度（米）与半宽（格）。 */
+    private static final double OCEAN_RIDGE_AXIAL_DEPTH_M = 350.0;
+    private static final double OCEAN_RIDGE_AXIAL_WIDTH_BLOCKS = 260.0;
+    /** 深海沟的深度（米）与半宽（格）。 */
+    private static final double OCEAN_TRENCH_DEPTH_M = 1_800.0;
+    private static final double OCEAN_TRENCH_WIDTH_BLOCKS = 320.0;
+    /** 海沟与火山弧的间距（格）与弧的抬升（米）。 */
+    private static final double OCEAN_ARC_OFFSET_BLOCKS = 900.0;
+    private static final double OCEAN_ARC_HEIGHT_M = 1_200.0;
+    private static final double OCEAN_ARC_WIDTH_BLOCKS = 450.0;
+    /** 海洋响应的最远作用距离（格）。 */
+    private static final double OCEAN_RESPONSE_REACH_BLOCKS = 6_000.0;
+
     // ===== 阶段 2：山麓缓坡裙（第三层）=====
     /** 山麓裙幅度（米）。核心 4000 的 ~11%，参考 wegener COLL_FOOT_SHARE≈0.20 的一半。 */
     private static final double FOOT_SKIRT_AMPLITUDE = 450.0;
@@ -161,8 +194,29 @@ public final class V2InfiniteUpliftField {
                 if (ownCrust > 0.5) {
                     u += ss * (4500.0 * bump(d, 1.6, 2.4) - 600.0 * bump(d, 0.0, 0.6)
                             + 1200.0 * bump(d, 5.5, 5.0));
-                } else {
-                    u -= ss * 3600.0 * bump(d, 0.0, 1.1);
+                }
+            }
+            // ★ 2026-12-03：<b>海洋响应独立叠加</b>（不再靠 ownCrust 分支）。
+            //
+            //   问题：ownCrust 是「当前点」的 crust 值，不是「板块陆性」。
+            //   海洋区局部噪声可能让它 > 0.5，于是走陆侧分支，海洋响应永不触发
+            //   （实测：改完海洋尺度后相关长度仍是 240 格，完全没变）。
+            //
+            //   正确语义：海沟/火山弧是「俯冲边界的属性」，与查询点恰好在陆还是海无关。
+            //   它们在任何地方都该有 —— 被陆地覆盖时被陆地高度淹没，自然不可见。
+            //   所以独立叠加，用 (1 - ownCrust) 做权重（越洋越强）。
+            double oceanWeight = 1.0 - Math.min(1.0, Math.max(0.0, ownCrust));
+            if (oceanWeight > 1e-3) {
+                double ssOcean = Math.min(2.4, sub / 0.50) * oceanWeight;
+                double dBlocks = s.distConv() * horizontalScale;
+                if (dBlocks <= OCEAN_RESPONSE_REACH_BLOCKS) {
+                    double falloff = Math.exp(-dBlocks / OCEAN_TRENCH_WIDTH_BLOCKS);
+                    // 海沟：边界处下陷
+                    u -= ssOcean * OCEAN_TRENCH_DEPTH_M * falloff;
+                    // 火山弧：离边界 OCEAN_ARC_OFFSET_BLOCKS 处的抬升
+                    u += ssOcean * OCEAN_ARC_HEIGHT_M
+                            * bumpBlocks(dBlocks, OCEAN_ARC_OFFSET_BLOCKS,
+                            OCEAN_ARC_WIDTH_BLOCKS);
                 }
             }
         }
@@ -180,13 +234,29 @@ public final class V2InfiniteUpliftField {
 
         // ---- extension: continental rift (shoulders) vs mid-ocean ridge ----
         if (div > 1e-6) {
-            double d = s.distDiv() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
-            if (d <= RESPONSE_REACH_DEGREES) {
-                double sd = Math.min(1.6, div / 0.9);
-                if (ownCrust > 0.5) {
+            double sd = Math.min(1.6, div / 0.9);
+            if (ownCrust > 0.5) {
+                // 陆内裂谷：保持原尺度（陆上历史验收口径）
+                double d = s.distDiv() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
+                if (d <= RESPONSE_REACH_DEGREES) {
                     u += sd * (-1000.0 * bump(d, 0.0, 1.2) + 450.0 * bump(d, 1.8, 1.0));
-                } else {
-                    u += sd * 1900.0 * bump(d, 0.0, 4.5);
+                }
+            }
+            // ★ 2026-12-03：<b>洋中脊独立叠加</b>（同海沟/弧的理由，见上方注释）。
+            //
+            //   按「离离散边界距离」做宽缓单调衰减（真实海洋：离洋脊越远越深），
+            //   而不是孤立钟形峰 —— 因为洋盆中心离边界很远（实测均值 3000 格）。
+            double oceanWeightDiv = 1.0 - Math.min(1.0, Math.max(0.0, ownCrust));
+            if (oceanWeightDiv > 1e-3) {
+                double sdOcean = Math.min(1.6, div / 0.9) * oceanWeightDiv;
+                double dBlocks = s.distDiv() * horizontalScale;
+                if (dBlocks <= OCEAN_RESPONSE_REACH_BLOCKS) {
+                    // 轴部窄谷（贴边界）
+                    u -= sdOcean * OCEAN_RIDGE_AXIAL_DEPTH_M
+                            * bumpBlocks(dBlocks, 0.0, OCEAN_RIDGE_AXIAL_WIDTH_BLOCKS);
+                    // 宽缓隆起：0 格满幅，OCEAN_RIDGE_WIDTH_BLOCKS 处 ~37%
+                    u += sdOcean * OCEAN_RIDGE_HEIGHT_M
+                            * Math.exp(-dBlocks / OCEAN_RIDGE_WIDTH_BLOCKS);
                 }
             }
         }
@@ -228,6 +298,22 @@ public final class V2InfiniteUpliftField {
 
     private static double bump(double distance, double centre, double width) {
         double t = (distance - centre) / width;
+        return Math.exp(-t * t);
+    }
+
+    /**
+     * ★ 2026-12-03：<b>块数直接表达</b>的钟形（不经度数换算）。
+     *
+     * <p>海洋响应专用。陆上响应用 {@link #bump} 配合"度"单位（历史验收口径），
+     * 海洋响应需要真实地质尺度（洋脊 2200 格宽等），直接给块数最直观、不易搞错单位。</p>
+     *
+     * @param distanceBlocks 到边界的距离（格）
+     * @param centreBlocks   峰值位置（格）
+     * @param widthBlocks    宽度（格）
+     */
+    private static double bumpBlocks(double distanceBlocks, double centreBlocks,
+                                     double widthBlocks) {
+        double t = (distanceBlocks - centreBlocks) / widthBlocks;
         return Math.exp(-t * t);
     }
 }

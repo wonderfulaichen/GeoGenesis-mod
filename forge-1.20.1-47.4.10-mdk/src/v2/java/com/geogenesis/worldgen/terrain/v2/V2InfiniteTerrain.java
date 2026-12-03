@@ -126,6 +126,16 @@ public final class V2InfiniteTerrain {
         double c = crust.crust(xBlocks, zBlocks);
         double u = uplift.uplift(worldSeed, xBlocks, zBlocks);
         double e = baseElevation(c, xBlocks, zBlocks);
+        // ★ 2026-12-03：<b>海洋长波起伏</b>（bathymetry）。
+        //
+        //   诊断（OceanReliefProbe）：改前海域起伏的空间相关长度只有 ~280 格 ——
+        //   来源是 BASE_NOISE_WAVELENGTH=500 的基底噪声，尺度太短，
+        //   所以海洋看起来"一片碎起伏"，没有洋盆/洋脊那种 2000+ 格的大地貌。
+        //
+        //   这里加一层 <b>长波海底地形</b>：波长 8000 格，幅度随深度增加
+        //   （浅海不加，避免破坏陆架；深海满幅）。这一层只作用于海侧，
+        //   陆地完全不受影响。
+        e += oceanBathymetry(c, xBlocks, zBlocks);
         double mountain = Math.min(1.0, Math.abs(u) / 1800.0);
         double rug = mountain > 0.0005
                 ? 0.5 + (ridged3(ridgeNoise, xBlocks / RIDGE_WAVELENGTH,
@@ -142,6 +152,32 @@ public final class V2InfiniteTerrain {
     }
 
     /**
+     * ★ 2026-12-03：<b>海洋长波起伏</b>（米）。
+     *
+     * <p>为什么需要：基底噪声波长 500 格，导致海域只有 280 格尺度的碎起伏，
+     * 没有洋盆/洋中脊那种 2000+ 格的大地貌。真实海底有两个尺度的地形：
+     * <ul>
+     *   <li><b>洋盆深度差</b>：不同洋盆深浅不同（几千米横向尺度）</li>
+     *   <li><b>洋中脊隆起</b>：沿扩张中心的宽缓隆起</li>
+     * </ul>
+     * 本方法补第一类：一条 8000 格波长、幅度 ±600 米的缓起伏。</p>
+     *
+     * <p><b>只作用于海侧</b>：用 {@code (1 - smooth(0.3, 0.55, c))} 门控，
+     * 陆地（c>0.55）完全不受影响，浅海（c 0.3~0.55）逐渐淡出。</p>
+     */
+    private double oceanBathymetry(double c, double xBlocks, double zBlocks) {
+        // 海侧门控：c 越小（越洋）越强；c>0.55（陆地）为 0
+        double seaGate = 1.0 - smooth(0.30, 0.55, c);
+        if (seaGate <= 0.0) return 0.0;
+        // 长波起伏：两个尺度叠加，模拟不同的洋盆深浅
+        double longWave = fbm3(basinNoise, xBlocks / 8_000.0, zBlocks / 8_000.0,
+                0.0, 3, 2.0, 0.5);
+        double midWave = fbm3(baseNoise, xBlocks / 2_500.0, zBlocks / 2_500.0,
+                0.0, 2, 2.0, 0.5);
+        return seaGate * (600.0 * longWave + 280.0 * midWave);
+    }
+
+    /**
      * ★ 2026-12-03：<b>整体层高度</b>（米，0 = 海平面），不含局部细节噪声。
      *
      * <p>与 {@link #height} 的区别：这里只给「基底 + 构造抬升」，
@@ -155,6 +191,8 @@ public final class V2InfiniteTerrain {
         double c = crust.crust(xBlocks, zBlocks);
         double u = uplift.uplift(worldSeed, xBlocks, zBlocks);
         double e = baseElevation(c, xBlocks, zBlocks);
+        // 海洋长波起伏（与 height() 同一项，保证接入生产后海侧格局一致）
+        e += oceanBathymetry(c, xBlocks, zBlocks);
         double mountain = Math.min(1.0, Math.abs(u) / 1800.0);
         double rug = mountain > 0.0005
                 ? 0.5 + (ridged3(ridgeNoise, xBlocks / RIDGE_WAVELENGTH,
@@ -185,7 +223,6 @@ public final class V2InfiniteTerrain {
         final double shelf = -160.0;    // 陆架/浅海
         final double coast = 40.0;      // 海岸以上陆地起点
         final double inland = 560.0;    // 内陆
-
         // ★ 2026-12-03 阶段 2（第二次修）：
         //   第一次把陆架拓宽到 0.42~0.55 后，浅海只从 5.4% 升到 7.7%，仍远低于参考的 30~45%。
         //   根因：abyss(−4500) → shelf(−160) 是 4340 米落差，而 shelf → coast 只有 200 米

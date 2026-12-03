@@ -45,6 +45,29 @@
 | `COAST_OCTAVES` | 海岸噪声倍频 | — | — | 6 | 借鉴 wegener | — |
 | `WARP_AMPLITUDE` / `WARP_WAVELENGTH` | 域扭曲 | 格 | — | ≈355 / 1556 | 借鉴 wegener | — |
 
+### 海洋地貌响应（阶段 3，`V2InfiniteUpliftField`）
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 | 验收项 |
+|---|---|---|---|---|---|
+| `OCEAN_RIDGE_WIDTH_BLOCKS` | 洋中脊隆起衰减尺度 | 格 | 2200 | 地理常识（洋脊宽 1500~4000km） | 海域相关长度 > 1000 格 |
+| `OCEAN_RIDGE_HEIGHT_M` | 洋中脊轴部抬升 | 米 | 900 | 地理常识 | 同上 |
+| `OCEAN_RIDGE_AXIAL_DEPTH_M` | 洋中脊轴谷深度 | 米 | 350 | 地理常识（MAR 轴谷） | — |
+| `OCEAN_RIDGE_AXIAL_WIDTH_BLOCKS` | 轴谷半宽 | 格 | 260 | 地理常识 | — |
+| `OCEAN_TRENCH_DEPTH_M` | 深海沟深度 | 米 | 1800 | 地理常识（马里亚纳 11km，游戏化缩比） | 海沟可见 |
+| `OCEAN_TRENCH_WIDTH_BLOCKS` | 海沟衰减尺度 | 格 | 320 | 地理常识 | — |
+| `OCEAN_ARC_OFFSET_BLOCKS` | 火山弧与海沟间距 | 格 | 900 | 地理常识（弧-沟间距 200~400km） | 弧带可见 |
+| `OCEAN_ARC_HEIGHT_M` | 火山弧抬升 | 米 | 1200 | 地理常识 | — |
+| `OCEAN_ARC_WIDTH_BLOCKS` | 火山弧宽度 | 格 | 450 | 地理常识 | — |
+| `OCEAN_RESPONSE_REACH_BLOCKS` | 海洋响应最远作用距离 | 格 | 6000 | 原型标定（实测海域距边界均值 3000） | — |
+
+### 海洋长波起伏（`V2InfiniteTerrain.oceanBathymetry`）
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 |
+|---|---|---|---|---|
+| 长波波长 | 洋盆深度差尺度 | 格 | 8000（代码内联） | 地理常识（洋盆尺度） |
+| 长波幅度 | 洋盆深度差 | 米 | ±600（代码内联） | 地理常识 |
+| 中波波长/幅度 | 次级海底起伏 | 格/米 | 2500 / ±280 | 原型标定 |
+
 ### 构造反馈（阶段 2，`V2InfiniteCrustField.tectonicFeedback`）
 
 | 名称 | 含义 | 单位 | 默认值 | 来源 | 验收项 |

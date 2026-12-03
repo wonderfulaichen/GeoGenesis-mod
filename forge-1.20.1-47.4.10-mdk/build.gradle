@@ -3820,3 +3820,32 @@ task runV2LayersShapeProbe(type: JavaExec) {
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
 }
+
+// 海洋地貌诊断（2026-12-03）
+task runOceanReliefProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.OceanReliefProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
+    maxHeapSize = '2g'
+}
+
+// 构造响应分布诊断（2026-12-03）
+task runTectonicResponseProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.TectonicResponseProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
+}
+
+// 海洋长波起伏诊断（2026-12-03）
+task runOceanBathyProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.OceanBathyProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+    maxHeapSize = '2g'
+}
