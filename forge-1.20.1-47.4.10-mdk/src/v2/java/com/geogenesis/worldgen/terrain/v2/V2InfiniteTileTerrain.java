@@ -84,9 +84,16 @@ public final class V2InfiniteTileTerrain {
      */
     public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
                                  double horizontalScale, double continentGridBlocks, double driftBlocks) {
+        this(worldSeed, tectonic, horizontalScale, continentGridBlocks, driftBlocks, 1.0);
+    }
+
+    /** @param feedbackStrength 构造反馈倍率；0 = 关闭（仅漂移）。 */
+    public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
+                                 double horizontalScale, double continentGridBlocks, double driftBlocks,
+                                 double feedbackStrength) {
         this.worldSeed = worldSeed;
         this.terrain = new V2InfiniteTerrain(worldSeed, tectonic, horizontalScale,
-                continentGridBlocks, driftBlocks);
+                continentGridBlocks, driftBlocks, feedbackStrength);
         calibrateHeightMap();
     }
 

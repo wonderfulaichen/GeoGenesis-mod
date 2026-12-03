@@ -58,8 +58,18 @@ public final class V2InfiniteUpliftField {
      * relative to the accepted baseline, not a re-tuning of the look.
      */
     private static final double RESPONSE_BLOCKS_PER_DEGREE = V2InfiniteCrustField.BLOCKS_PER_DEGREE;
-    /** Reference response reach, in degrees of that scale. */
+    /**
+     * 参考响应 reach，以该尺度的度数计。
+     */
     private static final double RESPONSE_REACH_DEGREES = 14.0;
+
+    // ===== 阶段 2：山麓缓坡裙（第三层）=====
+    /** 山麓裙幅度（米）。核心 4000 的 ~11%，参考 wegener COLL_FOOT_SHARE≈0.20 的一半。 */
+    private static final double FOOT_SKIRT_AMPLITUDE = 450.0;
+    /** 山麓裙峰值位置（度）。在宽肩(4.0)之外。 */
+    private static final double FOOT_SKIRT_CENTER = 8.0;
+    /** 山麓裙宽度（度）。 */
+    private static final double FOOT_SKIRT_WIDTH = 5.0;
     /**
      * Accepted-baseline response-domain warp (the old V2 look used this organic 4-octave warp).
      * It is a V2 design layer, not a second plate algorithm: the plate seeds/ownership still come
@@ -143,7 +153,12 @@ public final class V2InfiniteUpliftField {
             double d = s.distCollision() * horizontalScale / RESPONSE_BLOCKS_PER_DEGREE;
             if (d <= RESPONSE_REACH_DEGREES) {
                 double sc = Math.min(1.6, coll / 0.9);
-                u += sc * (4000.0 * bump(d, 0.6, 3.0) + 1500.0 * bump(d, 4.0, 6.0));
+                // ★ 2026-12-03 阶段 2：三层叠加（参考 wegener COLL_FOOT_SHARE 双层山麓）
+                //   核心 4000 @0.6 → 宽肩 1500 @4.0 → 山麓裙 450 @8.0
+                //   第三层让"山脚到平原"的过渡更缓，不再是核心直接掉进平地。
+                u += sc * (4000.0 * bump(d, 0.6, 3.0)
+                        + 1500.0 * bump(d, 4.0, 6.0)
+                        + FOOT_SKIRT_AMPLITUDE * bump(d, FOOT_SKIRT_CENTER, FOOT_SKIRT_WIDTH));
             }
         }
         if (sub > 1e-6) {

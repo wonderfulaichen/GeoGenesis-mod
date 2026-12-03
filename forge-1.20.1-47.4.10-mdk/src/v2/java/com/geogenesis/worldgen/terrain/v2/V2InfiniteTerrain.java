@@ -79,9 +79,17 @@ public final class V2InfiniteTerrain {
      */
     public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
                              double continentGridBlocks, double driftBlocks) {
+        this(worldSeed, tectonic, horizontalScale, continentGridBlocks, driftBlocks, 1.0);
+    }
+
+    /**
+     * @param feedbackStrength 构造反馈倍率；0 = 关闭（仅漂移）。
+     */
+    public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
+                             double continentGridBlocks, double driftBlocks, double feedbackStrength) {
         this.worldSeed = worldSeed;
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
-                tectonic, horizontalScale, driftBlocks);
+                tectonic, horizontalScale, driftBlocks, feedbackStrength);
         uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
         baseNoise = new V2ReferencePlanet.Simplex3(worldSeed + 15);
         interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);

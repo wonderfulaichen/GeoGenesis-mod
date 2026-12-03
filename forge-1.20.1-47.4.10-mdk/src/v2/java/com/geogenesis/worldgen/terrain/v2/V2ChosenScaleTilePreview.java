@@ -27,11 +27,13 @@ public final class V2ChosenScaleTilePreview {
         double spacingBlocks = args.length > 2 ? Double.parseDouble(args[2]) : 3_600.0;
         double continentGrid = args.length > 3 ? Double.parseDouble(args[3])
                 : V2InfiniteCrustField.DEFAULT_CONTINENT_GRID;
-        // ★ 漂移量：优先命令行第 5 参；否则读系统属性；否则用默认值。
+        // ★ 漂移量 / 构造反馈：优先命令行第 5/6 参；否则读系统属性；否则用默认值。
         //   （Windows 下 -PtileArgs 带空格易被 cmd 截断，系统属性更稳。）
         double driftBlocks = args.length > 4 ? Double.parseDouble(args[4])
                 : Double.parseDouble(System.getProperty("geogenesis.v2DriftBlocks",
                 Double.toString(V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS)));
+        double feedback = args.length > 5 ? Double.parseDouble(args[5])
+                : Double.parseDouble(System.getProperty("geogenesis.v2Feedback", "1.0"));
         double half = size * bpp * 0.5;
         V2PreviewFrame frame = new V2PreviewFrame(-half, -half, size, bpp);
 
@@ -42,7 +44,7 @@ public final class V2ChosenScaleTilePreview {
                         0.0, 1_000.0, 0.6, 2,
                         TectonicField.LayoutMode.V2_REFERENCE));
         V2InfiniteTileTerrain terrain = new V2InfiniteTileTerrain(SEED, tectonic, HORIZONTAL_SCALE,
-                continentGrid, driftBlocks);
+                continentGrid, driftBlocks, feedback);
 
         double[] metres = new double[frame.pixelCount()];
         int land = 0;

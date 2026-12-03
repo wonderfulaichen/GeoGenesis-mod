@@ -45,6 +45,29 @@
 | `COAST_OCTAVES` | 海岸噪声倍频 | — | — | 6 | 借鉴 wegener | — |
 | `WARP_AMPLITUDE` / `WARP_WAVELENGTH` | 域扭曲 | 格 | — | ≈355 / 1556 | 借鉴 wegener | — |
 
+### 构造反馈（阶段 2，`V2InfiniteCrustField.tectonicFeedback`）
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 | 验收项 |
+|---|---|---|---|---|---|
+| `COLL_THICKEN` | 陆陆碰撞带地壳增厚幅度 | — | 0.35 | 借鉴 wegener 0.55 的 6 成 | 碰撞带陆地率 > 全球 |
+| `COLL_CENTER_BLOCKS` | 增厚钟形峰值距边界 | 格 | 600 | 借鉴 wegener 560 | 同上 |
+| `COLL_WIDTH_BLOCKS` | 增厚钟形宽度 | 格 | 3000 | 借鉴 wegener 3300 | 同上 |
+| `COLL_REACH_BLOCKS` | 增厚最远作用距离（剪枝） | 格 | 9000 | 原型标定 | — |
+| `ANDES_THICKEN` | 俯冲陆缘增厚幅度 | — | 0.18 | 借鉴 0.28 的 6 成 | 同上 |
+| `ANDES_CENTER_BLOCKS` | 安第斯增厚峰值位置 | 格 | 1100 | 借鉴 1080 | — |
+| `ANDES_WIDTH_BLOCKS` | 安第斯增厚宽度 | 格 | 2250 | 借鉴 wegener | — |
+| `ANDES_REACH_BLOCKS` | 安第斯增厚最远距离 | 格 | 7000 | 原型标定 | — |
+| `OPEN_THIN` | 张裂带地壳减薄幅度 | — | 0.5 | 借鉴 1.0 的 5 成 | 张裂带陆地率 < 全球 |
+| `FEEDBACK_STRENGTH` | 构造反馈总倍率（0=关闭） | — | 1.0 | 原型标定 | A/B 开关 |
+
+### 山麓缓坡裙（阶段 2，`V2InfiniteUpliftField`）
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 |
+|---|---|---|---|---|
+| `FOOT_SKIRT_AMPLITUDE` | 山麓裙幅度 | 米 | 450 | 借鉴 wegener COLL_FOOT_SHARE≈0.20 的一半 |
+| `FOOT_SKIRT_CENTER` | 山麓裙峰值位置 | 度 | 8.0 | 原型标定 |
+| `FOOT_SKIRT_WIDTH` | 山麓裙宽度 | 度 | 5.0 | 原型标定 |
+
 ### 复合瓣参数（`V2ContinentLobeFields`，全部借鉴 wegener）
 
 | 名称 | 含义 | 默认值 | 来源 |

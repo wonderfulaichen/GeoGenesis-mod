@@ -47,6 +47,8 @@ public final class V2InfiniteCrustField {
     private final double horizontalScale;
     /** 漂移量（格 / 单位速度）。0 = 关闭漂移（退回纯噪声陆核）。 */
     private final double driftBlocks;
+    /** 构造反馈总强度倍率。0 = 关闭（退回阶段 1 行为，用于 A/B）。 */
+    private final double feedbackStrength;
 
     /** 大陆格距默认值：wegener {@code PANGAEA_GRID = 11500}（"大陆尺寸接近地球"）。 */
     public static final double DEFAULT_CONTINENT_GRID = 11_500.0;
@@ -56,12 +58,38 @@ public final class V2InfiniteCrustField {
      */
     public static final double DEFAULT_DRIFT_BLOCKS = 1_500.0;
 
+    // ===== 阶段 2：构造反馈（碰撞增厚 / 张裂减薄）=====
+    // 参考 wegener COLL_THICKEN=0.55 / ANDES_THICKEN=0.28 / OPEN_THIN=1.0，
+    // 我方先取约 6 成幅度（配合门控与分位标定，避免陆地占比爆表）。
+    /** 陆陆碰撞带地壳增厚幅度（地壳值单位，0~1 量纲）。 */
+    private static final double COLL_THICKEN = 0.35;
+    /** 碰撞增厚的钟形峰值距边界距离（块）。 */
+    private static final double COLL_CENTER_BLOCKS = 600.0;
+    /** 碰撞增厚的钟形宽度（块）。 */
+    private static final double COLL_WIDTH_BLOCKS = 3_000.0;
+    /** 碰撞增厚的最远作用距离（块）——超出则剪枝不做 exp。 */
+    private static final double COLL_REACH_BLOCKS = 9_000.0;
+
+    /** 俯冲侧陆缘（安第斯型）增厚幅度。 */
+    private static final double ANDES_THICKEN = 0.18;
+    /** 安第斯增厚的钟形峰值距边界距离（块）。 */
+    private static final double ANDES_CENTER_BLOCKS = 1_100.0;
+    /** 安第斯增厚的钟形宽度（块）。 */
+    private static final double ANDES_WIDTH_BLOCKS = 2_250.0;
+    /** 安第斯增厚的最远作用距离（块）。 */
+    private static final double ANDES_REACH_BLOCKS = 7_000.0;
+
+    /** 快速张裂带的地壳减薄幅度。 */
+    private static final double OPEN_THIN = 0.5;
+    /** 构造反馈总强度倍率（0 = 关闭；用于 A/B）。 */
+    private static final double FEEDBACK_STRENGTH = 1.0;
+
     public V2InfiniteCrustField(long worldSeed) {
         this(worldSeed, DEFAULT_CONTINENT_GRID);
     }
 
     public V2InfiniteCrustField(long worldSeed, double continentGridBlocks) {
-        this(worldSeed, continentGridBlocks, null, 1.0, 0.0);
+        this(worldSeed, continentGridBlocks, null, 1.0, 0.0, 0.0);
     }
 
     /**
@@ -74,11 +102,22 @@ public final class V2InfiniteCrustField {
     public V2InfiniteCrustField(long worldSeed, double continentGridBlocks,
                                 com.geogenesis.worldgen.terrain.TectonicField tectonicField,
                                 double horizontalScale, double driftBlocks) {
+        this(worldSeed, continentGridBlocks, tectonicField, horizontalScale, driftBlocks,
+                FEEDBACK_STRENGTH);
+    }
+
+    /**
+     * @param feedbackStrength 构造反馈倍率；0 = 关闭（退回仅漂移的行为）。
+     */
+    public V2InfiniteCrustField(long worldSeed, double continentGridBlocks,
+                                com.geogenesis.worldgen.terrain.TectonicField tectonicField,
+                                double horizontalScale, double driftBlocks, double feedbackStrength) {
         this.lobeField = new V2ContinentLobeFields(worldSeed, continentGridBlocks);
         this.continentGridBlocks = continentGridBlocks;
         this.tectonicField = tectonicField;
         this.horizontalScale = horizontalScale;
         this.driftBlocks = driftBlocks;
+        this.feedbackStrength = feedbackStrength;
         coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 14);
         warpX = new V2ReferencePlanet.Simplex3(worldSeed + 11);
         warpZ = new V2ReferencePlanet.Simplex3(worldSeed + 13);
@@ -120,18 +159,66 @@ public final class V2InfiniteCrustField {
         //   不是 samplePair 的最近两板配对 —— 后者在配对切换处会分片跳变。
         double lx = wx;
         double lz = wz;
+        double dCrust = 0.0;
         if (tectonicField != null && driftBlocks != 0.0) {
             com.geogenesis.worldgen.terrain.TectonicField.Sample t =
                     tectonicField.sample(wx / horizontalScale, wz / horizontalScale);
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
+            dCrust = tectonicFeedback(t, wx, wz, lobeField.value(lx, lz));
         }
 
         double v = lobeField.value(lx, lz)
+                + dCrust
                 + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,
                 0.0, COAST_OCTAVES, 2.1, 0.55);
         return v;
+    }
+
+    /**
+     * ★ 2026-12-03 阶段 2：<b>构造反馈到地壳</b>（补 P1 的"构造 → 地壳"闭环）。
+     *
+     * <p>阶段 1 让陆核随板块漂移，但构造过程还没反馈回地壳。本方法补上：
+     * 碰撞带地壳<b>增厚</b>（更可能成陆、海拔更高），快速张裂带<b>减薄</b>（更易成海）。
+     * 参考 wegener `MacroTerrain` 1532/1564/1595 的三条 `pc +=/-=`，机制同构、数值按我方尺度保守取。</p>
+     *
+     * <h2>为什么必须门控</h2>
+     * <p>若对深海也加增厚，会把大洋盆凭空抬成陆。参考项目靠"地壳值本身已含陆核"自然限制；
+     * 我方额外显式乘一个门控 {@link #smooth}（由原始陆核值决定），只在近岸/陆地生效。</p>
+     *
+     * @param t       生产技术场样本（连续汇聚/碰撞/离散强度与距离）
+     * @param wx,wz   域扭曲后的世界坐标（用于判断距离）
+     * @param rawLobe 漂移后的原始陆核值（用于门控：深海不参与）
+     */
+    private double tectonicFeedback(com.geogenesis.worldgen.terrain.TectonicField.Sample t,
+                                    double wx, double wz, double rawLobe) {
+        if (feedbackStrength <= 0.0) return 0.0;
+        // 门控：只在「已经接近海岸」的地带生效（深海 rawLobe 远小于 0）
+        double gate = smooth(-0.55, 0.10, rawLobe);
+
+        double d = 0.0;
+        // ① 陆陆碰撞增厚：钟形，峰值在离碰撞边界 COLL_CENTER_BLOCKS 处
+        if (t.strengthCollision() > 1e-4) {
+            double distBlocks = t.distCollision() * horizontalScale;
+            if (distBlocks < COLL_REACH_BLOCKS) {
+                double u = (distBlocks - COLL_CENTER_BLOCKS) / COLL_WIDTH_BLOCKS;
+                d += COLL_THICKEN * t.strengthCollision() * Math.exp(-u * u);
+            }
+        }
+        // ② 俯冲侧陆缘增厚（安第斯型）：用汇聚距离的中间带
+        if (t.strengthConv() > 1e-4) {
+            double distBlocks = t.distConv() * horizontalScale;
+            if (distBlocks < ANDES_REACH_BLOCKS) {
+                double u = (distBlocks - ANDES_CENTER_BLOCKS) / ANDES_WIDTH_BLOCKS;
+                d += ANDES_THICKEN * t.strengthConv() * Math.exp(-u * u);
+            }
+        }
+        // ③ 快速张裂减薄
+        if (t.strengthDiv() > 1e-4) {
+            d -= OPEN_THIN * t.strengthDiv();
+        }
+        return d * gate * feedbackStrength;
     }
 
     /**
