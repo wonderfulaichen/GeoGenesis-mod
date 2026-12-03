@@ -49,24 +49,18 @@ public final class V2ScaleAuditProbe {
 
         int n = (int) (LINE_LENGTH / STEP);
         // 逐项采样（沿 z=0 直线，足够代表统计特性）
-        double[] interior = new double[n];
-        double[] basin = new double[n];
-        double[] h0 = new double[n];
+        double[] belt = new double[n];
         double[] ramp = new double[n];
         for (int i = 0; i < n; i++) {
             double x = -LINE_LENGTH * 0.5 + i * STEP;
             double c = terrain.crustField().crust(x, 0.0);
             V2InfiniteTerrain.BaseComponents b = terrain.baseComponents(c, x, 0.0);
-            interior[i] = b.interior();
-            basin[i] = b.basin();
-            h0[i] = b.background();
+            belt[i] = b.belt();
             ramp[i] = b.ramp();
         }
 
         report("陆坡/陆架/内陆 ramp", ramp, grid);
-        report("内陆起伏 interior", interior, grid);
-        report("盆地 basin", basin, grid);
-        report("背景起伏 H0", h0, grid);
+        report("构造带 belt", belt, grid);
 
         System.out.println();
         System.out.println("=== 判据 ===");

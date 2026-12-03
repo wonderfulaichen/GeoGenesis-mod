@@ -66,7 +66,8 @@ public final class V2LayersShapeProbe {
         double half = span * 0.5;
 
         double[] crust = new double[SIZE * SIZE];
-        double[] h0 = new double[SIZE * SIZE];
+        // 构造带层（整体层的分布由它表达；H0 噪声已按用户口径移除）
+        double[] belt = new double[SIZE * SIZE];
         double[] height = new double[SIZE * SIZE];
         // ★ 2026-12-03 诊断：不含构造趋势的基面，用于判定趋势层是不是伪影来源。
         double[] baseOnly = new double[SIZE * SIZE];
@@ -80,7 +81,8 @@ public final class V2LayersShapeProbe {
             for (int i = 0; i < SIZE; i++) {
                 double x = cx - half + (i + 0.5) * bpp;
                 crust[j * SIZE + i] = terrain.crustField().crust(x, z);
-                h0[j * SIZE + i] = terrain.landBackgroundAt(x, z);
+                belt[j * SIZE + i] = terrain.baseComponents(
+                        terrain.crustField().crust(x, z), x, z).belt();
                 height[j * SIZE + i] = terrain.baseHeightMetres(x, z);
                 baseOnly[j * SIZE + i] = terrain.baseComponents(
                         terrain.crustField().crust(x, z), x, z).total();
@@ -92,14 +94,14 @@ public final class V2LayersShapeProbe {
             if (v <= 0.0) return 0x14304F;
             return lerpColor(0x2C6E8F, 0x4E8A3B, Math.min(1.0, v * 1.6));
         });
-        // 2) h0：蓝=坳陷 黄=隆起 灰=0
+        // 2) belt：蓝=裂谷沉降 红=造山抬升 灰=0
         double hMax = 1.0;
-        for (double v : h0) hMax = Math.max(hMax, Math.abs(v));
+        for (double v : belt) hMax = Math.max(hMax, Math.abs(v));
         final double hAbs = hMax;
-        write("2-h0.png", h0, v -> {
+        write("2-belt.png", belt, v -> {
             double t = Math.max(-1.0, Math.min(1.0, v / hAbs));
             int m = (int) (200 * Math.abs(t));
-            if (t > 0) return rgb(110 + m / 2, 110 + m / 3, 110 - m / 2);
+            if (t > 0) return rgb(110 + m / 2, 110 - m / 3, 110 - m / 2);
             if (t < 0) return rgb(110 - m / 2, 110 - m / 3, 110 + m / 2);
             return 0x6E6E6E;
         });
@@ -131,7 +133,7 @@ public final class V2LayersShapeProbe {
         System.out.printf(Locale.ROOT,
                 "=== 层形态图已输出 ===%n"
                         + "  窗口: 中心(%.0f, %.0f) 跨度 %.0f 格 (%.1f 格/像素)%n"
-                        + "  h0: ±%.0f 米%n"
+                        + "  belt: ±%.0f 米%n"
                         + "  → build/v2-preview/layers/%n",
                 cx, cz, span, bpp, hMax);
     }

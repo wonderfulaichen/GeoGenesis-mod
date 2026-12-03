@@ -44,69 +44,49 @@ public final class V2InfiniteTerrain {
                     1_000.0,
                     0.6, 2, TectonicField.LayoutMode.V2_REFERENCE);
 
+    // ===== 构造带（整体层的「分布」由它表达；2026-12-04 重建）=====
     /**
-     * 内陆起伏/盆地噪声波长（格）。<b>2026-12-03 审查修正：500 → 与大陆格距联动。</b>
+     * 造山带半宽（格）：到最近汇聚边界的距离超过它，构造带归零。
      *
-     * <h2>原来的 500 格为什么是错的</h2>
-     * <p>参考公式是 {@code fbm3(nG, px * 2.4, py * 2.4, pz * 2.4, 4)}（{@code planet.js.txt:298}），
-     * {@code px/py/pz} 是单位球坐标。赤道上 {@code d(px)/d(经度) = 1}，所以
-     * <b>一个噪声周期 = 1/2.4 弧度 = 23.9°</b>；参考的 {@code 1° = 500 格}
-     * ⇒ 波长约 <b>11,950 格</b>。我们此前按压缩后的 {@code BLOCKS_PER_DEGREE = 11.11}
-     * 折算成 500 格，短了 <b>24 倍</b>。</p>
-     *
-     * <h2>为什么恰好该跟大陆格距联动</h2>
-     * <p>V2 的 {@code DEFAULT_CONTINENT_GRID = 11_500} 正是参考的 {@code PANGAEA_GRID} 原值
-     * ⇒ V2 实际上工作在参考的<b>绝对尺度</b>上，那个压缩过的度数基不该再用。
-     * 11,950 / 11,500 ≈ 1.04 ⇒ 取「波长 = 大陆格距 × 1.04」，
-     * 即<b>一块大陆内约有一个起伏周期</b>：大陆中部可以是一片大盆地或一个大隆起，
-     * 这正是「克拉通内坳陷 / 地盾隆起」应该有的尺度，也是参考的语义。</p>
-     *
-     * <h2>修前的后果（V2LayerConsistencyProbe 实测）</h2>
-     * <p>波长 500 格、幅值 ±1500 米、而海岸基面只有 40 米 ⇒
-     * {@code c>0.62} 的明确陆地中有 <b>1.24%</b> 被算成海面以下，
-     * 归因 100% 指向这一项。表现就是用户指出的「海岸碎死了」「陆地内容被破坏」。
-     * 波长放大 24 倍后，同样的幅值只会造成<b>大块</b>盆地/隆起，而不是像素级碎斑。</p>
+     * <p>与生产 {@code TectonicTrend.TREND_WU = 380wu} 同值（×HS=2 ⇒ 760 格），
+     * 约为板间距 3600 格的 1/5 —— 山带沿边界成<b>带</b>，不铺满板块。</p>
      */
-    public static final double INTERIOR_WAVELENGTH_RATIO = 1.04;
-
-    // ===== 陆侧背景起伏（H0，2026-12-03）=====
-    // 设计依据见 landBackgroundRelief() 的 javadoc。要点：
-    //   ① 这是<b>与地壳值无关</b>的板内长波隆坳（地幔对流动力地形代理），
-    //      不能乘地壳门控 —— 否则就退化成"第二套由地壳推出来的起伏"。
-    //   ② 波长与大陆格距联动（比例 ≈0.52），换格距时自动保持"一块大陆内几个隆坳"。
-    //   ③ 振幅按我们自己的基底量级定（海岸 40 → 内陆 560 米，取跨度约 40%），
-    //      不照搬参考项目的方块数 —— wu 是尺度无关单位。
-    /** H0 波长 ÷ 大陆格距。wegener 的 λ6000 / PANGAEA_GRID 11500 ≈ 0.52，同一比例。 */
-    private static final double LAND_BACKGROUND_WAVELENGTH_RATIO = 0.52;
+    private static final double BELT_REACH_BLOCKS = 760.0;
     /**
-     * H0 振幅（米，单侧）。±520 米。
+     * 造山带峰值（e 单位）＝ 生产 {@code TectonicTrend.CONV_PEAK}（0.17）。
      *
-     * <h2>怎么定的（不套现实尺寸，按参考的比例关系）</h2>
-     * <p>wegener 的 {@code REGIONAL_AMP=26} 格对 {@code COLL_H=168~214} 格 ⇒ 背景起伏约为
-     * 造山幅值的 <b>13%</b>。我们的造山峰值约 4000 米 ⇒ H0 ≈ 4000 × 13% ≈ 520 米。</p>
-     *
-     * <p>⚠ 此前取 208 米（按「基底跨度 520 米的 40%」算）是错的量纲参照：
-     * wegener 的基底几乎是平的（{@code LOWLAND=66 → INLAND=67}，只差 1 格），
-     * 所以它的背景起伏是相对基底 26 倍、相对造山 13%；
-     * 而我们的基底本身就有 520 米跨度，拿它当分母会把 H0 压成看不见的量。
-     * 真正的同级参照是<b>构造抬升</b>，不是基底。</p>
-     *
-     * <p>实测依据：208 米时 A/B 出图几乎看不出差别（被构造抬升淹没）；
-     * 提到 520 米后经分位重映射，内陆会分出明显的高低分区。</p>
+     * <p>实际幅值 = CONV_PEAK_E × convRaw（约 ±0.5）× envelope，
+     * 带脊处约 ±0.08e ≈ ±420 米 —— 「整体分布」量级；
+     * 山的<b>形体</b>由地形类型（Morph）在其上塑造。</p>
      */
-    private static final double LAND_BACKGROUND_AMPLITUDE_M = 520.0;
-    /** 负向软饱和下限：最多把基面压到「原基面 − 此值」，避免内陆穿零成积水斑。 */
-    private static final double LAND_BACKGROUND_FLOOR_M = 66.0;
+    private static final double V2_CONV_PEAK_E = 0.17;
+    /**
+     * 裂谷沉降谷值（e 单位，负向）。沿用生产 {@code TectonicTrend.DIV_TROUGH}（−0.025）。
+     *
+     * <p><b>必须配内陆门控</b>：沿海低地基面只有 +40 米，裂谷沉降若不限位置，
+     * 会把沿海压到海面以下（V2LayerConsistencyProbe 实测 230 个穿零点 100% 归因于此）。
+     * 生产对同一问题有现成解法（{@code DIV_INLAND_LO}：「张裂只在大陆内部明显，
+     * 避免沿海低地被压成水下」—— 东非裂谷型湖泊都在大陆内部）。</p>
+     */
+    private static final double V2_DIV_TROUGH_E = -0.025;
+    /** 汇聚渐入门限：convRaw 从 LO 到 HI 连续渐入满幅（连续，无跳变）。 */
+    private static final double V2_CONV_GATE_LO = 0.02;
+    private static final double V2_CONV_GATE_HI = 0.20;
+    /** 拉张渐入门限（对 −convRaw），量级同上。 */
+    private static final double V2_DIV_GATE_LO = 0.02;
+    private static final double V2_DIV_GATE_HI = 0.20;
+    /**
+     * 裂谷的<b>内陆门控</b>（地壳值）：沉降只在大陆内部生效，
+     * 海岸带（地壳值低、基面浅）渐隐到 0 —— 生产 {@code DIV_INLAND_LO} 同款解法。
+     */
+    private static final double V2_RIFT_INLAND_LO = 0.60;
+    private static final double V2_RIFT_INLAND_HI = 0.85;
 
     private final long worldSeed;
     private final double horizontalScale;
     private final V2InfiniteCrustField crust;
-    /** 构造趋势（V2 自有的连续包络，见 trendAt）；生产 TectonicTrend 已不再使用。 */
-    /** 构造骨架只用于在构造期建立地壳场（漂移/反馈）；整体层运行期不再读它。 */
-    private final V2ReferencePlanet.Simplex3 interiorNoise;
-    private final V2ReferencePlanet.Simplex3 basinNoise;
-    /** 陆侧背景起伏（H0）噪声：与上面所有场独立的种子，见 landBackgroundRelief()。 */
-    private final V2ReferencePlanet.Simplex3 backgroundNoise;
+    /** 构造骨架：造山带 / 裂谷的<b>分布</b>由它驱动（见 {@link #beltAt}）。 */
+    private final TectonicField tectonic;
 
     /** Compatibility constructor: unified 2600-block skeleton, production-default motion. */
     public V2InfiniteTerrain(long worldSeed) {
@@ -146,11 +126,7 @@ public final class V2InfiniteTerrain {
         this.horizontalScale = horizontalScale;
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
-        // 构造抬升<b>不在本层</b>：山属局部地形，归地形类型（Morph）。
-        // 见下方 trendMetres 删除处的 javadoc（含实测证据与两种失败的尝试）。
-        interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);
-        basinNoise = new V2ReferencePlanet.Simplex3(worldSeed + 16);
-        backgroundNoise = new V2ReferencePlanet.Simplex3(worldSeed + 29);
+        this.tectonic = tectonic;
     }
 
     public V2InfiniteCrustField crustField() {
@@ -163,60 +139,55 @@ public final class V2InfiniteTerrain {
     }
 
     /**
-     * 构造趋势（米）在某点的取值。
+     * 构造带高度（米）—— <b>整体层的「分布布局」由它表达</b>。
      *
-     * <p><b>为什么是趋势而不是窄峰</b>（2026-12-03 审查决定）：</p>
-     * <p>用户口径是「板块等内容用来确定分布布局等整体内容；局部地形由地形类型决定」。
-     * 生产 {@code TectonicTrend} 的类注释就是这条口径的原始裁定 ——
-     * 「板块地形 = 整体趋势（低频、宽带、只给正负包络）；地形类型 = 局部具体化；
-     * 侵蚀 = 细化丰富化」，并明确「沙箱的 4000m/46wu 窄峰、肩部、前弧洼都是局部地貌，
-     * 归类型系统」。V2 自造的 {@code V2InfiniteUpliftField} 正是那种窄峰实现：
-     * {@code V2ScaleAuditProbe} 实测幅值 9033 米、特征波长 1967 格、格距比 0.17
-     * ⇒ 越权造局部地形，会和地形类型抢同一频段。</p>
+     * <h2>设计口径（用户多次声明，2026-12-04 翻记录再次确认）</h2>
+     * <p>「<b>板块等基础地形确定分布布局</b>」—— 造山带在哪、裂谷在哪，
+     * 是板块相对运动的<b>因果结论</b>（R002 §5.1 地质因果骨架：
+     * 陆陆汇聚→挤压造山带、洋陆俯冲→海沟+弧、张裂→裂谷/洋中脊），
+     * 属于整体层；山的<b>形态</b>才是局部地形（Morph 地形类型）的职责。</p>
      *
-     * <p>换成生产趋势后：{@code CONV_PEAK=0.17e}、{@code TREND_WU=380wu(760 格)}、
-     * 格距比 ≈0.21 —— 只回答「这一带整体该高还是该低」。
-     * 它还自带 V2 缺的两个正确语义：<b>张裂门控</b>（张裂区不按汇聚造山）
-     * 与<b>类型化距离场</b>（三联点处汇聚/离散各自满幅延伸、不被稀释）。</p>
+     * <p><b>整体层的起伏必须来自构造因果，不是噪声</b>：
+     * 审查中我加的 H0（板内长波隆坳）、内陆起伏（±1500 米 fbm）、盆地（−300 米 fbm）
+     * 三层噪声已于 2026-12-04 全部移除 —— 它们不是板块因果，
+     * 把整体层变成了「噪声地形」，正是用户指出的设计错误。</p>
+     *
+     * <h2>公式与为什么没有直边伪影</h2>
+     * <pre>   belt = CONV_PEAK_E × convRaw × envelope(distConv)</pre>
+     * <ul>
+     *   <li>{@code convRaw}：多对加权投票的<b>带符号</b>汇聚（正=汇聚 / 负=拉张），
+     *       处处连续；</li>
+     *   <li>{@code envelope}：到最近汇聚边界距离的 cos² 衰减（{@code d ≥ reach ⇒ 0}），
+     *       C1 连续、无跳变。</li>
+     * </ul>
+     * <p>两个乘积项各自连续 ⇒ 乘积连续。<b>直边楔形的来源是「跳变」</b>：
+     * 此前两条失败实现（① 生产 TectonicTrend 的 strengthConv 比值板对切换跳变；
+     * ② convRaw 不衰减配阈值 ⇒ 整板同色）都已记录在案防止重蹈。</p>
      *
      * <h2>单位</h2>
-     * <p>趋势输出是 e 单位，本类内部用米。换算用 {@link #METRES_PER_E} ——
-     * 它由 {@code V2BaseProvider} 的同一个锚点（{@code 4500 m ↔ 0.92 e}）推导，
-     * 两边不可能漂移。峰值 ≈ {@code 0.17e × 4891 ≈ 831 米}，
-     * 相对基底（海岸 40 → 内陆 560 米）是「整体抬升一级」的量，不是「再造一条山脊」。</p>
-     *
-     * @param xBlocks 块坐标
+     * <p>{@code V2_CONV_PEAK_E}（= 生产 CONV_PEAK = 0.17e）按 {@link #METRES_PER_E} 折成米。</p>
      */
-    /**
-     * ★ 2026-12-03 审查：<b>整体层不再包含构造抬升</b>（trendMetres 已删除）。
-     *
-     * <h2>为什么</h2>
-     * <p>用户口径：「<b>局部地形由地形类型决定；板块等内容只定分布布局</b>」。
-     * 山是<b>局部地形</b>，本来就该由地形类型（Morph）负责 —— 生产链正是这么接的
-     * （{@code MorphLandField} 的 {@code trendFn} 由 {@code TectonicTrend} 注入，
-     * 那条链路与整体层无关，不受本次改动影响）。</p>
-     *
-     * <h2>为什么不能放在整体层（实测证据）</h2>
-     * <p>{@code V2LayersShapeProbe} 的 {@code 6-hillshade-no-trend} 对照图显示：
-     * 不含趋势的基底<b>干净</b>；一旦加上构造趋势，就出现直边楔形、矩形色块、
-     * Voronoi 顶点三角。两条实现都试过：</p>
-     * <ul>
-     *   <li>生产 {@code TectonicTrend}：它把 {@code strengthConv}（归一化<b>比值</b>，
-     *       板内近似常数、跨边界跳变）乘 {@code envelope(distConv)}（到边界<b>距离</b>，
-     *       Voronoi 单元内线性 ⇒ 直边等值线）—— 两者相乘就是铁律第 3 条禁止的分片形态。</li>
-     *   <li>只用 {@code convRaw}：它同样是<b>归一化</b>加权平均 ⇒ 板内饱和成常数，
-     *       整块板变成一个颜色，比前者更糟。</li>
-     * </ul>
-     * <p>结论：{@code TectonicField} 里没有一个场能同时满足「平滑衰减」与「无 Voronoi 直边」。
-     * 在整体层强行造山必然留下直边伪影，所以这一层不造山。</p>
-     */
+    private double beltAt(double c, double xBlocks, double zBlocks) {
+        TectonicField.Sample s = tectonic.sample(
+                xBlocks / horizontalScale, zBlocks / horizontalScale);
+        double dBlocks = s.distConv() * horizontalScale;
+        double env = dBlocks >= BELT_REACH_BLOCKS ? 0.0
+                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
+        // 汇聚 → 造山带（抬升）；张裂 → 裂谷（沉降，仅大陆内部）。
+        // 两支都用连续渐入门控（无跳变），不用 convRaw 幅值直接当高度
+        // （它是归一化比值，板内饱和 ⇒ 会画出整板同色，实测教训）。
+        double orogeny = smooth(V2_CONV_GATE_LO, V2_CONV_GATE_HI, s.convRaw());
+        double rifting = smooth(V2_DIV_GATE_LO, V2_DIV_GATE_HI, -s.convRaw())
+                * smooth(V2_RIFT_INLAND_LO, V2_RIFT_INLAND_HI, c);
+        return (V2_CONV_PEAK_E * orogeny + V2_DIV_TROUGH_E * rifting) * env * METRES_PER_E;
+    }
 
     /**
      * ★ 2026-12-03：<b>一次采样拿到整体层全部量</b>（性能 + 同源）。
      *
      * <p>为什么需要：生产接入要同时用「米制高度」与「陆壳占比」，而两者都要
      * {@code crust()}。此前分两次调用 ⇒ 同一个点要跑 <b>3 次</b>连续地壳场
-     * （{@code baseComponents} 一次、{@code trendMetres} 一次、{@code continental01} 一次），
+     * （{@code baseComponents} 一次、{@code continental01} 一次），
      * 实测预览采样成本是生产的 2.2 倍。这里把地壳值算一次、往下传，
      * 三项都复用同一份，成本降到 1 次。</p>
      *
@@ -225,26 +196,13 @@ public final class V2InfiniteTerrain {
      */
     public record Sample(double metres, double crust) { }
 
-    /** 整体层单次采样：基底（陆坡/陆架/内陆 + 内陆起伏 + 盆地 + H0），一次算完。 */
+    /** 整体层单次采样：基底（陆坡/陆架/内陆，来自地壳分布）+ 构造带（分布布局），一次算完。 */
     public Sample sample(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
         double base = baseComponents(c, xBlocks, zBlocks).total();
         return new Sample(base, c);
     }
 
-    /**
-     * Diagnostic accessor: the land-side background relief (H0) in metres at a block position.
-     *
-     * <p>Read-only. It recomputes only this term (not the whole height), so a layered preview can
-     * show H0 on its own and confirm it is <b>independent of crust</b> — the whole reason the term
-     * exists (see {@link #landBackgroundRelief}). Sea positions return 0 because H0 is gated to
-     * continental crust; the ocean already has its own long-wave bathymetry.</p>
-     */
-    public double landBackgroundAt(double xBlocks, double zBlocks) {
-        double c = crust.crust(xBlocks, zBlocks);
-        BaseComponents b = baseComponents(c, xBlocks, zBlocks);
-        return b.background();
-    }
 
     /*
      * ★ 2026-12-03 审查：<b>height() 已删除</b>。
@@ -301,10 +259,9 @@ public final class V2InfiniteTerrain {
      * 尤其是「波长只有几百格、振幅却上千米」的项：那一定会在海岸附近反复穿零，
      * 把海岸线打成碎渣。{@code V2LayerConsistencyProbe} 直接用本记录做归因。</p>
      */
-    public record BaseComponents(double ramp, double interior, double basin,
-                                 double background) {
+    public record BaseComponents(double ramp, double belt) {
         public double total() {
-            return ramp + interior + basin + background;
+            return ramp + belt;
         }
     }
 
@@ -337,83 +294,11 @@ public final class V2InfiniteTerrain {
                 + (coast - shelf) * smooth(0.40, 0.58, c)   // 陆架（宽）
                 + (inland - coast) * smooth(0.58, 1.00, c); // 内陆
 
-        double interior = 0.0;
-        double basin = 0.0;
-        if (c > 0.5) {
-            double land = smooth(0.5, 0.65, c);
-            // ★ 2026-12-03 审查修正：波长 500 → 大陆格距 × 1.04（≈11,960 格）。
-            //   500 格是参考的 2.4 rad⁻¹ 周期被误乘了压缩度数基（短了 24 倍），
-            //   导致 ±1500 米的起伏在 40 米高的海岸基面上反复穿零 —— 海岸碎、陆地穿孔。
-            //   详见 INTERIOR_WAVELENGTH_RATIO 的 javadoc。
-            double interiorWavelength = continentGridBlocks() * INTERIOR_WAVELENGTH_RATIO;
-            interior = 1500.0 * land * smooth(0.22, 0.42,
-                    fbm3(interiorNoise, xBlocks / interiorWavelength,
-                            zBlocks / interiorWavelength, 0.0, 4, 2.0, 0.5));
-            // 盆地项同一场族，用同一波长（参考里是 px*2.8，与本项同量级）。
-            double basinWavelength = continentGridBlocks() * INTERIOR_WAVELENGTH_RATIO;
-            basin = -300.0 * land * smooth(0.25, 0.5,
-                    -fbm3(basinNoise, xBlocks / basinWavelength,
-                            zBlocks / basinWavelength, 0.0, 3, 2.0, 0.5));
-        }
-        double background = landBackgroundRelief(c, xBlocks, zBlocks, ramp + interior + basin);
-        return new BaseComponents(ramp, interior, basin, background);
+        // ★ 2026-12-04：内陆起伏/盆地/H0 三层噪声已按用户口径移除（整体层=板块因果，不是噪声）。
+        double belt = beltAt(c, xBlocks, zBlocks);
+        return new BaseComponents(ramp, belt);
     }
 
-    /**
-     * ★ 2026-12-03：<b>陆侧背景起伏（H0）</b> —— 与地壳值无关的板内长波隆坳。
-     *
-     * <h2>为什么要独立一层</h2>
-     * <p>上面 {@code interiorNoise}/{@code basinNoise} 两项虽然也是起伏，但它们都乘了
-     * {@code land = smooth(0.5,0.65,c)} 这道<b>地壳门控</b> —— 也就是说起伏的强弱由
-     * 地壳值决定。这在地质上说不通：地球上的地幔对流动力地形（非洲超级隆起、
-     * 刚果/巴黎盆地型克拉通内坳陷）与板块、地壳厚薄<b>没有因果关系</b>，
-     * 不能由地壳值推出来。</p>
-     *
-     * <p>这条不是我自己编的：wegener 在 {@code MacroTerrain.java:430-460} 的
-     * {@code intraplate()} 里专门论证过同一件事 ——「0125 登记为动力地形代理（③ 未模拟过程）
-     * ……本模型都没有模拟，不能由 U/L/板界推出……不并入 λ11000 场 cv：
-     * 再让它定高低会把三者绑成同一张图」。worldgen-master 也在
-     * {@code elevation.rs:141-147} 给陆侧加了独立的 {@code base_noise * 500}。
-     * planet-simulation 没有这一层（它的基底完全由 crust 分段决定），
-     * 这正是它在这一点上不如前两者之处。</p>
-     *
-     * <h2>尺度怎么定（不照抄参考数值）</h2>
-     * <ul>
-     *   <li><b>波长</b>：取 {@code continentGridBlocks × 0.52} —— 与大陆格距成比例，
-     *       保证「一块大陆内部有几个隆起/坳陷」，而不是整块大陆同升同降。
-     *       wegener 的 λ6000 / PANGAEA_GRID 11500 也是 ≈0.52 这个比例，
-     *       但我这里写成<b>与格距联动</b>，换格距时比例自动保持。</li>
-     *   <li><b>振幅</b>：{@value #LAND_BACKGROUND_AMPLITUDE_M} 米。参考项目的方块数不可直接搬
-     *       （wu 是尺度无关单位，纵向由应用层投影），所以按「占我们陆地基底量级的比例」定：
-     *       我们的海岸→内陆基底是 40→560 米，取这个跨度的约 40% 作长波幅度，
-     *       玩家能看出「这片高原比那片低」，又不至于盖过构造造山。</li>
-     * </ul>
-     *
-     * <h2>为什么要软饱和负向</h2>
-     * <p>若负向不设限，长波坳陷会把内陆压到海平面以下，形成大片「内陆积水斑」
-     * —— 那不是湖，是高度场穿零的伪影。这里把负向按指数软饱和到
-     * 「当前基面 − {@value #LAND_BACKGROUND_FLOOR_M} 米」，零点两侧斜率都为 1（C1 连续）。
-     * wegener 在 {@code intraplate()} 里用同样的手法处理同一个问题。</p>
-     *
-     * @param c 地壳值；只有偏陆壳（{@code c > 0.55}）才参与，避免扰动海岸线
-     * @param baseE 未加本项时的基面高度（米），供负向软饱和取参考
-     */
-    private double landBackgroundRelief(double c, double xBlocks, double zBlocks, double baseE) {
-        // 海岸带不参与：与 wegener 的 smoothstep(0.55, 0.80, c) 同一思路，
-        // 让 H0 只在陆壳内部起作用，海岸线仍由最终高度过零决定（ADR-001）。
-        double gate = smooth(0.55, 0.80, c);
-        if (gate <= 0.0) return 0.0;
-        double wavelength = continentGridBlocks() * LAND_BACKGROUND_WAVELENGTH_RATIO;
-        double raw = fbm3(backgroundNoise, xBlocks / wavelength, zBlocks / wavelength,
-                0.0, 3, 2.0, 0.5);
-        double relief = LAND_BACKGROUND_AMPLITUDE_M * raw;
-        if (relief < 0.0) {
-            // 负向软饱和：越接近下限越压不动，零点两侧斜率都为 1 ⇒ C1 连续。
-            double floor = Math.max(0.5, baseE - LAND_BACKGROUND_FLOOR_M);
-            relief = -floor * (1.0 - Math.exp(relief / floor));
-        }
-        return gate * relief;
-    }
 
     private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
                                int octaves, double lacunarity, double persistence) {

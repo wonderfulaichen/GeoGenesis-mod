@@ -48,15 +48,13 @@ public final class V2LayerConsistencyProbe {
         int landAsSea = 0;
         int seaSamples = 0;
         int seaAsLand = 0;
-        // 分项归因：去掉某一项后是否还穿零
-        int landAsSeaWithoutBasin = 0;
-        int landAsSeaWithoutInterior = 0;
-        int landAsSeaWithoutH0 = 0;
-        int seaAsLandWithoutBathymetry = 0;
-        // 各分项的实测幅值（判断谁在越权造局部地形）
-        double interiorAbsMax = 0.0;
-        double basinAbsMax = 0.0;
-        double h0AbsMax = 0.0;
+        // 海中带陆拆分：构造带抬出来的<b>岛弧</b>是因果（洋洋俯冲就该成岛弧），
+        // 不是噪声穿零；判据只禁止「构造带抬不出来的非因果穿零」。
+        int seaAsLandByBelt = 0;
+        // 分项归因：去掉构造带后是否还穿零
+        int landAsSeaWithoutBelt = 0;
+        // 各分项的实测幅值
+        double beltAbsMax = 0.0;
 
         double half = SIZE * BPP * 0.5;
         for (int j = 0; j < SIZE; j++) {
@@ -67,20 +65,19 @@ public final class V2LayerConsistencyProbe {
                 V2InfiniteTerrain.BaseComponents b = terrain.baseComponents(c, x, z);
                 // 生产口径就是 baseComponents.total()（构造趋势已从整体层移除）。
                 double h = b.total();
-                interiorAbsMax = Math.max(interiorAbsMax, Math.abs(b.interior()));
-                basinAbsMax = Math.max(basinAbsMax, Math.abs(b.basin()));
-                h0AbsMax = Math.max(h0AbsMax, Math.abs(b.background()));
+                beltAbsMax = Math.max(beltAbsMax, Math.abs(b.belt()));
                 if (c > LAND_LO) {
                     landSamples++;
                     if (h <= 0.0) {
                         landAsSea++;
-                        if (b.total() - b.basin() > 0.0) landAsSeaWithoutBasin++;
-                        if (b.total() - b.interior() > 0.0) landAsSeaWithoutInterior++;
-                        if (b.total() - b.background() > 0.0) landAsSeaWithoutH0++;
+                        if (b.total() - b.belt() > 0.0) landAsSeaWithoutBelt++;
                     }
                 } else if (c < SEA_HI) {
                     seaSamples++;
-                    if (h > 0.0) seaAsLand++;
+                    if (h > 0.0) {
+                        seaAsLand++;
+                        if (b.belt() > 0.0) seaAsLandByBelt++;
+                    }
                 }
             }
         }
@@ -89,35 +86,29 @@ public final class V2LayerConsistencyProbe {
         System.out.printf(Locale.ROOT, "窗口 %.0f×%.0f 格  (%d×%d, %.0f 格/像素)%n",
                 SIZE * BPP, SIZE * BPP, SIZE, SIZE, BPP);
         System.out.println();
-        System.out.println("【分项实测幅值】整体层里每一项最多能改多少高度：");
-        System.out.printf(Locale.ROOT, "  内陆起伏 interior : ±%.0f 米  (波长 大陆格距×%.2f ≈ %.0f 格)%n",
-                interiorAbsMax, V2InfiniteTerrain.INTERIOR_WAVELENGTH_RATIO,
-                V2InfiniteCrustField.DEFAULT_CONTINENT_GRID
-                        * V2InfiniteTerrain.INTERIOR_WAVELENGTH_RATIO);
-        System.out.printf(Locale.ROOT, "  盆地     basin    : ±%.0f 米  (同上波长)%n",
-                basinAbsMax);
-        System.out.printf(Locale.ROOT, "  背景起伏 H0       : ±%.0f 米  (波长 ≈ 大陆格距×0.52)%n",
-                h0AbsMax);
-        System.out.println("  海洋起伏         : 已移除（生产 oceanLocalDelta/OceanFeatures 负责，门控已同源）");
+        System.out.println("【分项实测幅值】整体层各项：");
+        System.out.printf(Locale.ROOT, "  基面 ramp : 锚点 %d / %d / %d / %d 米（深海/陆架/海岸/内陆）%n",
+                -4500, -160, 40, 560);
+        System.out.printf(Locale.ROOT, "  构造带 belt: ±%.0f 米  (半宽 %.0f 格)%n",
+                beltAbsMax, 760.0);
+        System.out.println("  （内陆起伏/盆地/H0 三层噪声已按用户口径移除）");
+        System.out.println();
         System.out.println();
         System.out.printf(Locale.ROOT, "【陆中带海】明确陆地 (c>%.2f) 样本 %d%n", LAND_LO, landSamples);
         System.out.printf(Locale.ROOT, "  算出海面以下: %d  = %.2f%%%n",
                 landAsSea, pct(landAsSea, landSamples));
         if (landAsSea > 0) {
-            System.out.printf(Locale.ROOT, "  ⇒ 去掉「盆地」后仍为海: %d  (该项导致穿零 %d)%n",
-                    landAsSeaWithoutBasin, landAsSea - landAsSeaWithoutBasin);
-            System.out.printf(Locale.ROOT, "  ⇒ 去掉「内陆起伏」后仍为海: %d  (该项导致穿零 %d)%n",
-                    landAsSeaWithoutInterior, landAsSea - landAsSeaWithoutInterior);
-            System.out.printf(Locale.ROOT, "  ⇒ 去掉「H0」后仍为海: %d  (该项导致穿零 %d)%n",
-                    landAsSeaWithoutH0, landAsSea - landAsSeaWithoutH0);
+            System.out.printf(Locale.ROOT, "  ⇒ 去掉「构造带」后仍为海: %d  (该项导致穿零 %d)%n",
+                    landAsSeaWithoutBelt, landAsSea - landAsSeaWithoutBelt);
         }
         System.out.println();
         System.out.printf(Locale.ROOT, "【海中带陆】明确海洋 (c<%.2f) 样本 %d%n", SEA_HI, seaSamples);
         System.out.printf(Locale.ROOT, "  算出海面以上: %d  = %.2f%%%n",
                 seaAsLand, pct(seaAsLand, seaSamples));
-        if (seaAsLand > 0) {
-            System.out.printf(Locale.ROOT, "  （海洋起伏已移除；该值应恒为 0）%n");
-        }
+        System.out.printf(Locale.ROOT, "    其中构造带抬出的岛弧（因果，允许）: %d%n",
+                seaAsLandByBelt);
+        System.out.printf(Locale.ROOT, "    非因果穿零（必须为 0）: %d%n",
+                seaAsLand - seaAsLandByBelt);
         System.out.println();
         System.out.println("=== 陆地高度分位（生产口径：基面 + 趋势，无重映射）===");
         System.out.println("（判据：p90 不应远高于 1800 米；若 p50 就 >1500，说明整体层把陆地抬得过高）");
@@ -148,8 +139,8 @@ public final class V2LayerConsistencyProbe {
         System.out.println();
 
         System.out.println("=== 判据 ===");
-        boolean ok = landAsSea == 0 && seaAsLand == 0;
-        System.out.println(ok ? "PASS：整体层没有把陆算成海 / 海算成陆"
+        boolean ok = landAsSea == 0 && (seaAsLand - seaAsLandByBelt) == 0;
+        System.out.println(ok ? "PASS：无噪声穿零；海中带陆均为因果岛弧"
                 : "FAIL：整体层内容被叠加项破坏，见上表归因");
         if (!ok) System.exit(1);
     }

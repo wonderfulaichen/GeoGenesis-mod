@@ -159,7 +159,7 @@
 | 名称 | 含义 | 单位 | 默认值 | 来源 |
 |---|---|---|---|---|
 | `BASE_NOISE_WAVELENGTH` | ~~基底/内陆/盆地噪声波长~~ **已停用**：内陆/盆地改用 `INTERIOR_WAVELENGTH_RATIO`（见下） | 格 | 500 | 参考项目（旧口径，常量已删除） |
-| `INTERIOR_WAVELENGTH_RATIO` | 内陆起伏/盆地波长 ÷ 大陆格距 | 比值 | 1.04 | **参考项目（审查修正）**：参考 `px*2.4` ⇒ 周期 23.9° × 500 格/度 ≈ 11950 格；11500×1.04 ≈ 11960 |
+| ~~`INTERIOR_WAVELENGTH_RATIO`~~ | **已删除**（2026-12-04）：内陆起伏/盆地是噪声层，不符「板块定分布」口径，整体层噪声全部移除 | 比值 | 1.04 | 参考项目（已废弃） |
 | ~~`DETAIL_WAVELENGTH`~~ | **已删除**（height() 平行路径移除后无使用者） | 格 | 125 | 参考项目 |
 | ~~`COAST_DETAIL_WAVELENGTH`~~ | **已删除**（同上） | 格 | 50 | 参考项目 |
 | ~~`RIDGE_WAVELENGTH`~~ | **已删除**：山脊属局部形态，归地形类型 | 格 | 286 | 参考项目 |
@@ -179,6 +179,27 @@
 wegener 在 `MacroTerrain.java:430-460` 的 `intraplate()` 里明确论证过同一件事；
 worldgen-master 在 `elevation.rs:141-147` 也给陆侧加了独立 `base_noise * 500`。
 planet-simulation 没有这一层（基底全由 crust 分段决定），这是它不如前两者之处。
+
+
+### 5.3 构造带（2026-12-04 重建：整体层的「分布」由它表达）
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 |
+|---|---|---|---|---|
+| `BELT_REACH_BLOCKS` | 造山带半宽：离汇聚边界超过即归零 | 格 | 760 | 生产 `TectonicTrend.TREND_WU=380wu` ×HS=2；≈板间距 3600 格的 1/5 |
+| `V2_CONV_PEAK_E` | 造山带峰值（e 单位） | e | 0.17 | 生产 `TectonicTrend.CONV_PEAK` |
+| `V2_DIV_TROUGH_E` | 裂谷沉降谷值（e 单位，负） | e | −0.025 | 生产 `TectonicTrend.DIV_TROUGH` |
+| `V2_CONV_GATE_LO` | 汇聚渐入门限下沿（convRaw） | — | 0.02 | 连续门控（无跳变） |
+| `V2_CONV_GATE_HI` | 汇聚渐入门限上沿（convRaw） | — | 0.20 | 同上 |
+| `V2_DIV_GATE_LO` | 拉张渐入门限下沿（−convRaw） | — | 0.02 | 同上 |
+| `V2_DIV_GATE_HI` | 拉张渐入门限上沿（−convRaw） | — | 0.20 | 同上 |
+| `V2_RIFT_INLAND_LO` | 裂谷内陆门控下沿（地壳值） | — | 0.60 | 生产 `DIV_INLAND_LO` 同款解法：沿海低地不压成水下 |
+| `V2_RIFT_INLAND_HI` | 裂谷内陆门控上沿（地壳值） | — | 0.85 | 同上 |
+
+**公式**：`belt = CONV_PEAK_E × gate(convRaw) × env(distConv) − 0.025e × gate(−convRaw) × inland(c) × env`。
+两项均连续 ⇒ 无直边楔形（生产 TectonicTrend 的 strengthConv 比值跳变教训记录在 `beltAt` javadoc）。
+
+**2026-12-04 用户口径重申**：整体层 = 板块因果（地壳分布 + 构造带），**不是噪声**。
+H0 / 内陆起伏 / 盆地三层噪声已全部移除（内陆丘陵/高原/盆地由地形类型负责）。
 
 ### 5.2 响应宽度与陆地高度重映射（2026-12-03）
 
