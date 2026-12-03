@@ -65,36 +65,35 @@ public final class V2InfiniteUpliftField {
 
     // ===== 2026-12-03：海洋响应的独立尺度 =====
     //
-    // 【为什么需要】
-    // 实测（OceanReliefProbe，20000 格窗口）：
-    //   生产模式：海域起伏极差 117 格、空间相关长度 ~500 格
-    //   V2 模式：海域起伏极差 202 格、空间相关长度 ~230 格
-    // 两者都是"500 格以内的碎起伏"，**没有 2000+ 格的大地貌**。
+    // 【为什么需要独立一套】
+    // 陆上响应宽度乘 RESPONSE_REACH_DEGREES × RESPONSE_BLOCKS_PER_DEGREE ≈ 155 格
+    // （历史验收过的观感基线）。海洋如果沿用，洋中脊只有 50 格宽，图上不可见。
     //
-    // 根因：所有响应都乘 RESPONSE_REACH_DEGREES × RESPONSE_BLOCKS_PER_DEGREE
-    // = 14 × 11.11 ≈ 155 格 —— 洋中脊的 bump 宽度只有 50 格。
+    // 【尺度怎么定 —— 游戏性优先，不是地球真实尺寸】
+    // ⚠ 2026-12-03 用户纠正：不能拿「洋中脊 2000+ 格」这种地球真实尺寸当目标
+    //   ——「2000 米谁玩啊？不是让你按现实尺寸套」。
+    // 正确锚点是**项目已裁定的板块尺度**：生产 PLATE_SPACING = 2400 wu（= 4800 格）。
+    // 海洋地貌应该是「玩家在一个板块尺度内能看出的起伏」，即**几百格**，
+    // 而不是跨越半个板块的 2000+ 格。
     //
-    // 陆上的 155 格响应是**历史验收过的观感基线**（见 RESPONSE_BLOCKS_PER_DEGREE 注释），
-    // 不该动；但**海洋需要的是另一种尺度**：
-    //   洋中脊 2000~5000 格宽、深海沟 300~600 格、海山 200~600 格。
-    //
-    // ⇒ 海洋响应直接用**块数**表达（不经度数换算），与陆上解耦。
-    /** 洋中脊隆起带的半宽（格）。参考地球洋脊宽 1500~4000 km。 */
-    private static final double OCEAN_RIDGE_WIDTH_BLOCKS = 2_200.0;
-    /** 洋中脊轴部抬升（米）。 */
-    private static final double OCEAN_RIDGE_HEIGHT_M = 900.0;
-    /** 洋中脊轴谷的深度（米）与半宽（格）。 */
-    private static final double OCEAN_RIDGE_AXIAL_DEPTH_M = 350.0;
-    private static final double OCEAN_RIDGE_AXIAL_WIDTH_BLOCKS = 260.0;
-    /** 深海沟的深度（米）与半宽（格）。 */
-    private static final double OCEAN_TRENCH_DEPTH_M = 1_800.0;
-    private static final double OCEAN_TRENCH_WIDTH_BLOCKS = 320.0;
+    // ⇒ 洋中脊衰减尺度取 700 格（约 1/7 板块间距），
+    //   玩家从海岸驶出几百格就能看出"海变深了/有隆起带"。
+    /** 洋中脊隆起衰减尺度（格）。约 1/7 板块间距，游戏可感知但不夸张。 */
+    private static final double OCEAN_RIDGE_WIDTH_BLOCKS = 700.0;
+    /** 洋中脊轴部抬升（米）—— 游戏可读的高度。 */
+    private static final double OCEAN_RIDGE_HEIGHT_M = 600.0;
+    /** 洋中脊轴谷的深度（米）与半宽（格）—— 窄特征，几十格可见。 */
+    private static final double OCEAN_RIDGE_AXIAL_DEPTH_M = 250.0;
+    private static final double OCEAN_RIDGE_AXIAL_WIDTH_BLOCKS = 90.0;
+    /** 深海沟的深度（米）与半宽（格）—— 窄槽，玩家能看出"这里特别深"。 */
+    private static final double OCEAN_TRENCH_DEPTH_M = 900.0;
+    private static final double OCEAN_TRENCH_WIDTH_BLOCKS = 150.0;
     /** 海沟与火山弧的间距（格）与弧的抬升（米）。 */
-    private static final double OCEAN_ARC_OFFSET_BLOCKS = 900.0;
-    private static final double OCEAN_ARC_HEIGHT_M = 1_200.0;
-    private static final double OCEAN_ARC_WIDTH_BLOCKS = 450.0;
-    /** 海洋响应的最远作用距离（格）。 */
-    private static final double OCEAN_RESPONSE_REACH_BLOCKS = 6_000.0;
+    private static final double OCEAN_ARC_OFFSET_BLOCKS = 320.0;
+    private static final double OCEAN_ARC_HEIGHT_M = 700.0;
+    private static final double OCEAN_ARC_WIDTH_BLOCKS = 180.0;
+    /** 海洋响应的最远作用距离（格）。约 1.5 板块间距 —— 保证洋盆中心也能被覆盖。 */
+    private static final double OCEAN_RESPONSE_REACH_BLOCKS = 3_600.0;
 
     // ===== 阶段 2：山麓缓坡裙（第三层）=====
     /** 山麓裙幅度（米）。核心 4000 的 ~11%，参考 wegener COLL_FOOT_SHARE≈0.20 的一半。 */

@@ -154,27 +154,27 @@ public final class V2InfiniteTerrain {
     /**
      * ★ 2026-12-03：<b>海洋长波起伏</b>（米）。
      *
-     * <p>为什么需要：基底噪声波长 500 格，导致海域只有 280 格尺度的碎起伏，
-     * 没有洋盆/洋中脊那种 2000+ 格的大地貌。真实海底有两个尺度的地形：
-     * <ul>
-     *   <li><b>洋盆深度差</b>：不同洋盆深浅不同（几千米横向尺度）</li>
-     *   <li><b>洋中脊隆起</b>：沿扩张中心的宽缓隆起</li>
-     * </ul>
-     * 本方法补第一类：一条 8000 格波长、幅度 ±600 米的缓起伏。</p>
+     * <p>为什么需要：基底噪声波长 500 格，海域只有短尺度的碎起伏，
+     * 缺少"这片海比那片海深"的层次感。</p>
      *
-     * <p><b>只作用于海侧</b>：用 {@code (1 - smooth(0.3, 0.55, c))} 门控，
-     * 陆地（c>0.55）完全不受影响，浅海（c 0.3~0.55）逐渐淡出。</p>
+     * <p>⚠ <b>尺度按游戏性定，不套地球真实尺寸</b>（用户 2026-12-03 纠正）：
+     * 波长取 <b>1500 / 600 格</b> —— 玩家驶出几百格能看出"海变深了"，
+     * 而不是跨越几千格才感知。锚点是项目已裁定的板块尺度（2400 wu = 4800 格）。</p>
+     *
+     * <p><b>只作用于海侧</b>：用 {@code (1 - smooth(0.30, 0.55, c))} 门控，
+     * 陆地（c>0.55）完全不受影响。</p>
      */
     private double oceanBathymetry(double c, double xBlocks, double zBlocks) {
         // 海侧门控：c 越小（越洋）越强；c>0.55（陆地）为 0
         double seaGate = 1.0 - smooth(0.30, 0.55, c);
         if (seaGate <= 0.0) return 0.0;
-        // 长波起伏：两个尺度叠加，模拟不同的洋盆深浅
-        double longWave = fbm3(basinNoise, xBlocks / 8_000.0, zBlocks / 8_000.0,
+        // 长波：洋盆之间的深浅差（1500 格波长，玩家驶过几个区块能感知）
+        double longWave = fbm3(basinNoise, xBlocks / 1_500.0, zBlocks / 1_500.0,
                 0.0, 3, 2.0, 0.5);
-        double midWave = fbm3(baseNoise, xBlocks / 2_500.0, zBlocks / 2_500.0,
+        // 中波：次级海底起伏（600 格波长）
+        double midWave = fbm3(baseNoise, xBlocks / 600.0, zBlocks / 600.0,
                 0.0, 2, 2.0, 0.5);
-        return seaGate * (600.0 * longWave + 280.0 * midWave);
+        return seaGate * (420.0 * longWave + 180.0 * midWave);
     }
 
     /**
