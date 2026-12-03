@@ -190,6 +190,12 @@ def v2ArchivedSources = [
         // 且其原始理由「压 9962 米抬升」已随 uplift→TectonicTrend 消失）。
         // tile 管线有自己的等价实现，故本类退出编译。
         'V2LandHeightRemap.java',
+        // reference 全链复刻的 tile 后处理（2026-12-03 归档）：
+        //   侵蚀 / 分位重映射 / 碎屑清理 / 内海填充 / 海岸地貌 / 陆架。
+        //   生产已有对应职责（process/ParticleTile、MorphOceanAssembler），
+        //   而 user 口径是「局部由地形类型决定」—— 该路径既重复又不属整体层。
+        'V2InfiniteTileTerrain.java',
+        'V2ChosenScaleTilePreview.java',
         // 上述候选对应的探针/预览/校验
         'V2BandProbe.java',
         'V2BaseGradientProbe.java',
@@ -1023,21 +1029,9 @@ task verifyV2Purity {
     }
 }
 
-// 选定尺度（11500 格陆核）的 tile 版观感图（侵蚀/重映射/海岸后处理）—— 当前唯一的出图入口。
-task runV2ChosenScaleTilePreview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2ChosenScaleTilePreview'
-    systemProperty 'java.awt.headless', 'true'
-    // ★ 透传 geogenesis.* 系统属性（-Dgeogenesis.v2DriftBlocks=... 等 A/B 开关）
-    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
-        systemProperty it.key, it.value
-    }
-    maxHeapSize = '2g'
-    if (project.hasProperty('tileArgs')) {
-        setArgs(tileArgs.toString().replace(',', ' ').split(' ') as List)
-    }
-}
+// tile 版观感预览（侵蚀/重映射/海岸后处理）已于 2026-12-03 归档：
+//   它是 reference 全链复刻，与生产已有职责重复，且不符合「局部由地形类型决定」的
+//   分层口径。整体层出图改用 runV2LayersShapeProbe / runWorldOverviewProbe。
 
 // V2 影子采样（R002 §10.2 第 1 步）：同坐标比较 V2 参考米制高度与生产 e/Y，只统计不改生产。
 task runV2ShadowSamplerProbe(type: JavaExec) {
@@ -3400,6 +3394,10 @@ tasks.register('runPresetEffectivenessProbe', JavaExec) {
 task runPreviewSampleCostProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.preview.PreviewSampleCostProbe'
+    // 2026-12-03：透传 -D，便于对比「生产 vs V2」的预览采样成本。
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
     maxHeapSize = '2g'
 }
 

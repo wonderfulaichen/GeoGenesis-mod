@@ -69,13 +69,6 @@ public final class V2InfiniteTerrain {
      * 波长放大 24 倍后，同样的幅值只会造成<b>大块</b>盆地/隆起，而不是像素级碎斑。</p>
      */
     public static final double INTERIOR_WAVELENGTH_RATIO = 1.04;
-    /**
-     * 细节噪声波长（格）。⚠ 属<b>局部层</b>职责（地形类型），整体层接入时不该出现 ——
-     * 只有诊断用的 {@link #height} 才带它。若接入路径发现它在起作用，说明接错了。
-     */
-    private static final double DETAIL_WAVELENGTH = 125.0;
-    /** 近岸细节波长（格）。同上：局部层职责。 */
-    private static final double COAST_DETAIL_WAVELENGTH = 50.0;
 
     // ===== 陆侧背景起伏（H0，2026-12-03）=====
     // 设计依据见 landBackgroundRelief() 的 javadoc。要点：
@@ -113,8 +106,6 @@ public final class V2InfiniteTerrain {
     private final TectonicTrend trend;
     private final V2ReferencePlanet.Simplex3 interiorNoise;
     private final V2ReferencePlanet.Simplex3 basinNoise;
-    private final V2ReferencePlanet.Simplex3 detailNoise;
-    private final V2ReferencePlanet.Simplex3 coastNoise;
     /** 陆侧背景起伏（H0）噪声：与上面所有场独立的种子，见 landBackgroundRelief()。 */
     private final V2ReferencePlanet.Simplex3 backgroundNoise;
 
@@ -171,8 +162,6 @@ public final class V2InfiniteTerrain {
         this.trend = new TectonicTrend(tectonic);
         interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);
         basinNoise = new V2ReferencePlanet.Simplex3(worldSeed + 16);
-        detailNoise = new V2ReferencePlanet.Simplex3(worldSeed + 22);
-        coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 23);
         backgroundNoise = new V2ReferencePlanet.Simplex3(worldSeed + 29);
     }
 
@@ -211,9 +200,34 @@ public final class V2InfiniteTerrain {
      * @param xBlocks 块坐标
      */
     public double trendMetres(double xBlocks, double zBlocks) {
-        double c = crust.crust(xBlocks, zBlocks);
+        return trendAt(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks);
+    }
+
+    /** 已持有地壳值时用这个，避免重复计算连续地壳场（全链最贵的一段）。 */
+    private double trendAt(double c, double xBlocks, double zBlocks) {
         double e = trend.trend(xBlocks / horizontalScale, zBlocks / horizontalScale, c);
         return e * METRES_PER_E;
+    }
+
+    /**
+     * ★ 2026-12-03：<b>一次采样拿到整体层全部量</b>（性能 + 同源）。
+     *
+     * <p>为什么需要：生产接入要同时用「米制高度」与「陆壳占比」，而两者都要
+     * {@code crust()}。此前分两次调用 ⇒ 同一个点要跑 <b>3 次</b>连续地壳场
+     * （{@code baseComponents} 一次、{@code trendMetres} 一次、{@code continental01} 一次），
+     * 实测预览采样成本是生产的 2.2 倍。这里把地壳值算一次、往下传，
+     * 三项都复用同一份，成本降到 1 次。</p>
+     *
+     * <p>返回的 {@code metres} 与 {@code crust} <b>必然同源</b> —— 它们由同一个
+     * {@code c} 派生，正是三个参考项目的一致做法。</p>
+     */
+    public record Sample(double metres, double crust) { }
+
+    /** 整体层单次采样：基底 + 构造趋势，一次算完。 */
+    public Sample sample(double xBlocks, double zBlocks) {
+        double c = crust.crust(xBlocks, zBlocks);
+        double base = baseComponents(c, xBlocks, zBlocks).total();
+        return new Sample(base + trendAt(c, xBlocks, zBlocks), c);
     }
 
     /**
@@ -230,21 +244,19 @@ public final class V2InfiniteTerrain {
         return b.background();
     }
 
-    /** Terrain height in metres at any block position of the endless world. */
-    public double height(double xBlocks, double zBlocks) {
-        double e = baseHeightMetres(xBlocks, zBlocks);
-        // ★ 2026-12-03 审查：山脊纹理（ridged3 @ 286 格）已从整体层移除 ——
-        //   它是<b>局部形态</b>，按用户口径归地形类型。这里只在诊断路径上补一层
-        //   通用细节噪声，用来近似"局部层装上以后"的观感；
-        //   生产接入（baseHeightMetres）<b>不含</b>这一层。
-        double detail = fbm3(detailNoise, xBlocks / DETAIL_WAVELENGTH,
-                zBlocks / DETAIL_WAVELENGTH, 0.0, 3, 2.0, 0.5);
-        double near = Math.exp(-Math.abs(e) / 500.0);
-        e += detail * 200.0
-                + near * 120.0 * fbm3(coastNoise, xBlocks / COAST_DETAIL_WAVELENGTH,
-                zBlocks / COAST_DETAIL_WAVELENGTH, 0.0, 2, 2.0, 0.5);
-        return e;
-    }
+    /*
+     * ★ 2026-12-03 审查：<b>height() 已删除</b>。
+     *
+     * 它原先 = baseHeightMetres + detail/coast 细节噪声，是一条与生产不一致的
+     * <b>平行路径</b>：生产接入用 baseHeightMetres（局部细节交给 Morph 地形类型），
+     * 而它额外叠了一层 125/50 格噪声，既重复了局部层职责，又让"看图"与实机不符。
+     * 随着 tile 后处理链归档，它已无活使用者，故整段移除
+     * （连带 detailNoise / coastNoise / DETAIL_WAVELENGTH / COAST_DETAIL_WAVELENGTH）。
+     *
+     * 需要看"整体层 + 局部层"合起来的实机效果时，走生产路径：
+     * {@code gradlew runWorldOverviewProbe -Dgeogenesis.baseProvider=v2}
+     * （它调的是 {@code MorphTerrainSampler.sampleE}，与 chunk 采样同一入口）。
+     */
 
     /*
      * ★ 2026-12-03 审查：V2 不再自造海洋起伏（原 oceanBathymetry 已移除）。
@@ -276,32 +288,7 @@ public final class V2InfiniteTerrain {
      * @return 米制高度；正值陆地、负值海洋、0 为海岸线
      */
     public double baseHeightMetres(double xBlocks, double zBlocks) {
-        double c = crust.crust(xBlocks, zBlocks);
-        // baseElevation 已含海洋长波起伏（审查后合并，避免双重叠加）
-        // + 构造趋势（生产 TectonicTrend，e→米）。**不含**山脊纹理与细节噪声 ——
-        // 那两项按用户口径属地形类型（局部层），见 V2ScaleAuditProbe 的审查结论。
-        return baseElevation(c, xBlocks, zBlocks) + trendMetres(xBlocks, zBlocks);
-    }
-
-    /**
-     * 高程基面：地壳值 → 海拔（米）。
-     *
-     * <h2>★ 2026-12-03 只改过渡方式，不改高度带</h2>
-     *
-     * <p><b>为什么改</b>：旧实现是 4 段<b>硬 if 分支</b>，在 {@code c=0.3/0.45/0.52}
-     * 处斜率突变，实测海岸 150 格内落差 4700 米（≈31 的 tan 坡），
-     * 视觉上"深蓝直接切绿色"。改为 smoothstep 后海岸自然成为缓坡。</p>
-     *
-     * <p><b>严格约束：锚点数值沿用改造前的取值</b>（深海 −4500 / 陆架 −160 /
-     * 陆地 40~560），只把段之间的<b>连接方式</b>从硬分支换成 smoothstep。
-     * 最初误把锚点换成参考项目的另一套数值（−700 / 0），导致大片浅海被压成深海，
-     * 陆地占比从 39% 掉到 31% —— 那是不该动的量，已改回。</p>
-     *
-     * @param c 地壳值（{@code >0.5} 偏陆壳，{@code <0.5} 偏洋壳）
-     */
-    private double baseElevation(double c, double xBlocks, double zBlocks) {
-        BaseComponents b = baseComponents(c, xBlocks, zBlocks);
-        return b.total();
+        return sample(xBlocks, zBlocks).metres();
     }
 
     /**
@@ -321,6 +308,13 @@ public final class V2InfiniteTerrain {
 
     /**
      * 整体层基面的各项分量（公开给审查探针用；地形本身仍走 {@link #baseHeightMetres}）。
+     *
+     * <h2>★ 锚点约束（2026-12-03）</h2>
+     * <p>锚点数值（深海 −4500 / 陆架 −160 / 陆地 40 / 内陆 560）是<b>不许动的量</b>：
+     * 最初误把锚点换成参考项目的另一套数值（−700 / 0），大片浅海被压成深海，
+     * 陆地占比从 39% 掉到 31%。改动的只是<b>段与段之间的连接方式</b> ——
+     * 从旧实现的 4 段硬 if 分支改成 smoothstep（旧实现斜率在 c=0.3/0.45/0.52 处突变，
+     * 实测海岸 150 格内落差 4700 米，视觉上"深蓝直接切绿色"）。</p>
      *
      * @param c 地壳值
      */

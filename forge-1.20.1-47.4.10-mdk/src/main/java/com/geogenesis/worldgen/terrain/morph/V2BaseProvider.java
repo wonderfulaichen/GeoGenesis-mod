@@ -90,23 +90,17 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     }
 
     @Override
-    public double baseE(double wuX, double wuZ) {
-        // 直接比例映射，不再做分位重映射（见上方的移除说明）。
-        double metres = terrain.baseHeightMetres(wuX * horizontalScale, wuZ * horizontalScale);
-        return toE(metres);
-    }
-
-    @Override
-    public double continental01(double wuX, double wuZ, double productionValue) {
-        // ★ V2 模式：海陆混合权重改用 V2 自己的连续地壳值，与 baseE 同源。
+    public Sample sample(double wuX, double wuZ, com.geogenesis.worldgen.terrain.UnifiedBaseField.Sample production) {
+        // ★ V2 模式：高度与陆壳占比<b>由同一次采样派生</b>（同源 + 只算一次地壳场）。
         //
-        //   高度来自 V2（复合瓣大陆 + 漂移 + 构造反馈），权重若仍按生产壳物性算，
+        //   高度来自 V2（复合瓣大陆 + 漂移 + 构造反馈），权重若按生产壳物性算，
         //   就会出现「V2 说陆、生产说海」的错配 —— 山地被压平或盖到海底上。
         //   三个参考项目（planet-simulation / wegener / worldgen-master）都是同源的。
-        //
-        //   productionValue 在这里被<b>有意忽略</b>：V2 世界的大陆位置与生产基本独立
+        //   {@code production} 被<b>有意忽略</b>：V2 世界的大陆位置与生产基本独立
         //   （影子采样实测海陆符号一致率仅 60.4%），生产值对 V2 无参考意义。
-        return terrain.crustField().crust(wuX * horizontalScale, wuZ * horizontalScale);
+        V2InfiniteTerrain.Sample s =
+                terrain.sample(wuX * horizontalScale, wuZ * horizontalScale);
+        return new Sample(toE(s.metres()), s.crust());
     }
 
     /** 米 → e：分段比例映射，过原点（海岸线不失真）。 */

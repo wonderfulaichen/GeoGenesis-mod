@@ -3,7 +3,7 @@ package com.geogenesis.worldgen.terrain;
 import com.geogenesis.worldgen.core.BaseColumn;
 import com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
-import com.geogenesis.worldgen.terrain.v2.V2InfiniteTileTerrain;
+import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,7 +29,7 @@ import java.util.Locale;
  * 不是 bug；它用来量化接入后类型/群系会大面积换位，而不是用来选映射。</p>
  *
  * <p>用法：{@code gradlew runV2ShadowSamplerProbe -PshadowArgs="--half=16000 --step=512"}。
- * 加 {@code --tile} 则改用已经跑侵蚀/海岸/重映射的 tile 版高度（慢，建议小窗口）。</p>
+ * 只比较<b>整体层</b>（V2 {@code baseHeightMetres} ↔ 生产 {@code e}）。</p>
  */
 public final class V2ShadowSamplerProbe {
     private static final int SEA_LEVEL_Y = 63;
@@ -51,10 +51,9 @@ public final class V2ShadowSamplerProbe {
         Locale.setDefault(Locale.ROOT);
         Options options = Options.parse(args);
         TerrainParams params = loadParams();
-        System.out.printf(Locale.ROOT, "[shadow] seed=%d mode=%s origin=(%.0f,%.0f) "
+        System.out.printf(Locale.ROOT, "[shadow] seed=%d origin=(%.0f,%.0f) "
                         + "half=%.0f step=%.0f%n",
-                options.seed, options.tile ? "tile" : "point",
-                options.originX, options.originZ, options.half, options.step);
+                options.seed, options.originX, options.originZ, options.half, options.step);
 
         Samples samples = sample(options, params);
         Report report = Report.of(samples, params);
@@ -75,8 +74,7 @@ public final class V2ShadowSamplerProbe {
 
     private static Samples sample(Options options, TerrainParams params) {
         MorphTerrainSampler production = new MorphTerrainSampler(options.seed, params, MIN_Y, MAX_Y);
-        V2InfiniteTerrain point = options.tile ? null : new V2InfiniteTerrain(options.seed);
-        V2InfiniteTileTerrain tile = options.tile ? new V2InfiniteTileTerrain(options.seed) : null;
+        V2InfiniteTerrain point = new V2InfiniteTerrain(options.seed);
         double horizontalScale = params.horizontalScale();
 
         int size = (int) Math.floor(2.0 * options.half / options.step) + 1;
@@ -91,7 +89,9 @@ public final class V2ShadowSamplerProbe {
                 BaseColumn column = production.sampleColumn(x / horizontalScale, z / horizontalScale);
                 samples.x[index] = x;
                 samples.z[index] = z;
-                samples.v2Metres[index] = tile != null ? tile.height(x, z) : point.height(x, z);
+                // ★ 2026-12-03：改用 baseHeightMetres（= 生产接入所用的同一个量），
+                //   不再用 height()（含 detail 细节噪声，与生产不一致）。
+                samples.v2Metres[index] = point.baseHeightMetres(x, z);
                 samples.productionE[index] = column.e;
                 samples.productionY[index] = productionY(column.e, params);
                 samples.terrainType[index] = column.terrainType == null ? "NULL" : column.terrainType.name();
@@ -112,8 +112,8 @@ public final class V2ShadowSamplerProbe {
     }
 
     private static void writeOutputs(Options options, Samples samples, Report report) throws IOException {
-        Path directory = Path.of("build", "v2-preview", "shadow",
-                options.tile ? "tile" : "point").toAbsolutePath().normalize();
+        Path directory = Path.of("build", "v2-preview", "shadow", "point")
+                .toAbsolutePath().normalize();
         Files.createDirectories(directory);
         Files.writeString(directory.resolve("summary.json"), report.toJson(), StandardCharsets.UTF_8);
         StringBuilder tsv = new StringBuilder(
@@ -129,10 +129,9 @@ public final class V2ShadowSamplerProbe {
         System.out.printf(Locale.ROOT, "[shadow] wrote %s%n", directory);
     }
 
-    private record Options(long seed, double originX, double originZ, double half, double step,
-                           boolean tile) {
+    private record Options(long seed, double originX, double originZ, double half, double step) {
         static Options parse(String[] args) {
-            // 允许 -PshadowArgs=--tile,--half=3000（Gradle 只给一个带空格的参数时会被 cmd 拆坏）。
+            // 允许 -PshadowArgs=--half=3000（Gradle 只给一个带空格的参数时会被 cmd 拆坏）。
             String[] expanded = Arrays.stream(args)
                     .flatMap(arg -> Arrays.stream(arg.split(",")))
                     .filter(arg -> !arg.isEmpty())
@@ -143,12 +142,12 @@ public final class V2ShadowSamplerProbe {
             double originZ = 0.0;
             double half = 16000.0;
             double step = 512.0;
-            boolean halfProvided = false;
-            boolean stepProvided = false;
-            boolean tile = false;
             for (String arg : args) {
                 if (arg.equals("--tile")) {
-                    tile = true;
+                    // ★ 2026-12-03：tile 后处理链已归档（与生产职责重复、且不符合分层口径）。
+                    throw new IllegalArgumentException(
+                            "--tile 已停用：该路径（V2InfiniteTileTerrain）已归档。"
+                                    + "影子采样现在只比较整体层（baseHeightMetres）。");
                 } else if (arg.startsWith("--seed=")) {
                     seed = Long.parseLong(arg.substring("--seed=".length()));
                 } else if (arg.startsWith("--origin-x=")) {
@@ -157,23 +156,16 @@ public final class V2ShadowSamplerProbe {
                     originZ = Double.parseDouble(arg.substring("--origin-z=".length()));
                 } else if (arg.startsWith("--half=")) {
                     half = Double.parseDouble(arg.substring("--half=".length()));
-                    halfProvided = true;
                 } else if (arg.startsWith("--step=")) {
                     step = Double.parseDouble(arg.substring("--step=".length()));
-                    stepProvided = true;
                 } else {
                     throw new IllegalArgumentException("unknown argument: " + arg);
                 }
             }
-            if (tile && !halfProvided) half = 2000.0;
-            if (tile && !stepProvided) step = 128.0;
-            if (tile && half > 3000.0) {
-                throw new IllegalArgumentException("--tile is slow; keep --half <= 3000");
-            }
             if (half <= 0.0 || step <= 0.0) {
                 throw new IllegalArgumentException("--half and --step must be positive");
             }
-            return new Options(seed, originX, originZ, half, step, tile);
+            return new Options(seed, originX, originZ, half, step);
         }
     }
 

@@ -46,7 +46,9 @@ public final class V2MorphologyGapProbe {
             double z = -half + (j + 0.5) * BPP;
             for (int i = 0; i < SIZE; i++) {
                 double x = -half + (i + 0.5) * BPP;
-                h[j * SIZE + i] = terrain.height(x, z);
+                // 2026-12-03：height() 已删除（与生产不一致的平行路径）；
+                // 整体层改用它 —— 与生产接入同一个量。
+                h[j * SIZE + i] = terrain.baseHeightMetres(x, z);
             }
         }
         int n = h.length;

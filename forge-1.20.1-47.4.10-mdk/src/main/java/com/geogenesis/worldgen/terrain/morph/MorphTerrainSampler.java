@@ -346,35 +346,30 @@ public final class MorphTerrainSampler {
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
         UnifiedBaseField.Sample base = unifiedBase.sample(x, z);
-        // ★ 2026-12-03：整体层替换点。
-        //   baseProvider 默认是 ProductionBaseProvider（返回 base.eBase()，零行为变化）。
-        //   换成 V2 实现时，用「V2 的基底 − 生产基底」的差值叠加到 eBase 上，
-        //   这样 base 的其余分量（properties / crustProperties）仍走生产，
-        //   Morph 局部层不受影响（用户口径：局部由地形类型决定）。
-        double providerBaseE = baseProvider.baseE(x, z);
-        if (providerBaseE != base.eBase()) {
-            base = base.withEBase(providerBaseE);
+        // ★ 2026-12-03：整体层替换点（<b>单次采样</b>）。
+        //
+        //   接口已收敛为一个 sample()：一次拿到「高度」与「陆壳占比」。
+        //   此前是两个方法各调一次 ⇒ 同一个点被完整算两遍
+        //   （V2 每个点要跑 3 次连续地壳场；生产则白跑一遍 UnifiedBaseField）。
+        //
+        //   默认 ProductionBaseProvider 直接返回传进去的生产样本（零额外开销），
+        //   因此生产路径逐位不变。换成 V2 时，eBase 被替换，而 base 的其余分量
+        //   （properties / crustProperties）仍走生产 —— Morph 局部层不受牵连
+        //   （用户口径：局部由地形类型决定）。
+        //
+        //   landWeight 与 eBase <b>必然同源</b>（同一个 provider、同一次采样）：
+        //   planet-simulation 用 crust 同时决定两者、wegener 用同一个 c、
+        //   worldgen-master 用 is_continental[pid]，没有一个是「高度用 A 场、权重用 B 场」。
+        //   它也同时用作海侧特征（oceanLocalDelta）的门控，否则岛链/海沟会被铺到 V2 的陆地上。
+        BaseTerrainProvider.Sample overridden =
+                baseProvider.sample(x, z, base);
+        if (overridden.baseE() != base.eBase()) {
+            base = base.withEBase(overridden.baseE());
         }
+        double landWeight = overridden.continental01();
+        double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
         TectonicField.Sample ts = tectonic.sample(x, z);
-        // ★ 2026-12-03：海陆混合权重必须与高度<b>同源</b>。
-        //
-        //   此前 landWeight 固定读生产的 properties.continental01()，而 eBase 可来自另一个
-        //   provider（V2）。后果是「高度说这里是陆地，混合权重却按生产的地壳场算」：
-        //   V2 陆地上若生产 continental01 偏低，Morph 山形只拿到部分权重而被压平；
-        //   反之生产说陆、V2 说海处，山形会盖到海底上。
-        //
-        //   三个参考项目都是同源的（planet-simulation 用 crust 同时决定 base 与混合；
-        //   wegener 用同一个 c；worldgen-master 用 is_continental[pid]），
-        //   没有一个是「高度用 A 场、权重用 B 场」。
-        //
-        //   默认 ProductionBaseProvider 返回的正是 properties.continental01()，
-        //   因此生产路径逐位不变。
-        //
-        //   ★ 提前到这里计算：海侧特征（oceanLocalDelta）的门控也要用同一个值，
-        //     否则岛链/海沟会被铺到 V2 的陆地上（同一类不同源错误）。
-        double landWeight = baseProvider.continental01(x, z, properties.continental01());
-        double oceanWeight = 1.0 - landWeight;
         double crustDelta = CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
                 x, z, seed);
         double crustDeltaRelativeBase = crustDelta;
