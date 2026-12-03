@@ -3819,6 +3819,11 @@ task runV2LayersShapeProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.V2LayersShapeProbe'
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
+    // 可选：-Pv2Args="<spanBlocks> [cx] [cz]"。
+    // 不给参数 ⇒ 自动找一块大陆的心脏，出 2.2 个大陆格距的窗口（约 1~2 块大陆）。
+    if (project.hasProperty('v2Args')) {
+        setArgs(v2Args.split(/[ ,]+/) as List)
+    }
 }
 
 // 海洋地貌诊断（2026-12-03）

@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.terrain.morph;
 
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
+import com.geogenesis.worldgen.terrain.v2.V2LandHeightRemap;
 
 /**
  * V2 整体层实现（2026-12-03）：把 V2 的成因链地形接到生产链。
@@ -44,6 +45,20 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     private final V2InfiniteTerrain terrain;
     /** wu → 块 的换算（V2 内部用块坐标；生产传 wu）。 */
     private final double horizontalScale;
+    /**
+     * 陆地高度分位重映射（惰性标定一次）。
+     *
+     * <p><b>为什么接入点要补这一层</b>：参考的完整链是
+     * {@code 基底+抬升 → 侵蚀 → 陆地高度分位重映射 → 后处理}。
+     * V2 的 tile 管线（{@code V2InfiniteTileTerrain}）有这一步，
+     * 但生产接入走的是点函数 {@code baseHeightMetres}，原本<b>跳过了它</b> ——
+     * 原始抬升最高约 9962 米直接落地，半个大陆越过雪线变成白色雪原。
+     * 这不是参数问题，是漏了一层（参考图 {@code _ref_preview.png} 的白色只在少数山脊顶部）。</p>
+     *
+     * <p>标定对象是 {@code baseHeightMetres}（不含细节噪声），与 tile 管线标定
+     * {@code height()} 是两套分布，所以各自标定、共用 {@link V2LandHeightRemap} 算法。</p>
+     */
+    private volatile V2LandHeightRemap landRemap;
 
     /**
      * @param terrain         V2 点函数地形
@@ -69,14 +84,45 @@ public final class V2BaseProvider implements BaseTerrainProvider {
         return new V2BaseProvider(new V2InfiniteTerrain(seed), hs);
     }
 
-    @Override
-    public double baseE(double wuX, double wuZ) {
-        double metres = terrain.baseHeightMetres(wuX * horizontalScale, wuZ * horizontalScale);
-        return toE(metres);
+    /**
+     * 惰性取重映射表：首次调用时按 {@code baseHeightMetres} 标定一次
+     * （128×64 采样点，局部可复算，不依赖全图统计），之后复用。
+     *
+     * <p>标定成本只付一次，但仍放在惰性路径上 —— 诊断探针若只调 {@code continental01}
+     * 不该白付这份开销。双重检查保证多线程下也只建一次。</p>
+     */
+    private V2LandHeightRemap remap() {
+        V2LandHeightRemap r = landRemap;
+        if (r == null) {
+            synchronized (this) {
+                r = landRemap;
+                if (r == null) {
+                    final double hs = horizontalScale;
+                    r = new V2LandHeightRemap((bx, bz) ->
+                            terrain.baseHeightMetres(bx * hs, bz * hs));
+                    landRemap = r;
+                }
+            }
+        }
+        return r;
     }
 
     @Override
-    public double continental01(double wuX, double wuZ) {
+    public double baseE(double wuX, double wuZ) {
+        double metres = terrain.baseHeightMetres(wuX * horizontalScale, wuZ * horizontalScale);
+        return toE(remap().apply(metres));
+    }
+
+    @Override
+    public double continental01(double wuX, double wuZ, double productionValue) {
+        // ★ V2 模式：海陆混合权重改用 V2 自己的连续地壳值，与 baseE 同源。
+        //
+        //   高度来自 V2（复合瓣大陆 + 漂移 + 构造反馈），权重若仍按生产壳物性算，
+        //   就会出现「V2 说陆、生产说海」的错配 —— 山地被压平或盖到海底上。
+        //   三个参考项目（planet-simulation / wegener / worldgen-master）都是同源的。
+        //
+        //   productionValue 在这里被<b>有意忽略</b>：V2 世界的大陆位置与生产基本独立
+        //   （影子采样实测海陆符号一致率仅 60.4%），生产值对 V2 无参考意义。
         return terrain.crustField().crust(wuX * horizontalScale, wuZ * horizontalScale);
     }
 

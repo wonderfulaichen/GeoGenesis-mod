@@ -25,7 +25,8 @@ public final class ProductionBaseProvider implements BaseTerrainProvider {
     }
 
     @Override
-    public double continental01(double wuX, double wuZ) {
-        return unifiedBase.sample(wuX, wuZ).properties().continental01();
+    public double continental01(double wuX, double wuZ, double productionValue) {
+        // 生产实现直接用调用方已经算好的值 —— 不重复采样壳物性链。
+        return productionValue;
     }
 }

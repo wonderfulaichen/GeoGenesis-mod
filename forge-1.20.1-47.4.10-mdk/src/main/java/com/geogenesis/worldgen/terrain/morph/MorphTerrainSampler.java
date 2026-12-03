@@ -363,7 +363,20 @@ public final class MorphTerrainSampler {
         OceanFeatures.FeatureResult features = oceanFeatures == null ? null
                 : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
                         Math.max(0.0, tectonic.oceanProfile(ts)));
-        double landWeight = properties.continental01();
+        // ★ 2026-12-03：海陆混合权重必须与高度<b>同源</b>。
+        //
+        //   此前 landWeight 固定读生产的 properties.continental01()，而 eBase 可来自另一个
+        //   provider（V2）。后果是「高度说这里是陆地，混合权重却按生产的地壳场算」：
+        //   V2 陆地上若生产 continental01 偏低，Morph 山形只拿到部分权重而被压平；
+        //   反之生产说陆、V2 说海处，山形会盖到海底上。
+        //
+        //   三个参考项目都是同源的（planet-simulation 用 crust 同时决定 base 与混合；
+        //   wegener 用同一个 c；worldgen-master 用 is_continental[pid]），
+        //   没有一个是「高度用 A 场、权重用 B 场」。
+        //
+        //   默认 ProductionBaseProvider 返回的正是 properties.continental01()，
+        //   因此生产路径逐位不变。
+        double landWeight = baseProvider.continental01(x, z, properties.continental01());
         double oceanWeight = 1.0 - landWeight;
         MorphLandField.Sample landSample = land.sample(x, z);
         // ★ 陆地类型高度是「基准之上的局部形态」，按与共享地面基准的差转成增量；

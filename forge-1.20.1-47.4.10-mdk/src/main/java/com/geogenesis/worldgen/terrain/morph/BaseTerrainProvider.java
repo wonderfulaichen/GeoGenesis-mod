@@ -41,7 +41,17 @@ public interface BaseTerrainProvider {
      * <p>作用有两个：① 作为陆/海权重参与 {@code composeUnifiedE} 的混合；
      * ② 作为局部地貌的门控（浅海不应长出山地）。</p>
      *
+     * <p><b>必须与 {@link #baseE} 同源</b>：高度由哪个场决定陆海，混合权重就该用同一个场。
+     * 三个参考项目都是同源的（planet-simulation 用 {@code crust} 同时决定 base 与混合；
+     * wegener 用同一个 {@code c}；worldgen-master 用 {@code is_continental[pid]}），
+     * 没有一个是「高度用 A 场、权重用 B 场」。</p>
+     *
      * <p><b>注意</b>：这个量<b>不得</b>直接决定海陆（H3 铁律：海岸线由最终高度过零产生）。</p>
+     *
+     * @param productionValue 生产链<b>已经算好</b>的 {@code properties.continental01()}。
+     *        生产实现直接返回它（避免重复采样）；V2 实现忽略它、返回自己的连续地壳值。
+     *        之所以作为参数传入而不是让实现自己算，是因为生产路径每点都要用这个量，
+     *        重复采样会白白多跑一遍完整的壳物性链。
      */
-    double continental01(double wuX, double wuZ);
+    double continental01(double wuX, double wuZ, double productionValue);
 }

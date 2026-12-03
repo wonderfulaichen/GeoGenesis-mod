@@ -571,6 +571,45 @@ coast=1、structIdx=1、interior=1、activity=1、radius=6400）。
 - **仍然存在的债**：V2 抬升仍用参考「最近两板」配对（H6 暂时违反），Stage 2 改生产连续场；V2 的噪声/侵蚀/海岸仍是参考配方；tile 接缝缺陷待修；生产 `sampleE`/缓存/MC 未动。
 - **复现**：`gradlew runV2InfiniteTerrainProbe -Pv2Args=12345,2,512,infinite-unified-v5`、`gradlew runV2PlateScalePreview`、`gradlew runV2ChosenScaleTilePreview -PtileArgs=500,20,3600`、`gradlew verifyV2`；输出均在 `build/v2-preview/`。
 
+#### 2026-12-03：三处结构性修正（单位错配 / 漏层 / 同源）
+
+用户指出「不要光看代码有没有，也要注意是否完善」「图要怎么看」「是不是又乱设计了」。
+本轮**逐一回源三个参考项目**核对，修掉三个不是参数问题、而是结构性缺陷的地方。
+
+- **① 造山带偏细 = 单位错配**。参考的响应 reach 是 `14°`，但它自己的星球是
+  `1° = 500 格`、9 块板 ⇒ 板间距约 20000 格，reach ≈ 7000 格 ≈ **0.35 板间距**
+  （`planet.js.txt:216-280`）。此前我们把 `14°` 乘上了 V2 地壳场为压到 MC 大陆尺度而
+  **压缩过的度数基**（`11.11 格/度`），得到 `155 格` = 板间距的 **4%** ——
+  图上就是 1~2 像素的白线。修法：`reach = 14° × (板间距/40°) = 0.35 × 板间距`
+  （`V2InfiniteUpliftField.responseBlocksPerDegree`，按 `TectonicField` 的板间距联动）。
+  板间距 3600 格时 reach ≈ 1260 格。**这是单位修正，不是观感调参。**
+- **② 半块大陆变白 = 漏了一层**。参考链是
+  `基底+抬升 → 侵蚀 → 陆地高度分位重映射 → 后处理`（`planet.js.txt:365-380`），
+  白色雪山来自这一步。V2 的 tile 管线有，但**生产接入走点函数，跳过了它** ——
+  原始抬升最高约 9962 米直接落地。新建 `V2LandHeightRemap`（按绝对高度索引的单调表，
+  标定窗口 16000×8000 / 128×64 点，运行期只查表 ⇒ 满足无限世界「不依赖全局统计」），
+  在 `V2BaseProvider` 接入点应用。tile 管线暂不动（它有自己的等价实现，避免双重重映射）。
+- **③ 海陆权重与高度不同源 = 假接口**。`BaseTerrainProvider.continental01()` 写了但
+  **全仓零调用**（只有 `baseE` 被调用），而生产 `landWeight` 仍读 `properties.continental01()`。
+  ⇒ 「高度说这里是陆地、混合权重按生产地壳场算」，V2 陆地会被压平山形、生产说陆处山形会盖到海底。
+  三个参考项目**全是同源**（planet 用 `crust`、wegener 用同一个 `c`、worldgen 用
+  `is_continental[pid]`）。修法：签名改 `continental01(wuX, wuZ, productionValue)`，
+  生产实现直接返回传入值（不重复采样），V2 实现返回自己的连续地壳值。
+- **④ 陆侧背景起伏 H0**。wegener `MacroTerrain.java:430-460` 的 `intraplate()` 明确论证
+  「动力地形不能由 U/L/板界推出」；worldgen-master `elevation.rs:141-147` 陆侧有独立
+  `base_noise * 500`。此前取 208 米（按基底跨度的 40%）**量纲参照错了** ——
+  wegener 的基底几乎是平的（66→67），H0 相对造山幅值是 13%；我们的基底本身有 520 米跨度。
+  改按 `H0 = 造山峰值 × 13% ≈ 520 米`，实测门控后 ±399 米。
+- **⑤ 出图工具改造**。此前固定 10000 格居中在原点（常落在海上），且高度图画的是
+  `terrain.height()`（含细节噪声、**不含重映射**）⇒ **图与实机不一致，看它只会误判**。
+  现在：自动找一块大陆的心脏、窗口 = 2.2 个大陆格距（约 25300 格，1~2 块大陆）、
+  四层出图（crust / uplift / h0 / height），且 height 层走**生产口径**
+  （`baseHeightMetres` + `V2LandHeightRemap`）。可用 `-Pv2Args="<span> [cx] [cz]"` 覆盖。
+- **验证**：`verifyV2` 全 PASS（含参数登记、纯度、抬升连续性）；生产 `runP1CellRenderProbe`
+  SHA 仍是 `0584ed82…`，**默认路径逐位不变**（改前改后同值）。
+- **复现**：`gradlew runV2LayersShapeProbe`；全图 `gradlew runWorldOverviewProbe
+  -Dgeogenesis.baseProvider=v2 -PprobeArgs="640 6000 -10062 -15812"`。
+
 ## 十一、文档效力
 
 本文是重设计的**工作章程与方案稿**，不是地形技术规格，也不替代[需求对齐基线](../../audit/GeoGenesis-需求对齐基线-20261121.md)。与本文有关的具体模型只有在后续设计讨论中经用户确认后，才能另行记录为裁定或规格。

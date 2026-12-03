@@ -43,6 +43,35 @@ public final class V2InfiniteTerrain {
     private static final double RIDGE_WAVELENGTH = 286.0;
     private static final double SHEAR_WAVELENGTH = 800.0;
 
+    // ===== 陆侧背景起伏（H0，2026-12-03）=====
+    // 设计依据见 landBackgroundRelief() 的 javadoc。要点：
+    //   ① 这是<b>与地壳值无关</b>的板内长波隆坳（地幔对流动力地形代理），
+    //      不能乘地壳门控 —— 否则就退化成"第二套由地壳推出来的起伏"。
+    //   ② 波长与大陆格距联动（比例 ≈0.52），换格距时自动保持"一块大陆内几个隆坳"。
+    //   ③ 振幅按我们自己的基底量级定（海岸 40 → 内陆 560 米，取跨度约 40%），
+    //      不照搬参考项目的方块数 —— wu 是尺度无关单位。
+    /** H0 波长 ÷ 大陆格距。wegener 的 λ6000 / PANGAEA_GRID 11500 ≈ 0.52，同一比例。 */
+    private static final double LAND_BACKGROUND_WAVELENGTH_RATIO = 0.52;
+    /**
+     * H0 振幅（米，单侧）。±520 米。
+     *
+     * <h2>怎么定的（不套现实尺寸，按参考的比例关系）</h2>
+     * <p>wegener 的 {@code REGIONAL_AMP=26} 格对 {@code COLL_H=168~214} 格 ⇒ 背景起伏约为
+     * 造山幅值的 <b>13%</b>。我们的造山峰值约 4000 米 ⇒ H0 ≈ 4000 × 13% ≈ 520 米。</p>
+     *
+     * <p>⚠ 此前取 208 米（按「基底跨度 520 米的 40%」算）是错的量纲参照：
+     * wegener 的基底几乎是平的（{@code LOWLAND=66 → INLAND=67}，只差 1 格），
+     * 所以它的背景起伏是相对基底 26 倍、相对造山 13%；
+     * 而我们的基底本身就有 520 米跨度，拿它当分母会把 H0 压成看不见的量。
+     * 真正的同级参照是<b>构造抬升</b>，不是基底。</p>
+     *
+     * <p>实测依据：208 米时 A/B 出图几乎看不出差别（被构造抬升淹没）；
+     * 提到 520 米后经分位重映射，内陆会分出明显的高低分区。</p>
+     */
+    private static final double LAND_BACKGROUND_AMPLITUDE_M = 520.0;
+    /** 负向软饱和下限：最多把基面压到「原基面 − 此值」，避免内陆穿零成积水斑。 */
+    private static final double LAND_BACKGROUND_FLOOR_M = 66.0;
+
     private final long worldSeed;
     private final V2InfiniteCrustField crust;
     private final V2InfiniteUpliftField uplift;
@@ -52,6 +81,8 @@ public final class V2InfiniteTerrain {
     private final V2ReferencePlanet.Simplex3 ridgeNoise;
     private final V2ReferencePlanet.Simplex3 detailNoise;
     private final V2ReferencePlanet.Simplex3 coastNoise;
+    /** 陆侧背景起伏（H0）噪声：与上面所有场独立的种子，见 landBackgroundRelief()。 */
+    private final V2ReferencePlanet.Simplex3 backgroundNoise;
 
     /** Compatibility constructor: unified 2600-block skeleton, production-default motion. */
     public V2InfiniteTerrain(long worldSeed) {
@@ -97,6 +128,7 @@ public final class V2InfiniteTerrain {
         ridgeNoise = new V2ReferencePlanet.Simplex3(worldSeed + 21);
         detailNoise = new V2ReferencePlanet.Simplex3(worldSeed + 22);
         coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 23);
+        backgroundNoise = new V2ReferencePlanet.Simplex3(worldSeed + 29);
     }
 
     public V2InfiniteCrustField crustField() {
@@ -119,6 +151,19 @@ public final class V2InfiniteTerrain {
      */
     public double upliftAt(double xBlocks, double zBlocks) {
         return uplift.uplift(worldSeed, xBlocks, zBlocks);
+    }
+
+    /**
+     * Diagnostic accessor: the land-side background relief (H0) in metres at a block position.
+     *
+     * <p>Read-only. It recomputes only this term (not the whole height), so a layered preview can
+     * show H0 on its own and confirm it is <b>independent of crust</b> — the whole reason the term
+     * exists (see {@link #landBackgroundRelief}). Sea positions return 0 because H0 is gated to
+     * continental crust; the ocean already has its own long-wave bathymetry.</p>
+     */
+    public double landBackgroundAt(double xBlocks, double zBlocks) {
+        double c = crust.crust(xBlocks, zBlocks);
+        return landBackgroundRelief(c, xBlocks, zBlocks, baseElevation(c, xBlocks, zBlocks));
     }
 
     /** Terrain height in metres at any block position of the endless world. */
@@ -245,7 +290,64 @@ public final class V2InfiniteTerrain {
                     -fbm3(basinNoise, xBlocks / BASE_NOISE_WAVELENGTH,
                             zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 3, 2.0, 0.5));
         }
+        e += landBackgroundRelief(c, xBlocks, zBlocks, e);
         return e;
+    }
+
+    /**
+     * ★ 2026-12-03：<b>陆侧背景起伏（H0）</b> —— 与地壳值无关的板内长波隆坳。
+     *
+     * <h2>为什么要独立一层</h2>
+     * <p>上面 {@code interiorNoise}/{@code basinNoise} 两项虽然也是起伏，但它们都乘了
+     * {@code land = smooth(0.5,0.65,c)} 这道<b>地壳门控</b> —— 也就是说起伏的强弱由
+     * 地壳值决定。这在地质上说不通：地球上的地幔对流动力地形（非洲超级隆起、
+     * 刚果/巴黎盆地型克拉通内坳陷）与板块、地壳厚薄<b>没有因果关系</b>，
+     * 不能由地壳值推出来。</p>
+     *
+     * <p>这条不是我自己编的：wegener 在 {@code MacroTerrain.java:430-460} 的
+     * {@code intraplate()} 里专门论证过同一件事 ——「0125 登记为动力地形代理（③ 未模拟过程）
+     * ……本模型都没有模拟，不能由 U/L/板界推出……不并入 λ11000 场 cv：
+     * 再让它定高低会把三者绑成同一张图」。worldgen-master 也在
+     * {@code elevation.rs:141-147} 给陆侧加了独立的 {@code base_noise * 500}。
+     * planet-simulation 没有这一层（它的基底完全由 crust 分段决定），
+     * 这正是它在这一点上不如前两者之处。</p>
+     *
+     * <h2>尺度怎么定（不照抄参考数值）</h2>
+     * <ul>
+     *   <li><b>波长</b>：取 {@code continentGridBlocks × 0.52} —— 与大陆格距成比例，
+     *       保证「一块大陆内部有几个隆起/坳陷」，而不是整块大陆同升同降。
+     *       wegener 的 λ6000 / PANGAEA_GRID 11500 也是 ≈0.52 这个比例，
+     *       但我这里写成<b>与格距联动</b>，换格距时比例自动保持。</li>
+     *   <li><b>振幅</b>：{@value #LAND_BACKGROUND_AMPLITUDE_M} 米。参考项目的方块数不可直接搬
+     *       （wu 是尺度无关单位，纵向由应用层投影），所以按「占我们陆地基底量级的比例」定：
+     *       我们的海岸→内陆基底是 40→560 米，取这个跨度的约 40% 作长波幅度，
+     *       玩家能看出「这片高原比那片低」，又不至于盖过构造造山。</li>
+     * </ul>
+     *
+     * <h2>为什么要软饱和负向</h2>
+     * <p>若负向不设限，长波坳陷会把内陆压到海平面以下，形成大片「内陆积水斑」
+     * —— 那不是湖，是高度场穿零的伪影。这里把负向按指数软饱和到
+     * 「当前基面 − {@value #LAND_BACKGROUND_FLOOR_M} 米」，零点两侧斜率都为 1（C1 连续）。
+     * wegener 在 {@code intraplate()} 里用同样的手法处理同一个问题。</p>
+     *
+     * @param c 地壳值；只有偏陆壳（{@code c > 0.55}）才参与，避免扰动海岸线
+     * @param baseE 未加本项时的基面高度（米），供负向软饱和取参考
+     */
+    private double landBackgroundRelief(double c, double xBlocks, double zBlocks, double baseE) {
+        // 海岸带不参与：与 wegener 的 smoothstep(0.55, 0.80, c) 同一思路，
+        // 让 H0 只在陆壳内部起作用，海岸线仍由最终高度过零决定（ADR-001）。
+        double gate = smooth(0.55, 0.80, c);
+        if (gate <= 0.0) return 0.0;
+        double wavelength = continentGridBlocks() * LAND_BACKGROUND_WAVELENGTH_RATIO;
+        double raw = fbm3(backgroundNoise, xBlocks / wavelength, zBlocks / wavelength,
+                0.0, 3, 2.0, 0.5);
+        double relief = LAND_BACKGROUND_AMPLITUDE_M * raw;
+        if (relief < 0.0) {
+            // 负向软饱和：越接近下限越压不动，零点两侧斜率都为 1 ⇒ C1 连续。
+            double floor = Math.max(0.5, baseE - LAND_BACKGROUND_FLOOR_M);
+            relief = -floor * (1.0 - Math.exp(relief / floor));
+        }
+        return gate * relief;
     }
 
     private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
