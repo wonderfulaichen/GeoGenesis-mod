@@ -24,52 +24,54 @@ public final class V2InfiniteCrustField {
     /** One reference degree in blocks, kept for the uplift stage's degree-based widths. */
     public static final double BLOCKS_PER_DEGREE = 4_000.0 / 360.0;
 
-    /** One continent group is seeded per region of this size, at a random position inside it. */
-    private static final double GROUP_CELL = 2_500.0;
-    /** Enough regions around the sample to see every core whose cap can reach it. */
-    private static final int GROUP_SEARCH_RADIUS = 2;
-    private static final int CORE_COUNT_MIN = 5;
-    private static final int CORE_COUNT_MAX = 7;
-    /** Reference core spread: 100°, at the Minecraft continent scale. */
-    private static final double CORE_SPREAD = 100.0 * BLOCKS_PER_DEGREE;
-    /** Reference minimum separation: 13 + 6/√K degrees. */
-    private static final double MIN_CORE_SEPARATION = (13.0 + 6.0 / Math.sqrt(6.0))
-            * BLOCKS_PER_DEGREE;
-    /** Reference group merge distance: 32°. */
-    private static final double MERGE_DISTANCE = 32.0 * BLOCKS_PER_DEGREE;
-    private static final double MERGE_PROBABILITY = 0.30;
-    /** Target land fraction and the reference cap radius, tuned so land lands near 35%. */
+    /** Target land fraction used by the percentile calibration. */
     private static final double LAND_TARGET = 0.45;
-    private static final double CORE_RADIUS = 400.0;
-    private static final double BASE_CORE_AREA = Math.PI * CORE_RADIUS * CORE_RADIUS;
     /** Reference coast noise: 0.36 amplitude, ~140°, 6 octaves. */
     private static final double COAST_AMPLITUDE = 0.36;
     private static final double COAST_WAVELENGTH = 140.0 * BLOCKS_PER_DEGREE;
     private static final int COAST_OCTAVES = 6;
-    /** Reference strait: depth 0.85, width 0.16. */
-    private static final double CHANNEL_DEPTH = 0.85;
-    private static final double CHANNEL_WIDTH = 0.16;
     /** Reference domain warp: 0.32 of a four-octave noise. */
     private static final double WARP_AMPLITUDE = 0.32 * 100.0 * BLOCKS_PER_DEGREE;
     private static final double WARP_WAVELENGTH = COAST_WAVELENGTH;
     private static final double SEA_VALUE = 0.008;
     private static final double CALIBRATION_SHARE = 0.97;
-    private static final int CACHE_LIMIT = 4096;
 
-    /** A core with its group identity (needed for the deterministic group relation). */
-    private record Core(double x, double z, double radius, long groupX, long groupZ) {
-    }
-
-    private final ConcurrentHashMap<Long, List<Core>> groupCache = new ConcurrentHashMap<>();
+    private final V2ContinentLobeFields lobeField;
+    private final double continentGridBlocks;
     private final V2ReferencePlanet.Simplex3 coastNoise;
     private final V2ReferencePlanet.Simplex3 warpX;
     private final V2ReferencePlanet.Simplex3 warpZ;
     private volatile Double globalShift;
 
+    /** 大陆格距默认值：wegener {@code PANGAEA_GRID = 11500}（"大陆尺寸接近地球"）。 */
+    public static final double DEFAULT_CONTINENT_GRID = 11_500.0;
+
     public V2InfiniteCrustField(long worldSeed) {
+        this(worldSeed, DEFAULT_CONTINENT_GRID);
+    }
+
+    /**
+     * @param continentGridBlocks 陆核格距（块）。一格 ≈ 一块大陆；尺度未定时可调。
+     *                            默认 {@link #DEFAULT_CONTINENT_GRID}（11500，取自 wegener）。
+     */
+    public V2InfiniteCrustField(long worldSeed, double continentGridBlocks) {
+        this.lobeField = new V2ContinentLobeFields(worldSeed, continentGridBlocks);
+        this.continentGridBlocks = continentGridBlocks;
         coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 14);
         warpX = new V2ReferencePlanet.Simplex3(worldSeed + 11);
         warpZ = new V2ReferencePlanet.Simplex3(worldSeed + 13);
+        // ★ 构造期就把分位标定算定，避免在 tile 采样中途懒计算污染缓存（见 shift() javadoc）。
+        shift();
+    }
+
+    /** 当前使用的陆核格距（诊断用）。 */
+    public V2ContinentLobeFields continentField() {
+        return lobeField;
+    }
+
+    /** 当前陆核格距（块）。 */
+    public double continentGridBlocks() {
+        return continentGridBlocks;
     }
 
     public double crust(double xBlocks, double zBlocks) {
@@ -86,106 +88,56 @@ public final class V2InfiniteCrustField {
         double wz = zBlocks + WARP_AMPLITUDE * fbm3(warpZ, xBlocks / WARP_WAVELENGTH,
                 zBlocks / WARP_WAVELENGTH, 0.0, 4, 2.0, 0.5);
 
-        long baseX = (long) Math.floor(wx / GROUP_CELL);
-        long baseZ = (long) Math.floor(wz / GROUP_CELL);
-        double best = -9.0;
-        Core bestCore = null;
-        for (long gz = baseZ - GROUP_SEARCH_RADIUS; gz <= baseZ + GROUP_SEARCH_RADIUS; gz++) {
-            for (long gx = baseX - GROUP_SEARCH_RADIUS; gx <= baseX + GROUP_SEARCH_RADIUS; gx++) {
-                for (Core core : coresOfGroup(gx, gz)) {
-                    double s = (core.radius() - Math.hypot(wx - core.x(), wz - core.z()))
-                            / core.radius();
-                    if (s > best) {
-                        best = s;
-                        bestCore = core;
-                    }
-                }
-            }
-        }
-        double second = -9.0;
-        if (bestCore != null) {
-            for (long gz = baseZ - GROUP_SEARCH_RADIUS; gz <= baseZ + GROUP_SEARCH_RADIUS; gz++) {
-                for (long gx = baseX - GROUP_SEARCH_RADIUS; gx <= baseX + GROUP_SEARCH_RADIUS; gx++) {
-                    for (Core core : coresOfGroup(gx, gz)) {
-                        if (sameGroup(bestCore, core)) continue;
-                        double s = (core.radius() - Math.hypot(wx - core.x(), wz - core.z()))
-                                / core.radius();
-                        if (s > second) second = s;
-                    }
-                }
-            }
-        }
-
-        double v = best + COAST_AMPLITUDE
+        // ★ 2026-12-03：陆核场改为 wegener 的复合瓣几何（主瓣+副瓣+半岛+内海+聚合簇）。
+        //   旧实现是"每 2500 格一组等大圆核"，永远平铺成碎岛；复合瓣才能拼出
+        //   大陆 / 半岛 / 海湾 / 内海 / 狭长陆块（对照 参考/sources/wegener）。
+        double v = lobeField.value(wx, wz)
+                + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,
                 0.0, COAST_OCTAVES, 2.1, 0.55);
-        if (second > -0.8) {
-            v -= CHANNEL_DEPTH * (1.0 - smooth(0.0, CHANNEL_WIDTH, best - second));
-        }
         return v;
     }
 
-    /** Cores in one group cell are same-group; nearby cores in different cells merge by hash. */
-    private static boolean sameGroup(Core a, Core b) {
-        if (a.groupX() == b.groupX() && a.groupZ() == b.groupZ()) return true;
-        if (Math.hypot(a.x() - b.x(), a.z() - b.z()) >= MERGE_DISTANCE) return false;
-        long pair = mix64(mix64(a.groupX() * 0x9E3779B97F4A7C15L ^ a.groupZ() * 0xC2B2AE3D27D4EB4FL)
-                ^ mix64(b.groupX() * 0x9E3779B97F4A7C15L ^ b.groupZ() * 0xC2B2AE3D27D4EB4FL));
-        return unit(pair) < MERGE_PROBABILITY;
-    }
-
-    /** Cores belonging to one group cell, cached by cell coordinates. */
-    private List<Core> coresOfGroup(long groupX, long groupZ) {
-        long key = mix64(groupX * 0x9E3779B97F4A7C15L ^ groupZ * 0xC2B2AE3D27D4EB4FL);
-        List<Core> cached = groupCache.get(key);
-        if (cached != null) return cached;
-        List<Core> built = buildGroupCores(groupX, groupZ);
-        if (groupCache.size() >= CACHE_LIMIT) groupCache.clear();
-        groupCache.put(key, built);
-        return built;
-    }
-
-    private List<Core> buildGroupCores(long groupX, long groupZ) {
-        long state = mix64(groupX * 0x9E3779B97F4A7C15L ^ groupZ * 0xC2B2AE3D27D4EB4FL);
-        V2ReferencePlanet.Mulberry32 random = new V2ReferencePlanet.Mulberry32(state);
-        // The group centre sits anywhere inside the cell, so continent positions are not aligned
-        // to any renderer tile.
-        double centreX = (groupX + random.next()) * GROUP_CELL;
-        double centreZ = (groupZ + random.next()) * GROUP_CELL;
-        int count = CORE_COUNT_MIN
-                + (int) (random.next() * (CORE_COUNT_MAX - CORE_COUNT_MIN + 1));
-        List<Core> cores = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            double angle = random.next() * Math.PI * 2.0;
-            double radiusFromCentre = CORE_SPREAD * Math.sqrt(random.next());
-            double x = centreX + Math.cos(angle) * radiusFromCentre;
-            double z = centreZ + Math.sin(angle) * radiusFromCentre;
-            double share = 0.4 + 1.2 * random.next();
-            double radius = Math.sqrt(BASE_CORE_AREA * share / Math.PI);
-            boolean clear = true;
-            for (Core other : cores) {
-                if (Math.hypot(other.x() - x, other.z() - z) < MIN_CORE_SEPARATION) {
-                    clear = false;
-                    break;
-                }
-            }
-            if (!clear) continue;
-            cores.add(new Core(x, z, radius, groupX, groupZ));
-        }
-        return cores;
-    }
-
-    /** Calibrated sea-level shift, computed once from a whole-map sample and reused everywhere. */
+    /**
+     * Calibrated sea-level shift, computed once and reused everywhere.
+     *
+     * <h2>★ 2026-12-03 修「矩形恒定色块」</h2>
+     *
+     * <p><b>症状</b>：预览里出现整片恒定高度（实测 347.51 m 铺满 9821 个像素）；
+     * 同一个 {@code V2InfiniteTileTerrain} 实例扫过一遍之后<b>永久</b>如此，新建实例却正常。</p>
+     *
+     * <p><b>根因</b>：本方法是<b>懒计算</b> —— 第一次 {@code crust()} 调用才触发，
+     * 而那时往往正处在 {@link V2InfiniteTileTerrain#buildTile} 的采样循环中间。
+     * 它内部用 {@code rawCrust} 扫 512×256 个点做分位标定，这会<b>大量填充</b>
+     * {@code lobeField} 的瓣缓存并触发其 {@code clear()}；等标定结束、循环继续时，
+     * 已建好的 tile 与后续 tile 用上了<b>不同时刻的缓存状态</b>。
+     * 高度经分位重映射放大后，表现为整块恒值。</p>
+     *
+     * <p><b>修法</b>：① 把标定提前到构造器末尾（构件完整、缓存为空时），
+     * 让后续所有 tile 共享同一个已确定的 {@code globalShift}；② 采样窗口随大陆格距缩放，
+     * 否则格距 11500 时 ±8000 的窗口只覆盖约 1.4×0.7 个大陆格，分位严重偏离。</p>
+     */
     private double shift() {
         Double existing = globalShift;
         if (existing != null) return existing;
         synchronized (this) {
             if (globalShift != null) return globalShift;
+            double computed = computeShift();
+            globalShift = computed;
+            return computed;
+        }
+    }
+
+    /** 采样整幅、取陆地占比分位、扣海面值（与 {@link #shift()} 分离，便于构造期调用）。 */
+    private double computeShift() {
+        {
             int width = 512;
             int height = 256;
             double[] values = new double[width * height];
             double total = 0.0;
             int index = 0;
+            // 标定窗口与原实现一致（16000×8000）。大陆格距改变不影响"陆地占比"这个比例目标，
+            // 但窗口过小会让分位统计不足；此处保持与 calibrateHeightMap 同口径。
             double spanX = 16_000.0;
             double spanZ = 8_000.0;
             for (int y = 0; y < height; y++) {

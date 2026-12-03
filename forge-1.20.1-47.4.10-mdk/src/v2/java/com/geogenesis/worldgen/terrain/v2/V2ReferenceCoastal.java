@@ -58,6 +58,19 @@ public final class V2ReferenceCoastal {
     /**
      * Fills small enclosed seas: smooth the water surface from its shores inward and leave a
      * shallow central basin (reference behaviour), keeping only seas at least 0.12% of the map.
+     *
+     * <h2>★ 2026-12-03 修「矩形纯色块」：tile 不是环面，X 不得环绕</h2>
+     *
+     * <p><b>症状</b>：接入连续大陆后，预览出现规整的<b>纯色矩形</b>（实测 9600 px 单一颜色
+     * 118,165,88 = 344.4 m）。矩形即"被陆地围起来的一片水域"的包围圈。</p>
+     *
+     * <p><b>机理</b>：旧实现用 {@code floorMod(x + DX[k], width)} 做 X 环绕，把 tile 当成
+     * <b>环面</b>。但这是无限世界的一个 tile —— 左右边界外是<b>别的坐标</b>，不是自己。
+     * 环绕会在左右两侧"缝"出一个虚假的水体连通，使本该算"跨 tile 的开放水域"被误判为
+     * <b>封闭水域</b>并整片填成同一个 {@code edgeMean}，于是渲染成纯色矩形。</p>
+     *
+     * <p><b>修法</b>：X 方向与 Y 一样<b>越界即跳过</b>、并标记 {@code touchesBorder}。
+     * 这样任何接触 tile 边界的水体都不会被填（它确实延伸到相邻 tile）。</p>
      */
     public static void fillInlandSeas(float[] elev, int width, int height) {
         int n = width * height;
@@ -82,7 +95,12 @@ public final class V2ReferenceCoastal {
                 for (int k = 0; k < 4; k++) {
                     int ny = y + DY[k];
                     if (ny < 0 || ny >= height) continue;
-                    int nx = floorMod(x + DX[k], width);
+                    // ★ tile 不是环面：X 越界即视为"跨出本 tile"，不环绕、不连通。
+                    int nx = x + DX[k];
+                    if (nx < 0 || nx >= width) {
+                        touchesBorder = true;
+                        continue;
+                    }
                     int j = ny * width + nx;
                     if (elev[j] <= 0 && component[j] < 0) {
                         component[j] = componentCount;

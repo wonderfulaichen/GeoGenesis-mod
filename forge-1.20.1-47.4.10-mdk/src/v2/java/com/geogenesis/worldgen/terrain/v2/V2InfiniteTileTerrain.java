@@ -66,8 +66,17 @@ public final class V2InfiniteTileTerrain {
     /** Unified-skeleton constructor: caller supplies the production plate field and unit scale. */
     public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
                                  double horizontalScale) {
+        this(worldSeed, tectonic, horizontalScale, V2InfiniteCrustField.DEFAULT_CONTINENT_GRID);
+    }
+
+    /**
+     * @param continentGridBlocks 陆核格距（块），透传给 {@link V2InfiniteTerrain}。
+     *                            默认 {@link V2InfiniteCrustField#DEFAULT_CONTINENT_GRID}。
+     */
+    public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
+                                 double horizontalScale, double continentGridBlocks) {
         this.worldSeed = worldSeed;
-        this.terrain = new V2InfiniteTerrain(worldSeed, tectonic, horizontalScale);
+        this.terrain = new V2InfiniteTerrain(worldSeed, tectonic, horizontalScale, continentGridBlocks);
         calibrateHeightMap();
     }
 
@@ -87,8 +96,32 @@ public final class V2InfiniteTileTerrain {
         return tile.heightAt(xBlocks, zBlocks);
     }
 
+    /**
+     * 诊断专用：绕过 tile 后处理，直接给点函数高度（米）。
+     *
+     * <p>用于把"tile 后处理造成的异常"和"点函数本身的形态"分开判断。
+     * 只读、无副作用，不参与生产路径。</p>
+     */
+    public double pointHeightForDiagnostics(double xBlocks, double zBlocks) {
+        return terrain.height(xBlocks, zBlocks);
+    }
+
+    /**
+     * Tile cache key: <b>collision-free</b> pack of (tileX, tileZ).
+     *
+     * <h2>★ 2026-12-03 修「矩形恒定色块」的真因</h2>
+     *
+     * <p>旧实现是 {@code tileX * GOLDEN ^ tileZ * PRIME} —— 一个 64 位 hash。
+     * hash 会<b>碰撞</b>：不同 tile 得到同一个 key 时，{@code cache.get()} 会返回
+     * <b>另一个 tile</b>。实测 (tileX=−1, tileZ=1) 与 (0, −1) 撞到同一个 key，
+     * 于是世界坐标 (−3690, 2110) 被拿去查 origin=(3937, −2062) 的 tile，
+     * 格坐标算出 gx=−976（远超 [0,528)），被 clamp 到边缘格，返回一个恒定值。
+     * 整块区域因此渲染成纯色矩形。</p>
+     *
+     * <p><b>修法</b>：32+32 位无损打包。tile 索引在 ±2^31 内唯一，不碰撞。</p>
+     */
     private static long key(long tileX, long tileZ) {
-        return tileX * 0x9E3779B97F4A7C15L ^ tileZ * 0xC2B2AE3D27D4EB4FL;
+        return (tileX << 32) ^ (tileZ & 0xFFFFFFFFL);
     }
 
     /**
@@ -114,6 +147,7 @@ public final class V2InfiniteTileTerrain {
     private void calibrateHeightMap() {
         int width = 128;
         int height = 64;
+        // 与 V2InfiniteCrustField.computeShift() 同口径（16000×8000），保持标定一致。
         double spanX = 16_000.0;
         double spanZ = 8_000.0;
         double[] histogram = new double[HEIGHT_BINS];

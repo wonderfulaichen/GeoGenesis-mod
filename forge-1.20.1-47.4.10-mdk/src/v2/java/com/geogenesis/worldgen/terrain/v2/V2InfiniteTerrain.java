@@ -62,8 +62,16 @@ public final class V2InfiniteTerrain {
 
     /** Unified-skeleton constructor: caller supplies the production plate field and unit scale. */
     public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale) {
+        this(worldSeed, tectonic, horizontalScale, V2InfiniteCrustField.DEFAULT_CONTINENT_GRID);
+    }
+
+    /**
+     * @param continentGridBlocks 陆核格距（块）：一格 ≈ 一块大陆。默认 11500（wegener 取值）。
+     */
+    public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
+                             double continentGridBlocks) {
         this.worldSeed = worldSeed;
-        crust = new V2InfiniteCrustField(worldSeed);
+        crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks);
         uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
         baseNoise = new V2ReferencePlanet.Simplex3(worldSeed + 15);
         interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);
@@ -75,6 +83,11 @@ public final class V2InfiniteTerrain {
 
     public V2InfiniteCrustField crustField() {
         return crust;
+    }
+
+    /** 当前陆核格距（块）。供采样窗口等下游标定口径与之一致。 */
+    public double continentGridBlocks() {
+        return crust.continentGridBlocks();
     }
 
     /**
@@ -110,19 +123,34 @@ public final class V2InfiniteTerrain {
         return e;
     }
 
-    /** Reference base elevation by crust value, with the interior=1 relief terms. */
+    /**
+     * 高程基面：地壳值 → 海拔（米）。
+     *
+     * <h2>★ 2026-12-03 只改过渡方式，不改高度带</h2>
+     *
+     * <p><b>为什么改</b>：旧实现是 4 段<b>硬 if 分支</b>，在 {@code c=0.3/0.45/0.52}
+     * 处斜率突变，实测海岸 150 格内落差 4700 米（≈31 的 tan 坡），
+     * 视觉上"深蓝直接切绿色"。改为 smoothstep 后海岸自然成为缓坡。</p>
+     *
+     * <p><b>严格约束：锚点数值沿用改造前的取值</b>（深海 −4500 / 陆架 −160 /
+     * 陆地 40~560），只把段之间的<b>连接方式</b>从硬分支换成 smoothstep。
+     * 最初误把锚点换成参考项目的另一套数值（−700 / 0），导致大片浅海被压成深海，
+     * 陆地占比从 39% 掉到 31% —— 那是不该动的量，已改回。</p>
+     *
+     * @param c 地壳值（{@code >0.5} 偏陆壳，{@code <0.5} 偏洋壳）
+     */
     private double baseElevation(double c, double xBlocks, double zBlocks) {
-        double e;
-        if (c < 0.3) {
-            e = -4500.0 + 700.0 * fbm3(baseNoise, xBlocks / BASE_NOISE_WAVELENGTH,
-                    zBlocks / BASE_NOISE_WAVELENGTH, 0.0, 3, 2.0, 0.5);
-        } else if (c < 0.45) {
-            e = -4500.0 + 4340.0 * smooth(0.3, 0.45, c);
-        } else if (c < 0.52) {
-            e = -160.0 + 200.0 * (c - 0.45) / 0.07;
-        } else {
-            e = 40.0 + 520.0 * (c - 0.52) / 0.48;
-        }
+        // 锚点与原实现一致
+        final double abyss = -4500.0;   // 深海
+        final double shelf = -160.0;    // 陆架/浅海
+        final double coast = 40.0;      // 海岸以上陆地起点
+        final double inland = 560.0;    // 内陆
+
+        double e = abyss
+                + (shelf - abyss) * smooth(0.30, 0.45, c)   // 陆坡（原 0.30~0.45）
+                + (coast - shelf) * smooth(0.45, 0.52, c)   // 陆架→海岸（原 0.45~0.52）
+                + (inland - coast) * smooth(0.52, 1.00, c); // 内陆（原 0.52 之后斜率 520/0.48）
+
         if (c > 0.5) {
             double land = smooth(0.5, 0.65, c);
             e += 1150.0 * land * smooth(0.22, 0.42,

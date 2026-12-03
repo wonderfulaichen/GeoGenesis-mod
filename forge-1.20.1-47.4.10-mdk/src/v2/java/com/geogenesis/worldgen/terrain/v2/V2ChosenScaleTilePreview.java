@@ -25,16 +25,19 @@ public final class V2ChosenScaleTilePreview {
         int size = args.length > 0 ? Integer.parseInt(args[0]) : 500;
         double bpp = args.length > 1 ? Double.parseDouble(args[1]) : 20.0;
         double spacingBlocks = args.length > 2 ? Double.parseDouble(args[2]) : 3_600.0;
+        double continentGrid = args.length > 3 ? Double.parseDouble(args[3])
+                : V2InfiniteCrustField.DEFAULT_CONTINENT_GRID;
         double half = size * bpp * 0.5;
         V2PreviewFrame frame = new V2PreviewFrame(-half, -half, size, bpp);
 
-        // 推荐尺度：3600 格；V2_REFERENCE 布局保持已认可基线观感。
+        // 推荐尺度：3600 格板块间距；陆核格距可调（默认 11500，取自 wegener）。
         TectonicField tectonic = new TectonicField(SEED,
                 com.geogenesis.worldgen.terrain.TerrainParams.defaults(),
                 new TectonicField.Parameters(spacingBlocks / HORIZONTAL_SCALE, 0.45,
                         0.0, 1_000.0, 0.6, 2,
                         TectonicField.LayoutMode.V2_REFERENCE));
-        V2InfiniteTileTerrain terrain = new V2InfiniteTileTerrain(SEED, tectonic, HORIZONTAL_SCALE);
+        V2InfiniteTileTerrain terrain = new V2InfiniteTileTerrain(SEED, tectonic, HORIZONTAL_SCALE,
+                continentGrid);
 
         double[] metres = new double[frame.pixelCount()];
         int land = 0;

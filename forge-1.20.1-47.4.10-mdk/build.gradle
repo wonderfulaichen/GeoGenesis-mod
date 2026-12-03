@@ -124,10 +124,15 @@ mixin {
 }
 
 // Keep diagnostics in a separate source tree while retaining package names and run tasks.
-// 2026-12-02 骨架统一：这些重复/被取代的 V2 类不再参与编译。
+// 2026-12-02 骨架统一 + 2026-12-03 源集整理：这些文件不再参与编译。
 // 文件保留在 src/v2 里作为设计历史（Mimosa 禁止直接移动源码）；
-// 说明见 _archive/terrain-v2/README.md。当前运行时只依赖生产 TectonicField。
+// 说明见 _archive/terrain-v2/README.md 与 docs/reference/V2-ARCHITECTURE.md。
+//
+// ★ 2026-12-03 整理说明：v2 源集原有 78 个文件，其中 46 个参与编译，
+//   但只有 15 个真正在运行时路径上（见 V2-ARCHITECTURE.md）。
+//   本清单收录全部 63 个「不参与编译」的文件：32 个早期归档 + 31 个平行候选/遗留。
 def v2ArchivedSources = [
+        // ---- 早期归档：重复实现的板块骨架（2026-12-02）----
         'BoundaryKinematics.java',
         'PlateCandidate.java',
         'PlateEdge.java',
@@ -159,7 +164,48 @@ def v2ArchivedSources = [
         'V2SubductionPreview.java',
         'V2TectonicCompositeContractCheck.java',
         'V2TectonicCompositePreview.java',
-        'V2TectonicHeightField.java'
+        'V2TectonicHeightField.java',
+
+        // ---- 平行候选 / 遗留（2026-12-03 整理）----
+        // 与 Infinite 链重复或被其取代；保留文件供查阅，不参与编译。
+        // 基底候选（活的是 V2InfiniteTerrain.baseElevation）
+        'V2BandedBaseField.java',
+        'V2BaseHeightField.java',
+        'V2BackgroundReliefField.java',
+        // 大陆核候选（活的是 V2ContinentLobeFields）
+        'V2ContinentCoreField.java',
+        // 地壳候选（活的是 V2InfiniteCrustField）
+        'V2CrustField.java',
+        // 粗糙度 / 侵蚀候选（活的是 V2ReferenceErosion + 内联 ridged）
+        'V2RoughnessField.java',
+        'V2DropletErosion.java',
+        // 参考链候选（tile 版已内联，见 V2InfiniteTileTerrain）
+        'V2ReferenceElevation.java',
+        'V2ReferencePostProcess.java',
+        // 小工具（无运行时引用）
+        'V2FieldSamples.java',
+        'V2ScalarField.java',
+        'V2MetreToE.java',
+        // 上述候选对应的探针/预览/校验
+        'V2BandProbe.java',
+        'V2BaseGradientProbe.java',
+        'V2CoreCoverageCheck.java',
+        'V2CoreMarginProbe.java',
+        'V2CrustFieldPreview.java',
+        'V2DiscontinuityProbe.java',
+        'V2DropletErosionProbe.java',
+        'V2FieldContractCheck.java',
+        'V2InfiniteCrustProbe.java',
+        'V2InfiniteTerrainProbe.java',
+        'V2InfiniteTileProbe.java',
+        'V2MetreMappingCheck.java',
+        'V2NoiseParityProbe.java',
+        'V2PlateScalePreview.java',
+        'V2PngPreview.java',
+        'V2ReferenceElevationProbe.java',
+        'V2ReferenceParityProbe.java',
+        'V2ReferenceShapePreview.java',
+        'V2TectonicPairContractCheck.java'
 ]
 
 sourceSets {
@@ -869,22 +915,12 @@ tasks.named(v2PreviewSourceSet.compileJavaTaskName, JavaCompile).configure {
 }
 
 // V2 has its own gate and does not block the production worldgen gate.
+// ★ 2026-12-03 整理：原 gate 依赖的 3 个 check 全部指向已归档类（不再编译），
+//   改为「纯度守卫 + 编译通过 + uplift 连续性验收」。地形产出由 runV2ChosenScaleTilePreview 目检。
 task verifyV2 {
     dependsOn v2PreviewSourceSet.classesTaskName
-    dependsOn 'runV2FieldContractCheck'
-    dependsOn 'runV2TectonicPairContractCheck'
-    dependsOn 'runV2MetreMappingCheck'
     dependsOn 'verifyV2Purity'
-}
-
-task runV2Preview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PngPreview'
-    systemProperty 'java.awt.headless', 'true'
-    if (project.hasProperty('v2Args')) {
-        setArgs(v2Args.toString().split(' ') as List)
-    }
+    dependsOn 'runV2UpliftContinuityProbe'
 }
 
 // V2 已依赖 main（骨架统一），但 V2 源码本身仍不得 import MC/Forge/Mojang。
@@ -907,19 +943,7 @@ task verifyV2Purity {
     }
 }
 
-// V2 板块尺度 A/B（只读设计对照，不是验收图）。
-task runV2PlateScalePreview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2PlateScalePreview'
-    systemProperty 'java.awt.headless', 'true'
-    maxHeapSize = '2g'
-    if (project.hasProperty('scaleArgs')) {
-        setArgs(scaleArgs.toString().split(' ') as List)
-    }
-}
-
-// 选定尺度（2600 格）的 tile 版观感图（侵蚀/重映射/海岸后处理）。
+// 选定尺度（11500 格陆核）的 tile 版观感图（侵蚀/重映射/海岸后处理）—— 当前唯一的出图入口。
 task runV2ChosenScaleTilePreview(type: JavaExec) {
     dependsOn v2PreviewSourceSet.classesTaskName
     classpath = v2PreviewSourceSet.runtimeClasspath
@@ -928,54 +952,6 @@ task runV2ChosenScaleTilePreview(type: JavaExec) {
     maxHeapSize = '2g'
     if (project.hasProperty('tileArgs')) {
         setArgs(tileArgs.toString().replace(',', ' ').split(' ') as List)
-    }
-}
-
-task runV2TileSeamProbe(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2TileSeamProbe'
-}
-
-// V2 点函数地形探针（复现观感基线 / 对比统一骨架）。
-task runV2InfiniteTerrainProbe(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrainProbe'
-    systemProperty 'java.awt.headless', 'true'
-    maxHeapSize = '2g'
-    if (project.hasProperty('v2Args')) {
-        setArgs(v2Args.toString().replace(',', ' ').split(' ') as List)
-    }
-}
-
-task runV2FieldContractCheck(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2FieldContractCheck'
-    systemProperty 'java.awt.headless', 'true'
-}
-
-task runV2TectonicPairContractCheck(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2TectonicPairContractCheck'
-}
-
-task runV2MetreMappingCheck(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2MetreMappingCheck'
-}
-
-task runV2ReferenceShapePreview(type: JavaExec) {
-    dependsOn v2PreviewSourceSet.classesTaskName
-    classpath = v2PreviewSourceSet.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2ReferenceShapePreview'
-    systemProperty 'java.awt.headless', 'true'
-    maxHeapSize = '2g'
-    if (project.hasProperty('v2Args')) {
-        setArgs(v2Args.toString().split(' ') as List)
     }
 }
 
@@ -3723,8 +3699,6 @@ task runFieldAnomalyProbe(type: JavaExec) {
 apply from: "tools/verify-base-core.gradle"
 
 // V2 平顶色块定位（Stage 2 连续场改动后的诊断，2026-12-03）
-
-// 右下矩形纯色块定位（2026-12-03）
 
 // Stage 2 验收：uplift 连续场（非分片）判据探针（2026-12-03）
 task runV2UpliftContinuityProbe(type: JavaExec) {
