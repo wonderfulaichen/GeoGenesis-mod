@@ -31,7 +31,7 @@ import java.util.List;
  * <p>
  * 采样引擎为 {@link LargeAreaSampler}：<b>固定采样数 + 步长缩放</b>（参考 FreeTerraForged
  * {@code TileGenerator.generateZoomed}），<b>开销与视野无关</b> → 可一眼看数万格的气候格局与纬度分带。
- * 拖拽/缩放时按视口标识增量重采（默认 64×64 ≈ 40 ms），图层切换无需重采。
+ * 拖拽/缩放时按视口标识增量重采（网格边长见 {@link #SAMPLE_GRID}，默认 128），图层切换无需重采。
  * <p>
  * 视图模式：数字键 1..9/0 选图层 0..9；[ / ] 前后切换；R 水文叠加；X 分辨率；C 清空搜索。
  * 图例：离散图层列出条目（按搜索框过滤），连续图层画渐变条。
@@ -41,6 +41,26 @@ public final class TerrainPreview {
 
     private static final int PANEL = 600;
     private static final int[] QUALITY = {1, 2, 4}; // 渲染降采样（分辨率切换）
+
+    /**
+     * 预览采样网格边长（★ 2026-12-03 由固定 64 改为可调）。
+     *
+     * <p>此前整个窗口只用 {@code 64×64} 个采样点再拉伸到面板 ——
+     * 面板 600 像素、64 个样本 ⇒ 每个样本约 9 像素被插值，<b>必然模糊</b>。
+     * 用户反馈「只能看个模糊效果，没什么意义」。</p>
+     *
+     * <p>现在用 {@code -Dgeogenesis.previewGrid=<n>} 可调，默认 <b>128</b>
+     * （600 px / 128 ≈ 4.7 px 每样本，形态可辨）。成本 ∝ n²，只在<b>视口变化</b>
+     * 时重采（拖拽/缩放），不是每帧：实测 V2 约 70 µs/点 ⇒ 128² ≈ 1.1 s，
+     * 生产约 0.7 s。要看更细可开到 192~256（更慢）。
+     * 采样网格与渲染分辨率取小者，避免无谓地超过屏幕像素数。</p>
+     */
+    private static final int SAMPLE_GRID = clampGrid(
+            Integer.getInteger("geogenesis.previewGrid", 128));
+
+    private static int clampGrid(int requested) {
+        return Math.max(32, Math.min(256, requested));
+    }
 
     private final GeoGenesisTerrain terrain;
     private final int seaLevel, snowLine, maxY, minY, mountainCap;
@@ -216,7 +236,7 @@ public final class TerrainPreview {
         canvas.repaint();
     }
 
-    /** 视口变化：直接重绘（采样在 render 内按视口标识增量执行，固定 64×64 ≈ 40ms）。 */
+    /** 视口变化：直接重绘（采样在 render 内按视口标识增量执行，网格见 {@link #SAMPLE_GRID}）。 */
     private void requestResample() {
         canvas.repaint();
     }
@@ -236,14 +256,16 @@ public final class TerrainPreview {
     private void render(Graphics2D g) {
         GeoPalette.PreviewLayer layer = currentLayer();
 
-        // ★ 视口变化才重采：固定 64×64 采样数，视野再大成本不变（FTF 同款做法）
+        // ★ 视口变化才重采：固定采样数（不随视野变），视野再大成本不变（FTF 同款做法）
         long vid = viewportId();
         if (grid == null || grid.viewportId() != vid) {
             int blocksWide = (int) Math.round(PANEL * scale);
+            // 采样网格不超过渲染分辨率的像素数（再多也看不出来）。
+            int gridSide = Math.min(SAMPLE_GRID, PANEL / QUALITY[qualityIdx]);
             grid = LargeAreaSampler.sample(terrain,
                     (int) Math.floor(originX), (int) Math.floor(originZ),
                     blocksWide, blocksWide,
-                    LargeAreaSampler.DEFAULT_GRID, LargeAreaSampler.DEFAULT_GRID, vid);
+                    gridSide, gridSide, vid);
         }
 
         try {
