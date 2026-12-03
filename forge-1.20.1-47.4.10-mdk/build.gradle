@@ -3793,3 +3793,12 @@ task runV2MorphologyGapProbe(type: JavaExec) {
     maxHeapSize = '2g'
 }
 
+
+// 四层形态出图（2026-12-03）
+task runV2LayersShapeProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2LayersShapeProbe'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+}

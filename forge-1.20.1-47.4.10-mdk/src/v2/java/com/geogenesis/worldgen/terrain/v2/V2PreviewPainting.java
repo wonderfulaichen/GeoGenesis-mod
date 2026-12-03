@@ -81,6 +81,30 @@ final class V2PreviewPainting {
     }
 
     /**
+     * ★ 2026-12-03：按 <b>生产 e</b> 出图（而非"参考米"）。
+     *
+     * <p>与 {@link #referenceTerrain} 的区别：那个把值当"参考米"再 ×{@link #E_TO_METRES}；
+     * 本方法直接把值当 e ∈ [−1,+1]，走 {@link #elevationColor} 的 e 分档。
+     * 这样配色反映的是<b>最终 MC 地形的纵向分布</b>，而不是原始米制高度。</p>
+     */
+    BufferedImage terrainFromE(V2PreviewFrame frame, double[] eValues) {
+        if (eValues.length != frame.pixelCount()) {
+            throw new IllegalArgumentException("height grid size does not match frame");
+        }
+        int size = frame.size();
+        BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        for (int py = 0; py < size; py++) {
+            for (int px = 0; px < size; px++) {
+                double e = eValues[py * size + px];
+                if (!Double.isFinite(e)) throw new IllegalArgumentException("e must be finite");
+                int[] rgb = elevationColor(e);
+                image.setRGB(px, py, rgb[0] << 16 | rgb[1] << 8 | rgb[2]);
+            }
+        }
+        return image;
+    }
+
+    /**
      * Abstract elevation units to reference metres.
      *
      * <p>The reference generator works in metres, with land spanning roughly 0–6000 m. The
@@ -112,6 +136,44 @@ final class V2PreviewPainting {
         if (h < 1500.0) return lerp(LAND_MID, LAND_HIGH, (h - 500.0) / 1000.0);
         if (h < 3000.0) return lerp(MOUNTAIN_LOW, MOUNTAIN_HIGH, (h - 1500.0) / 1500.0);
         return lerp(MOUNTAIN_HIGH, SNOW, Math.min(1.0, (h - 3000.0) / 3000.0));
+    }
+
+    /**
+     * ★ 2026-12-03：<b>按生产 e 上色</b>（e ∈ [−1,+1]，0 = 海平面）。
+     *
+     * <p><b>为什么需要它</b>：{@link #referenceColor} 按"参考米"分档（深海 0~5000、
+     * 陆地 5~6000）。但我们的地形是<b>米制</b>（深海 −4500、雪山 +3500），
+     * 若直接把米丢进 referenceColor：
+     * <ul>
+     *   <li>深海 −4500 落在最深档 ⇒ 一片纯深蓝</li>
+     *   <li>陆地 40~600 米全落在"低地"档 ⇒ 一片绿</li>
+     *   <li>雪山要 3000 米以上 ⇒ 绝大多数陆地永远不是白</li>
+     * </ul>
+     *
+     * <p>参考项目（wegener）的高程是 <b>MC 方块坐标</b> −56~445，纵向只有 500 格：
+     * 海平面 63、陆架坡折 56、海岸平原 66、内陆 67、峰 445。
+     * 它的配色按这个窄区间分档，所以"海岸附近就是浅蓝、内陆不远就是棕/白"。</p>
+     *
+     * <p>本方法把 e 换算成<b>等价的 MC 高度位置</b>（{@code y = 63 + e × 217}，
+     * 217 是生产 HeightCurve 陆/海两侧量级的平均），再映射到 0~1 的调色带，
+     * 使 e=0 恰是海岸、e=0.92（陆地峰）接近雪线、e=−0.55（深海）是最深档。</p>
+     */
+    static int[] elevationColor(double e) {
+        // 折算到参考项目的"纵向归一位置" 0..1（0 = 最深、1 = 最高）
+        // e = +1   → 1.0（雪顶）
+        // e =  0   → 0.5（海岸线附近的中性点，下方是浅海、上方是海岸平原）
+        // e = −1   → 0.0（深渊）
+        double t = Math.max(0.0, Math.min(1.0, (e + 1.0) * 0.5));
+        // 分档：0~0.42 深海→浅海；0.42~0.50 近岸浅滩；0.50~0.60 海岸平原；
+        //       0.60~0.78 丘陵/高地；0.78~0.90 山地；0.90~1.0 雪山
+        if (t < 0.30) return lerp(WATER_DEEP, WATER_MID, t / 0.30);
+        if (t < 0.42) return lerp(WATER_MID, WATER_SHALLOW, (t - 0.30) / 0.12);
+        if (t < 0.48) return lerp(WATER_SHALLOW, COAST_SHALLOW, (t - 0.42) / 0.06);
+        if (t < 0.50) return BEACH_SAND;
+        if (t < 0.60) return lerp(LAND_LOW, LAND_MID, (t - 0.50) / 0.10);
+        if (t < 0.78) return lerp(LAND_MID, LAND_HIGH, (t - 0.60) / 0.18);
+        if (t < 0.90) return lerp(MOUNTAIN_LOW, MOUNTAIN_HIGH, (t - 0.78) / 0.12);
+        return lerp(MOUNTAIN_HIGH, SNOW, (t - 0.90) / 0.10);
     }
 
     // Palette copied from the reference renderer so the pictures are directly comparable.

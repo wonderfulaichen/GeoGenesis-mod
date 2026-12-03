@@ -60,10 +60,29 @@ public final class V2ChosenScaleTilePreview {
         double p50 = percentile(sorted, 0.50);
         double p99 = percentile(sorted, 0.99);
 
+        // ★★ 2026-12-03 修「配色完全不像参考图」的根因：
+        //   旧写法 `metres[i] / 180.0` 是**恒等映射**（因为 painting 内部又 ×180），
+        //   等于直接按「米」上色。而我们的米值范围是 −4500 ~ +3500，
+        //   参考项目的高程是 MC 方块坐标 −56 ~ 445（纵向只有 500 格）。
+        //   ⇒ 深海全落在最深档（一片深蓝）、陆地全落在低地档（一片绿）、
+        //     雪山要 3000 米以上才白（而绝大多数陆地只有 40~600 米）。
+        //
+        //   正确路径：按生产唯一的米 → e 裁定口径换算（陆 4500m→0.92、海 7358m→−0.55），
+        //   再按 e 上色。这样预览显示的才是**最终 MC 地形的纵向分布**。
+        //   ⚠ 该口径与已归档的 V2MetreToE 一致（常量相同），此处内联以免依赖归档类。
+        final double landPeakM = 4_500.0;
+        final double landPeakE = 0.92;
+        final double seaDepthM = 7_358.0;
+        final double seaDepthE = 0.55;
         double[] pseudoE = new double[metres.length];
-        for (int i = 0; i < pseudoE.length; i++) pseudoE[i] = metres[i] / 180.0;
+        for (int i = 0; i < pseudoE.length; i++) {
+            double m = metres[i];
+            pseudoE[i] = m >= 0.0
+                    ? Math.min(1.0, m / landPeakM * landPeakE)
+                    : Math.max(-1.0, m / seaDepthM * seaDepthE);
+        }
         V2PreviewPainting painting = new V2PreviewPainting();
-        BufferedImage image = painting.referenceTerrain(frame, pseudoE);
+        BufferedImage image = painting.terrainFromE(frame, pseudoE);
         Path directory = Path.of("chosen-scale-tile");
         String metadata = V2PreviewMetadata.json(SEED, frame, directory, KIND, "relief",
                 "  \"plateSpacingBlocks\": " + spacingBlocks,
