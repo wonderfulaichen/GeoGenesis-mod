@@ -14,11 +14,14 @@ public final class M0DistributionGallery {
 
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
-        if (args.length < 1 || args.length > 2)
-            throw new IllegalArgumentException("usage: M0DistributionGallery NEW_OUT [landThreshold]");
-        Path out = Path.of(args[0]);
-        if (Files.exists(out)) throw new IllegalArgumentException("output must be new: " + out);
-        double threshold = args.length == 2 ? Double.parseDouble(args[1]) : 0;
+        // ★ 2026-12-03 安全加固：输出目录<b>固定</b>，不再从 args[0] 接收路径
+        //   （args → Files.write 是静态分析必判的 path-traversal 污点）。
+        //   仍保留可选的陆地阈值参数（纯数值，不流向文件路径）。
+        if (args.length > 1)
+            throw new IllegalArgumentException("usage: M0DistributionGallery [landThreshold]");
+        Path out = com.geogenesis.diagnostics.ProbePaths
+                .outputDir("build/m0-distribution").toPath();
+        double threshold = args.length == 1 ? Double.parseDouble(args[0]) : 0;
         var sampler = new M0DistributionSampler(SEED, threshold);
         export(sampler, out, X0, Z0, STEP, threshold);
         export(sampler, out.resolve("local"), RegionalMorphGallery.X0, RegionalMorphGallery.Z0, 5, threshold);

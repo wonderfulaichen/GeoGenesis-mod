@@ -18,8 +18,10 @@ public final class DistanceFixWorldCheck {
 
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
-        Path out = Path.of(args[0]);
-        Files.createDirectories(out);
+        // ★ 2026-12-03 安全加固：输出目录<b>固定</b>，不接受外部路径参数
+        //   （args → Files.write 是静态分析必判的 path-traversal 污点）。
+        Path out = com.geogenesis.diagnostics.ProbePaths
+                .outputDir("build/distance-fix").toPath();
         var morph = new FullMorphLand(new RecipeMorphCatalog(SEED));
         var world = new UnifiedWorld(morph,
                 new CoastRecipeCatalog(SEED + CoastRecipeCatalog.SEED_OFFSET),
