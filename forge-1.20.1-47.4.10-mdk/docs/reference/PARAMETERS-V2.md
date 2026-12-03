@@ -158,12 +158,12 @@
 
 | 名称 | 含义 | 单位 | 默认值 | 来源 |
 |---|---|---|---|---|
-| `BASE_NOISE_WAVELENGTH` | ~~基底/内陆/盆地噪声波长~~ **已停用**：内陆/盆地改用 `INTERIOR_WAVELENGTH_RATIO`（见下） | 格 | 500 | 参考项目（旧口径，仅 `height()` 诊断路径残留） |
+| `BASE_NOISE_WAVELENGTH` | ~~基底/内陆/盆地噪声波长~~ **已停用**：内陆/盆地改用 `INTERIOR_WAVELENGTH_RATIO`（见下） | 格 | 500 | 参考项目（旧口径，常量已删除） |
 | `INTERIOR_WAVELENGTH_RATIO` | 内陆起伏/盆地波长 ÷ 大陆格距 | 比值 | 1.04 | **参考项目（审查修正）**：参考 `px*2.4` ⇒ 周期 23.9° × 500 格/度 ≈ 11950 格；11500×1.04 ≈ 11960 |
-| `DETAIL_WAVELENGTH` | 细节起伏波长 | 格 | 125 | 参考项目 |
-| `COAST_DETAIL_WAVELENGTH` | 近岸细节波长 | 格 | 50 | 参考项目 |
-| `RIDGE_WAVELENGTH` | 山脊纹理波长 | 格 | 286 | 参考项目 |
-| `SHEAR_WAVELENGTH` | 剪切纹理波长 | 格 | 800 | 参考项目 |
+| ~~`DETAIL_WAVELENGTH`~~ | **已删除**（height() 平行路径移除后无使用者） | 格 | 125 | 参考项目 |
+| ~~`COAST_DETAIL_WAVELENGTH`~~ | **已删除**（同上） | 格 | 50 | 参考项目 |
+| ~~`RIDGE_WAVELENGTH`~~ | **已删除**：山脊属局部形态，归地形类型 | 格 | 286 | 参考项目 |
+| ~~`SHEAR_WAVELENGTH`~~ | **已删除**（无使用者） | 格 | 800 | 参考项目 |
 
 ### 5.1 陆侧背景起伏 H0（2026-12-03）
 

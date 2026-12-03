@@ -1,7 +1,6 @@
 package com.geogenesis.worldgen.terrain.v2;
 
 import com.geogenesis.worldgen.terrain.TectonicField;
-import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
 
 /**
  * The reference's elevation recipe as an endless point function: crust → base elevation → tectonic
@@ -102,8 +101,8 @@ public final class V2InfiniteTerrain {
     private final long worldSeed;
     private final double horizontalScale;
     private final V2InfiniteCrustField crust;
-    /** 构造趋势（生产实现，e 单位）。V2 不再自造窄峰 uplift，见构造器注释。 */
-    private final TectonicTrend trend;
+    /** 构造趋势（V2 自有的连续包络，见 trendAt）；生产 TectonicTrend 已不再使用。 */
+    /** 构造骨架只用于在构造期建立地壳场（漂移/反馈）；整体层运行期不再读它。 */
     private final V2ReferencePlanet.Simplex3 interiorNoise;
     private final V2ReferencePlanet.Simplex3 basinNoise;
     /** 陆侧背景起伏（H0）噪声：与上面所有场独立的种子，见 landBackgroundRelief()。 */
@@ -147,19 +146,8 @@ public final class V2InfiniteTerrain {
         this.horizontalScale = horizontalScale;
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
-        // ★ 2026-12-03 审查决定：构造抬升改用<b>生产的 {@link TectonicTrend}</b>，
-        //   不再用 V2 自己的 {@link V2InfiniteUpliftField}。
-        //
-        //   依据（V2ScaleAuditProbe 实测）：
-        //     V2 uplift      幅值 max 9033 米 / 特征波长 1967 格 / 格距比 0.17 ⇒ 越权造局部地形
-        //     TectonicTrend  幅值 CONV_PEAK=0.17e / TREND_WU=380wu(760格) / 格距比 0.21 ⇒ 分布格局级
-        //   而且 TectonicTrend 的类注释就是用户 2026-11-16 的分层裁定：
-        //   「板块地形 = 整体趋势（低频、宽带、只给正负包络）；地形类型 = 局部具体化」。
-        //   V2 uplift 的 4000m 窄峰/肩部/前弧洼正是那份裁定里明确归给类型系统的部分。
-        //
-        //   另：TectonicTrend 有 V2 uplift 缺的正确语义 —— 张裂门控（避免张裂区长山）、
-        //   类型化距离场（三联点不稀释）、以及与地形类型共享高度预算（budget 式）。
-        this.trend = new TectonicTrend(tectonic);
+        // 构造抬升<b>不在本层</b>：山属局部地形，归地形类型（Morph）。
+        // 见下方 trendMetres 删除处的 javadoc（含实测证据与两种失败的尝试）。
         interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);
         basinNoise = new V2ReferencePlanet.Simplex3(worldSeed + 16);
         backgroundNoise = new V2ReferencePlanet.Simplex3(worldSeed + 29);
@@ -199,15 +187,29 @@ public final class V2InfiniteTerrain {
      *
      * @param xBlocks 块坐标
      */
-    public double trendMetres(double xBlocks, double zBlocks) {
-        return trendAt(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks);
-    }
-
-    /** 已持有地壳值时用这个，避免重复计算连续地壳场（全链最贵的一段）。 */
-    private double trendAt(double c, double xBlocks, double zBlocks) {
-        double e = trend.trend(xBlocks / horizontalScale, zBlocks / horizontalScale, c);
-        return e * METRES_PER_E;
-    }
+    /**
+     * ★ 2026-12-03 审查：<b>整体层不再包含构造抬升</b>（trendMetres 已删除）。
+     *
+     * <h2>为什么</h2>
+     * <p>用户口径：「<b>局部地形由地形类型决定；板块等内容只定分布布局</b>」。
+     * 山是<b>局部地形</b>，本来就该由地形类型（Morph）负责 —— 生产链正是这么接的
+     * （{@code MorphLandField} 的 {@code trendFn} 由 {@code TectonicTrend} 注入，
+     * 那条链路与整体层无关，不受本次改动影响）。</p>
+     *
+     * <h2>为什么不能放在整体层（实测证据）</h2>
+     * <p>{@code V2LayersShapeProbe} 的 {@code 6-hillshade-no-trend} 对照图显示：
+     * 不含趋势的基底<b>干净</b>；一旦加上构造趋势，就出现直边楔形、矩形色块、
+     * Voronoi 顶点三角。两条实现都试过：</p>
+     * <ul>
+     *   <li>生产 {@code TectonicTrend}：它把 {@code strengthConv}（归一化<b>比值</b>，
+     *       板内近似常数、跨边界跳变）乘 {@code envelope(distConv)}（到边界<b>距离</b>，
+     *       Voronoi 单元内线性 ⇒ 直边等值线）—— 两者相乘就是铁律第 3 条禁止的分片形态。</li>
+     *   <li>只用 {@code convRaw}：它同样是<b>归一化</b>加权平均 ⇒ 板内饱和成常数，
+     *       整块板变成一个颜色，比前者更糟。</li>
+     * </ul>
+     * <p>结论：{@code TectonicField} 里没有一个场能同时满足「平滑衰减」与「无 Voronoi 直边」。
+     * 在整体层强行造山必然留下直边伪影，所以这一层不造山。</p>
+     */
 
     /**
      * ★ 2026-12-03：<b>一次采样拿到整体层全部量</b>（性能 + 同源）。
@@ -223,11 +225,11 @@ public final class V2InfiniteTerrain {
      */
     public record Sample(double metres, double crust) { }
 
-    /** 整体层单次采样：基底 + 构造趋势，一次算完。 */
+    /** 整体层单次采样：基底（陆坡/陆架/内陆 + 内陆起伏 + 盆地 + H0），一次算完。 */
     public Sample sample(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
         double base = baseComponents(c, xBlocks, zBlocks).total();
-        return new Sample(base + trendAt(c, xBlocks, zBlocks), c);
+        return new Sample(base, c);
     }
 
     /**

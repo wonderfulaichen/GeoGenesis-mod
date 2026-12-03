@@ -7,7 +7,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Stage 2 验收探针：uplift 响应层是否已从"最近两板分片"变为<b>连续场</b>。
+ * 整体层连续性探针：基面是否<b>处处连续、非分片</b>。
+ *
+ * <p>⚠ 类名是历史遗留：Stage 2 时它守护的是 uplift 响应层；
+ * 2026-12-03 起构造抬升已从整体层移除（山归地形类型），目标改为
+ * {@code baseHeightMetres}，判据（活跃区梯度非零、非分片常数）保持不变。</p>
  *
  * <h2>判据（来自项目里已回归三次的铁证方法）</h2>
  * <p>{@code AGENTS.md}「地质系统硬约束」第 3 条记录：<b>最近邻配对</b>定义的地形场在配对
@@ -62,13 +66,19 @@ public final class V2UpliftContinuityProbe {
         V2InfiniteTerrain terrain = new V2InfiniteTerrain(SEED, tectonic, HORIZONTAL_SCALE);
 
         double[][] u = new double[STEPS][STEPS];
+        // 陆地掩码：深海基面<b>本来就恒定</b>（−4500），不是分片。
+        // 判据只在陆地上统计梯度，否则会把设计上的平坦深海误判成"片内常数"。
+        boolean[][] land = new boolean[STEPS][STEPS];
+        final double LAND_CRUST = 0.62;
         for (int j = 0; j < STEPS; j++) {
             double z = WIN_Z0 + (j + 0.5) * STEP;
             for (int i = 0; i < STEPS; i++) {
                 double x = WIN_X0 + (i + 0.5) * STEP;
-                // 2026-12-03 审查：uplift 已换成生产 TectonicTrend（e→米），本探针随之改测趋势层。
-                // 原意不变：验证「响应层是连续场、非最近邻分片」。
-                u[j][i] = terrain.trendMetres(x, z);
+                // ★ 2026-12-03 审查：构造抬升已从整体层移除（山归地形类型）。
+                //   本探针改为守护<b>整体层基面</b>本身不是分片场 —— 这是「重引入
+                //   任何近邻/分片场」的回归闸门。原意（非最近邻分片）不变。
+                u[j][i] = terrain.baseHeightMetres(x, z);
+                land[j][i] = terrain.crustField().crust(x, z) > LAND_CRUST;
             }
         }
 
@@ -94,11 +104,9 @@ public final class V2UpliftContinuityProbe {
                 laplacians.add(Math.abs(u[j][i + 1] + u[j][i - 1]
                         + u[j + 1][i] + u[j - 1][i] - 4.0 * v));
                 // Active region = this point or any 4-neighbour carries a response.
-                boolean active = Math.abs(v) > ACTIVE_EPS
-                        || Math.abs(u[j][i + 1]) > ACTIVE_EPS
-                        || Math.abs(u[j][i - 1]) > ACTIVE_EPS
-                        || Math.abs(u[j + 1][i]) > ACTIVE_EPS
-                        || Math.abs(u[j - 1][i]) > ACTIVE_EPS;
+                // 活跃区 = 本点及 4 邻域都在陆地上（深海与海岸都是设计上的平坦/陡变）
+                boolean active = land[j][i] && land[j][i + 1] && land[j][i - 1]
+                        && land[j + 1][i] && land[j - 1][i];
                 if (active) {
                     activeGradSamples++;
                     activeGrads.add(g);
@@ -120,10 +128,10 @@ public final class V2UpliftContinuityProbe {
         double zeroGradFrac = activeGradSamples == 0 ? 1.0
                 : zeroGradInActive / (double) activeGradSamples;
 
-        System.out.println("=== V2 uplift 连续性（Stage 2 验收）===");
+        System.out.println("=== V2 整体层基面连续性（非分片回归闸门）===");
         System.out.printf(Locale.ROOT, "window  : x[%.0f,%.0f] z[%.0f,%.0f] step=%.1f  samples=%d%n",
                 WIN_X0, WIN_X0 + WIN_SIZE, WIN_Z0, WIN_Z0 + WIN_SIZE, STEP, STEPS * STEPS);
-        System.out.printf(Locale.ROOT, "uplift  : min=%.3f max=%.3f  |u|>1e-6 = %.2f%%%n",
+        System.out.printf(Locale.ROOT, "base    : min=%.3f max=%.3f  |h|>1e-6 = %.2f%%%n",
                 minU, maxU, nonzeroFrac * 100.0);
         System.out.printf(Locale.ROOT, "all  |grad|: P50=%.6f P90=%.6f P99.9=%.6f max=%.6f%n",
                 p50, p90, p999, gMax);
@@ -133,7 +141,7 @@ public final class V2UpliftContinuityProbe {
         System.out.println();
         System.out.printf(Locale.ROOT, "★ 活跃区（|u|>%.0e 或其邻域）: samples=%d%n",
                 ACTIVE_EPS, activeGradSamples);
-        System.out.printf(Locale.ROOT, "   active |grad|: P50=%.6f P90=%.6f   zeroFrac=%.2f%%%n",
+        System.out.printf(Locale.ROOT, "   land  |grad|: P50=%.6f P90=%.6f   zeroFrac=%.2f%%%n",
                 activeP50, activeP90, zeroGradFrac * 100.0);
 
         boolean passActive = activeP50 > 1e-4;
@@ -142,9 +150,9 @@ public final class V2UpliftContinuityProbe {
         System.out.println();
         System.out.printf(Locale.ROOT, "[%s] active P50|grad| > 1e-4 : %.6f%n",
                 passActive ? "PASS" : "FAIL", activeP50);
-        System.out.printf(Locale.ROOT, "[%s] zeroGradFrac < 20%%      : %.2f%%%n",
+        System.out.printf(Locale.ROOT, "[%s] zeroGradFrac < 20%% (陆地内部不应片内平坦) : %.2f%%%n",
                 passNoFlat ? "PASS" : "FAIL", zeroGradFrac * 100.0);
-        System.out.printf(Locale.ROOT, "[%s] nonzero uplift > 5%%     : %.2f%%%n",
+        System.out.printf(Locale.ROOT, "[%s] nonzero base > 5%%  : %.2f%%%n",
                 passAlive ? "PASS" : "FAIL", nonzeroFrac * 100.0);
 
         if (!(passActive && passNoFlat && passAlive)) {

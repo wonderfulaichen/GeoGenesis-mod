@@ -53,7 +53,6 @@ public final class V2ScaleAuditProbe {
         double[] basin = new double[n];
         double[] h0 = new double[n];
         double[] ramp = new double[n];
-        double[] uplift = new double[n];
         for (int i = 0; i < n; i++) {
             double x = -LINE_LENGTH * 0.5 + i * STEP;
             double c = terrain.crustField().crust(x, 0.0);
@@ -62,14 +61,12 @@ public final class V2ScaleAuditProbe {
             basin[i] = b.basin();
             h0[i] = b.background();
             ramp[i] = b.ramp();
-            uplift[i] = terrain.trendMetres(x, 0.0);
         }
 
         report("陆坡/陆架/内陆 ramp", ramp, grid);
         report("内陆起伏 interior", interior, grid);
         report("盆地 basin", basin, grid);
         report("背景起伏 H0", h0, grid);
-        report("构造抬升 uplift", uplift, grid);
 
         System.out.println();
         System.out.println("=== 判据 ===");

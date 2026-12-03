@@ -26,7 +26,6 @@ import java.util.Locale;
  * <h2>四层</h2>
  * <ol>
  *   <li>{@code crust}：大陆形状（陆核轮廓、半岛、内海）</li>
- *   <li>{@code uplift}：构造抬升的空间分布（是窄带还是成片）</li>
  *   <li>{@code h0}：陆侧背景起伏（与地壳无关的板内长波隆坳）</li>
  *   <li>{@code height}：最终高度</li>
  * </ol>
@@ -67,27 +66,24 @@ public final class V2LayersShapeProbe {
         double half = span * 0.5;
 
         double[] crust = new double[SIZE * SIZE];
-        double[] uplift = new double[SIZE * SIZE];
         double[] h0 = new double[SIZE * SIZE];
         double[] height = new double[SIZE * SIZE];
+        // ★ 2026-12-03 诊断：不含构造趋势的基面，用于判定趋势层是不是伪影来源。
+        double[] baseOnly = new double[SIZE * SIZE];
         // ★ 2026-12-03：高度图必须走<b>生产实际路径</b>，否则图不能作为验收依据。
         //
         //   生产接入（V2BaseProvider）用的是 baseHeightMetres（基底 + 生产 TectonicTrend），
         //   不含 detail/coast 细节噪声、也不做分位重映射（审查后移除，见 V2BaseProvider）。
         //   此前本探针画 terrain.height()（含细节噪声），与实机不一致。
-        double uMin = 0.0;
-        double uMax = 0.0;
         for (int j = 0; j < SIZE; j++) {
             double z = cz - half + (j + 0.5) * bpp;
             for (int i = 0; i < SIZE; i++) {
                 double x = cx - half + (i + 0.5) * bpp;
                 crust[j * SIZE + i] = terrain.crustField().crust(x, z);
-                double u = terrain.trendMetres(x, z);
-                uplift[j * SIZE + i] = u;
-                uMin = Math.min(uMin, u);
-                uMax = Math.max(uMax, u);
                 h0[j * SIZE + i] = terrain.landBackgroundAt(x, z);
                 height[j * SIZE + i] = terrain.baseHeightMetres(x, z);
+                baseOnly[j * SIZE + i] = terrain.baseComponents(
+                        terrain.crustField().crust(x, z), x, z).total();
             }
         }
 
@@ -96,20 +92,11 @@ public final class V2LayersShapeProbe {
             if (v <= 0.0) return 0x14304F;
             return lerpColor(0x2C6E8F, 0x4E8A3B, Math.min(1.0, v * 1.6));
         });
-        // 2) uplift：蓝=下陷 红=抬升 灰=0
-        double uAbs = Math.max(1.0, Math.max(Math.abs(uMin), Math.abs(uMax)));
-        write("2-uplift.png", uplift, v -> {
-            double t = Math.max(-1.0, Math.min(1.0, v / uAbs));
-            int m = (int) (200 * Math.abs(t));
-            if (t > 0) return rgb(110 + m / 2, 110 - m / 3, 110 - m / 2);
-            if (t < 0) return rgb(110 - m / 2, 110 - m / 3, 110 + m / 2);
-            return 0x6E6E6E;
-        });
-        // 3) h0：蓝=坳陷 黄=隆起 灰=0（与 uplift 同一画法，方便对照）
+        // 2) h0：蓝=坳陷 黄=隆起 灰=0
         double hMax = 1.0;
         for (double v : h0) hMax = Math.max(hMax, Math.abs(v));
         final double hAbs = hMax;
-        write("3-h0.png", h0, v -> {
+        write("2-h0.png", h0, v -> {
             double t = Math.max(-1.0, Math.min(1.0, v / hAbs));
             int m = (int) (200 * Math.abs(t));
             if (t > 0) return rgb(110 + m / 2, 110 + m / 3, 110 - m / 2);
@@ -117,7 +104,7 @@ public final class V2LayersShapeProbe {
             return 0x6E6E6E;
         });
         // 4) height：与预览同一套色带
-        write("4-height.png", height, v -> {
+        write("3-height.png", height, v -> {
             if (v <= 0) {
                 double d = Math.min(-v, 5000.0) / 5000.0;
                 if (d < 0.15) return lerpColor(0x346491, 0x264E78, d / 0.15);
@@ -137,14 +124,16 @@ public final class V2LayersShapeProbe {
         //   用户 2026-12-03 指出：前面的色带图只能看出"哪里是陆/海"，看不出起伏形态。
         //   这里用山体阴影（NW 光）叠色：陆地按高度着色再压暗/提亮，海洋按深度着色。
         //   梯度按「格」归一（bpp 已在采样步长里），所以光照不随窗口缩放变化。
-        writeHillshade("5-hillshade.png", height, bpp);
+        writeHillshade("4-hillshade.png", height, bpp);
+        // 对照：同样的光照，但不含构造趋势 —— 若这张没有楔形/直边，伪影就来自趋势层。
+        writeHillshade("5-hillshade-no-trend.png", baseOnly, bpp);
 
         System.out.printf(Locale.ROOT,
                 "=== 层形态图已输出 ===%n"
                         + "  窗口: 中心(%.0f, %.0f) 跨度 %.0f 格 (%.1f 格/像素)%n"
-                        + "  uplift: %.0f ~ %.0f 米 | h0: ±%.0f 米%n"
+                        + "  h0: ±%.0f 米%n"
                         + "  → build/v2-preview/layers/%n",
-                cx, cz, span, bpp, uMin, uMax, hMax);
+                cx, cz, span, bpp, hMax);
     }
 
     /**

@@ -65,8 +65,8 @@ public final class V2LayerConsistencyProbe {
                 double x = -half + (i + 0.5) * BPP;
                 double c = terrain.crustField().crust(x, z);
                 V2InfiniteTerrain.BaseComponents b = terrain.baseComponents(c, x, z);
-                // 生产口径：baseHeightMetres = 基面 + 构造趋势（不再做分位重映射）。
-                double h = b.total() + terrain.trendMetres(x, z);
+                // 生产口径就是 baseComponents.total()（构造趋势已从整体层移除）。
+                double h = b.total();
                 interiorAbsMax = Math.max(interiorAbsMax, Math.abs(b.interior()));
                 basinAbsMax = Math.max(basinAbsMax, Math.abs(b.basin()));
                 h0AbsMax = Math.max(h0AbsMax, Math.abs(b.background()));
