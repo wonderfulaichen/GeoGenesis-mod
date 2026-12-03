@@ -916,11 +916,69 @@ tasks.named(v2PreviewSourceSet.compileJavaTaskName, JavaCompile).configure {
 
 // V2 has its own gate and does not block the production worldgen gate.
 // ★ 2026-12-03 整理：原 gate 依赖的 3 个 check 全部指向已归档类（不再编译），
-//   改为「纯度守卫 + 编译通过 + uplift 连续性验收」。地形产出由 runV2ChosenScaleTilePreview 目检。
+//   改为「纯度守卫 + 参数登记守卫 + 编译通过 + uplift 连续性验收」。
 task verifyV2 {
     dependsOn v2PreviewSourceSet.classesTaskName
     dependsOn 'verifyV2Purity'
+    dependsOn 'verifyV2ParameterRegistry'
     dependsOn 'runV2UpliftContinuityProbe'
+}
+
+// 参数登记守卫（P2 / 2026-12-03）：
+//   凡在 V2 活文件里定义的 public/private static final 数值常量，
+//   必须在 docs/reference/PARAMETERS-V2.md 里出现其名字。
+//   目的是防止「加了常量没人登记 → 半年后不知道它是什么、为什么是这个值」。
+//   纯实现细节（缓存上限/搜索半径/桶数）以白名单豁免，但白名单条目必须写理由。
+task verifyV2ParameterRegistry {
+    doLast {
+        def registry = file('docs/reference/PARAMETERS-V2.md')
+        if (!registry.exists()) {
+            throw new GradleException(
+                    'docs/reference/PARAMETERS-V2.md 不存在（P2 参数登记制要求）')
+        }
+        def text = registry.getText('UTF-8')
+        // 纯实现细节 / 与地形产出无关，允许不登记（每条都说明理由）。
+        def implOnly = [
+                // 缓存与网格实现
+                'CACHE_LIMIT', 'SEARCH', 'HEIGHT_BINS', 'GRID_WIDTH', 'GRID_HEIGHT',
+                'HALO_CELLS', 'TILE_WIDTH', 'TILE_HEIGHT',
+                // 预览/探针常量（不影响地形产出）
+                'SEED', 'MAX_SIZE', 'BANNER_HEIGHT', 'PROFILE_WIDTH', 'PROFILE_HEIGHT',
+                'PROFILE_LEFT', 'PROFILE_RIGHT', 'PROFILE_TOP', 'TRACK_HEIGHT', 'TRACK_GAP',
+                'TILE_SIZE', 'TILE_GAP', 'SHEET_COLUMNS', 'E_TO_METRES',
+                // 噪声/数学原语
+                'DEG_TO_RAD', 'POINT_EPSILON', 'MAX_EXACT_COORDINATE',
+                // 参考项目原语中的极地枚举值（非地形常量）
+                'POLAR_LAND', 'POLAR_OCEAN', 'POLAR_SEPARATE',
+                // 派生量：由已登记常量计算得出
+                'RESPONSE_BLOCKS_PER_DEGREE', 'METRES_PER_E'
+        ] as Set
+        def offenders = []
+        // 只扫「仍在编译的」V2 文件：显式排除 v2ArchivedSources 里列出的归档项。
+        def archivedPaths = v2ArchivedSources.collect {
+            "com/geogenesis/worldgen/terrain/v2/${it}"
+        } as Set
+        fileTree('src/v2/java').matching { include '**/*.java' }.each { f ->
+            def rel = f.path.replace('src/v2/java/', '').replace('\\', '/')
+            def simple = f.name
+            if (archivedPaths.contains(rel) || v2ArchivedSources.contains(simple)) return
+            f.getText('UTF-8').readLines().each { line ->
+                def m = line =~ /static final (?:double|int|long|float) (\w+)/
+                if (m.find()) {
+                    def name = m.group(1)
+                    if (implOnly.contains(name)) return
+                    if (!text.contains(name)) offenders << "${f.name}: ${name}"
+                }
+            }
+        }
+        if (!offenders.isEmpty()) {
+            throw new GradleException(
+                    'V2 地形常量未在 docs/reference/PARAMETERS-V2.md 登记（P2）：\n'
+                            + offenders.unique().join('\n')
+                            + '\n\n要么补登记，要么加入 verifyV2ParameterRegistry 的 implOnly 白名单并写理由。')
+        }
+        println 'V2 PARAMETER REGISTRY PASS'
+    }
 }
 
 // V2 已依赖 main（骨架统一），但 V2 源码本身仍不得 import MC/Forge/Mojang。
@@ -1880,11 +1938,10 @@ task runSegmentBucketsCheck(type: JavaExec) {
 }
 
 // P1 资产门禁（2026-11-12）：1401² 高度 SHA 必须等于 bea0a47c…（R0-0 固定资产）。
-//   gradlew runP1CellRenderProbe [-PprobeArgs="<toml> <outDir>"]
+//   gradlew runP1CellRenderProbe [-PprobeArgs="<toml>"]
 //
-// 探针会先断言「驱动产出」的输入（continentScale/peakHeightFraction/… + 关侵蚀/水文），
-// 不满足时报【前置条件错误】而不是误报 "height drift"。
-// 默认参数用 R0-0 冻结口径的 TOML 副本；缺失时探针会明确报出哪个键不符。
+// ★ 2026-12-03：输出目录改为探针内固定 build/p1-gate（不再经命令行传入），
+//   以消除 path-traversal 污点链。参数只剩 toml 路径。
 task runP1CellRenderProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.P1CellRenderProbe'
@@ -1894,8 +1951,7 @@ task runP1CellRenderProbe(type: JavaExec) {
         setArgs(probeArgs.split(' ') as List)
     } else {
         def defaultToml = file('tools/p1-frozen-input.toml')
-        def outDir = layout.buildDirectory.dir('p1-gate').get().asFile
-        args = [defaultToml.absolutePath, outDir.absolutePath]
+        args = [defaultToml.absolutePath]
     }
 }
 

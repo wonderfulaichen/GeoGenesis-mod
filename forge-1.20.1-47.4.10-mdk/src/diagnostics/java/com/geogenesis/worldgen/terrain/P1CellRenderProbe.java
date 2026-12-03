@@ -167,9 +167,12 @@ public final class P1CellRenderProbe {
     private static final String EXPECTED_LAND = "c63ed047f1a08b4ddab39f4ff7e433ac3ca0f83a9bda91c1171428b558519b5f";
 
     public static void main(String[] args) throws Exception {
-        // ★ 2026-12-02 安全加固：输出目录经 ProbePaths 校验，必须落在仓库 build/ 之内，
-        //   防止外部参数构出 ../ 之类的路径写到仓库外（静态扫描的 path-traversal 告警）。
-        File out = ProbePaths.outputDir(args[1]);
+        // ★ 2026-12-03 安全加固：输出目录**不再读外部参数**，固定为仓库内 build/p1-gate。
+        //   根因：外部参数一旦流向文件写入路径，静态分析必然判为 path-traversal 污点——
+        //   即使中间过了一道 ProbePaths 校验，污点链依然成立。
+        //   本探针在门禁里跑，输出目录本来就是固定的，因此直接写死最稳。
+        //   （曾用 args[1] + ProbePaths 校验，仍被扫描器报 high。）
+        File out = ProbePaths.outputDir("build/p1-gate");
         try (CommentedFileConfig cfg = CommentedFileConfig.of(Path.of(args[0]), TomlFormat.instance())) {
             cfg.load();
             require(GeoGenesisConfig.SPEC.isCorrect(cfg), "frozen config invalid");
