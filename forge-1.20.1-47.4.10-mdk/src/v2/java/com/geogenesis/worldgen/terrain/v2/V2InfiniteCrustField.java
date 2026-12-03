@@ -42,21 +42,43 @@ public final class V2InfiniteCrustField {
     private final V2ReferencePlanet.Simplex3 warpX;
     private final V2ReferencePlanet.Simplex3 warpZ;
     private volatile Double globalShift;
+    /** 生产板块骨架；非 null 时启用「古陆场按板块速度漂移」的成因链。 */
+    private final com.geogenesis.worldgen.terrain.TectonicField tectonicField;
+    private final double horizontalScale;
+    /** 漂移量（格 / 单位速度）。0 = 关闭漂移（退回纯噪声陆核）。 */
+    private final double driftBlocks;
 
     /** 大陆格距默认值：wegener {@code PANGAEA_GRID = 11500}（"大陆尺寸接近地球"）。 */
     public static final double DEFAULT_CONTINENT_GRID = 11_500.0;
+    /**
+     * 默认漂移量（格/单位速度）。参考项目 {@code DRIFT=1500}；
+     * 我方尺度尚未标定，先取同一量级，由 A/B 出图裁定。
+     */
+    public static final double DEFAULT_DRIFT_BLOCKS = 1_500.0;
 
     public V2InfiniteCrustField(long worldSeed) {
         this(worldSeed, DEFAULT_CONTINENT_GRID);
     }
 
+    public V2InfiniteCrustField(long worldSeed, double continentGridBlocks) {
+        this(worldSeed, continentGridBlocks, null, 1.0, 0.0);
+    }
+
     /**
      * @param continentGridBlocks 陆核格距（块）。一格 ≈ 一块大陆；尺度未定时可调。
-     *                            默认 {@link #DEFAULT_CONTINENT_GRID}（11500，取自 wegener）。
+     * @param tectonicField       生产板块骨架；非 null 且 {@code driftBlocks>0} 时
+     *                            启用「古陆场按板块速度反向漂移」的地壳成因链。
+     * @param horizontalScale     wu → 格 的换算（与 uplift 一致）。
+     * @param driftBlocks         漂移量（格/单位速度）；0 = 关闭漂移。
      */
-    public V2InfiniteCrustField(long worldSeed, double continentGridBlocks) {
+    public V2InfiniteCrustField(long worldSeed, double continentGridBlocks,
+                                com.geogenesis.worldgen.terrain.TectonicField tectonicField,
+                                double horizontalScale, double driftBlocks) {
         this.lobeField = new V2ContinentLobeFields(worldSeed, continentGridBlocks);
         this.continentGridBlocks = continentGridBlocks;
+        this.tectonicField = tectonicField;
+        this.horizontalScale = horizontalScale;
+        this.driftBlocks = driftBlocks;
         coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 14);
         warpX = new V2ReferencePlanet.Simplex3(worldSeed + 11);
         warpZ = new V2ReferencePlanet.Simplex3(worldSeed + 13);
@@ -88,10 +110,24 @@ public final class V2InfiniteCrustField {
         double wz = zBlocks + WARP_AMPLITUDE * fbm3(warpZ, xBlocks / WARP_WAVELENGTH,
                 zBlocks / WARP_WAVELENGTH, 0.0, 4, 2.0, 0.5);
 
-        // ★ 2026-12-03：陆核场改为 wegener 的复合瓣几何（主瓣+副瓣+半岛+内海+聚合簇）。
-        //   旧实现是"每 2500 格一组等大圆核"，永远平铺成碎岛；复合瓣才能拼出
-        //   大陆 / 半岛 / 海湾 / 内海 / 狭长陆块（对照 参考/sources/wegener）。
-        double v = lobeField.value(wx, wz)
+        // ★★ 2026-12-03 地壳成因链：古陆场按板块速度**反向漂移**后采样。
+        //
+        //   参考项目 candCrust：`f = pangaea(wx - DRIFT*vx, wz - DRIFT*vz)`
+        //   —— 同一块地壳随所属板块一起移动，于是"陆核在哪"由板块运动决定，
+        //   而不是原地不动的噪声。（补 TERRAIN-PRINCIPLES 的 P1/P7。）
+        //
+        //   速度来自 TectonicField.Sample 的**连续速度场**（与 convRaw 同权重投票），
+        //   不是 samplePair 的最近两板配对 —— 后者在配对切换处会分片跳变。
+        double lx = wx;
+        double lz = wz;
+        if (tectonicField != null && driftBlocks != 0.0) {
+            com.geogenesis.worldgen.terrain.TectonicField.Sample t =
+                    tectonicField.sample(wx / horizontalScale, wz / horizontalScale);
+            lx = wx - driftBlocks * t.plateVelX();
+            lz = wz - driftBlocks * t.plateVelZ();
+        }
+
+        double v = lobeField.value(lx, lz)
                 + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,
                 0.0, COAST_OCTAVES, 2.1, 0.55);

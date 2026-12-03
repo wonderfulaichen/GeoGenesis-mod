@@ -75,8 +75,18 @@ public final class V2InfiniteTileTerrain {
      */
     public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
                                  double horizontalScale, double continentGridBlocks) {
+        this(worldSeed, tectonic, horizontalScale, continentGridBlocks,
+                V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS);
+    }
+
+    /**
+     * @param driftBlocks 古陆场按板块速度漂移的量（格/单位速度）。0 = 关闭漂移。
+     */
+    public V2InfiniteTileTerrain(long worldSeed, com.geogenesis.worldgen.terrain.TectonicField tectonic,
+                                 double horizontalScale, double continentGridBlocks, double driftBlocks) {
         this.worldSeed = worldSeed;
-        this.terrain = new V2InfiniteTerrain(worldSeed, tectonic, horizontalScale, continentGridBlocks);
+        this.terrain = new V2InfiniteTerrain(worldSeed, tectonic, horizontalScale,
+                continentGridBlocks, driftBlocks);
         calibrateHeightMap();
     }
 

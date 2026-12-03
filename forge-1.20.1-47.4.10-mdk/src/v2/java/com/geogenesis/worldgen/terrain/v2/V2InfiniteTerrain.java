@@ -70,8 +70,18 @@ public final class V2InfiniteTerrain {
      */
     public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
                              double continentGridBlocks) {
+        this(worldSeed, tectonic, horizontalScale, continentGridBlocks,
+                V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS);
+    }
+
+    /**
+     * @param driftBlocks 古陆场按板块速度漂移的量（格/单位速度）。0 = 关闭漂移。
+     */
+    public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
+                             double continentGridBlocks, double driftBlocks) {
         this.worldSeed = worldSeed;
-        crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks);
+        crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
+                tectonic, horizontalScale, driftBlocks);
         uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
         baseNoise = new V2ReferencePlanet.Simplex3(worldSeed + 15);
         interiorNoise = new V2ReferencePlanet.Simplex3(worldSeed + 17);

@@ -27,17 +27,22 @@ public final class V2ChosenScaleTilePreview {
         double spacingBlocks = args.length > 2 ? Double.parseDouble(args[2]) : 3_600.0;
         double continentGrid = args.length > 3 ? Double.parseDouble(args[3])
                 : V2InfiniteCrustField.DEFAULT_CONTINENT_GRID;
+        // ★ 漂移量：优先命令行第 5 参；否则读系统属性；否则用默认值。
+        //   （Windows 下 -PtileArgs 带空格易被 cmd 截断，系统属性更稳。）
+        double driftBlocks = args.length > 4 ? Double.parseDouble(args[4])
+                : Double.parseDouble(System.getProperty("geogenesis.v2DriftBlocks",
+                Double.toString(V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS)));
         double half = size * bpp * 0.5;
         V2PreviewFrame frame = new V2PreviewFrame(-half, -half, size, bpp);
 
-        // 推荐尺度：3600 格板块间距；陆核格距可调（默认 11500，取自 wegener）。
+        // 推荐尺度：3600 格板块间距；陆核格距与漂移量可调。
         TectonicField tectonic = new TectonicField(SEED,
                 com.geogenesis.worldgen.terrain.TerrainParams.defaults(),
                 new TectonicField.Parameters(spacingBlocks / HORIZONTAL_SCALE, 0.45,
                         0.0, 1_000.0, 0.6, 2,
                         TectonicField.LayoutMode.V2_REFERENCE));
         V2InfiniteTileTerrain terrain = new V2InfiniteTileTerrain(SEED, tectonic, HORIZONTAL_SCALE,
-                continentGrid);
+                continentGrid, driftBlocks);
 
         double[] metres = new double[frame.pixelCount()];
         int land = 0;

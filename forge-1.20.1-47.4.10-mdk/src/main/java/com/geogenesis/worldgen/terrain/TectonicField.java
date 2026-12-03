@@ -811,7 +811,22 @@ public final class TectonicField {
             /** 到最近陆陆碰撞边界的距离（wu），没有可见碰撞边界时为 {@link #TYPE_DIST_INF}。 */
             double distCollision,
             /** 汇聚强度中由陆陆碰撞边贡献的部分，按全部汇聚权重归一，故不大于 strengthConv。 */
-            double strengthCollision
+            double strengthCollision,
+            /**
+             * ★ 2026-12-03 新增：<b>连续板块速度场</b>的 X 分量（wu/单位时间，与 {@code rate} 同量纲）。
+             *
+             * <p><b>为何需要</b>：V2 要把"古陆场按板块速度反向漂移后采样"建立
+             * <b>地壳成因链</b>（参考项目 {@code candCrust} 的 {@code wx - DRIFT*vx}）。
+             * 但 {@code samplePair} 给的是<b>最近两板配对</b>——配对切换处分片跳变，
+             * 正是本项目硬约束第 3 条禁止的。本字段用与 {@code convRaw} 完全相同的
+             * 多对加权投票权重构造，因此同样连续。</p>
+             *
+             * <p><b>默认不变性</b>：只在投票循环内多累加两个 double，
+             * 不改变其余任何字段的计算与取值。</p>
+             */
+            double plateVelX,
+            /** 连续板块速度场的 Z 分量，构造同 {@link #plateVelX}。 */
+            double plateVelZ
     ) {
         /**
          * 便捷构造器（诊断/测试用，2026-11-20 前的 11 参签名）：
@@ -824,7 +839,7 @@ public final class TectonicField {
                       double convRaw, double plateContinental) {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                  convRaw, plateContinental,
-                 TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0);
+                 TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, 0.0, 0.0);
         }
 
         /** 兼容既有完整类型化签名；未提供碰撞场时视为不可达。 */
@@ -834,7 +849,7 @@ public final class TectonicField {
                       double strengthConv, double distDiv, double strengthDiv) {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                     convRaw, plateContinental, distConv, strengthConv, distDiv, strengthDiv,
-                    TYPE_DIST_INF, 0.0);
+                    TYPE_DIST_INF, 0.0, 0.0, 0.0);
         }
 
         /**
@@ -1042,6 +1057,9 @@ public final class TectonicField {
         //   ⚠ 连续性：prox 用圆化绝对值（sqrt(x²+r²)−r，铁律 2 合规），
         //     对集合固定（窗口内全部种子对），权重是 p 的光滑函数 ⇒ C¹。
         double convSum = 0.0, convW = 0.0;
+        // ★ 2026-12-03：连续板块速度场累加器。与 convSum/convW 共用同一组权重，
+        //   因此同样连续（配对切换处不会分片跳变）。
+        double velSumX = 0.0, velSumZ = 0.0;
         // ★ 2026-11-20 类型化聚合累加器（三联点修复）：C=汇聚侧 / D=离散侧。
         //   sumX = Σ 权重；numX = Σ 权重·s⁺（强度分子）；distX = Σ 权重·prox（距离分子）。
         double sumC = 0.0, numC = 0.0, distC = 0.0;
@@ -1124,6 +1142,10 @@ public final class TectonicField {
                         ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
                 convSum += w * sn;
                 convW += w;
+                // ★ 2026-12-03：同一权重下累加两板速度的均值（连续速度场）。
+                //   取两板平均而非某一侧：与 convRaw 的"成对"语义一致。
+                velSumX += w * 0.5 * (vax + vbx);
+                velSumZ += w * 0.5 * (vaz + vbz);
                 // ★★ ③ 2026-11-20 类型化聚合（三联点修复的核心）：同骨架、按 gate 分箱。
                 //
                 //   gate = smoothstep(TYPE_GATE_LO, TYPE_GATE_HI, s⁺/s⁻)：把这对
@@ -1164,6 +1186,24 @@ public final class TectonicField {
             }
         }
         double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
+        // ★★ 2026-12-03：连续板块速度场（第四版，最终）。
+        //
+        //   【前几版为什么都失败】
+        //   ① 用 `samplePair` 的最近两板速度：配对换人处阶跃。
+        //   ② 用 `1−exp(−convW/λ)` 在投票值/最近板之间插值：兜底值本身是最近板的
+        //      （离散），换人那一刻仍跳 1110 格（V2VelJumpProbe 实测 @(-5840,5380)）。
+        //   ③ 用 `(velSum + ε·pairVel)/(convW + ε)`：pairVel 仍在分母小时主导 ⇒ 同样跳。
+        //
+        //   ⇒ **任何"最近板"量都不可用作兜底**——最近板编号是分片的。
+        //
+        //   【正解】只用投票累加器，并给它一个**恒定、连续**的分母下界：
+        //     plateVel = velSum / max(convW, VEL_MIN_WEIGHT)
+        //   · convW 大（板界）：正常投票平均，连续；
+        //   · convW 小（板内）：分母被钳到常数，分子 velSum→0 ⇒ 速度平滑趋近 0。
+        //     速度→0 意味着"板内不漂移"，这是可接受的物理近似（板内参考系静止），
+        //     且 <b>完全连续</b>——没有分片边界。
+        double plateVelX = velSumX / Math.max(convW, VEL_MIN_WEIGHT);
+        double plateVelZ = velSumZ / Math.max(convW, VEL_MIN_WEIGHT);
         double conv = convRaw * Math.exp(-(dist * dist)
                 / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
         double stressCont = conv;
@@ -1217,10 +1257,10 @@ public final class TectonicField {
         if (dist >= BOUNDARY_REACH) {
             return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
                     convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
-                    distCollision, strengthCollision);
+                    distCollision, strengthCollision, plateVelX, plateVelZ);
         }
 
-        // 分类：dot/cross 分解
+        // 分类：dot/cross 分解（用最近两板的速度差，仅定 btype/rate 离散诊断标签）
         double[] v1 = new double[2], v2 = new double[2];
         plateVelocityAt(c1x, c1z, wxw, wzw, v1);
         plateVelocityAt(c2x, c2z, wxw, wzw, v2);
@@ -1241,7 +1281,8 @@ public final class TectonicField {
         // 连续 stress 复用已计算的成对边界投票场；dot/cross 仍只用于 btype/rate 离散诊断标签。
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
                 distRaw, conv, convRaw, plateContAt(c1x, c1z),
-                distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision);
+                distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision,
+                plateVelX, plateVelZ);
     }
 
     /**
@@ -1620,6 +1661,18 @@ public final class TectonicField {
      * 这是修复"三板块交汇处红蓝硬分界"的关键参数。</p>
      */
     static final double CONV_VERTEX_SIGMA = 220.0;
+
+    /**
+     * ★ 2026-12-03：<b>连续速度场</b>的归一分母下界。
+     *
+     * <p>投票权重 {@code convW} 在板内深处趋近 0。若直接除，数值不稳；若改成"落到
+     * 最近板速度"，则最近板编号的<b>分片性</b>会重新引入阶跃（实测 1110 格/20 格，
+     * V2VelJumpProbe @(-5840,5380)）。</p>
+     *
+     * <p>因此把分母钳到常数：{@code velSum / max(convW, VEL_MIN_WEIGHT)}。板内速度
+     * 平滑趋近 0（"板内参考系静止"），板界取投票平均，全程连续。</p>
+     */
+    static final double VEL_MIN_WEIGHT = 0.01;
     /**
      * <b>边界归属</b>惩罚宽度（wu）：{@code min(d_a,d_b)} 比最近距离 d1 大多少
      * 就认为"这对种子不是最近的两块"（见 sample() 内归属判据注释）。
