@@ -20,19 +20,21 @@ import com.geogenesis.worldgen.climate.MacroClimateHint;
  */
 final class TectonicTypeDistribution implements MorphLandField.TerrainDistributionFn {
 
-    /** 造山带把低地质量迁往山地的最大比例。 */
-    static final double OROGEN_SHIFT_MAX = 0.72;
-    /** 碰撞带把质量迁往高原的额外比例上限（在造山偏置之后）。 */
-    static final double COLLISION_PLATEAU_MAX = 0.45;
-    /** 裂谷把山地/高原质量拉回低地的最大比例。 */
-    static final double RIFT_PULLBACK_MAX = 0.65;
-    /** 干冷气候把山地偏好转为台地/劣地的最大比例。 */
-    static final double DRY_COLD_PLATEAU_MAX = 0.35;
-    /** 板内（无任何构造带）把基线山地权重换成丘陵的最大比例。 */
-    static final double INTERIOR_MOUNTAIN_DAMP = 0.55;
+    /** 造山带到满幅时山地的目标份额。 */
+    static final double OROGEN_SHARE_MAX = 0.72;
+    /** 强碰撞带高原的目标份额上限。 */
+    static final double COLLISION_SHARE_MAX = 0.45;
+    /** 强碰撞 + 干冷时劣地的目标份额上限。 */
+    static final double BADLANDS_SHARE_MAX = 0.18;
+    /** 裂谷把山地/高原份额压回低地的最大比例。 */
+    static final double RIFT_PULLBACK_MAX = 0.85;
+    /** 三个构造目标份额之和的上限（其余留给低地配方）。 */
+    static final double TARGET_SUM_CAP = 0.92;
+    /** 板内把山地/高原换成丘陵的最大比例。 */
+    static final double INTERIOR_DAMP_MAX = 0.85;
     /** 判定「板内」的构造强度上限（包络 0..1）。 */
-    static final double INTERIOR_BELT_LO = 0.10;
-    static final double INTERIOR_BELT_HI = 0.30;
+    static final double INTERIOR_BELT_LO = 0.06;
+    static final double INTERIOR_BELT_HI = 0.22;
 
     private final V2BaseProvider provider;
     private final MacroClimateHint climate;
@@ -48,77 +50,94 @@ final class TectonicTypeDistribution implements MorphLandField.TerrainDistributi
         double orogen = layout.orogen();
         double collision = layout.collision();
         double rift = layout.rift();
-        if (orogen <= 0.0 && collision <= 0.0 && rift <= 0.0) {
-            // 纯板内：把基线山地权重压到丘陵（"没有造山就没有山脉"的因果口径）。
-            double belt = 0.0;
-            dampInteriorMountains(w, belt);
+        double beltStrength = Math.max(orogen, Math.max(collision, rift));
+
+        // 板内：把基线山地/高原换成丘陵（"没有造山就没有山脉"）。
+        if (beltStrength <= 0.0) {
+            dampInterior(w, 0.0);
             MorphLandField.normalize(w);
             return;
         }
+        dampInterior(w, beltStrength);
 
-        // 板内过渡：构造很弱的地方也逐步压掉基线山地，避免带外长山
-        double beltStrength = Math.max(orogen, Math.max(collision, rift));
-        dampInteriorMountains(w, beltStrength);
+        // ★ 目标份额式（不是增量迁移）：基础 Voronoi 可能整块都是高原配方，
+        //   没有低地质量可迁 ⇒ 必须直接按构造带设定目标占比，再缩放其余配方。
+        double aridity = aridity(x, z);
+        double mountainTarget = OROGEN_SHARE_MAX * Math.sqrt(orogen);
+        // 强碰撞 + 干冷 → 高原；湿热碰撞保留更多山地起伏。
+        double plateauTarget = COLLISION_SHARE_MAX * Math.sqrt(collision) * (0.55 + 0.45 * aridity);
+        double badlandsTarget = BADLANDS_SHARE_MAX * Math.sqrt(collision) * aridity;
 
-        // ① 造山带：低地质量 → 山地
-        double lowMass = lowlandMass(w);
-        if (orogen > 0.0 && lowMass > 1e-9) {
-            // 中强造山带也要明显偏山地：包络线性折算会把 0.2~0.4 压得太弱，
-            // 用平方根增益抬中段（端点 0/1 不变，仍连续）。
-            double gain = Math.sqrt(orogen);
-            double take = Math.min(lowMass * 0.95, lowMass * OROGEN_SHIFT_MAX * gain);
-            removeFromLowlands(w, lowMass, take);
-            w[MorphCatalog.IDX_MOUNTAIN] += take;
+        // 裂谷压回低地：三个目标同乘衰减
+        double riftKeep = 1.0 - RIFT_PULLBACK_MAX * Math.sqrt(rift);
+        mountainTarget *= riftKeep;
+        plateauTarget *= riftKeep;
+        badlandsTarget *= riftKeep;
+
+        // 目标之和不超过 0.92，给低地配方留位置
+        double targetSum = mountainTarget + plateauTarget + badlandsTarget;
+        if (targetSum > TARGET_SUM_CAP) {
+            double k = TARGET_SUM_CAP / targetSum;
+            mountainTarget *= k;
+            plateauTarget *= k;
+            badlandsTarget *= k;
+            targetSum = TARGET_SUM_CAP;
         }
 
-        // ② 强碰撞：再分一部分到高原；干冷时更偏台地/劣地（不是雪峰）
-        if (collision > 0.0) {
-            MacroClimateHint.Sample hint = climate.sample(x, z);
-            // 干冷 → 高原观感更强（青藏/安第斯型裸岩台地），湿热 → 更多保留山地起伏
-            double dryness = 0.5 - 0.5 * hint.humidity();
-            double coldness = 0.5 - 0.5 * hint.temperature();
-            double aridWeight = clamp01(0.5 * dryness + 0.5 * coldness);
-            double plateauShare = COLLISION_PLATEAU_MAX * Math.sqrt(collision)
-                    * (0.55 + 0.45 * aridWeight);
-            double mountainMass = w[MorphCatalog.IDX_MOUNTAIN];
-            double take = Math.min(mountainMass * 0.9, mountainMass * plateauShare);
-            if (take > 0.0) {
-                w[MorphCatalog.IDX_MOUNTAIN] -= take;
-                w[MorphCatalog.IDX_PLATEAU] += take * (0.65 + 0.35 * aridWeight);
-                w[MorphCatalog.IDX_BADLANDS] += take * 0.35 * aridWeight;
+        // 其余 18 条按既有比例缩放到剩余质量（保持和 = 1）
+        double remaining = 1.0 - targetSum;
+        double restMass = 0.0;
+        for (int i = 0; i < w.length; i++) {
+            if (i != MorphCatalog.IDX_MOUNTAIN
+                    && i != MorphCatalog.IDX_PLATEAU
+                    && i != MorphCatalog.IDX_BADLANDS) {
+                restMass += w[i];
             }
         }
-
-        // ③ 裂谷：把山地/高原质量拉回低地（谷底不是山）
-        if (rift > 0.0) {
-            double highMass = w[MorphCatalog.IDX_MOUNTAIN] + w[MorphCatalog.IDX_PLATEAU];
-            if (highMass > 1e-9) {
-                double take = Math.min(highMass * 0.95, highMass * RIFT_PULLBACK_MAX * Math.sqrt(rift));
-                double mountainShare = w[MorphCatalog.IDX_MOUNTAIN] / highMass;
-                w[MorphCatalog.IDX_MOUNTAIN] -= take * mountainShare;
-                w[MorphCatalog.IDX_PLATEAU] -= take * (1.0 - mountainShare);
-                // 拉回的质量给低地丘陵：裂谷两侧是缓坡丘陵，不是纯平原
-                redistributeToLowlands(w, take);
+        if (restMass > 1e-12) {
+            double k = remaining / restMass;
+            for (int i = 0; i < w.length; i++) {
+                if (i != MorphCatalog.IDX_MOUNTAIN
+                        && i != MorphCatalog.IDX_PLATEAU
+                        && i != MorphCatalog.IDX_BADLANDS) {
+                    w[i] *= k;
+                }
             }
+        } else {
+            // 其余全空：剩余质量给丘陵（裂谷/山麓是缓坡）
+            w[3] += remaining * 0.5;
+            w[4] += remaining * 0.5;
         }
+        w[MorphCatalog.IDX_MOUNTAIN] = mountainTarget;
+        w[MorphCatalog.IDX_PLATEAU] = plateauTarget;
+        w[MorphCatalog.IDX_BADLANDS] = badlandsTarget;
 
         MorphLandField.normalize(w);
     }
 
+    /** 干冷程度 0..1（湿度低且温度低时更接近 1）。 */
+    private double aridity(double x, double z) {
+        MacroClimateHint.Sample hint = climate.sample(x, z);
+        double dryness = 0.5 - 0.5 * hint.humidity();
+        double coldness = 0.5 - 0.5 * hint.temperature();
+        return clamp01(0.5 * dryness + 0.5 * coldness);
+    }
+
     /**
-     * 板内压山：构造越弱，越把基线山地权重换成丘陵。
+     * 板内压山：构造越弱，越把山地/高原换成丘陵。
      *
-     * <p>只动「山地 → 丘陵」这一对，保留平原/阶地的既有分布，
-     * 因此不会把内陆变成一片同质丘陵。</p>
+     * <p>只动山地/高原 → 丘陵，保留平原/阶地既有分布。</p>
      */
-    private static void dampInteriorMountains(double[] w, double beltStrength) {
+    private static void dampInterior(double[] w, double beltStrength) {
         double interior = 1.0 - smoothstep(INTERIOR_BELT_LO, INTERIOR_BELT_HI, beltStrength);
         if (interior <= 0.0) return;
-        double mountainMass = w[MorphCatalog.IDX_MOUNTAIN];
-        if (mountainMass <= 1e-9) return;
-        double take = mountainMass * INTERIOR_MOUNTAIN_DAMP * interior;
-        w[MorphCatalog.IDX_MOUNTAIN] -= take;
-        // 迁到丘陵（3/4 两条），保持和不变
+        double high = Math.max(0.0, w[MorphCatalog.IDX_MOUNTAIN])
+                + Math.max(0.0, w[MorphCatalog.IDX_PLATEAU]);
+        if (high <= 1e-9) return;
+        double take = high * INTERIOR_DAMP_MAX * interior;
+        double mShare = Math.max(0.0, w[MorphCatalog.IDX_MOUNTAIN]) / high;
+        w[MorphCatalog.IDX_MOUNTAIN] -= take * mShare;
+        w[MorphCatalog.IDX_PLATEAU] -= take * (1.0 - mShare);
         w[3] += take * 0.5;
         w[4] += take * 0.5;
     }
@@ -127,44 +146,6 @@ final class TectonicTypeDistribution implements MorphLandField.TerrainDistributi
         double t = (v - lo) / Math.max(1e-9, hi - lo);
         t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
         return t * t * (3.0 - 2.0 * t);
-    }
-
-    private static double lowlandMass(double[] w) {
-        double sum = 0.0;
-        for (int i = 0; i < MorphCatalog.IDX_PLATEAU; i++) {
-            sum += w[i];
-        }
-        return sum;
-    }
-
-    private static void removeFromLowlands(double[] w, double lowMass, double take) {
-        for (int i = 0; i < MorphCatalog.IDX_PLATEAU; i++) {
-            if (w[i] > 0.0) {
-                w[i] -= w[i] / lowMass * take;
-            }
-        }
-    }
-
-    /** 把质量按低地既有份额还回去；丘陵条目份额加倍（裂谷两侧是丘陵，不是纯平原）。 */
-    private static void redistributeToLowlands(double[] w, double mass) {
-        double total = 0.0;
-        for (int i = 0; i < MorphCatalog.IDX_PLATEAU; i++) {
-            total += w[i] * lowlandBias(i);
-        }
-        if (total <= 1e-12) {
-            // 低地已全空：直接补到两个丘陵条目，Σ 仍守恒
-            w[3] += mass * 0.5;
-            w[4] += mass * 0.5;
-            return;
-        }
-        for (int i = 0; i < MorphCatalog.IDX_PLATEAU; i++) {
-            w[i] += mass * (w[i] * lowlandBias(i) / total);
-        }
-    }
-
-    /** 低地条目分配偏置：丘陵（3/4）加倍。 */
-    private static double lowlandBias(int entryIndex) {
-        return entryIndex == 3 || entryIndex == 4 ? 2.0 : 1.0;
     }
 
     private static double clamp01(double v) {

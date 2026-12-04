@@ -921,7 +921,9 @@ public class PreviewDisplay extends AbstractWidget {
     // 179 = V2 近岸构造响应连续化，正抬升软收敛。
     // 180 = 2026-12-04 类型布局：V2 构造带驱动 Morph 配方分布（山地跟造山带、高原跟碰撞、
     //       裂谷压低山地）⇒ v2 模式类型与高度产出都变。生产模式不装回调，P1 SHA 仍逐位不变。
-    static final int CACHE_SCHEMA_VERSION = 180;
+    // 181 = 2026-12-04 形态修复：类型份额改目标式（基础 Voronoi 整块高原时不再把质量堆给
+    //       最大项导致山地归零）；整体正抬升上限 3200→1800 米，把高度余量还给 Morph 形态。
+    static final int CACHE_SCHEMA_VERSION = 181;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

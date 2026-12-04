@@ -3867,6 +3867,16 @@ task runOceanBathyProbe(type: JavaExec) {
     maxHeapSize = '2g'
 }
 
+// 诊断：山带内 Morph 局部形态是否被整体高度预算压没（2026-12-04）。
+task runV2MorphBudgetProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2MorphBudgetProbe'
+    systemProperty 'geogenesis.baseProvider', 'v2'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '2g'
+}
+
 // 类型-构造对齐门禁（2026-12-04）：山地/高原配方是否落在 V2 构造带上。
 task runV2TypeLayoutOverlapProbe(type: JavaExec) {
     dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName

@@ -8,8 +8,18 @@ public final class V2InfiniteUpliftField {
     private static final double DEGREES_PER_PLATE = 40.0;
     private static final double LAND_RESPONSE_START = 0.45;
     private static final double LAND_RESPONSE_FULL = 0.62;
-    private static final double RISE_SOFT_START_M = 2_400.0;
-    private static final double RISE_SOFT_LIMIT_M = 3_200.0;
+    /**
+     * 正抬升软收敛区间（米）。
+     *
+     * <p>★ 2026-12-04 修「山带内形态被压平」：此前上限 3200 米，山带基底到 3700 米
+     * （eBase≈0.75），Morph 的高度余量只剩 0.20 ⇒ 局部起伏被压到 0.02~0.06e，
+     * 山带看起来是一块平坦台地。按用户口径「整体管分布布局、局部靠地形类型」，
+     * 整体只给区域抬升，山峰的相对起伏交给 Morph ⇒ 上限降到 1800 米，
+     * 山带基底约 2360 米（eBase≈0.48），Morph 余量回到 0.47。
+     * 最终峰高仍由 Morph 山地配方补足（实测峰顶约 3200 米）。</p>
+     */
+    private static final double RISE_SOFT_START_M = 1_200.0;
+    private static final double RISE_SOFT_LIMIT_M = 1_800.0;
 
     private static final double OCEAN_RIDGE_WIDTH_BLOCKS = 700.0;
     private static final double OCEAN_RIDGE_HEIGHT_M = 600.0;
