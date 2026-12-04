@@ -74,21 +74,21 @@ public final class V2ContinentLobeFields {
     /**
      * 古大陆场值：{@code >0} 陆核内，{@code =0} 海岸线，{@code <0} 洋壳。
      *
-     * <p>合成方式与 wegener 一致：陆瓣取 <b>max</b>；内海负瓣取 <b>min</b>（压低）。
+     * <p>陆瓣取最大值，内海取最深的压低量，各内海瓣从边缘的零值连续接入。
      * 这样"内海"真的能把已经抬起来的陆核挖成海湾。</p>
      */
     public double value(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
         double best = Double.NEGATIVE_INFINITY;
-        double seaCut = Double.POSITIVE_INFINITY;
+        double seaCut = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
                     double v = lobe.valueAt(x, z);
                     if (lobe.sea()) {
                         // 内海：把该点压低（负瓣），只在陆核内部生效。
-                        if (v > 0.0) seaCut = Math.min(seaCut, v);
+                        seaCut = Math.max(seaCut, v);
                     } else if (v > best) {
                         best = v;
                     }
@@ -96,13 +96,7 @@ public final class V2ContinentLobeFields {
             }
         }
         if (best == Double.NEGATIVE_INFINITY) return -1.0;
-        // 内海深度：按 wegener 的 SEA_DEPTH=0.32 把陆核值按比例压到水下。
-        if (seaCut != Double.POSITIVE_INFINITY && best > 0.0) {
-            double cut = Math.min(best, seaCut * 0.32);
-            best = best - cut;
-            if (best < -0.35) best = -0.35;
-        }
-        return best;
+        return best - Math.min(Math.max(0.0, best), seaCut * 0.32);
     }
 
     /** 一个陆核格点的瓣集合（含副瓣 / 半岛 / 内海），带缓存。 */

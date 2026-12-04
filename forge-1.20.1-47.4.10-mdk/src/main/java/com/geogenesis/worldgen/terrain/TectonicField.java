@@ -901,6 +901,11 @@ public final class TectonicField {
      * </ul>
      */
     public Sample sample(double wx, double wz) {
+        return sample(wx, wz, null);
+    }
+
+    /** 注入板块种子处的陆性（wu），供构造投票区分陆陆碰撞与俯冲。 */
+    public Sample sample(double wx, double wz, java.util.function.DoubleBinaryOperator continentalAt) {
         // ★ 2026-09-12 修复（用户反馈"岩石类型出现明显平直边界"）：
         //   Voronoi 边界本是【中垂线 = 直线】，2000wu 的板块格子被直接暴露
         //   → 岩性/构造单元的边界呈笔直多边形（方案 §3.6 早已注明"后续可加域扭曲让边界变有机"，
@@ -1149,7 +1154,13 @@ public final class TectonicField {
                 //   而 1900+ 的远场配对压到 e^−5 ≈ 0.0067 以下。
                 double maxd = Math.max(wnD[a], wnD[b]);
                 w *= Math.exp(-(maxd * maxd) / (2.0 * CONV_FIELD_SIGMA * CONV_FIELD_SIGMA));
-                if (w < 1e-6) continue;
+                if (continentalAt == null) {
+                    if (w < 1e-6) continue;
+                } else {
+                    // V2 的类型化距离会放大弱票。让剪枝边缘的票平滑消失。
+                    w *= sstep(1e-6, 4e-6, w);
+                    if (w == 0.0) continue;
+                }
                 double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
                 double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
                 double sn = Math.max(-1.0, Math.min(1.0,
@@ -1180,8 +1191,12 @@ public final class TectonicField {
                     distC += aC * prox * PROX_TO_DISTRAW;
 
                     // Continuously sample crust character at both seeds; cell IDs carry no material.
-                    double contA = crustProperties.sample(ca.sx(), ca.sz()).continental01();
-                    double contB = crustProperties.sample(cb.sx(), cb.sz()).continental01();
+                    double contA = continentalAt == null
+                            ? crustProperties.sample(ca.sx(), ca.sz()).continental01()
+                            : continentalAt.applyAsDouble(ca.sx(), ca.sz());
+                    double contB = continentalAt == null
+                            ? crustProperties.sample(cb.sx(), cb.sz()).continental01()
+                            : continentalAt.applyAsDouble(cb.sx(), cb.sz());
                     double collisionGate = contA * contB;
                     double aCollision = aC * collisionGate;
                     if (aCollision > 0.0) {

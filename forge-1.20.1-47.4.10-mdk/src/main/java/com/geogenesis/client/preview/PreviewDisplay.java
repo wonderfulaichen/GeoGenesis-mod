@@ -918,12 +918,17 @@ public class PreviewDisplay extends AbstractWidget {
     // 178 = 2026-12-04 Step 2：V2 接管完整构造响应（V2InfiniteUpliftField），
     //       v2 模式关闭旧 TectonicTrend/oceanLocalDelta/OceanFeatures ⇒ v2 产出再变。
     //       生产仍逐位不变（P1 SHA 复验同上）。
-    static final int CACHE_SCHEMA_VERSION = 178;
+    // 179 = V2 近岸构造响应连续化，正抬升软收敛。
+    // 180 = 2026-12-04 类型布局：V2 构造带驱动 Morph 配方分布（山地跟造山带、高原跟碰撞、
+    //       裂谷压低山地）⇒ v2 模式类型与高度产出都变。生产模式不装回调，P1 SHA 仍逐位不变。
+    static final int CACHE_SCHEMA_VERSION = 180;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
         long strategy = com.geogenesis.worldgen.hydrology.model.ModelHydrologyProvider.outputStrategyFingerprint();
-        long algorithm = terrain.usesMorphBase() ? 1L : 0L;
+        long algorithm = terrain.usesMorphBase()
+                ? (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler.isV2BaseProvider() ? 2L : 1L)
+                : 0L;
         return (((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
                 + CACHE_SCHEMA_VERSION;
     }

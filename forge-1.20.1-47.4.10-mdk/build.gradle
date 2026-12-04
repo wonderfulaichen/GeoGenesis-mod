@@ -3831,7 +3831,7 @@ task runV2LayersShapeProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.V2LayersShapeProbe'
     systemProperty 'java.awt.headless', 'true'
     maxHeapSize = '2g'
-    // 可选：-Pv2Args="<spanBlocks> [cx] [cz]"。
+    // 可选：-Pv2Args=<seed>,[spanBlocks],[cx],[cz]，中心坐标成对传入。
     // 不给参数 ⇒ 自动找一块大陆的心脏，出 2.2 个大陆格距的窗口（约 1~2 块大陆）。
     if (project.hasProperty('v2Args')) {
         setArgs(v2Args.split(/[ ,]+/) as List)
@@ -3864,6 +3864,16 @@ task runOceanBathyProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.OceanBathyProbe'
     jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+    maxHeapSize = '2g'
+}
+
+// 类型-构造对齐门禁（2026-12-04）：山地/高原配方是否落在 V2 构造带上。
+task runV2TypeLayoutOverlapProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName, v2PreviewSourceSet.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2TypeLayoutOverlapProbe'
+    systemProperty 'geogenesis.baseProvider', 'v2'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
     maxHeapSize = '2g'
 }
 

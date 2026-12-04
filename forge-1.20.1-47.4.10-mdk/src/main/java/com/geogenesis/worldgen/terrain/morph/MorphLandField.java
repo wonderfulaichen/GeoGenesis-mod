@@ -120,6 +120,13 @@ public final class MorphLandField {
      * 趋势与地形类型<b>共用同一份高度预算</b>，见 {@link #sample}。
      */
     private final TrendFn trendFn;
+    /**
+     * 类型布局回调（{@code null} = 关闭，产出与旧口径逐位相同）。
+     *
+     * <p>只在 recipe 权重归并后、求高度前调用，<b>只重分配权重</b>，
+     * 不参与高度叠加。V2 模式用它把山地/高原/低地配方放到构造带位置。</p>
+     */
+    private TerrainDistributionFn distributionFn;
     // sample/tileAt/stats share this instance's monitor: LinkedHashMap.get
     // mutates access order, and the last-point cache and counters must move atomically with it.
     private final Map<Long, Tile> tiles;
@@ -204,6 +211,22 @@ public final class MorphLandField {
         double trend(double x, double z, double crust01);
     }
 
+    /**
+     * 类型布局回调：就地调整 18 条目权重（Σ 必须仍为 1）。
+     *
+     * <p>约束：只能重分配概率质量，不得改高度、不得引入最终高度/群系作为输入
+     * （否则形成「类型改高度、高度又改类型」的循环）。</p>
+     */
+    @FunctionalInterface
+    public interface TerrainDistributionFn {
+        void distribute(double x, double z, double[] entryWeights);
+    }
+
+    /** 注入类型布局回调。必须在首次 {@link #sample} 前设置；{@code null} = 关闭。 */
+    public void setTerrainDistribution(TerrainDistributionFn fn) {
+        this.distributionFn = fn;
+    }
+
     private Map<Long, Tile> tileCache() {
         return new LinkedHashMap<>(16, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<Long, Tile> eldest) {
@@ -283,6 +306,11 @@ public final class MorphLandField {
         }
         Tile tile = tileFor(x, z);          // 慢路径已在内部移出锁
         double[] merged = mergeToEntries(tile.entryOfSite(), tile.weights(x, z));
+        // ★ 类型布局（可选）：按构造带重分配 recipe 权重，不叠加高度。
+        //   null ⇒ 不进入该分支 ⇒ 与旧口径逐位相同（P1 契约）。
+        if (distributionFn != null) {
+            distributionFn.distribute(x, z, merged);
+        }
         double region = heightForMerged(x, z, merged);
         double select = maskValue(x, z);
         double covered = overlay(region, select, select < blendLow ? Double.NaN : oldCoverageHeight(x, z));

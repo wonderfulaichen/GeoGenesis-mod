@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.terrain.v2;
 
+import com.geogenesis.worldgen.terrain.TectonicField;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -57,7 +59,8 @@ public final class V2InfiniteCrustField {
     private final V2ReferencePlanet.Simplex3 warpZ;
     private volatile Double globalShift;
     /** 生产板块骨架；非 null 时启用「古陆场按板块速度漂移」的成因链。 */
-    private final com.geogenesis.worldgen.terrain.TectonicField tectonicField;
+    private final TectonicField tectonicField;
+    private final java.util.function.DoubleBinaryOperator plateContinental = this::precursorContinental;
     private final double horizontalScale;
     /** 漂移量（格 / 单位速度）。0 = 关闭漂移（退回纯噪声陆核）。 */
     private final double driftBlocks;
@@ -167,12 +170,28 @@ public final class V2InfiniteCrustField {
         return smooth(-0.45, 0.45, rawCrust(xBlocks, zBlocks) - shift());
     }
 
+    /** 板块种子取增厚前的 V2 古陆底图，避免地壳反馈反过来参与自身判定。 */
+    private double precursorContinental(double xWu, double zWu) {
+        return smooth(-0.45, 0.45, lobeField.value(xWu * horizontalScale, zWu * horizontalScale));
+    }
+
+    TectonicField.Sample sampleTectonics(double xWu, double zWu) {
+        return tectonicField.sample(xWu, zWu, plateContinental);
+    }
+
+    TectonicField.Sample sampleWarpedTectonics(double xBlocks, double zBlocks) {
+        return sampleTectonics(warped(xBlocks, zBlocks, xBlocks, warpX) / horizontalScale,
+                warped(xBlocks, zBlocks, zBlocks, warpZ) / horizontalScale);
+    }
+
+    private static double warped(double x, double z, double coordinate, V2ReferencePlanet.Simplex3 noise) {
+        return coordinate + WARP_AMPLITUDE * fbm3(noise, x / WARP_WAVELENGTH,
+                z / WARP_WAVELENGTH, 0.0, 4, 2.0, 0.5);
+    }
+
     private double rawCrust(double xBlocks, double zBlocks) {
-        // Reference plate stage: the sample point is bent before core distance is measured.
-        double wx = xBlocks + WARP_AMPLITUDE * fbm3(warpX, xBlocks / WARP_WAVELENGTH,
-                zBlocks / WARP_WAVELENGTH, 0.0, 4, 2.0, 0.5);
-        double wz = zBlocks + WARP_AMPLITUDE * fbm3(warpZ, xBlocks / WARP_WAVELENGTH,
-                zBlocks / WARP_WAVELENGTH, 0.0, 4, 2.0, 0.5);
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
 
         // ★★ 2026-12-03 地壳成因链：古陆场按板块速度**反向漂移**后采样。
         //
@@ -186,11 +205,10 @@ public final class V2InfiniteCrustField {
         double lz = wz;
         double dCrust = 0.0;
         if (tectonicField != null && driftBlocks != 0.0) {
-            com.geogenesis.worldgen.terrain.TectonicField.Sample t =
-                    tectonicField.sample(wx / horizontalScale, wz / horizontalScale);
+            TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
-            dCrust = tectonicFeedback(t, wx, wz, lobeField.value(lx, lz));
+            dCrust = tectonicFeedback(t, lobeField.value(lx, lz));
         }
 
         double v = lobeField.value(lx, lz)
@@ -213,37 +231,22 @@ public final class V2InfiniteCrustField {
      * 我方额外显式乘一个门控 {@link #smooth}（由原始陆核值决定），只在近岸/陆地生效。</p>
      *
      * @param t       生产技术场样本（连续汇聚/碰撞/离散强度与距离）
-     * @param wx,wz   域扭曲后的世界坐标（用于判断距离）
      * @param rawLobe 漂移后的原始陆核值（用于门控：深海不参与）
      */
-    private double tectonicFeedback(com.geogenesis.worldgen.terrain.TectonicField.Sample t,
-                                    double wx, double wz, double rawLobe) {
-        if (feedbackStrength <= 0.0) return 0.0;
-        // 门控：只在「已经接近海岸」的地带生效（深海 rawLobe 远小于 0）
+    private double tectonicFeedback(TectonicField.Sample t, double rawLobe) {
         double gate = smooth(-0.55, 0.10, rawLobe);
+        double collision = t.strengthCollision();
+        double subduction = Math.max(0.0, t.strengthConv() - collision);
+        double compression = COLL_THICKEN * collision * feedbackEnvelope(
+                t.distCollision() * horizontalScale, COLL_CENTER_BLOCKS, COLL_WIDTH_BLOCKS, COLL_REACH_BLOCKS);
+        double margin = ANDES_THICKEN * subduction * feedbackEnvelope(
+                t.distConv() * horizontalScale, ANDES_CENTER_BLOCKS, ANDES_WIDTH_BLOCKS, ANDES_REACH_BLOCKS);
+        return (compression + margin - OPEN_THIN * t.strengthDiv()) * gate * feedbackStrength;
+    }
 
-        double d = 0.0;
-        // ① 陆陆碰撞增厚：钟形，峰值在离碰撞边界 COLL_CENTER_BLOCKS 处
-        if (t.strengthCollision() > 1e-4) {
-            double distBlocks = t.distCollision() * horizontalScale;
-            if (distBlocks < COLL_REACH_BLOCKS) {
-                double u = (distBlocks - COLL_CENTER_BLOCKS) / COLL_WIDTH_BLOCKS;
-                d += COLL_THICKEN * t.strengthCollision() * Math.exp(-u * u);
-            }
-        }
-        // ② 俯冲侧陆缘增厚（安第斯型）：用汇聚距离的中间带
-        if (t.strengthConv() > 1e-4) {
-            double distBlocks = t.distConv() * horizontalScale;
-            if (distBlocks < ANDES_REACH_BLOCKS) {
-                double u = (distBlocks - ANDES_CENTER_BLOCKS) / ANDES_WIDTH_BLOCKS;
-                d += ANDES_THICKEN * t.strengthConv() * Math.exp(-u * u);
-            }
-        }
-        // ③ 快速张裂减薄
-        if (t.strengthDiv() > 1e-4) {
-            d -= OPEN_THIN * t.strengthDiv();
-        }
-        return d * gate * feedbackStrength;
+    private static double feedbackEnvelope(double distance, double centre, double width, double reach) {
+        double u = (distance - centre) / width;
+        return Math.exp(-u * u) * (1.0 - smooth(reach - width, reach, distance));
     }
 
     /**
@@ -328,7 +331,7 @@ public final class V2InfiniteCrustField {
         return norm > 0.0 ? sum / norm : 0.0;
     }
 
-    private static double smooth(double low, double high, double value) {
+    static double smooth(double low, double high, double value) {
         double t = Math.max(0.0, Math.min(1.0, (value - low) / (high - low)));
         return t * t * (3.0 - 2.0 * t);
     }

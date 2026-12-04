@@ -20,18 +20,11 @@ import java.util.Locale;
  *   <li><b>自动找一块大陆的心脏</b>：粗网格扫描 {@code crust}，取最高值点作为窗口中心；</li>
  *   <li><b>窗口 = 2.2 个大陆格距</b>（默认格距 11500 ⇒ 约 25300 格），
  *       正好装下 1~2 块大陆及其间的海峡/洋盆；</li>
- *   <li>可用命令行覆盖：{@code <spanBlocks> [cx] [cz]}，不给 cx/cz 则自动定心。</li>
+ *   <li>参数：{@code <seed> [spanBlocks] [cx] [cz]}，中心坐标须成对传入。</li>
  * </ul>
  *
- * <h2>四层</h2>
- * <ol>
- *   <li>{@code crust}：大陆形状（陆核轮廓、半岛、内海）</li>
- *   <li>{@code h0}：陆侧背景起伏（与地壳无关的板内长波隆坳）</li>
- *   <li>{@code height}：最终高度</li>
- * </ol>
- *
- * <p>用法：{@code gradlew runV2LayersShapeProbe}（默认窗口）</p>
- * <p>覆盖：{@code gradlew runV2LayersShapeProbe -Pv2Args="25300 16201 -55775"}</p>
+ * <p>图层包括地壳、构造响应、整体层高度以及加入构造响应前后的山影。</p>
+ * <p>固定窗口：{@code gradlew runV2LayersShapeProbe -Pv2Args=9139912035078620160,25300,-31625,-31625}</p>
  */
 public final class V2LayersShapeProbe {
     /**
@@ -79,23 +72,27 @@ public final class V2LayersShapeProbe {
         // 构造带层（整体层的分布由它表达；H0 噪声已按用户口径移除）
         double[] belt = new double[SIZE * SIZE];
         double[] height = new double[SIZE * SIZE];
-        // ★ 2026-12-03 诊断：不含构造趋势的基面，用于判定趋势层是不是伪影来源。
+        // 整体层诊断使用生产 V2 的基底采样，纯基面图只保留 ramp 分量。
         double[] baseOnly = new double[SIZE * SIZE];
-        // ★ 2026-12-03：高度图必须走<b>生产实际路径</b>，否则图不能作为验收依据。
-        //
-        //   生产接入（V2BaseProvider）用的是 baseHeightMetres（基底 + 生产 TectonicTrend），
-        //   不含 detail/coast 细节噪声、也不做分位重映射（审查后移除，见 V2BaseProvider）。
-        //   此前本探针画 terrain.height()（含细节噪声），与实机不一致。
+        // ★ 类型布局三分量（0..1）：造山 / 碰撞 / 裂谷。用于核对山地配方是否落在构造带上。
+        double[] orogen = new double[SIZE * SIZE];
+        double[] collision = new double[SIZE * SIZE];
+        double[] rift = new double[SIZE * SIZE];
         for (int j = 0; j < SIZE; j++) {
             double z = cz - half + (j + 0.5) * bpp;
             for (int i = 0; i < SIZE; i++) {
                 double x = cx - half + (i + 0.5) * bpp;
-                crust[j * SIZE + i] = terrain.crustField().crust(x, z);
-                belt[j * SIZE + i] = terrain.baseComponents(
-                        terrain.crustField().crust(x, z), x, z).belt();
-                height[j * SIZE + i] = terrain.baseHeightMetres(x, z);
-                baseOnly[j * SIZE + i] = terrain.baseComponents(
-                        terrain.crustField().crust(x, z), x, z).total();
+                int index = j * SIZE + i;
+                double c = terrain.crustField().crust(x, z);
+                var base = terrain.baseComponents(c, x, z);
+                crust[index] = c;
+                belt[index] = base.belt();
+                height[index] = base.total();
+                baseOnly[index] = base.ramp();
+                var layout = terrain.tectonicResponse(c, x, z).layout();
+                orogen[index] = layout.orogen();
+                collision[index] = layout.collision();
+                rift[index] = layout.rift();
             }
         }
 
@@ -137,19 +134,12 @@ public final class V2LayersShapeProbe {
         //   这里用山体阴影（NW 光）叠色：陆地按高度着色再压暗/提亮，海洋按深度着色。
         //   梯度按「格」归一（bpp 已在采样步长里），所以光照不随窗口缩放变化。
         writeHillshade("4-hillshade.png", height, bpp);
-        // 对照：同样的光照，但不含构造趋势 —— 若这张没有楔形/直边，伪影就来自趋势层。
+        // 纯基面（无构造响应）：与 4 对照即可看出构造带贡献了多少起伏。
         writeHillshade("5-hillshade-no-trend.png", baseOnly, bpp);
-        // 基面的纯 ramp（不含构造带）—— 判定那些深色线是 ramp 还是 belt 造成的
-        double[] rampOnly = new double[SIZE * SIZE];
-        for (int j = 0; j < SIZE; j++) {
-            double z = cz - half + (j + 0.5) * bpp;
-            for (int i = 0; i < SIZE; i++) {
-                double x = cx - half + (i + 0.5) * bpp;
-                rampOnly[j * SIZE + i] = terrain.baseComponents(
-                        terrain.crustField().crust(x, z), x, z).ramp();
-            }
-        }
-        writeHillshade("6-hillshade-ramp-only.png", rampOnly, bpp);
+        // 类型布局：造山带 / 碰撞带 / 裂谷（0=无，1=满）
+        write("7-layout-orogen.png", orogen, v -> layoutColor(0x2E7D32, 0xFFF3B0, v));
+        write("8-layout-collision.png", collision, v -> layoutColor(0x1B5E20, 0xFFD54F, v));
+        write("9-layout-rift.png", rift, v -> layoutColor(0x37474F, 0xFF7043, v));
 
         System.out.printf(Locale.ROOT,
                 "=== 层形态图已输出 ===%n"
@@ -158,6 +148,11 @@ public final class V2LayersShapeProbe {
                         + "  belt: ±%.0f 米%n"
                         + "  → build/v2-preview/layers/%n",
                 seed, cx, cz, span, bpp, hMax);
+    }
+
+    /** 构造布局着色：0 = 深色底，1 = 高亮。 */
+    private static int layoutColor(int low, int high, double v) {
+        return lerpColor(low, high, Math.max(0.0, Math.min(1.0, v)));
     }
 
     /**

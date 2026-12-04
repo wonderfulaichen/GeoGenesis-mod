@@ -97,6 +97,9 @@ allprojects {
         def allSources = []
         allSources.addAll(project.fileTree(worldgenRoot) { include '**/*.java' }.files)
         allSources.addAll(project.fileTree(diagMainRoot) { include '**/*.java' }.files)
+        // 复用 main 源集的归档排除规则，只编译接入产线的 V2 纯 Java 源码。
+        def v2Root = project.file('src/v2/java').toPath()
+        allSources.addAll(sourceSets.main.java.files.findAll { it.toPath().startsWith(v2Root) })
         allSources.addAll(coreCheckSources)
 
         def coreSources = []

@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.terrain.morph;
 
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
+import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
 
 /**
  * V2 整体层实现（2026-12-03）：把 V2 的成因链地形接到生产链。
@@ -106,9 +107,21 @@ public final class V2BaseProvider implements BaseTerrainProvider {
         //   三个参考项目（planet-simulation / wegener / worldgen-master）都是同源的。
         //   {@code production} 被<b>有意忽略</b>：V2 世界的大陆位置与生产基本独立
         //   （影子采样实测海陆符号一致率仅 60.4%），生产值对 V2 无参考意义。
-        V2InfiniteTerrain.Sample s =
-                terrain.sample(wuX * horizontalScale, wuZ * horizontalScale);
-        return new Sample(toE(s.metres()), s.crust());
+        V2InfiniteTerrain.LayoutSample s = terrain.sampleLayout(
+                wuX * horizontalScale, wuZ * horizontalScale);
+        V2InfiniteUpliftField.Layout l = s.layout();
+        return new Sample(toE(s.metres()), s.crust(),
+                new Layout(l.orogen(), l.collision(), l.rift()));
+    }
+
+    /**
+     * 便捷采样：只取类型布局（诊断/门禁用）。复用同一次 V2 采样。
+     */
+    public Layout layout(double wuX, double wuZ) {
+        V2InfiniteTerrain.LayoutSample s = terrain.sampleLayout(
+                wuX * horizontalScale, wuZ * horizontalScale);
+        V2InfiniteUpliftField.Layout l = s.layout();
+        return new Layout(l.orogen(), l.collision(), l.rift());
     }
 
     /** 米 → e：分段比例映射，过原点（海岸线不失真）。 */

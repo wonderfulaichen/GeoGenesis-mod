@@ -65,6 +65,7 @@ public final class V2UpliftContinuityProbe {
                 TectonicField.Parameters.V2_REFERENCE);
         V2InfiniteTerrain terrain = new V2InfiniteTerrain(SEED, tectonic, HORIZONTAL_SCALE);
 
+        checkCoastWall();
         double[][] u = new double[STEPS][STEPS];
         // 陆地掩码：深海基面<b>本来就恒定</b>（−4500），不是分片。
         // 判据只在陆地上统计梯度，否则会把设计上的平坦深海误判成"片内常数"。
@@ -162,6 +163,54 @@ public final class V2UpliftContinuityProbe {
         }
         System.out.println();
         System.out.println("RESULT: PASS");
+    }
+
+    private static void checkCoastWall() {
+        var terrain = new V2InfiniteTerrain(9_139_912_035_078_620_160L);
+        double worst = 0.0;
+        double worstAtCoast = 0.0;
+        int tested = 0;
+        for (int z = -4900; z <= -4700; z++) {
+            var previous = terrain.sample(-5415, z);
+            for (int x = -5414; x <= -5215; x++) {
+                var current = terrain.sample(x, z);
+                if (Math.min(current.crust(), previous.crust()) <= 0.5
+                        && Math.max(current.crust(), previous.crust()) > 0.5) {
+                    tested++;
+                    worst = Math.max(worst, Math.abs(current.metres() - previous.metres()));
+                    worstAtCoast = Math.max(worstAtCoast, coastJump(terrain, x - 1, x, z, previous, current));
+                }
+                previous = current;
+            }
+        }
+        System.out.printf(Locale.ROOT,
+                "近岸断面：跨阈值邻点 %d，一格最大落差 %.2f 米，细分后最大落差 %.4f 米%n",
+                tested, worst, worstAtCoast);
+        if (tested == 0 || !Double.isFinite(worstAtCoast) || worstAtCoast > 0.5) {
+            throw new AssertionError("近岸构造响应出现高度跳变或采样未覆盖过渡带");
+        }
+    }
+
+    private static double coastJump(V2InfiniteTerrain terrain, double leftX, double rightX, double z,
+                                    V2InfiniteTerrain.Sample left, V2InfiniteTerrain.Sample right) {
+        // 将旧阈值夹到 1/4096 格内，区分有限坡度和高度阶跃。
+        for (int i = 0; i < 12; i++) {
+            double midX = (leftX + rightX) * 0.5;
+            var mid = terrain.sample(midX, z);
+            if ((mid.crust() > 0.5) == (left.crust() > 0.5)) {
+                leftX = midX;
+                left = mid;
+            } else {
+                rightX = midX;
+                right = mid;
+            }
+        }
+        double jump = Math.abs(right.metres() - left.metres());
+        if (jump > 0.5) {
+            System.out.printf(Locale.ROOT, "jump x=%.8f..%.8f z=%.0f left=%s right=%s%n",
+                    leftX, rightX, z, left, right);
+        }
+        return jump;
     }
 
     private static double percentile(List<Double> values, double p) {

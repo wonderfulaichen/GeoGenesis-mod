@@ -50,19 +50,16 @@ public final class V2InfiniteTerrain {
     //   现由 {@link V2InfiniteUpliftField}（完整响应表）承担：
     //   陆陆碰撞造山（核 + 宽肩 + 山麓裙）、陆内裂谷（谷 + 肩）、洋陆俯冲
     //   （海沟 + 陆侧造山 + 弧）、洋洋俯冲（海沟 + 岛弧）、洋中脊（宽缓隆起 + 轴谷）、
-    //   走滑（低幅剪切）。响应宽度按板间距联动（reach ≈ 0.35 板间距），
-    //   输出<b>分布布局级包络</b>；山的形体/局部细节仍由地形类型（Morph）塑造（用户口径）。
+    //   陆侧作用范围按板间距联动，局部山形由 Morph 地形类型生成。
+    //   走滑高度响应等待连续的切向速度输入。
     //
     //   宽度教训（保留防重蹈）：不要自设 cos²(dist/reach) 距离窗 ——
     //   距离场等值线忠实复制 Voronoi 直线几何，会画出直边矩形条（2026-12-04 实测）。
 
-    private final long worldSeed;
-    private final double horizontalScale;
     private final V2InfiniteCrustField crust;
-    /** 完整构造响应表（米级分布包络；宽度按板间距联动）。 */
     private final V2InfiniteUpliftField uplift;
 
-    /** Compatibility constructor: unified 2600-block skeleton, production-default motion. */
+    /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
         this(worldSeed, new TectonicField(worldSeed,
                 com.geogenesis.worldgen.terrain.TerrainParams.defaults(), V2_PLATE_PARAMETERS),
@@ -96,13 +93,11 @@ public final class V2InfiniteTerrain {
      */
     public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale,
                              double continentGridBlocks, double driftBlocks, double feedbackStrength) {
-        this.worldSeed = worldSeed;
-        this.horizontalScale = horizontalScale;
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
         // ★ Step 2：完整构造响应表（骨架/地壳与 crust 同源，只允许一次域扭曲：
         //   骨架侧 V2_REFERENCE 参数 warp=0，扭曲只有本响应域这一层）。
-        this.uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
+        this.uplift = new V2InfiniteUpliftField(tectonic, crust, horizontalScale);
     }
 
     public V2InfiniteCrustField crustField() {
@@ -128,7 +123,27 @@ public final class V2InfiniteTerrain {
      */
     public record Sample(double metres, double crust) { }
 
+    /**
+     * 单次采样的完整整体层结果：基底高度 + 陆壳占比 + 类型布局。
+     *
+     * <p>三者由同一次 {@code crust()} 与构造响应派生 —— Morph 用它决定
+     * 「哪里放山地/高原/低地」，不需要再算第二遍构造场。</p>
+     */
+    public record LayoutSample(double metres, double crust, V2InfiniteUpliftField.Layout layout) { }
+
+    /** 整体层单次采样（含类型布局）。 */
+    public LayoutSample sampleLayout(double xBlocks, double zBlocks) {
+        double c = crust.crust(xBlocks, zBlocks);
+        V2InfiniteUpliftField.Response response = uplift.response(xBlocks, zBlocks, c);
+        double ramp = ramp(c);
+        return new LayoutSample(ramp + response.total(), c, response.layout());
+    }
+
     /** 整体层单次采样：基底（陆坡/陆架/内陆，来自地壳分布）+ 构造带（分布布局），一次算完。 */
+    public V2InfiniteUpliftField.Response tectonicResponse(double c, double xBlocks, double zBlocks) {
+        return uplift.response(xBlocks, zBlocks, c);
+    }
+
     public Sample sample(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
         double base = baseComponents(c, xBlocks, zBlocks).total();
@@ -210,6 +225,20 @@ public final class V2InfiniteTerrain {
      * @param c 地壳值
      */
     public BaseComponents baseComponents(double c, double xBlocks, double zBlocks) {
+        // ★ Step 2：belt = 完整构造响应表（V2InfiniteUpliftField，见类头注释）。
+        //   ownCrust 复用本方法的 c，避免同一地壳场算两次。
+        double belt = tectonicResponse(c, xBlocks, zBlocks).total();
+        return new BaseComponents(ramp(c), belt);
+    }
+
+    /**
+     * 基面分段（与构造无关的部分）。
+     *
+     * <p>锚点：深海 −4500 / 陆架 −160 / 海岸 40 / 内陆 560 米。
+     * 抽出来是为了让 {@link #sampleLayout} 与 {@link #baseComponents} 共用同一份，
+     * 避免出现第二套锚点。</p>
+     */
+    private static double ramp(double c) {
         // 锚点与原实现一致（深海 −4500 / 陆架 −160 / 陆地 40 / 内陆 560）
         final double abyss = -4500.0;   // 深海
         final double shelf = -160.0;    // 陆架/浅海
@@ -221,16 +250,10 @@ public final class V2InfiniteTerrain {
         //   ⇒ 海域绝大部分落在"深海"，浅水带自然很窄。
         //   修：把陆坡段压到 c ∈ [0.30, 0.40]（深海区收窄），陆架占 [0.40, 0.55]，
         //   让"−300m 以内的浅水"覆盖更宽的 c 区间。
-        double ramp = abyss
+        return abyss
                 + (shelf - abyss) * smooth(0.30, 0.40, c)   // 陆坡（陡且窄）
                 + (coast - shelf) * smooth(0.40, 0.58, c)   // 陆架（宽）
                 + (inland - coast) * smooth(0.58, 1.00, c); // 内陆
-
-        // ★ 2026-12-04：内陆起伏/盆地/H0 三层噪声已按用户口径移除（整体层=板块因果，不是噪声）。
-        // ★ Step 2：belt = 完整构造响应表（V2InfiniteUpliftField，见类头注释）。
-        //   ownCrust 复用本方法的 c，避免同一地壳场算两次。
-        double belt = uplift.uplift(worldSeed, xBlocks, zBlocks, c);
-        return new BaseComponents(ramp, belt);
     }
 
 

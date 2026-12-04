@@ -41,8 +41,33 @@ import com.geogenesis.worldgen.terrain.UnifiedBaseField;
  */
 public interface BaseTerrainProvider {
 
+    /**
+     * 连续构造布局（0..1，非负）。只描述「哪里是什么构造带」，不含高度。
+     *
+     * <p>用途：让地形类型层把山地/高原/低地配方放到构造带位置上。
+     * 生产实现返回 {@link #NONE}（布局不参与，产出逐位不变）。</p>
+     */
+    record Layout(double orogen, double collision, double rift) {
+        public static final Layout NONE = new Layout(0.0, 0.0, 0.0);
+
+        public Layout {
+            orogen = clamp01(orogen);
+            collision = clamp01(collision);
+            rift = clamp01(rift);
+        }
+
+        private static double clamp01(double v) {
+            return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : (Double.isFinite(v) ? v : 0.0));
+        }
+    }
+
     /** 一次采样结果。 */
-    record Sample(double baseE, double continental01) { }
+    record Sample(double baseE, double continental01, Layout layout) {
+        /** 生产实现用：布局为空。 */
+        public Sample(double baseE, double continental01) {
+            this(baseE, continental01, Layout.NONE);
+        }
+    }
 
     /**
      * 整体层单次采样。

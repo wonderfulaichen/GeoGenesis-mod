@@ -328,6 +328,10 @@ public final class MorphTerrainSampler {
         if (v2Mode && baseProvider instanceof V2BaseProvider v2) {
             this.land.setVolcanoLandProbe((x, z) ->
                     v2.sample(x, z, unifiedBase.sample(x, z)).baseE());
+            // ★ 类型布局：构造带决定「哪里放山地/高原/低地」，气候只调带内配方。
+            //   生产模式不安装回调 ⇒ MorphLandField 走原分支，产出逐位不变。
+            this.land.setTerrainDistribution(new TectonicTypeDistribution(v2,
+                    new com.geogenesis.worldgen.climate.MacroClimateHint(seed, params)));
         } else {
             this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
                     unifiedBase.sample(x, z).eBase()));
