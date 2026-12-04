@@ -28,9 +28,9 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
  *   <tr><td>基底</td><td>CrustPropertyField 浮力 + BackgroundReliefField</td>
  *       <td>V2 baseElevation（陆核复合瓣驱动的基底）</td></tr>
  *   <tr><td>构造抬升</td><td>TectonicTrend（预算式权重调制）</td>
- *       <td>构造带 beltAt（conv 连续场驱动：汇聚造山 + 陆内裂谷）。
- *           ⚠ 完整响应表（海沟/弧/洋中脊/走滑）在 {@code V2InfiniteUpliftField}，
- *           <b>尚未接入生产</b>（2026-12-04 现状，Step 2 待做）</td></tr>
+ *       <td>V2 uplift（{@code V2InfiniteUpliftField} 完整响应表：陆陆造山/海沟+弧/
+ *           洋中脊/裂谷肩/走滑，宽度按板间距联动）—— 输出分布布局级包络，
+ *           山的形体仍由 Morph 地形类型塑造</td></tr>
  *   <tr><td>陆壳占比</td><td>properties.continental01()</td>
  *       <td>V2 crust.crust()（同样连续，但来自复合瓣+漂移）</td></tr>
  * </table>

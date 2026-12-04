@@ -3,9 +3,10 @@ package com.geogenesis.worldgen.terrain.v2;
 import com.geogenesis.worldgen.terrain.TectonicField;
 
 /**
- * The reference's elevation recipe as an endless point function: crust → base elevation → tectonic
- * uplift → ridge roughness → coast detail. No tile precompute, no global pass — any block position
- * can be evaluated on its own.
+ * The reference's elevation recipe as an endless point function: crust → base elevation →
+ * tectonic uplift（完整响应表，见 {@link V2InfiniteUpliftField}）. No tile precompute, no global
+ * pass — any block position can be evaluated on its own. 局部细节（detail/coast 噪声）已于
+ * 2026-12-03 移除：生产接入只取整体层，山的形体由 Morph 地形类型塑造。
  *
  * <p>Sea level is fixed at 0 metres (the crust field is already calibrated), so land fraction
  * varies a little per continent instead of being pinned by a global quantile. Erosion, speck
@@ -39,53 +40,27 @@ public final class V2InfiniteTerrain {
     private static final TectonicField.Parameters V2_PLATE_PARAMETERS =
             TectonicField.Parameters.V2_REFERENCE;
 
-    // ===== 构造带（整体层的「分布」由它表达；2026-12-04 重建）=====
-    // 造山带宽度由 {@code TectonicField.conv} 内建的 exp(−(dist/300)²) 提供，
-    // 不再自设距离窗（自设会在 Voronoi 单元界留下直边等值线，实测教训）。
-    /**
-     * 造山带峰值（e 单位）＝ 生产 {@code TectonicTrend.CONV_PEAK}（0.17）。
-     *
-     * <p>实际幅值 = CONV_PEAK_E × convRaw（约 ±0.5）× envelope，
-     * 带脊处约 ±0.08e ≈ ±420 米 —— 「整体分布」量级；
-     * 山的<b>形体</b>由地形类型（Morph）在其上塑造。</p>
-     */
-    private static final double V2_CONV_PEAK_E = 0.17;
-    /**
-     * 裂谷沉降谷值（e 单位，负向）。沿用生产 {@code TectonicTrend.DIV_TROUGH}（−0.025）。
-     *
-     * <p><b>必须配内陆门控</b>：沿海低地基面只有 +40 米，裂谷沉降若不限位置，
-     * 会把沿海压到海面以下（V2LayerConsistencyProbe 实测 230 个穿零点 100% 归因于此）。
-     * 生产对同一问题有现成解法（{@code DIV_INLAND_LO}：「张裂只在大陆内部明显，
-     * 避免沿海低地被压成水下」—— 东非裂谷型湖泊都在大陆内部）。</p>
-     */
-    private static final double V2_DIV_TROUGH_E = -0.025;
-    /** 汇聚渐入门限：convRaw 从 LO 到 HI 连续渐入满幅（连续，无跳变）。 */
-    private static final double V2_CONV_GATE_LO = 0.02;
-    private static final double V2_CONV_GATE_HI = 0.20;
-    /** 拉张渐入门限（对 −convRaw），量级同上。 */
-    private static final double V2_DIV_GATE_LO = 0.02;
-    private static final double V2_DIV_GATE_HI = 0.20;
-    /**
-     * 裂谷的<b>内陆门控</b>（地壳值）：沉降只在大陆内部生效，
-     * 海岸带（地壳值低、基面浅）渐隐到 0 —— 生产 {@code DIV_INLAND_LO} 同款解法。
-     */
-    private static final double V2_RIFT_INLAND_LO = 0.60;
-    private static final double V2_RIFT_INLAND_HI = 0.85;
-    /**
-     * 构造带的<b>陆壳门控</b>（地壳值）：陆陆造山带/陆内裂谷只在陆壳上生效。
-     *
-     * <p>海侧形态归生产 {@code oceanLocalDelta} / {@code OceanFeatures}
-     * （岛链/海沟/洋中脊/海山），本层不再叠第二套 —— 否则两套海底纹理打架，
-     * 表现为海里出现不该有的粗线条（2026-12-04 实测）。</p>
-     */
-    private static final double V2_BELT_LAND_LO = 0.42;
-    private static final double V2_BELT_LAND_HI = 0.62;
+    // ===== 构造响应（整体层的「分布布局」由它表达；2026-12-04 Step 2 接完整响应表）=====
+    //
+    //   旧 beltAt（简化版：conv 门控造山 + 陆内裂谷）已退役 —— 两个理由：
+    //   ① 门限饱和成平台：V2_CONV_GATE_HI=0.20 之上 orogeny 恒满幅，
+    //      实测陆地高度 p75 起全为同一值 1392 米（= 内陆锚 560 + 带峰 832），
+    //      造山带是等高台地而不是「脊高→翼低」的山带；
+    //   ② 海沟/火山弧/洋中脊/走滑缺失，海侧形态全靠旧生产层兜底。
+    //   现由 {@link V2InfiniteUpliftField}（完整响应表）承担：
+    //   陆陆碰撞造山（核 + 宽肩 + 山麓裙）、陆内裂谷（谷 + 肩）、洋陆俯冲
+    //   （海沟 + 陆侧造山 + 弧）、洋洋俯冲（海沟 + 岛弧）、洋中脊（宽缓隆起 + 轴谷）、
+    //   走滑（低幅剪切）。响应宽度按板间距联动（reach ≈ 0.35 板间距），
+    //   输出<b>分布布局级包络</b>；山的形体/局部细节仍由地形类型（Morph）塑造（用户口径）。
+    //
+    //   宽度教训（保留防重蹈）：不要自设 cos²(dist/reach) 距离窗 ——
+    //   距离场等值线忠实复制 Voronoi 直线几何，会画出直边矩形条（2026-12-04 实测）。
 
     private final long worldSeed;
     private final double horizontalScale;
     private final V2InfiniteCrustField crust;
-    /** 构造骨架：造山带 / 裂谷的<b>分布</b>由它驱动（见 {@link #beltAt}）。 */
-    private final TectonicField tectonic;
+    /** 完整构造响应表（米级分布包络；宽度按板间距联动）。 */
+    private final V2InfiniteUpliftField uplift;
 
     /** Compatibility constructor: unified 2600-block skeleton, production-default motion. */
     public V2InfiniteTerrain(long worldSeed) {
@@ -125,7 +100,9 @@ public final class V2InfiniteTerrain {
         this.horizontalScale = horizontalScale;
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
-        this.tectonic = tectonic;
+        // ★ Step 2：完整构造响应表（骨架/地壳与 crust 同源，只允许一次域扭曲：
+        //   骨架侧 V2_REFERENCE 参数 warp=0，扭曲只有本响应域这一层）。
+        this.uplift = new V2InfiniteUpliftField(tectonic, crust, worldSeed, horizontalScale);
     }
 
     public V2InfiniteCrustField crustField() {
@@ -135,66 +112,6 @@ public final class V2InfiniteTerrain {
     /** 当前陆核格距（块）。供采样窗口等下游标定口径与之一致。 */
     public double continentGridBlocks() {
         return crust.continentGridBlocks();
-    }
-
-    /**
-     * 构造带高度（米）—— <b>整体层的「分布布局」由它表达</b>。
-     *
-     * <h2>设计口径（用户多次声明，2026-12-04 翻记录再次确认）</h2>
-     * <p>「<b>板块等基础地形确定分布布局</b>」—— 造山带在哪、裂谷在哪，
-     * 是板块相对运动的<b>因果结论</b>（R002 §5.1 地质因果骨架：
-     * 陆陆汇聚→挤压造山带、洋陆俯冲→海沟+弧、张裂→裂谷/洋中脊），
-     * 属于整体层；山的<b>形态</b>才是局部地形（Morph 地形类型）的职责。</p>
-     *
-     * <p><b>整体层的起伏必须来自构造因果，不是噪声</b>：
-     * 审查中我加的 H0（板内长波隆坳）、内陆起伏（±1500 米 fbm）、盆地（−300 米 fbm）
-     * 三层噪声已于 2026-12-04 全部移除 —— 它们不是板块因果，
-     * 把整体层变成了「噪声地形」，正是用户指出的设计错误。</p>
-     *
-     * <h2>公式与为什么没有直边伪影</h2>
-     * <pre>   belt = CONV_PEAK_E × convRaw × envelope(distConv)</pre>
-     * <ul>
-     *   <li>{@code convRaw}：多对加权投票的<b>带符号</b>汇聚（正=汇聚 / 负=拉张），
-     *       处处连续；</li>
-     *   <li>{@code envelope}：到最近汇聚边界距离的 cos² 衰减（{@code d ≥ reach ⇒ 0}），
-     *       C1 连续、无跳变。</li>
-     * </ul>
-     * <p>两个乘积项各自连续 ⇒ 乘积连续。<b>直边楔形的来源是「跳变」</b>：
-     * 此前两条失败实现（① 生产 TectonicTrend 的 strengthConv 比值板对切换跳变；
-     * ② convRaw 不衰减配阈值 ⇒ 整板同色）都已记录在案防止重蹈。</p>
-     *
-     * <h2>单位</h2>
-     * <p>{@code V2_CONV_PEAK_E}（= 生产 CONV_PEAK = 0.17e）按 {@link #METRES_PER_E} 折成米。</p>
-     */
-    private double beltAt(double c, double xBlocks, double zBlocks) {
-        TectonicField.Sample s = tectonic.sample(
-                xBlocks / horizontalScale, zBlocks / horizontalScale);
-        // ★ 2026-12-04 第二次修「直边矩形条」：
-        //
-        //   此前用 env = cos²(distConv / reach) 自己造宽度 —— 但 <b>距离场的等值线
-        //   忠实复制 Voronoi 单元的直线几何</b>（单元内线性、单元界梯度折），
-        //   于是构造带变成直边矩形条。教训：<b>连续 ≠ 无方向性伪影</b>。
-        //
-        //   改用 {@code conv} / {@code strengthDiv}：它们由<b>成对相对速度投票合成</b>
-        //   （各向同性，无 Voronoi 方向性），且 {@code conv} 自带
-        //   {@code exp(−(dist/300)²)} 衰减 —— 宽度已内建，不能再乘距离窗
-        //   （那会双重衰减，生产注释专门警告过）。
-        // ★ 2026-12-04 第三次修「海里的粗黑线」：
-        //
-        //   判据（6-hillshade-ramp-only 对照）：纯基面无任何线；加上构造带后海侧出线
-        //   ⇒ 是构造带在洋侧也造了形。但<b>海侧形态已有归属</b>：生产链的
-        //   {@code CrustField.oceanLocalDelta}（岛链/海沟/深海丘陵）与
-        //   {@code OceanFeatures}（海山/洋中脊/弧沟）始终在跑，且门控已与本层同源。
-        //   本层再造一套 ⇒ 两套海底纹理打架（正是之前移除 V2 bathymetry 的同一理由）。
-        //
-        //   所以整体层的构造带<b>只作用于陆壳</b>（陆陆汇聚造山带、陆内裂谷），
-        //   用与海侧同一道陆壳门控渐隐，海岸带自然过渡。
-        double landGate = smooth(V2_BELT_LAND_LO, V2_BELT_LAND_HI, c);
-        if (landGate <= 0.0) return 0.0;
-        double orogeny = smooth(V2_CONV_GATE_LO, V2_CONV_GATE_HI, s.conv());
-        double rifting = smooth(V2_DIV_GATE_LO, V2_DIV_GATE_HI, -s.conv())
-                * smooth(V2_RIFT_INLAND_LO, V2_RIFT_INLAND_HI, c);
-        return landGate * (V2_CONV_PEAK_E * orogeny + V2_DIV_TROUGH_E * rifting) * METRES_PER_E;
     }
 
     /**
@@ -310,25 +227,12 @@ public final class V2InfiniteTerrain {
                 + (inland - coast) * smooth(0.58, 1.00, c); // 内陆
 
         // ★ 2026-12-04：内陆起伏/盆地/H0 三层噪声已按用户口径移除（整体层=板块因果，不是噪声）。
-        double belt = beltAt(c, xBlocks, zBlocks);
+        // ★ Step 2：belt = 完整构造响应表（V2InfiniteUpliftField，见类头注释）。
+        //   ownCrust 复用本方法的 c，避免同一地壳场算两次。
+        double belt = uplift.uplift(worldSeed, xBlocks, zBlocks, c);
         return new BaseComponents(ramp, belt);
     }
 
-
-    private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
-                               int octaves, double lacunarity, double persistence) {
-        double amplitude = 1.0;
-        double frequency = 1.0;
-        double sum = 0.0;
-        double norm = 0.0;
-        for (int o = 0; o < octaves; o++) {
-            sum += amplitude * noise.noise(x * frequency, y * frequency, z * frequency);
-            norm += amplitude;
-            amplitude *= persistence;
-            frequency *= lacunarity;
-        }
-        return norm > 0.0 ? sum / norm : 0.0;
-    }
 
     private static double smooth(double low, double high, double value) {
         double t = Math.max(0.0, Math.min(1.0, (value - low) / (high - low)));

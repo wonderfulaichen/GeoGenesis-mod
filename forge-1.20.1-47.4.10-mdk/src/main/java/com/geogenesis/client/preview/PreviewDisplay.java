@@ -915,7 +915,10 @@ public class PreviewDisplay extends AbstractWidget {
     // 177 = 2026-12-04 骨架归位 Step 1：v2 模式共享骨架改按 V2 参数构建
     //       （TectonicField.Parameters.V2_REFERENCE）⇒ v2 模式产出改变。
     //       生产模式逐位不变（P1 SHA 复验 0584ed82…）；升版本只为隔离 v2 旧缓存。
-    static final int CACHE_SCHEMA_VERSION = 177;
+    // 178 = 2026-12-04 Step 2：V2 接管完整构造响应（V2InfiniteUpliftField），
+    //       v2 模式关闭旧 TectonicTrend/oceanLocalDelta/OceanFeatures ⇒ v2 产出再变。
+    //       生产仍逐位不变（P1 SHA 复验同上）。
+    static final int CACHE_SCHEMA_VERSION = 178;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

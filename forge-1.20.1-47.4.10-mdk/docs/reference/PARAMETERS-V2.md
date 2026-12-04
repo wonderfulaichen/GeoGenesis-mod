@@ -181,28 +181,26 @@ worldgen-master 在 `elevation.rs:141-147` 也给陆侧加了独立 `base_noise 
 planet-simulation 没有这一层（基底全由 crust 分段决定），这是它不如前两者之处。
 
 
-### 5.3 构造带（2026-12-04 重建：整体层的「分布」由它表达）
+### 5.3 构造响应（2026-12-04 Step 2：完整响应表接管）
 
-| 名称 | 含义 | 单位 | 默认值 | 来源 |
-|---|---|---|---|---|
-| `V2_CONV_PEAK_E` | 造山带峰值（e 单位） | e | 0.17 | 生产 `TectonicTrend.CONV_PEAK` |
-| `V2_DIV_TROUGH_E` | 裂谷沉降谷值（e 单位，负） | e | −0.025 | 生产 `TectonicTrend.DIV_TROUGH` |
-| `V2_CONV_GATE_LO` | 汇聚渐入门限下沿（convRaw） | — | 0.02 | 连续门控（无跳变） |
-| `V2_CONV_GATE_HI` | 汇聚渐入门限上沿（convRaw） | — | 0.20 | 同上 |
-| `V2_DIV_GATE_LO` | 拉张渐入门限下沿（−convRaw） | — | 0.02 | 同上 |
-| `V2_DIV_GATE_HI` | 拉张渐入门限上沿（−convRaw） | — | 0.20 | 同上 |
-| `V2_RIFT_INLAND_LO` | 裂谷内陆门控下沿（地壳值） | — | 0.60 | 生产 `DIV_INLAND_LO` 同款解法：沿海低地不压成水下 |
-| `V2_RIFT_INLAND_HI` | 裂谷内陆门控上沿（地壳值） | — | 0.85 | 同上 |
-| `V2_BELT_LAND_LO` | 构造带陆壳门控下沿 | — | 0.42 | 本层只造陆上造山带/裂谷；海侧形态归生产 oceanLocalDelta/OceanFeatures |
-| `V2_BELT_LAND_HI` | 构造带陆壳门控上沿 | — | 0.62 | 同上 |
+简化版 `beltAt`（conv 门控造山 + 陆内裂谷）及其 10 个常量（`V2_CONV_PEAK_E` …
+`V2_BELT_LAND_HI`）已退役：门限饱和把造山带压成等高平台
+（实测陆地高度 p75 起全为同一值 1392 米 = 内陆锚 560 + 带峰 832），
+且海沟/火山弧/洋中脊/走滑缺失。
 
-**公式**：`belt = landGate(c) × [CONV_PEAK_E × gate(conv) + DIV_TROUGH_E × gate(−conv) × inland(c)]`。
-宽度由 `TectonicField.conv` 内建的 `exp(−(dist/300)²)` 提供，不自设距离窗
-（自设的 cos²(distConv) 会在 Voronoi 单元界留下直边矩形条，实测教训）。
-两项均连续 ⇒ 无直边楔形（生产 TectonicTrend 的 strengthConv 比值跳变教训记录在 `beltAt` javadoc）。
+现由 `V2InfiniteUpliftField` 完整响应表承担（宽度按板间距联动，reach ≈ 0.35 板间距；
+响应常量登记见 §5.2 与该类字段注释）。`V2InfiniteTerrain.baseComponents` 的
+`belt` 分量即该响应值；`uplift(seed, x, z, ownCrust)` 复用调用方地壳采样避免双算。
 
-**2026-12-04 用户口径重申**：整体层 = 板块因果（地壳分布 + 构造带），**不是噪声**。
+**因果白名单**（`V2LayerConsistencyProbe` 判据随之更新）：
+- 陆中带海：陆内裂谷（belt<0）压到海面下 —— 红海/贝加尔型，允许；
+- 海中带陆：洋中脊/火山弧（belt>0）抬出海面 —— 冰岛型，允许；
+- 构造解释不了的穿零必须为 0；非构造内陆 p90 ≤ 1800 米。
+
+**2026-12-04 用户口径重申**：整体层 = 板块因果（地壳分布 + 构造响应），**不是噪声**。
 H0 / 内陆起伏 / 盆地三层噪声已全部移除（内陆丘陵/高原/盆地由地形类型负责）。
+宽度教训（保留防重蹈）：不要自设 cos²(dist/reach) 距离窗 —— 距离场等值线
+忠实复制 Voronoi 直线几何，会画出直边矩形条（实测教训）。
 
 ### 5.2 响应宽度与陆地高度重映射（2026-12-03）
 

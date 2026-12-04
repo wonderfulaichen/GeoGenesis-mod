@@ -188,6 +188,20 @@ public final class V2InfiniteUpliftField {
 
     /** Uplift in metres at a block position. */
     public double uplift(long seed, double xBlocks, double zBlocks) {
+        return uplift(seed, xBlocks, zBlocks,
+                crust.crust(xBlocks, zBlocks));
+    }
+
+    /**
+     * ★ 2026-12-04 Step 2：带预计算地壳值的重载。
+     *
+     * <p>{@code V2InfiniteTerrain.sample()} 本来就要算一次 {@code crust()}
+     * （给陆壳占比），uplift 内部又需要同一个值（{@code ownCrust}）——
+     * 传进来复用，省掉一次连续地壳场评估（那是 V2 采样里最贵的一项）。</p>
+     *
+     * @param ownCrust 该点的 V2 地壳值（调用方须与 {@code crust.crust(x,z)} 同源）
+     */
+    public double uplift(long seed, double xBlocks, double zBlocks, double ownCrust) {
         double[] warped = warpedPoint(xBlocks, zBlocks);
         // Continuous fields: no nearest-pair record ⇒ nothing steps when the pair changes.
         TectonicField.Sample s = tectonic.sample(
@@ -198,8 +212,8 @@ public final class V2InfiniteUpliftField {
         double coll = s.strengthCollision();      // land–land collision share of convergence
         double sub = Math.max(0.0, s.strengthConv() - coll);  // oceanic subduction share
 
-        // Which side is continental stays V2's own continuous crust decision.
-        double ownCrust = crust.crust(xBlocks, zBlocks);
+        // Which side is continental stays V2's own continuous crust decision
+        // （ownCrust 参数 = 该点地壳值，由调用方传入以复用一次采样）。
 
         // Shear: the continuous stress is near zero inside a transform band, so use the
         // production rate as the activity proxy and the V2 shear noise for the sign.
@@ -288,11 +302,16 @@ public final class V2InfiniteUpliftField {
         }
 
         // ---- transform: low-amplitude ridged shear, sign from the V2 noise ----
+        // ★ 2026-12-04 Step 2 修「符号硬切换折痕」：
+        //   旧写法 `(noise > 0 ? 1.0 : -0.6)` 在噪声零线上跳变 ±1.6×380 米
+        //   —— 折痕等值线（硬约束铁律 4/6 同族）。改为 tanh 平滑符号：
+        //   值域 (−0.6, +1.0) 与旧两端一致，但处处连续。
         if (shear > 1e-6 && u == 0.0) {
             double d = s.dist() * horizontalScale / responseBlocksPerDegree;
             if (d <= RESPONSE_REACH_DEGREES) {
-                u = Math.min(1.6, shear / 0.9) * 380.0 * bump(d, 0.0, 1.0)
-                        * (shearNoise.noise(xBlocks / 800.0, zBlocks / 800.0, 0.0) > 0 ? 1.0 : -0.6);
+                double n = shearNoise.noise(xBlocks / 800.0, zBlocks / 800.0, 0.0);
+                double signed = 0.2 + 0.8 * Math.tanh(2.5 * n);
+                u = Math.min(1.6, shear / 0.9) * 380.0 * bump(d, 0.0, 1.0) * signed;
             }
         }
 

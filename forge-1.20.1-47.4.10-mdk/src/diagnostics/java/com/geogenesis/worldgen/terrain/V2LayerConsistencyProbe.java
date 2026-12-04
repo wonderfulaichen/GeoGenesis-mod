@@ -23,6 +23,16 @@ import java.util.Locale;
  * 波长只有几百格却振幅上千米的项，就是越界在造"局部地形"。</p>
  *
  * <p>用法：{@code gradlew runV2LayerConsistencyProbe}</p>
+ *
+ * <h2>★ 2026-12-04 Step 2：因果白名单更新</h2>
+ * <p>构造带升级为完整响应表（{@code V2InfiniteUpliftField}）后，两类「反直觉」
+ * 都是<b>因果</b>，不再算穿零：</p>
+ * <ol>
+ *   <li><b>陆中带海</b>：陆内裂谷响应（belt&lt;0）把谷底压到海面下 —— 红海/贝加尔型；</li>
+ *   <li><b>海中带陆</b>：洋中脊/火山弧响应（belt&gt;0）把洋底抬出海面 —— 冰岛型。</li>
+ * </ol>
+ * <p>判据相应改为「<b>构造解释不了的</b>穿零必须为 0」；另按构造活动拆分陆地分位
+ * （非构造内陆 p90 ≤ 1800 米，构造带内只报数值）。</p>
  */
 public final class V2LayerConsistencyProbe {
 
@@ -48,13 +58,16 @@ public final class V2LayerConsistencyProbe {
         int landAsSea = 0;
         int seaSamples = 0;
         int seaAsLand = 0;
-        // 海中带陆拆分：构造带抬出来的<b>岛弧</b>是因果（洋洋俯冲就该成岛弧），
-        // 不是噪声穿零；判据只禁止「构造带抬不出来的非因果穿零」。
+        // 海中带陆拆分：洋中脊/火山弧抬出来的陆地是因果（belt>0，洋洋俯冲就该成岛弧）；
+        // 判据只禁止「构造抬不出来的非因果出海」。
         int seaAsLandByBelt = 0;
-        // 分项归因：去掉构造带后是否还穿零
-        int landAsSeaWithoutBelt = 0;
-        // 各分项的实测幅值
-        double beltAbsMax = 0.0;
+        // 陆中带海拆分（Step 2）：belt<0 = 裂谷响应压到海面下（红海/贝加尔型，因果）；
+        // belt>=0 = 构造解释不了的落海，必须为 0。
+        int landAsSeaRift = 0;
+        int landAsSeaOther = 0;
+        // 构造响应的实测范围（米）
+        double beltMin = 0.0;
+        double beltMax = 0.0;
 
         double half = SIZE * BPP * 0.5;
         for (int j = 0; j < SIZE; j++) {
@@ -63,14 +76,16 @@ public final class V2LayerConsistencyProbe {
                 double x = -half + (i + 0.5) * BPP;
                 double c = terrain.crustField().crust(x, z);
                 V2InfiniteTerrain.BaseComponents b = terrain.baseComponents(c, x, z);
-                // 生产口径就是 baseComponents.total()（构造趋势已从整体层移除）。
+                // 生产口径就是 baseComponents.total()（基底 + V2 完整构造响应）。
                 double h = b.total();
-                beltAbsMax = Math.max(beltAbsMax, Math.abs(b.belt()));
+                beltMin = Math.min(beltMin, b.belt());
+                beltMax = Math.max(beltMax, b.belt());
                 if (c > LAND_LO) {
                     landSamples++;
                     if (h <= 0.0) {
                         landAsSea++;
-                        if (b.total() - b.belt() > 0.0) landAsSeaWithoutBelt++;
+                        if (b.belt() < 0.0) landAsSeaRift++;
+                        else landAsSeaOther++;
                     }
                 } else if (c < SEA_HI) {
                     seaSamples++;
@@ -89,8 +104,9 @@ public final class V2LayerConsistencyProbe {
         System.out.println("【分项实测幅值】整体层各项：");
         System.out.printf(Locale.ROOT, "  基面 ramp : 锚点 %d / %d / %d / %d 米（深海/陆架/海岸/内陆）%n",
                 -4500, -160, 40, 560);
-        System.out.printf(Locale.ROOT, "  构造带 belt: ±%.0f 米  (半宽 %.0f 格)%n",
-                beltAbsMax, 760.0);
+        System.out.printf(Locale.ROOT, "  构造响应 uplift: 范围 [%.0f, %.0f] 米"
+                + "  (陆上 reach ≈ 0.35×板间距 = %.0f 格)%n",
+                beltMin, beltMax, 0.35 * SPACING);
         System.out.println("  （内陆起伏/盆地/H0 三层噪声已按用户口径移除）");
         System.out.println();
         System.out.println();
@@ -98,8 +114,9 @@ public final class V2LayerConsistencyProbe {
         System.out.printf(Locale.ROOT, "  算出海面以下: %d  = %.2f%%%n",
                 landAsSea, pct(landAsSea, landSamples));
         if (landAsSea > 0) {
-            System.out.printf(Locale.ROOT, "  ⇒ 去掉「构造带」后仍为海: %d  (该项导致穿零 %d)%n",
-                    landAsSeaWithoutBelt, landAsSea - landAsSeaWithoutBelt);
+            System.out.printf(Locale.ROOT, "  其中裂谷响应压到海面下（因果，允许）: %d%n",
+                    landAsSeaRift);
+            System.out.printf(Locale.ROOT, "  非因果落海（必须为 0）: %d%n", landAsSeaOther);
         }
         System.out.println();
         System.out.printf(Locale.ROOT, "【海中带陆】明确海洋 (c<%.2f) 样本 %d%n", SEA_HI, seaSamples);
@@ -110,10 +127,13 @@ public final class V2LayerConsistencyProbe {
         System.out.printf(Locale.ROOT, "    非因果穿零（必须为 0）: %d%n",
                 seaAsLand - seaAsLandByBelt);
         System.out.println();
-        System.out.println("=== 陆地高度分位（生产口径：基面 + 趋势，无重映射）===");
-        System.out.println("（判据：p90 不应远高于 1800 米；若 p50 就 >1500，说明整体层把陆地抬得过高）");
-        double[] rawLand = new double[landSamples];
-        int k = 0;
+        System.out.println("=== 陆地高度分位（Step 2：按构造活动拆分）===");
+        System.out.println("（判据：非构造内陆 p90 ≤ 1800 米 —— 整体层不许把没有构造的地方抬成高原；"
+                + "构造带内幅值由响应表定，只报数值）");
+        double[] interior = new double[landSamples];
+        double[] active = new double[landSamples];
+        int ki = 0;
+        int ka = 0;
         double half2 = SIZE * BPP * 0.5;
         for (int j = 0; j < SIZE; j++) {
             double z = -half2 + (j + 0.5) * BPP;
@@ -121,27 +141,34 @@ public final class V2LayerConsistencyProbe {
                 double x = -half2 + (i + 0.5) * BPP;
                 double c = terrain.crustField().crust(x, z);
                 if (c > LAND_LO) {
-                    double h = terrain.baseHeightMetres(x, z);
-                    if (h > 0.0) {
-                        rawLand[k++] = h;
-                    }
+                    V2InfiniteTerrain.BaseComponents b = terrain.baseComponents(c, x, z);
+                    if (b.total() <= 0.0) continue;
+                    if (Math.abs(b.belt()) > 50.0) active[ka++] = b.total();
+                    else interior[ki++] = b.total();
                 }
             }
         }
-        rawLand = java.util.Arrays.copyOf(rawLand, k);
-        java.util.Arrays.sort(rawLand);
-        System.out.printf(Locale.ROOT, "  样本 %d（raw>0 的明确陆地）%n", k);
-        for (double p : new double[]{0.50, 0.75, 0.90, 0.97, 0.995}) {
-            int idx = Math.min(k - 1, (int) Math.round(p * (k - 1)));
-            System.out.printf(Locale.ROOT, "  p%-6.1f %6.0f 米%n", p * 100, rawLand[idx]);
+        java.util.Arrays.sort(interior, 0, ki);
+        java.util.Arrays.sort(active, 0, ka);
+        System.out.printf(Locale.ROOT, "  非构造内陆（|uplift|≤50 米）样本 %d%n", ki);
+        for (double p : new double[]{0.50, 0.90}) {
+            System.out.printf(Locale.ROOT, "  p%-6.1f %6.0f 米%n", p * 100,
+                    ki > 0 ? interior[(int) Math.round(p * (ki - 1))] : 0.0);
         }
-        System.out.printf(Locale.ROOT, "  最大值   %6.0f 米%n", k > 0 ? rawLand[k - 1] : 0.0);
+        System.out.printf(Locale.ROOT,
+                "  构造带内样本 %d  p50 %.0f  p90 %.0f  max %.0f 米%n",
+                ka,
+                ka > 0 ? active[(int) Math.round(0.50 * (ka - 1))] : 0.0,
+                ka > 0 ? active[(int) Math.round(0.90 * (ka - 1))] : 0.0,
+                ka > 0 ? active[ka - 1] : 0.0);
+        boolean interiorOk = ki == 0
+                || interior[(int) Math.round(0.90 * (ki - 1))] <= 1800.0;
         System.out.println();
 
         System.out.println("=== 判据 ===");
-        boolean ok = landAsSea == 0 && (seaAsLand - seaAsLandByBelt) == 0;
-        System.out.println(ok ? "PASS：无噪声穿零；海中带陆均为因果岛弧"
-                : "FAIL：整体层内容被叠加项破坏，见上表归因");
+        boolean ok = landAsSeaOther == 0 && (seaAsLand - seaAsLandByBelt) == 0 && interiorOk;
+        System.out.println(ok ? "PASS：无构造外穿零；陆地高度分布健康"
+                : "FAIL：见上表归因（非因果落海 / 非因果出海 / 非构造内陆过高）");
         if (!ok) System.exit(1);
     }
 

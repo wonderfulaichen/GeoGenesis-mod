@@ -215,6 +215,9 @@ public final class MorphTerrainSampler {
     private static final String BASE_PROVIDER =
             System.getProperty("geogenesis.baseProvider", "production");
 
+    /** v2 整体层模式（构造时定死；采样时按它关旧生产层的双计项，见 Step 2 注释）。 */
+    private final boolean v2Mode;
+
     /**
      * v2 整体层模式是否生效（{@code -Dgeogenesis.baseProvider=v2}）。
      *
@@ -276,6 +279,7 @@ public final class MorphTerrainSampler {
         }
         this.seed = seed;
         this.params = params;
+        this.v2Mode = isV2BaseProvider();
 
         this.catalog = new MorphCatalog(seed);
         this.assembly = MorphAssembly.of(seed);
@@ -291,7 +295,7 @@ public final class MorphTerrainSampler {
         // ★ 2026-12-04 骨架归位：v2 模式用 V2 设计参数（3600 格 / V2_REFERENCE 布局 /
         //   无域扭曲，见 {@link TectonicField.Parameters#V2_REFERENCE}），
         //   生产模式保持两参构造（Parameters.DEFAULT）—— 产出逐位不变。
-        this.tectonic = isV2BaseProvider()
+        this.tectonic = v2Mode
                 ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
                 : new TectonicField(seed, params);
 
@@ -310,17 +314,29 @@ public final class MorphTerrainSampler {
         //   开关 false ⇒ trendFn=null ⇒ land 与 schema134 逐位相同。
         //
         // 构造趋势的陆壳门控读独立的连续物性场，不读海陆分布场。
-        this.trend = TECTONIC_TREND ? new TectonicTrend(tectonic) : null;
+        // ★ 2026-12-04 Step 2：v2 模式<b>不注入旧 TectonicTrend</b> —— V2 uplift 已按
+        //   完整响应表给出整体地势（造山/裂谷/海沟/洋中脊），再叠旧趋势 = 两套构造抬升双计。
+        this.trend = (TECTONIC_TREND && !v2Mode) ? new TectonicTrend(tectonic) : null;
         MorphLandField.TrendFn trendFn = trend == null ? null
                 : (x, z, ignored) -> trend.trend(x, z,
                         unifiedBase.crustProperties(x, z).continental01());
         this.land = new MorphLandField(catalog, assembly, regionScale,
                 new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(), true), trendFn);
         // Volcanic centers must follow the same unified base sign as final land/sea.
-        this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
-                unifiedBase.sample(x, z).eBase()));
+        // ★ 2026-12-04 Step 2：v2 模式下「哪里是陆」的权威是 V2 整体层 ——
+        //   门控改读 V2 eBase（否则火山按旧大陆摆，会出现海里火山/V2 陆上无火山）。
+        if (v2Mode && baseProvider instanceof V2BaseProvider v2) {
+            this.land.setVolcanoLandProbe((x, z) ->
+                    v2.sample(x, z, unifiedBase.sample(x, z)).baseE());
+        } else {
+            this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
+                    unifiedBase.sample(x, z).eBase()));
+        }
 
-        if (TECTONIC_FEATURES) {
+        // ★ 2026-12-04 Step 2：v2 模式<b>不再建旧 OceanFeatures</b> —— 海沟/弧/洋中脊
+        //   已由 V2InfiniteUpliftField 接管（旧层再跑 = 双计，且它按旧 eBase 找海山中心）。
+        //   生产模式完全不变。
+        if (TECTONIC_FEATURES && !v2Mode) {
             this.oceanFeatures = new OceanFeatures();
             this.oceanFeatures.seed(seed);
             this.oceanFeatures.setSeamountDepthChecker((x, z) ->
@@ -400,9 +416,13 @@ public final class MorphTerrainSampler {
         double landWeight = overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
-        TectonicField.Sample ts = tectonic.sample(x, z);
-        double crustDelta = CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
-                x, z, seed);
+        // ★ 2026-12-04 Step 2：v2 模式不再叠旧生产的海洋局部项 ——
+        //   海沟/弧/洋中脊由 V2InfiniteUpliftField 提供（整体层分布），
+        //   再跑旧层 = 两套海底特征双计。生产模式逐位不变。
+        TectonicField.Sample ts = v2Mode ? null : tectonic.sample(x, z);
+        double crustDelta = v2Mode ? 0.0
+                : CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
+                        x, z, seed);
         double crustDeltaRelativeBase = crustDelta;
         double featureBaseE = base.eBase() + crustDeltaRelativeBase;
         OceanFeatures.FeatureResult features = oceanFeatures == null ? null
