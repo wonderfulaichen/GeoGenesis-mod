@@ -37,8 +37,7 @@ public final class V2MorphBudgetProbe {
                 double bx = wx * params.horizontalScale();
                 double bz = wz * params.horizontalScale();
                 double c = v2.crustField().crust(bx, bz);
-                var resp = v2.tectonicResponse(c, bx, bz);
-                var layout = resp.layout();
+                var layout = v2.tectonicLayout(c, bx, bz);
                 double belt = Math.max(layout.orogen(), Math.max(layout.collision(), layout.rift()));
 
                 BaseColumn col = sampler.sampleColumn(wx, wz);

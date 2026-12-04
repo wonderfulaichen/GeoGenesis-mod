@@ -925,7 +925,9 @@ public class PreviewDisplay extends AbstractWidget {
     //       最大项导致山地归零）；整体正抬升上限 3200→1800 米，把高度余量还给 Morph 形态。
     // 182 = 2026-12-04 设计纠正：整体层陆侧不再贡献高度（只做类型布局），
     //       山带起伏完全由 Morph 生成，消除两层起伏叠加。
-    static final int CACHE_SCHEMA_VERSION = 182;
+    // 183 = 2026-12-04 再次纠正（用户："效果远不如修复前"）：撤回类型驱动，
+    //       整体层恢复轻量构造带（±830 米、760 格内），地形类型回到原调试效果。
+    static final int CACHE_SCHEMA_VERSION = 183;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

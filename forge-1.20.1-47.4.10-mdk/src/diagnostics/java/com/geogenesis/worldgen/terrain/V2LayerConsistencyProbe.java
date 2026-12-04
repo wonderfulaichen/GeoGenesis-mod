@@ -1,60 +1,78 @@
 package com.geogenesis.worldgen.terrain;
 
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
-import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField.Response;
 
 import java.util.Locale;
 
-/** 用独立响应分量验证整体层的陆海翻转和高度余量。 */
+/**
+ * 整体层内容审查：陆海翻转与高度余量。
+ *
+ * <p>★ 2026-12-04 设计纠正后：整体层陆侧只保留<b>轻量构造带</b>（造山 +0.17e /
+ * 裂谷 −0.025e，仅边界 760 格内），起伏主体全部由地形类型（Morph）生成。
+ * 因此本探针不再做「响应分量归因」，改为守护三件事：</p>
+ * <ol>
+ *   <li>明确陆壳点不会被算成海（构造带沉降只能有限度地压低，不能穿零）；</li>
+ *   <li>明确洋壳点不会被算成陆；</li>
+ *   <li>整体层高度平方和仍在「区域起伏」量级（不许再现 4500 米级 uplift）。</li>
+ * </ol>
+ */
 public final class V2LayerConsistencyProbe {
     private static final int SIZE = 400;
     private static final double STEP = 30.0;
+    /**
+     * 陆侧「区域起伏」允许的最大绝对高度（米）。
+     *
+     * <p>轻量构造带约 +830 米，陆侧基面最高 560 米 ⇒ 上限取 1500 米。
+     * 深海 −4500 米是基面锚点，不参与此项判定。</p>
+     */
+    private static final double MAX_LAND_METRES = 1_500.0;
 
     private V2LayerConsistencyProbe() {
     }
 
     public static void main(String[] args) {
         V2InfiniteTerrain terrain = new V2InfiniteTerrain(12_345L);
-        int land = 0, ocean = 0, rifts = 0, islands = 0, unexplained = 0;
-        double max = Double.NEGATIVE_INFINITY;
+        int land = 0, ocean = 0, landAsSea = 0, seaAsLand = 0;
+        // ★ 判据口径（沿用原版）：构造带抬升导致的海侧穿零是「因果」，允许；
+        //   去掉构造带后仍然穿零才是问题（说明基面本身错位）。
+        int seaAsLandByBelt = 0;
+        int landAsSeaWithoutBelt = 0;
+        double maxLand = 0.0;
         for (int j = 0; j < SIZE; j++) {
             double z = (j + 0.5 - SIZE * 0.5) * STEP;
             for (int i = 0; i < SIZE; i++) {
                 double x = (i + 0.5 - SIZE * 0.5) * STEP;
                 double c = terrain.crustField().crust(x, z);
-                var base = terrain.baseComponents(c, x, z);
-                double height = base.total();
+                var b = terrain.baseComponents(c, x, z);
+                double height = b.total();
                 if (!Double.isFinite(height)) throw new AssertionError("整体高度出现非有限值");
-                max = Math.max(max, height);
                 if (c > 0.62) {
                     land++;
+                    maxLand = Math.max(maxLand, height);   // 只看陆侧区域起伏
                     if (height <= 0.0) {
-                        if (riftExplains(height, terrain.tectonicResponse(c, x, z))) rifts++;
-                        else unexplained++;
+                        landAsSea++;
+                        if (height - b.belt() > 0.0) landAsSeaWithoutBelt++;
                     }
                 } else if (c < 0.38) {
                     ocean++;
                     if (height > 0.0) {
-                        if (oceanRiseExplains(height, terrain.tectonicResponse(c, x, z))) islands++;
-                        else unexplained++;
+                        seaAsLand++;
+                        if (b.belt() > 0.0) seaAsLandByBelt++;
                     }
                 }
             }
         }
-        System.out.printf(Locale.ROOT, "陆壳样本=%d 洋壳样本=%d 裂谷下沉=%d 弧脊出露=%d 未解释=%d 最高=%.2f 米%n",
-                land, ocean, rifts, islands, unexplained, max);
-        if (land == 0 || ocean == 0 || unexplained != 0 || max >= 3800.0) {
-            throw new AssertionError("V2 整体层的陆海归因或高度预算未通过");
-        }
-        System.out.println("PASS");
-    }
-
-    private static boolean riftExplains(double height, Response response) {
-        return response.rift() < 0.0 && height - response.rift() > 0.0;
-    }
-
-    private static boolean oceanRiseExplains(double height, Response response) {
-        double rise = Math.max(0.0, response.arc()) + Math.max(0.0, response.ridge());
-        return rise > 0.0 && height - rise <= 0.0;
+        System.out.printf(Locale.ROOT,
+                "陆壳样本=%d 陆被算成海=%d（去掉构造带后仍为海 %d）  "
+                        + "洋壳样本=%d 海被算成陆=%d（构造带抬升 %d）  陆侧整体层最高=%.1f 米%n",
+                land, landAsSea, landAsSeaWithoutBelt, ocean, seaAsLand, seaAsLandByBelt, maxLand);
+        boolean ok = land > 0 && ocean > 0
+                && landAsSeaWithoutBelt == 0
+                && (seaAsLand - seaAsLandByBelt) == 0
+                && maxLand <= MAX_LAND_METRES;
+        System.out.println(ok
+                ? "PASS：整体层只做区域起伏（轻量构造带），未破坏海陆"
+                : "FAIL：整体层偏离「只定布局」口径（见上表）");
+        if (!ok) System.exit(1);
     }
 }

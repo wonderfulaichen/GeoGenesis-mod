@@ -29,9 +29,9 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
  *   <tr><td>基底</td><td>CrustPropertyField 浮力 + BackgroundReliefField</td>
  *       <td>V2 baseElevation（陆核复合瓣驱动的基底）</td></tr>
  *   <tr><td>构造抬升</td><td>TectonicTrend（预算式权重调制）</td>
- *       <td>V2 uplift（{@code V2InfiniteUpliftField} 完整响应表：陆陆造山/海沟+弧/
- *           洋中脊/裂谷肩/走滑，宽度按板间距联动）—— 输出分布布局级包络，
- *           山的形体仍由 Morph 地形类型塑造</td></tr>
+ *       <td>轻量构造带（造山 +0.17e / 裂谷 −0.025e，仅边界 760 格内）。
+ *           完整 uplift 响应表已退役：整体层不做实质起伏，
+ *           山形由 Morph 地形类型生成（2026-12-04 用户口径）</td></tr>
  *   <tr><td>陆壳占比</td><td>properties.continental01()</td>
  *       <td>V2 crust.crust()（同样连续，但来自复合瓣+漂移）</td></tr>
  * </table>

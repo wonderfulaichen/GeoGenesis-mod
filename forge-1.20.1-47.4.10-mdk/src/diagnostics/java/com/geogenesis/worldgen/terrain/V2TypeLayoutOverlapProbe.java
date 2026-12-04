@@ -48,7 +48,7 @@ public final class V2TypeLayoutOverlapProbe {
                 // 探针坐标是 wu；V2 内部用块。
                 double bx = wx * params.horizontalScale();
                 double bz = wz * params.horizontalScale();
-                var layout = v2.tectonicResponse(v2.crustField().crust(bx, bz), bx, bz).layout();
+                var layout = v2.tectonicLayout(v2.crustField().crust(bx, bz), bx, bz);
                 double belt = Math.max(layout.orogen(), Math.max(layout.collision(), layout.rift()));
 
                 BaseColumn col = sampler.sampleColumn(wx, wz);

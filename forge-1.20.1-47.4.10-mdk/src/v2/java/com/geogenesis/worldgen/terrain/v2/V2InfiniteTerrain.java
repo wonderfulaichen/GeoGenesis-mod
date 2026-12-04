@@ -40,24 +40,57 @@ public final class V2InfiniteTerrain {
     private static final TectonicField.Parameters V2_PLATE_PARAMETERS =
             TectonicField.Parameters.V2_REFERENCE;
 
-    // ===== 构造响应（整体层的「分布布局」由它表达；2026-12-04 Step 2 接完整响应表）=====
+    // ===== 构造带：只表达「分布布局」，不做实质起伏（2026-12-04 设计纠正）=====
     //
-    //   旧 beltAt（简化版：conv 门控造山 + 陆内裂谷）已退役 —— 两个理由：
-    //   ① 门限饱和成平台：V2_CONV_GATE_HI=0.20 之上 orogeny 恒满幅，
-    //      实测陆地高度 p75 起全为同一值 1392 米（= 内陆锚 560 + 带峰 832），
-    //      造山带是等高台地而不是「脊高→翼低」的山带；
-    //   ② 海沟/火山弧/洋中脊/走滑缺失，海侧形态全靠旧生产层兜底。
-    //   现由 {@link V2InfiniteUpliftField}（完整响应表）承担：
-    //   陆陆碰撞造山（核 + 宽肩 + 山麓裙）、陆内裂谷（谷 + 肩）、洋陆俯冲
-    //   （海沟 + 陆侧造山 + 弧）、洋洋俯冲（海沟 + 岛弧）、洋中脊（宽缓隆起 + 轴谷）、
-    //   陆侧作用范围按板间距联动，局部山形由 Morph 地形类型生成。
-    //   走滑高度响应等待连续的切向速度输入。
+    //   用户口径：整体地形不做实质起伏地形，只确定「地形类型生成区域在哪里」；
+    //   实际起伏全部由地形类型层（Morph）生成。
+    //
+    //   ★ 2026-12-04 第二次纠正（用户："这地形效果不对，感觉你理解错了"）：
+    //     我曾把它换成 4500 米级的完整 uplift 响应表，结果整体层与 Morph 各造一次山，
+    //     既叠加起伏、又逼出 0.75e 的基底把 Morph 余量压到 0.20 —— 地形类型被压坏，
+    //     且按包络切换配方会沿包络等值线出「生硬分界线」。
+    //     已恢复为<b>轻量构造带</b>（与开始做板块地形那一版一致）：
+    //     造山 +0.17e / 裂谷 −0.025e，只在边界 760 格内成带，板内为 0，
+    //     最强约 ±830 米，属「区域起伏」量级，山形细节全部留给 Morph。
     //
     //   宽度教训（保留防重蹈）：不要自设 cos²(dist/reach) 距离窗 ——
-    //   距离场等值线忠实复制 Voronoi 直线几何，会画出直边矩形条（2026-12-04 实测）。
+    //   距离场等值线忠实复制 Voronoi 直线几何，会画出直边矩形条（实测）。
+    //   这里只在 760 格内起「带」的作用，是用户已认可的那一版尺度。
+
+    /** 造山带半宽（格）：到最近汇聚边界距离超过它，构造带归零。 */
+    private static final double BELT_REACH_BLOCKS = 760.0;
+    /** 造山带峰值（e）：与生产 {@code TectonicTrend.CONV_PEAK} 同值。 */
+    private static final double BELT_CONV_PEAK_E = 0.17;
+    /** 裂谷沉降谷值（e，负）：与生产 {@code TectonicTrend.DIV_TROUGH} 同值。 */
+    private static final double BELT_DIV_TROUGH_E = -0.025;
+    /** 汇聚/拉张渐入门限（连续，无跳变）。 */
+    private static final double BELT_CONV_GATE_LO = 0.02;
+    private static final double BELT_CONV_GATE_HI = 0.20;
+    /** 裂谷只在大陆内部生效（沿海低地不被压成水下）。 */
+    private static final double BELT_RIFT_INLAND_LO = 0.60;
+    private static final double BELT_RIFT_INLAND_HI = 0.85;
 
     private final V2InfiniteCrustField crust;
-    private final V2InfiniteUpliftField uplift;
+    private final TectonicField tectonic;
+    private final double horizontalScale;
+
+    /**
+     * 构造带高度（米）：轻量区域起伏，<b>不是</b>山脉本体。
+     *
+     * <p>只用于给地形类型层一个连续的「区域起伏」参考与布局语义；
+     * 山脊、坡面、谷地等形态由 Morph 配方生成。</p>
+     */
+    private double beltMetres(double c, double xBlocks, double zBlocks) {
+        TectonicField.Sample s = tectonic.sample(
+                xBlocks / horizontalScale, zBlocks / horizontalScale);
+        double dBlocks = s.distConv() * horizontalScale;
+        double env = dBlocks >= BELT_REACH_BLOCKS ? 0.0
+                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
+        double orogeny = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, s.convRaw());
+        double rifting = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, -s.convRaw())
+                * smooth(BELT_RIFT_INLAND_LO, BELT_RIFT_INLAND_HI, c);
+        return (BELT_CONV_PEAK_E * orogeny + BELT_DIV_TROUGH_E * rifting) * env * METRES_PER_E;
+    }
 
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
@@ -95,9 +128,8 @@ public final class V2InfiniteTerrain {
                              double continentGridBlocks, double driftBlocks, double feedbackStrength) {
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
-        // ★ Step 2：完整构造响应表（骨架/地壳与 crust 同源，只允许一次域扭曲：
-        //   骨架侧 V2_REFERENCE 参数 warp=0，扭曲只有本响应域这一层）。
-        this.uplift = new V2InfiniteUpliftField(tectonic, crust, horizontalScale);
+        this.tectonic = tectonic;
+        this.horizontalScale = horizontalScale;
     }
 
     public V2InfiniteCrustField crustField() {
@@ -126,7 +158,7 @@ public final class V2InfiniteTerrain {
     /**
      * 单次采样的完整整体层结果：基底高度 + 陆壳占比 + 类型布局。
      *
-     * <p>三者由同一次 {@code crust()} 与构造响应派生 —— Morph 用它决定
+     * <p>三者由同一次 {@code crust()} 与构造场派生，Morph 用 layout 决定
      * 「哪里放山地/高原/低地」，不需要再算第二遍构造场。</p>
      */
     public record LayoutSample(double metres, double crust, V2InfiniteUpliftField.Layout layout) { }
@@ -134,14 +166,20 @@ public final class V2InfiniteTerrain {
     /** 整体层单次采样（含类型布局）。 */
     public LayoutSample sampleLayout(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
-        V2InfiniteUpliftField.Response response = uplift.response(xBlocks, zBlocks, c);
-        double ramp = ramp(c);
-        return new LayoutSample(ramp + response.total(), c, response.layout());
+        double metres = ramp(c) + beltMetres(c, xBlocks, zBlocks);
+        return new LayoutSample(metres, c, tectonicLayout(c, xBlocks, zBlocks));
     }
 
-    /** 整体层单次采样：基底（陆坡/陆架/内陆，来自地壳分布）+ 构造带（分布布局），一次算完。 */
-    public V2InfiniteUpliftField.Response tectonicResponse(double c, double xBlocks, double zBlocks) {
-        return uplift.response(xBlocks, zBlocks, c);
+    /**
+     * 构造布局（0..1，非负）：只表达「哪里是造山带 / 碰撞带 / 裂谷」。
+     *
+     * <p>与高度同源（同一个 {@code TectonicField.Sample}），但<b>不参与高度</b> ——
+     * 按用户口径，整体层只确定类型生成区域，起伏由地形类型负责。</p>
+     */
+    public V2InfiniteUpliftField.Layout tectonicLayout(double c, double xBlocks, double zBlocks) {
+        return V2InfiniteUpliftField.layoutOf(
+                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
+                c, horizontalScale, BELT_REACH_BLOCKS);
     }
 
     public Sample sample(double xBlocks, double zBlocks) {
@@ -225,10 +263,7 @@ public final class V2InfiniteTerrain {
      * @param c 地壳值
      */
     public BaseComponents baseComponents(double c, double xBlocks, double zBlocks) {
-        // ★ Step 2：belt = 完整构造响应表（V2InfiniteUpliftField，见类头注释）。
-        //   ownCrust 复用本方法的 c，避免同一地壳场算两次。
-        double belt = tectonicResponse(c, xBlocks, zBlocks).total();
-        return new BaseComponents(ramp(c), belt);
+        return new BaseComponents(ramp(c), beltMetres(c, xBlocks, zBlocks));
     }
 
     /**

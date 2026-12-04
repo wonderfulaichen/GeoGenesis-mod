@@ -89,7 +89,7 @@ public final class V2LayersShapeProbe {
                 belt[index] = base.belt();
                 height[index] = base.total();
                 baseOnly[index] = base.ramp();
-                var layout = terrain.tectonicResponse(c, x, z).layout();
+                var layout = terrain.tectonicLayout(c, x, z);
                 orogen[index] = layout.orogen();
                 collision[index] = layout.collision();
                 rift[index] = layout.rift();
