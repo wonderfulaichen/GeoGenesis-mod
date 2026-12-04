@@ -923,7 +923,9 @@ public class PreviewDisplay extends AbstractWidget {
     //       裂谷压低山地）⇒ v2 模式类型与高度产出都变。生产模式不装回调，P1 SHA 仍逐位不变。
     // 181 = 2026-12-04 形态修复：类型份额改目标式（基础 Voronoi 整块高原时不再把质量堆给
     //       最大项导致山地归零）；整体正抬升上限 3200→1800 米，把高度余量还给 Morph 形态。
-    static final int CACHE_SCHEMA_VERSION = 181;
+    // 182 = 2026-12-04 设计纠正：整体层陆侧不再贡献高度（只做类型布局），
+    //       山带起伏完全由 Morph 生成，消除两层起伏叠加。
+    static final int CACHE_SCHEMA_VERSION = 182;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

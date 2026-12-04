@@ -2,24 +2,29 @@ package com.geogenesis.worldgen.terrain.v2;
 
 import com.geogenesis.worldgen.terrain.TectonicField;
 
-/** 板块构造的整体高度包络。局部山峰、沟谷等形态由地形类型层生成。 */
+/**
+ * 板块构造的<b>布局</b>响应：只回答「哪里是造山带 / 碰撞带 / 裂谷」，
+ * <b>陆侧不贡献任何高度</b>。
+ *
+ * <h2>★ 2026-12-04 设计纠正（用户明确指出）</h2>
+ * <p>用户口径：<b>整体地形不做实质起伏，只确定地形类型的生成区域在哪里</b>；
+ * 实际起伏全部由地形类型层（Morph）生成。此前本类把陆侧造山/碰撞/裂谷
+ * 都算成米制高度，Morph 又按同一布局再造一次山 ⇒ <b>两层起伏叠加</b>，
+ * 于是山带既被整体层抬成台地、又盖了一层 Morph 形态。</p>
+ *
+ * <p>现在：</p>
+ * <ul>
+ *   <li>陆侧（collision / coastalOrogen / rift）：只保留 {@link Response#layout()}，
+ *       {@link Response#total()} 不计入高度；</li>
+ *   <li>海侧（trench / arc / ridge）：仍计入高度 —— 海侧没有对应的陆地类型配方，
+ *       且这些是「洋盆格局」的一部分（海沟/洋脊），幅度只有几百米。</li>
+ * </ul>
+ */
 public final class V2InfiniteUpliftField {
     private static final double RESPONSE_REACH_DEGREES = 14.0;
     private static final double DEGREES_PER_PLATE = 40.0;
     private static final double LAND_RESPONSE_START = 0.45;
     private static final double LAND_RESPONSE_FULL = 0.62;
-    /**
-     * 正抬升软收敛区间（米）。
-     *
-     * <p>★ 2026-12-04 修「山带内形态被压平」：此前上限 3200 米，山带基底到 3700 米
-     * （eBase≈0.75），Morph 的高度余量只剩 0.20 ⇒ 局部起伏被压到 0.02~0.06e，
-     * 山带看起来是一块平坦台地。按用户口径「整体管分布布局、局部靠地形类型」，
-     * 整体只给区域抬升，山峰的相对起伏交给 Morph ⇒ 上限降到 1800 米，
-     * 山带基底约 2360 米（eBase≈0.48），Morph 余量回到 0.47。
-     * 最终峰高仍由 Morph 山地配方补足（实测峰顶约 3200 米）。</p>
-     */
-    private static final double RISE_SOFT_START_M = 1_200.0;
-    private static final double RISE_SOFT_LIMIT_M = 1_800.0;
 
     private static final double OCEAN_RIDGE_WIDTH_BLOCKS = 700.0;
     private static final double OCEAN_RIDGE_HEIGHT_M = 600.0;
@@ -53,21 +58,20 @@ public final class V2InfiniteUpliftField {
         this.responseBlocksPerDegree = tectonic.parameters().plateSpacingWu() * horizontalScale / DEGREES_PER_PLATE;
     }
 
-    /** 分项保留给诊断使用，近岸穿零可检查具体响应。 */
+    /**
+     * 构造响应。
+     *
+     * <p>陆侧三项（collision / coastalOrogen / rift）<b>只用于布局</b>，
+     * 不进入 {@link #total()}；海侧三项（trench / arc / ridge）计入高度。</p>
+     */
     public record Response(double collision, double coastalOrogen, double trench,
                            double arc, double rift, double ridge) {
+        /** 计入整体层高度的部分：<b>只有海侧</b>（陆侧起伏由地形类型生成）。 */
         public double total() {
-            return collision + coastalOrogen + trench + arc + rift + ridge;
+            return trench + arc + ridge;
         }
 
-        /**
-         * 类型布局：把响应折成 0..1 的「哪里是什么构造带」，不含高度。
-         *
-         * <p>只在陆侧起作用（海侧的山地配方由 Morph 的海陆门控另管）。
-         * 折算用固定参考幅值而非阈值，保证连续：
-         * {@code orogen} 取陆侧造山与碰撞之和、{@code collision} 只取碰撞份额、
-         * {@code rift} 取裂谷下沉的绝对值。</p>
-         */
+        /** 陆侧布局，供地形类型层决定「哪里放山地/高原/低地」。 */
         public Layout layout() {
             return new Layout(
                     saturate((coastalOrogen + collision) / LAYOUT_OROGEN_M),
@@ -104,22 +108,7 @@ public final class V2InfiniteUpliftField {
                 * bump(convergentBlocks, OCEAN_ARC_OFFSET_BLOCKS, OCEAN_ARC_WIDTH_BLOCKS);
         double rift = land * riftProfile(divergentBlocks, extension);
         double ridge = extensionOcean * ridgeProfile(divergentBlocks);
-        double rise = collision + Math.max(0.0, orogen) + arc + Math.max(0.0, rift) + Math.max(0.0, ridge);
-        double scale = riseScale(rise);
-        return new Response(collision * scale, scalePositive(orogen, scale), trench,
-                arc * scale, scalePositive(rift, scale), scalePositive(ridge, scale));
-    }
-
-    /** 只收敛正抬升，软上限保留梯度与局部地形的高度余量。 */
-    private static double riseScale(double rise) {
-        if (rise <= RISE_SOFT_START_M) return 1.0;
-        double range = RISE_SOFT_LIMIT_M - RISE_SOFT_START_M;
-        double excess = rise - RISE_SOFT_START_M;
-        return (RISE_SOFT_START_M + range * Math.tanh(excess / range)) / rise;
-    }
-
-    private static double scalePositive(double height, double scale) {
-        return height > 0.0 ? height * scale : height;
+        return new Response(collision, orogen, trench, arc, rift, ridge);
     }
 
     private double collisionProfile(TectonicField.Sample s) {
