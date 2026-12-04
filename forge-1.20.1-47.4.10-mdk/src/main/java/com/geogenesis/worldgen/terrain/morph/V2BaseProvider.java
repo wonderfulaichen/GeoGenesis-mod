@@ -28,7 +28,9 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
  *   <tr><td>基底</td><td>CrustPropertyField 浮力 + BackgroundReliefField</td>
  *       <td>V2 baseElevation（陆核复合瓣驱动的基底）</td></tr>
  *   <tr><td>构造抬升</td><td>TectonicTrend（预算式权重调制）</td>
- *       <td>V2 uplift（连续场驱动的三段响应）</td></tr>
+ *       <td>构造带 beltAt（conv 连续场驱动：汇聚造山 + 陆内裂谷）。
+ *           ⚠ 完整响应表（海沟/弧/洋中脊/走滑）在 {@code V2InfiniteUpliftField}，
+ *           <b>尚未接入生产</b>（2026-12-04 现状，Step 2 待做）</td></tr>
  *   <tr><td>陆壳占比</td><td>properties.continental01()</td>
  *       <td>V2 crust.crust()（同样连续，但来自复合瓣+漂移）</td></tr>
  * </table>
@@ -84,9 +86,15 @@ public final class V2BaseProvider implements BaseTerrainProvider {
      * @param seed 世界种子
      * @param hs   wu → 块 的换算
      */
-    public static V2BaseProvider create(long seed, double hs) {
-        // V2 的默认构造（自带生产 TectonicField）
-        return new V2BaseProvider(new V2InfiniteTerrain(seed), hs);
+    /**
+     * @param tectonic 与 {@code MorphTerrainSampler} <b>共享同一份</b>构造骨架。
+     *                 不能自建（2026-12-04 教训：两套骨架会让海底特征与大陆错位）。
+     *                 v2 模式下调用方按 {@link com.geogenesis.worldgen.terrain.TectonicField.Parameters#V2_REFERENCE}
+     *                 构建（3600 格 / 无域扭曲），保持 V2 设计口径。
+     */
+    public static V2BaseProvider create(long seed, double hs,
+                                        com.geogenesis.worldgen.terrain.TectonicField tectonic) {
+        return new V2BaseProvider(new V2InfiniteTerrain(seed, tectonic, hs), hs);
     }
 
     @Override

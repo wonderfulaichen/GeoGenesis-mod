@@ -32,10 +32,10 @@ public final class V2MorphologyGapProbe {
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.ROOT);
+        // 骨架参数取单一事实来源 TectonicField.Parameters.V2_REFERENCE（与生产 v2 模式同源）
         TectonicField tectonic = new TectonicField(SEED,
                 TerrainParams.defaults(),
-                new TectonicField.Parameters(SPACING / HS, 0.45, 0.0, 1_000.0, 0.6, 2,
-                        TectonicField.LayoutMode.V2_REFERENCE));
+                TectonicField.Parameters.V2_REFERENCE);
         V2InfiniteTerrain terrain = new V2InfiniteTerrain(SEED, tectonic, HS,
                 V2InfiniteCrustField.DEFAULT_CONTINENT_GRID,
                 V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS, 1.0);

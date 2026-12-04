@@ -30,19 +30,14 @@ public final class V2InfiniteTerrain {
      */
     public static final double METRES_PER_E = 4_500.0 / 0.92;
     /**
-     * Baseline skeleton parameters translated into production units:
-     * V2 1300 blocks (650wu at HS=2), half-jitter 0.45, 5×5 search, rotation 0.6,
-     * and <b>V2_REFERENCE</b> layout so the accepted plate seeds/motion are reproduced by the
-     * single TectonicField implementation. Production's warp stays off; V2's response-domain
-     * warp is applied in {@link V2InfiniteUpliftField}.
+     * Baseline skeleton parameters — <b>单一事实来源</b>是 main 里的
+     * {@link TectonicField.Parameters#V2_REFERENCE}（3600 格 = 1800wu@HS2，
+     * 半幅 jitter 0.45，无域扭曲，rotation 0.6，搜索半径 2，V2_REFERENCE 布局），
+     * 与生产 v2 模式的共享骨架同一常量。此前本类手抄这组字面量，
+     * 生产参数一旦调整，探针/兼容构造就会与实机漂移（2026-12-04 审查教训）。
      */
     private static final TectonicField.Parameters V2_PLATE_PARAMETERS =
-            new TectonicField.Parameters(
-                    PLATE_SPACING_BLOCKS / DEFAULT_HORIZONTAL_SCALE,
-                    0.45,
-                    0.0,
-                    1_000.0,
-                    0.6, 2, TectonicField.LayoutMode.V2_REFERENCE);
+            TectonicField.Parameters.V2_REFERENCE;
 
     // ===== 构造带（整体层的「分布」由它表达；2026-12-04 重建）=====
     // 造山带宽度由 {@code TectonicField.conv} 内建的 exp(−(dist/300)²) 提供，

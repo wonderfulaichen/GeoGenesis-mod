@@ -294,6 +294,20 @@ public final class TectonicField {
                 PLATE_SPACING, SEED_JITTER, WARP_AMP, 1.0 / WARP_FREQ, 0.0,
                 SEARCH_RADIUS, LayoutMode.PRODUCTION);
 
+        /**
+         * ★ 2026-12-04：V2 设计骨架的<b>单一事实来源</b>。
+         *
+         * <p>板间距 1800wu = 3600 格（2026-12-02 用户确认的尺度，{@code horizontalScale=2}）；
+         * jitter 0.45（半幅口径）、<b>无域扭曲</b>（{@code V2InfiniteCrustField}
+         * 自带一层扭曲 —— 两套骨架只允许一次扭曲，叠加会把坐标扭两次）、
+         * 角速度占比 0.6、搜索半径 2、V2_REFERENCE 布局。</p>
+         *
+         * <p>消费方：{@code MorphTerrainSampler}（v2 模式的共享骨架）与各 V2 探针 ——
+         * 此前这些地方各自手抄同一组字面量，改参数时会漂移出"审查图 ≠ 实机"。</p>
+         */
+        public static final Parameters V2_REFERENCE = new Parameters(
+                1_800.0, 0.45, 0.0, 1_000.0, 0.6, 2, LayoutMode.V2_REFERENCE);
+
         /** 兼容构造：生产布局。 */
         public Parameters(double plateSpacingWu, double seedJitter,
                           double warpAmplitudeWu, double warpWavelengthWu,

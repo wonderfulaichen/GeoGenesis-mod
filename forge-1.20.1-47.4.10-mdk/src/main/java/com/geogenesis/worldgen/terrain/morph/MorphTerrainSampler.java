@@ -215,10 +215,28 @@ public final class MorphTerrainSampler {
     private static final String BASE_PROVIDER =
             System.getProperty("geogenesis.baseProvider", "production");
 
-    /** 按系统属性创建整体层提供者；{@code null} ⇒ 用生产默认实现。 */
-    private static BaseTerrainProvider configuredBaseProvider(long seed, TerrainParams params) {
-        if (!"v2".equals(BASE_PROVIDER)) return null;
-        return V2BaseProvider.create(seed, params.horizontalScale());
+    /**
+     * v2 整体层模式是否生效（{@code -Dgeogenesis.baseProvider=v2}）。
+     *
+     * <p>公开给 {@code BaseWorldSampler} 用：它的第二份 {@code tectonic}
+     * （岩层/岩性）必须与地形侧<b>同一套骨架参数</b>，否则同一个世界又是两套板界。</p>
+     */
+    public static boolean isV2BaseProvider() {
+        return "v2".equals(BASE_PROVIDER);
+    }
+
+    /**
+     * 按系统属性创建整体层提供者；{@code null} ⇒ 用生产默认实现。
+     *
+     * <p>★ 2026-12-04：<b>必须传入本实例的 {@code tectonic}</b>，且该骨架在
+     * v2 模式下按 {@link TectonicField.Parameters#V2_REFERENCE}（V2 设计参数）
+     * 构建 —— 骨架归 V2 所有正是"替换旧生产布局"的本意；
+     * 共享同一实例则保证海底特征与大陆/造山带落在同一套边界上。</p>
+     */
+    private static BaseTerrainProvider configuredBaseProvider(
+            long seed, TerrainParams params, TectonicField tectonic) {
+        if (!isV2BaseProvider()) return null;
+        return V2BaseProvider.create(seed, params.horizontalScale(), tectonic);
     }
 
     /**
@@ -229,7 +247,9 @@ public final class MorphTerrainSampler {
      * @param maxY  世界最大 Y（同上）
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY) {
-        this(seed, params, minY, maxY, REGION_SCALE, configuredBaseProvider(seed, params));
+        // ★ 2026-12-04：override 传 null —— 由主构造器在拿到 tectonic 之后再决定
+        //   （provider 必须与 tectonic 共享同一骨架，不能在这里提前创建）。
+        this(seed, params, minY, maxY, REGION_SCALE, null);
     }
 
     /**
@@ -264,15 +284,26 @@ public final class MorphTerrainSampler {
         this.continent = new ContinentField(params);
         this.continent.seed(seed);
         this.unifiedBase = new UnifiedBaseField(seed, params);
-        // ★ 2026-12-03：整体层提供者。默认包装 unifiedBase（零行为变化）；
-        //   传 null 以外即替换整体层。
-        this.baseProvider = baseProviderOverride != null
-                ? baseProviderOverride
-                : new ProductionBaseProvider(unifiedBase);
-
         // ★ 桥接 S2（2026-11-13）：构造场自持实例——与 BaseWorldSampler.tectonic 同种子，
         //   确定性纯函数 ⇒ 两份实例逐位等价（R3 双 sampler 经同一构造路径自动覆盖）。
-        this.tectonic = new TectonicField(seed, params);
+        // ★ 2026-12-04：<b>提前到 provider 之前</b> —— V2 整体层必须共享同一份骨架，
+        //   否则海底特征与大陆/造山带会落在两套不同的边界上。
+        // ★ 2026-12-04 骨架归位：v2 模式用 V2 设计参数（3600 格 / V2_REFERENCE 布局 /
+        //   无域扭曲，见 {@link TectonicField.Parameters#V2_REFERENCE}），
+        //   生产模式保持两参构造（Parameters.DEFAULT）—— 产出逐位不变。
+        this.tectonic = isV2BaseProvider()
+                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
+                : new TectonicField(seed, params);
+
+        // ★ 2026-12-03：整体层提供者。默认包装 unifiedBase（零行为变化）；
+        //   传 null 以外即替换整体层。
+        // ★ 2026-12-04：override 为 null 时也要走开关（此前只有 BaseWorldSampler
+        //   显式传 provider 才生效，MorphTerrainSampler 自己的开关形同虚设）。
+        BaseTerrainProvider resolved = baseProviderOverride != null
+                ? baseProviderOverride
+                : configuredBaseProvider(seed, params, this.tectonic);
+        this.baseProvider = resolved != null ? resolved
+                : new ProductionBaseProvider(unifiedBase);
 
         // ★ 阶段五（2026-11-16）：构造趋势注入——板块边界 → 整体地势趋势。
         //   必须在 land 之前建：趋势回调要同时读 tectonic 与 continent。

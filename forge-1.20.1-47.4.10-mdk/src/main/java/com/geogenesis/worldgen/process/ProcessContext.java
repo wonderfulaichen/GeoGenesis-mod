@@ -74,7 +74,12 @@ public final class ProcessContext {
         curve = new HeightCurve(definition.terrain(), definition.minY(), definition.maxY());
         baseIdentity = "B|" + definition.seed() + "|" + definition.baseAlgorithm() + "|"
                 + definition.terrain() + "|" + definition.settings() + "|" + definition.minY()
-                + "|" + definition.maxY() + "|horizontal=wu;vertical=e->HeightCurveY";
+                + "|" + definition.maxY() + "|horizontal=wu;vertical=e->HeightCurveY"
+                // ★ 2026-12-04 骨架归位：v2 模式（-Dgeogenesis.baseProvider=v2）下整体层
+                //   换成 V2 成因链 ⇒ 同一 identity 下的地形输入不同，缓存必须按模式隔离。
+                //   生产模式不加后缀 —— identity 逐字符不变，生产缓存零失效。
+                + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler.isV2BaseProvider()
+                        ? "|base=v2" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         identity = baseIdentity + "|P|" + ALGORITHM + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="

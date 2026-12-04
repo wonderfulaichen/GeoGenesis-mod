@@ -134,8 +134,16 @@ public final class P1CellRenderProbe {
      * 洋底均匀深色 + 窄特征带（脊线/海沟线/弧台），与博客高度图同构。
      * 全图 SHA 变；陆侧 SHA 仍 155 逐位一致。157 留档 f0f6aaf1…。</p>
      */
+    /**
+     * ★ 第 7 次锚重立（2026-12-04，V2 骨架归位 Step 1）：morph 链重构与 V2 接线期间
+     * （2026-11-21 起）产出漂移未逐次重锚；本分支此前多轮会话连续验证的
+     * 0584ed82… / landCellSha 42899fb8…（landCells 572736）已是事实基线，本次正式立锚。
+     * 160 基准留档 d4456542… / c63ed047…（landCells 621353）。
+     * 重锚当日验证：HEAD 与 Step 1 工作区（v2 模式共享骨架改 V2 参数）产出逐位一致 ——
+     * 即本锚只证生产模式（不带 -Dgeogenesis.baseProvider），不证 v2 模式。
+     */
     private static final String EXPECTED =
-            "d445654283ae0fc0dce6410694a31aed01d7e7e8bce9d19421cc339839412208";
+            "0584ed82aead0b6bca1e402328e28bdc64af165c1adb2cf95838110f2426ce67";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
@@ -164,7 +172,7 @@ public final class P1CellRenderProbe {
      * = 用户两轮圈出的"陆地与海洋的边被切掉/泡水"。landCells 611397→621353
      * （岸坡收窄 ⇒ 原浅海平台变陆地/深水）。159 留档 a8add98c…/85591538…。
      */
-    private static final String EXPECTED_LAND = "c63ed047f1a08b4ddab39f4ff7e433ac3ca0f83a9bda91c1171428b558519b5f";
+    private static final String EXPECTED_LAND = "42899fb8578e8e49f9b93dfe62ab8624f1abb6cec998e69415f1e6d7659561de";
 
     public static void main(String[] args) throws Exception {
         // ★ 2026-12-03 安全加固：输出目录**不再读外部参数**，固定为仓库内 build/p1-gate。

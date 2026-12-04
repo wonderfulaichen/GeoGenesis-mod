@@ -912,7 +912,10 @@ public class PreviewDisplay extends AbstractWidget {
     // 175 = 2026-11-21 阶段三：统一陆地局部形态恢复构造趋势的 headroom 贡献。
     // 176 = 2026-11-22 阶段三：大陆多尺度骨架接入连续壳物性（海岸由最终 e 过零决定），
     //       Morph 改为基底之上的真实局部增量，海洋局部项受海床守护，重标固定 B0。
-    static final int CACHE_SCHEMA_VERSION = 176;
+    // 177 = 2026-12-04 骨架归位 Step 1：v2 模式共享骨架改按 V2 参数构建
+    //       （TectonicField.Parameters.V2_REFERENCE）⇒ v2 模式产出改变。
+    //       生产模式逐位不变（P1 SHA 复验 0584ed82…）；升版本只为隔离 v2 旧缓存。
+    static final int CACHE_SCHEMA_VERSION = 177;
     /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

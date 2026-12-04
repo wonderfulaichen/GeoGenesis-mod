@@ -40,10 +40,10 @@ public final class V2FeedbackProbe {
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.ROOT);
+        // 骨架参数取单一事实来源 TectonicField.Parameters.V2_REFERENCE（与生产 v2 模式同源）
         TectonicField tectonic = new TectonicField(SEED,
                 TerrainParams.defaults(),
-                new TectonicField.Parameters(SPACING / HS, 0.45, 0.0, 1_000.0, 0.6, 2,
-                        TectonicField.LayoutMode.V2_REFERENCE));
+                TectonicField.Parameters.V2_REFERENCE);
 
         Stats off = measure(tectonic, 0.0);
         Stats on = measure(tectonic, 1.0);

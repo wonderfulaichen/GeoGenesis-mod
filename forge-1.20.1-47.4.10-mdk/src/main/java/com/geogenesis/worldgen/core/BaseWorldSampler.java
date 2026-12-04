@@ -52,30 +52,20 @@ public final class BaseWorldSampler {
     /** 与 {@code MorphTerrainSampler.REGION_SCALE} 同值（后者包私有，跨包只能复制）。 */
     private static final float DEFAULT_REGION_SCALE = 1200f;
 
-    /**
-     * 创建整体层提供者。
-     *
-     * @return V2 实现（{@code -Dgeogenesis.baseProvider=v2}）或 {@code null}
-     *         （null ⇒ {@link MorphTerrainSampler} 内部用生产实现，零行为变化）
-     */
-    private static com.geogenesis.worldgen.terrain.morph.BaseTerrainProvider createBaseProvider(
-            long seed, TerrainParams params) {
-        if (!"v2".equals(BASE_PROVIDER)) return null;
-        return com.geogenesis.worldgen.terrain.morph.V2BaseProvider.create(
-                seed, params.horizontalScale());
-    }
 
     public BaseWorldSampler(long seed, TerrainParams params, int minY, int maxY, BaseWorldSettings settings) {
         this.params = params;
         this.settings = settings;
-        com.geogenesis.worldgen.terrain.morph.BaseTerrainProvider provider =
-                createBaseProvider(seed, params);
-        // DEFAULT_REGION_SCALE = 1200f，与 MorphTerrainSampler.REGION_SCALE 相同
-        // （后者是包私有，无法跨包直接引用）。
-        terrain = provider == null
-                ? new MorphTerrainSampler(seed, params, minY, maxY)
-                : new MorphTerrainSampler(seed, params, minY, maxY, DEFAULT_REGION_SCALE, provider);
-        tectonic = new TectonicField(seed);
+        // ★ 2026-12-04：整体层提供者由 MorphTerrainSampler 内部统一决定
+        //   （它读 geogenesis.baseProvider 并用<b>自己那份 tectonic</b> 建 V2 provider）。
+        //   此前这里另建一份 ⇒ 两套板块骨架 ⇒ 海底特征与大陆错位。
+        terrain = new MorphTerrainSampler(seed, params, minY, maxY);
+        // ★ 2026-12-04 骨架归位：岩层/岩性用的构造场与地形侧<b>同一套骨架参数</b> ——
+        //   v2 模式跟随 V2 布局（否则岩性带又按旧板界摆，一个世界两套边界）；
+        //   生产模式保持单参构造（Parameters.DEFAULT），产出逐位不变。
+        tectonic = MorphTerrainSampler.isV2BaseProvider()
+                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
+                : new TectonicField(seed);
         strata = new StratumField(seed);
         tempFreq = 1.0 / params.latitudeScale();
         regionSize = params.climateRegionSize();
