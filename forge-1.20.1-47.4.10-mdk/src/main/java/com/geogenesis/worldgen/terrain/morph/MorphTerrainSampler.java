@@ -4,6 +4,7 @@ import com.geogenesis.worldgen.terrain.ContinentField;
 import com.geogenesis.worldgen.terrain.CrustField;
 import com.geogenesis.worldgen.terrain.CrustPropertyField;
 import com.geogenesis.worldgen.terrain.HeightCurve;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.OceanFeatures;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
@@ -98,6 +99,7 @@ public final class MorphTerrainSampler {
     private final TectonicField tectonic;
     private final TectonicTrend trend;
     private final MorphOceanAssembler ocean;
+    private final HeightProfile profile;
     private final HeightCurve curve;
     /**
      * ★ 阶段六（2026-11-17）：火山/熔岩台地特征（陆侧）。几何代码本就完整，
@@ -205,15 +207,39 @@ public final class MorphTerrainSampler {
     }
 
     /**
-     * ★ 2026-12-03：整体层实现开关（读系统属性，默认生产）。
+     * 实验开关（默认关）：v2 站点级类型布局 = 阶段 4b 的「按站点硬换条目」。
      *
-     * <p>放在本类而不是调用方，是因为{@code MorphTerrainSampler} 有多个构造点
-     * （生产 {@code BaseWorldSampler}、各诊断探针）。若开关只在上游，
-     * 探针就绕过去了 —— 实际踩过：{@code WorldOverviewProbe} 直接 new 本类，
-     * 出图完全不反映 V2。</p>
+     * <p>2026-12-06 用户纠偏后默认关闭：同窗 A/B 显示硬换条目会在带缘形成整片同类型
+     * 省份，省界读作「分离感」。默认链路已改为 {@link #V2_TYPE_BIAS} 的权重偏置
+     * （继承旧版 biasByTrend 的平滑衔接）。本开关只用于对照。</p>
      */
-    private static final String BASE_PROVIDER =
-            System.getProperty("geogenesis.baseProvider", "production");
+    private static final boolean V2_SITE_TYPES =
+            "true".equals(System.getProperty("geogenesis.v2SiteTypes"));
+
+    /**
+     * v2 类型偏置（默认开）：构造强度 → 「低地 → 山地/高原」的配方质量迁移。
+     *
+     * <p>与旧版 {@code MorphLandField.biasByTrend} 同一机制：只改 18 条目权重，
+     * 不替换站点条目 ⇒ 类型成分随构造强度连续变化，没有省份/省界。
+     * 置 {@code -Dgeogenesis.v2TypeBias=false} 关闭。</p>
+     */
+    private static final boolean V2_TYPE_BIAS =
+            !"false".equals(System.getProperty("geogenesis.v2TypeBias"));
+
+    /** 带心最多迁给山地/高原的低地质量份额（0.50 ⇒ 带内山地权重约为带外 1.5~2 倍）。 */
+    private static final double V2_TYPE_BIAS_MAX = 0.50;
+    /** 裂谷最多迁回丘陵的山地/台地份额（「裂谷压低山地」）。 */
+    private static final double V2_RIFT_BIAS_MAX = 0.35;
+
+    /**
+     * A/B 诊断开关（默认开，不改产出）：v2 动态高度范围增益。
+     * 置 {@code -Dgeogenesis.v2Envelope=false} 关闭构造带增益（gain 恒 1）。
+     */
+    private static final boolean V2_ENVELOPE =
+            !"false".equals(System.getProperty("geogenesis.v2Envelope"));
+
+    /** 整体层显式诊断覆盖。未设置时由 HeightProfile 选择默认 provider。 */
+    private static final String BASE_PROVIDER = System.getProperty("geogenesis.baseProvider");
 
     /** v2 整体层模式（构造时定死；采样时按它关旧生产层的双计项，见 Step 2 注释）。 */
     private final boolean v2Mode;
@@ -224,12 +250,22 @@ public final class MorphTerrainSampler {
      * <p>公开给 {@code BaseWorldSampler} 用：它的第二份 {@code tectonic}
      * （岩层/岩性）必须与地形侧<b>同一套骨架参数</b>，否则同一个世界又是两套板界。</p>
      */
-    public static boolean isV2BaseProvider() {
-        return "v2".equals(BASE_PROVIDER);
+    public boolean usesV2BaseProvider() {
+        return v2Mode;
+    }
+
+    private static boolean useV2(HeightProfile profile) {
+        if ("v2".equals(BASE_PROVIDER)) return true;
+        if ("production".equals(BASE_PROVIDER)) return false;
+        return profile.isV2();
+    }
+
+    public static boolean profileUsesV2BaseProvider(HeightProfile profile) {
+        return useV2(profile);
     }
 
     /**
-     * 按系统属性创建整体层提供者；{@code null} ⇒ 用生产默认实现。
+     * 按整体层模式创建 provider；{@code null} ⇒ 用生产默认实现。
      *
      * <p>★ 2026-12-04：<b>必须传入本实例的 {@code tectonic}</b>，且该骨架在
      * v2 模式下按 {@link TectonicField.Parameters#V2_REFERENCE}（V2 设计参数）
@@ -237,8 +273,8 @@ public final class MorphTerrainSampler {
      * 共享同一实例则保证海底特征与大陆/造山带落在同一套边界上。</p>
      */
     private static BaseTerrainProvider configuredBaseProvider(
-            long seed, TerrainParams params, TectonicField tectonic) {
-        if (!isV2BaseProvider()) return null;
+            long seed, TerrainParams params, HeightProfile profile, TectonicField tectonic) {
+        if (!useV2(profile)) return null;
         return V2BaseProvider.create(seed, params.horizontalScale(), tectonic);
     }
 
@@ -250,9 +286,78 @@ public final class MorphTerrainSampler {
      * @param maxY  世界最大 Y（同上）
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY) {
-        // ★ 2026-12-04：override 传 null —— 由主构造器在拿到 tectonic 之后再决定
-        //   （provider 必须与 tectonic 共享同一骨架，不能在这里提前创建）。
-        this(seed, params, minY, maxY, REGION_SCALE, null);
+        this(seed, params, HeightProfile.legacy(minY, maxY, params.seaLevel()), REGION_SCALE, null);
+    }
+
+    public MorphTerrainSampler(long seed, TerrainParams params, HeightProfile profile) {
+        this(seed, params, profile, REGION_SCALE, null);
+    }
+
+    public MorphTerrainSampler(long seed, TerrainParams params, HeightProfile profile, float regionScale,
+                               BaseTerrainProvider baseProviderOverride) {
+        if (params == null) throw new IllegalArgumentException("params is required");
+        if (profile == null) throw new IllegalArgumentException("height profile is required");
+        if (!(regionScale > 0) || !Float.isFinite(regionScale)) {
+            throw new IllegalArgumentException("region scale must be finite and > 0: " + regionScale);
+        }
+        this.seed = seed;
+        this.params = params;
+        this.profile = profile;
+        this.v2Mode = useV2(profile);
+
+        this.catalog = new MorphCatalog(seed, v2Mode);
+        this.assembly = MorphAssembly.of(seed);
+        this.continent = new ContinentField(params);
+        this.continent.seed(seed);
+        this.unifiedBase = new UnifiedBaseField(seed, params);
+        this.tectonic = v2Mode
+                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
+                : new TectonicField(seed, params);
+        BaseTerrainProvider resolved = baseProviderOverride != null
+                ? baseProviderOverride : configuredBaseProvider(seed, params, profile, this.tectonic);
+        this.baseProvider = resolved != null ? resolved : new ProductionBaseProvider(unifiedBase);
+        this.trend = (TECTONIC_TREND && !v2Mode) ? new TectonicTrend(tectonic) : null;
+        MorphLandField.TrendFn trendFn = trend == null ? null
+                : (x, z, ignored) -> trend.trend(x, z,
+                        unifiedBase.crustProperties(x, z).continental01());
+        this.land = new MorphLandField(catalog, assembly, regionScale,
+                new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(), true), trendFn);
+        // ★ 2026-12-06（仅 V2）：覆盖层 alpha 用 C¹ 窗口 —— 原线性 alpha 在
+        //   select = blendLow/blendHigh 两条等值线上有斜率突变（横贯大陆的长折线）。
+        this.land.setSmoothOverlay(v2Mode);
+        boolean v2Provider = v2Mode && baseProvider instanceof V2BaseProvider;
+        if (v2Provider) {
+            V2BaseProvider v2 = (V2BaseProvider) baseProvider;
+            this.land.setVolcanoLandProbe((x, z) ->
+                    v2.sample(x, z, unifiedBase.sample(x, z)).baseE());
+        } else {
+            this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
+                    unifiedBase.sample(x, z).eBase()));
+        }
+        if (v2Provider && V2_SITE_TYPES) {
+            // 实验（默认关）：按站点硬换条目 —— 见 V2_SITE_TYPES 注。
+            this.land.setSiteEntrySelector(new V2SiteTypeSelector((V2BaseProvider) baseProvider,
+                    V2SiteTypeSelector.SITE_REACH_FRACTION * regionScale
+                            * params.horizontalScale()));
+        }
+        if (v2Provider && V2_TYPE_BIAS) {
+            // 2026-12-06：默认链路 —— 构造强度只做配方质量迁移（旧版平滑衔接）。
+            this.land.setTypeBias(this::v2TypeBias);
+        }
+        if (TECTONIC_FEATURES && !v2Mode) {
+            this.oceanFeatures = new OceanFeatures();
+            this.oceanFeatures.seed(seed);
+            this.oceanFeatures.setSeamountDepthChecker((x, z) ->
+                    unifiedBase.sample(x, z).eBase()
+                            + CrustField.oceanLocalDelta(tectonic.sample(x, z), x, z, seed,
+                                    unifiedBase.crustProperties(x, z).age01()));
+        } else {
+            this.oceanFeatures = null;
+        }
+        this.ocean = new MorphOceanAssembler(land::e, continent::sample, seed + OCEAN_SEED_OFFSET)
+                .enableCoastalDetail(seed)
+                .withUnifiedHeight(this::sampleE);
+        this.curve = new HeightCurve(params, profile);
     }
 
     /**
@@ -261,7 +366,7 @@ public final class MorphTerrainSampler {
      * @param regionScale 区域尺度（块），必须 &gt; 0
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY, float regionScale) {
-        this(seed, params, minY, maxY, regionScale, null);
+        this(seed, params, HeightProfile.legacy(minY, maxY, params.seaLevel()), regionScale, null);
     }
 
     /**
@@ -273,85 +378,8 @@ public final class MorphTerrainSampler {
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY, float regionScale,
                                BaseTerrainProvider baseProviderOverride) {
-        if (params == null) throw new IllegalArgumentException("params is required");
-        if (!(regionScale > 0) || !Float.isFinite(regionScale)) {
-            throw new IllegalArgumentException("region scale must be finite and > 0: " + regionScale);
-        }
-        this.seed = seed;
-        this.params = params;
-        this.v2Mode = isV2BaseProvider();
-
-        this.catalog = new MorphCatalog(seed);
-        this.assembly = MorphAssembly.of(seed);
-
-        // 大陆性与正典同源：同一个 ContinentField 实现、同一个 seed、同一个 params。
-        this.continent = new ContinentField(params);
-        this.continent.seed(seed);
-        this.unifiedBase = new UnifiedBaseField(seed, params);
-        // ★ 桥接 S2（2026-11-13）：构造场自持实例——与 BaseWorldSampler.tectonic 同种子，
-        //   确定性纯函数 ⇒ 两份实例逐位等价（R3 双 sampler 经同一构造路径自动覆盖）。
-        // ★ 2026-12-04：<b>提前到 provider 之前</b> —— V2 整体层必须共享同一份骨架，
-        //   否则海底特征与大陆/造山带会落在两套不同的边界上。
-        // ★ 2026-12-04 骨架归位：v2 模式用 V2 设计参数（3600 格 / V2_REFERENCE 布局 /
-        //   无域扭曲，见 {@link TectonicField.Parameters#V2_REFERENCE}），
-        //   生产模式保持两参构造（Parameters.DEFAULT）—— 产出逐位不变。
-        this.tectonic = v2Mode
-                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
-                : new TectonicField(seed, params);
-
-        // ★ 2026-12-03：整体层提供者。默认包装 unifiedBase（零行为变化）；
-        //   传 null 以外即替换整体层。
-        // ★ 2026-12-04：override 为 null 时也要走开关（此前只有 BaseWorldSampler
-        //   显式传 provider 才生效，MorphTerrainSampler 自己的开关形同虚设）。
-        BaseTerrainProvider resolved = baseProviderOverride != null
-                ? baseProviderOverride
-                : configuredBaseProvider(seed, params, this.tectonic);
-        this.baseProvider = resolved != null ? resolved
-                : new ProductionBaseProvider(unifiedBase);
-
-        // ★ 阶段五（2026-11-16）：构造趋势注入——板块边界 → 整体地势趋势。
-        //   必须在 land 之前建：趋势回调要同时读 tectonic 与 continent。
-        //   开关 false ⇒ trendFn=null ⇒ land 与 schema134 逐位相同。
-        //
-        // 构造趋势的陆壳门控读独立的连续物性场，不读海陆分布场。
-        // ★ 2026-12-04 Step 2：v2 模式<b>不注入旧 TectonicTrend</b> —— V2 uplift 已按
-        //   完整响应表给出整体地势（造山/裂谷/海沟/洋中脊），再叠旧趋势 = 两套构造抬升双计。
-        this.trend = (TECTONIC_TREND && !v2Mode) ? new TectonicTrend(tectonic) : null;
-        MorphLandField.TrendFn trendFn = trend == null ? null
-                : (x, z, ignored) -> trend.trend(x, z,
-                        unifiedBase.crustProperties(x, z).continental01());
-        this.land = new MorphLandField(catalog, assembly, regionScale,
-                new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(), true), trendFn);
-        // Volcanic centers must follow the same unified base sign as final land/sea.
-        // ★ 2026-12-04 Step 2：v2 模式下「哪里是陆」的权威是 V2 整体层 ——
-        //   门控改读 V2 eBase（否则火山按旧大陆摆，会出现海里火山/V2 陆上无火山）。
-        if (v2Mode && baseProvider instanceof V2BaseProvider v2) {
-            this.land.setVolcanoLandProbe((x, z) ->
-                    v2.sample(x, z, unifiedBase.sample(x, z)).baseE());
-        } else {
-            this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
-                    unifiedBase.sample(x, z).eBase()));
-        }
-
-        // ★ 2026-12-04 Step 2：v2 模式<b>不再建旧 OceanFeatures</b> —— 海沟/弧/洋中脊
-        //   已由 V2InfiniteUpliftField 接管（旧层再跑 = 双计，且它按旧 eBase 找海山中心）。
-        //   生产模式完全不变。
-        if (TECTONIC_FEATURES && !v2Mode) {
-            this.oceanFeatures = new OceanFeatures();
-            this.oceanFeatures.seed(seed);
-            this.oceanFeatures.setSeamountDepthChecker((x, z) ->
-                    unifiedBase.sample(x, z).eBase()
-                            + CrustField.oceanLocalDelta(tectonic.sample(x, z), x, z, seed,
-                                    unifiedBase.crustProperties(x, z).age01()));
-        } else {
-            this.oceanFeatures = null;
-        }
-
-        this.ocean = new MorphOceanAssembler(land::e, continent::sample, seed + OCEAN_SEED_OFFSET)
-                .enableCoastalDetail(seed)
-                .withUnifiedHeight(this::sampleE);
-        this.curve = new HeightCurve(params, minY, maxY);
-
+        this(seed, params, HeightProfile.legacy(minY, maxY, params.seaLevel()), regionScale,
+                baseProviderOverride);
     }
 
     public UnifiedBaseField.Sample unifiedBase(double x, double z) {
@@ -389,6 +417,23 @@ public final class MorphTerrainSampler {
                                     double landLocalE, double crustOceanLocalE,
                                     double oceanFeatureE, OceanFeatures.FeatureResult features,
                                     double finalE) { }
+
+    /**
+     * v2 类型偏置：构造强度 → 配方质量迁移份额。
+     *
+     * <p>造山/碰撞为正（低地 → 山地/高原），裂谷为负（山地/台地 → 丘陵）。
+     * 布局与整体层构造带同一个 760 格包络（2026-12-06 起同用直算距离
+     * {@code distConvDirect}，避免弱票上界把包络压窄；见 PARAMETERS-V2.md §5.10），
+     * 让山地成分在带外随包络连续稀释；x/z 是 Morph 的 wu 坐标。</p>
+     */
+    private double v2TypeBias(double x, double z) {
+        if (!(baseProvider instanceof V2BaseProvider v2)) {
+            return 0.0;
+        }
+        BaseTerrainProvider.Layout layout = v2.biasLayout(x, z);
+        double high = Math.max(layout.orogen(), layout.collision());
+        return V2_TYPE_BIAS_MAX * high - V2_RIFT_BIAS_MAX * layout.rift();
+    }
 
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
@@ -441,12 +486,40 @@ public final class MorphTerrainSampler {
         //   （浅海/洋中）仍会给出“山地高度”。用比海陆混合更强的连续门控把它压掉，
         //   否则恢复幅度后会在浅海长出刀片状窄山脊。仍只由连续场决定，不设 c 阈值。
         double morphGate = smoothstep(0.45, 0.85, landWeight);
-        // ★ 高度预算：基底已经占了 eBase，Morph 只能吃剩余余量，否则峰顶超
-        //   LAND_E_CAP 会被 HeightCurve 钳成高原平台（实测 P90 直接顶到 236 格）。
-        double budget = Math.max(0.0, MorphScale.LAND_E_CAP - Math.max(base.eBase(), 0.0));
-        double landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE
-                * morphGate * budget;
-        double volcanoEdifice = landSample.volcanoEdifice();
+        double budget;
+        double landLocal;
+        double volcanoEdifice;
+        if (v2Mode) {
+            // ★★ 2026-12-05 阶段 4a：V2 的「动态高度范围」（见 V2LandEnvelope）。
+            //
+            //   此前：预算 = 0.95 − eBase（eBase 含构造带 +0.17e）⇒ 带越强、Morph 余量越小，
+            //   带内山体被压成平坦白台地（1702db45 实测余量掉到 0.20）。
+            //   现在：预算只扣基面（不含构造带）；带内用 gain 放大该处所有类型的
+            //   「可用起伏范围」；火山乘同一个 gain、同一个门控，折进这一份保序映射
+            //   （不再是预算之外的裸加项）。板内 gain=1 ⇒ 与接入前同式。
+            budget = Math.max(0.0,
+                    MorphScale.LAND_E_CAP - Math.max(overridden.reliefBaseE(), 0.0));
+            double gain = V2_ENVELOPE
+                    ? V2LandEnvelope.reliefGain(overridden.layout()) : 1.0;
+            landLocal = morphGate
+                    * (gain * (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE * budget
+                    + V2LandEnvelope.volcanoGain(gain) * landSample.volcanoEdifice());
+            volcanoEdifice = 0.0;
+            // 旧高度曲线在 e=1 处硬钳：v2 叠在旧预设（诊断用 -D 组合）时仍守住「峰顶不触钳」。
+            // v2-512 预设的曲线自带渐近收束，不需要这一层。
+            if (!profile.naturalSurfaceBounds()) {
+                double ceiling = Math.max(0.0,
+                        MorphScale.LAND_E_CAP - Math.max(overridden.baseE(), 0.0));
+                landLocal = TectonicField.smoothMin(landLocal, ceiling, SEABED_SOFT_SAT);
+            }
+        } else {
+            // ★ 高度预算：基底已经占了 eBase，Morph 只能吃剩余余量，否则峰顶超
+            //   LAND_E_CAP 会被 HeightCurve 钳成高原平台（实测 P90 直接顶到 236 格）。
+            budget = Math.max(0.0, MorphScale.LAND_E_CAP - Math.max(base.eBase(), 0.0));
+            landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE
+                    * morphGate * budget;
+            volcanoEdifice = landSample.volcanoEdifice();
+        }
         double oceanFeature = features == null ? 0.0 : features.total;
         double oceanLocal = crustDeltaRelativeBase + oceanFeature;
         // ★ 海床守护：海洋局部抬升最多把「该点最终高度」抬到海平面以下

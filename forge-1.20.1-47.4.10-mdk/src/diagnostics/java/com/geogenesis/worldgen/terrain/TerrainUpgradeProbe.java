@@ -72,7 +72,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class TerrainUpgradeProbe {
 
     static final int PROBE_VERSION = 1;
-    /** 与 {@code GeoGenesisGenerator.WORLD_MIN_Y / WORLD_MAX_Y} 同值（生产构造参数）。 */
+    /** 与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY / worldMaxY 同值（legacy 存档口径；v2-512 新世界顶为 512）。 */
     static final int WORLD_MIN_Y = -64;
     static final int WORLD_MAX_Y = 320;
     /** 用户已认可的 schema119 基线 seed（见 handoff/attachments/baseline-schema119-metadata-20261029.txt）。 */

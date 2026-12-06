@@ -840,7 +840,29 @@ public final class TectonicField {
              */
             double plateVelX,
             /** 连续板块速度场的 Z 分量，构造同 {@link #plateVelX}。 */
-            double plateVelZ
+            double plateVelZ,
+            /**
+             * ★ 2026-12-06：<b>未经弱票上界混合</b>的汇聚边界距离（wu）。
+             *
+             * <p>与 {@link #distConv} 只差一点：distConv 用
+             * {@code satC = sumC/(sumC+1e-9)} 把加权平均距离混向
+             * {@code SAT_DIST_CAP = 2000wu}，用于消除「sumC 跨过 1e-12 时距离从
+             * 1e6 瞬间变成有限值」的旧病。但 2026-12-06 北侧山麓实测发现：这个
+             * 混合会在弱票边缘把距离<b>抬得比真实几何距离快 3~4 倍</b>——
+             * 真实到边界距离 402→517 格时，distConv 由 371→805 格；760 格
+             * 包络因此实际在真实 ~510 格处就归零，最后 15% 幅值被压进 ~24 格
+             * ⇒ 山麓外缘出现集中坡折（用户红线）。
+             *
+             * <p>本字段 = {@code distC/sumC}（<b>同一组权重、同一次采样</b>），
+             * 只在「窗口内没有任何汇聚票」时取 {@link #TYPE_DIST_INF}。
+             * 它保留「只计汇聚边界」的类型语义，但不再向 2000 抬升，
+             * 供需要<b>按真实空间宽度退场</b>的消费者（V2 构造带/布局）使用。
+             * 旧消费者（TectonicTrend / 地壳反馈等）继续读 {@link #distConv}，
+             * 产出逐位不变。
+             */
+            double distConvDirect,
+            /** 与 {@link #distConvDirect} 对称：未经弱票上界混合的离散边界距离（wu）。 */
+            double distDivDirect
     ) {
         /**
          * 便捷构造器（诊断/测试用，2026-11-20 前的 11 参签名）：
@@ -853,7 +875,8 @@ public final class TectonicField {
                       double convRaw, double plateContinental) {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                  convRaw, plateContinental,
-                 TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, 0.0, 0.0);
+                 TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, 0.0, 0.0,
+                 TYPE_DIST_INF, TYPE_DIST_INF);
         }
 
         /** 兼容既有完整类型化签名；未提供碰撞场时视为不可达。 */
@@ -863,7 +886,7 @@ public final class TectonicField {
                       double strengthConv, double distDiv, double strengthDiv) {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                     convRaw, plateContinental, distConv, strengthConv, distDiv, strengthDiv,
-                    TYPE_DIST_INF, 0.0, 0.0, 0.0);
+                    TYPE_DIST_INF, 0.0, 0.0, 0.0, TYPE_DIST_INF, TYPE_DIST_INF);
         }
 
         /**
@@ -1283,10 +1306,16 @@ public final class TectonicField {
                 + (1.0 - satD) * SAT_DIST_CAP;
         double distCollision = satCol * (sumCollision > 0.0 ? distCollisionSum / sumCollision : SAT_DIST_CAP)
                 + (1.0 - satCol) * SAT_DIST_CAP;
+        // ★ 2026-12-06：同一组权重的「直算平均距离」，不向 SAT_DIST_CAP 混合。
+        //   给 V2 构造带/布局的 760 格包络用（见 Sample#distConvDirect 的 javadoc）。
+        //   无票时取 TYPE_DIST_INF；该处任何 ≤760 格的包络都已为 0，跳变不可见。
+        double distConvDirect = sumC > 0.0 ? distC / sumC : TYPE_DIST_INF;
+        double distDivDirect = sumD > 0.0 ? distD / sumD : TYPE_DIST_INF;
         if (dist >= BOUNDARY_REACH) {
             return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
                     convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
-                    distCollision, strengthCollision, plateVelX, plateVelZ);
+                    distCollision, strengthCollision, plateVelX, plateVelZ,
+                    distConvDirect, distDivDirect);
         }
 
         // 分类：dot/cross 分解（用最近两板的速度差，仅定 btype/rate 离散诊断标签）
@@ -1311,7 +1340,7 @@ public final class TectonicField {
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
                 distRaw, conv, convRaw, plateContAt(c1x, c1z),
                 distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision,
-                plateVelX, plateVelZ);
+                plateVelX, plateVelZ, distConvDirect, distDivDirect);
     }
 
     /**

@@ -36,34 +36,27 @@ public final class BaseWorldSampler {
     private static final int CACHE_SIZE = 1 << CACHE_BITS;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
 
-    /**
-     * ★ 2026-12-03：整体层实现开关。
-     *
-     * <p>默认 {@code production} —— 用生产的 {@code UnifiedBaseField}（浮力基底 + H0）。
-     * 设 {@code -Dgeogenesis.baseProvider=v2} 则整体层换成 V2 的成因链地形
-     * （复合瓣大陆 + 漂移 + 构造反馈 + 连续场抬升），局部地貌仍由 Morph 提供。</p>
-     *
-     * <p>⚠ 只有显式 "v2" 才切换；任何其他值（含未设置）走生产，
-     * 保证默认产出与接入前逐位一致（P1 SHA 已验）。</p>
-     */
-    private static final String BASE_PROVIDER =
-            System.getProperty("geogenesis.baseProvider", "production");
-
+    /** HeightProfile 已决定整体层模式；本类仅共享对应的构造骨架。 */
     /** 与 {@code MorphTerrainSampler.REGION_SCALE} 同值（后者包私有，跨包只能复制）。 */
     private static final float DEFAULT_REGION_SCALE = 1200f;
 
 
     public BaseWorldSampler(long seed, TerrainParams params, int minY, int maxY, BaseWorldSettings settings) {
+        this(seed, params, HeightProfile.legacy(minY, maxY, params.seaLevel()), settings);
+    }
+
+    public BaseWorldSampler(long seed, TerrainParams params, HeightProfile heightProfile,
+                            BaseWorldSettings settings) {
         this.params = params;
         this.settings = settings;
         // ★ 2026-12-04：整体层提供者由 MorphTerrainSampler 内部统一决定
         //   （它读 geogenesis.baseProvider 并用<b>自己那份 tectonic</b> 建 V2 provider）。
         //   此前这里另建一份 ⇒ 两套板块骨架 ⇒ 海底特征与大陆错位。
-        terrain = new MorphTerrainSampler(seed, params, minY, maxY);
+        terrain = new MorphTerrainSampler(seed, params, heightProfile);
         // ★ 2026-12-04 骨架归位：岩层/岩性用的构造场与地形侧<b>同一套骨架参数</b> ——
         //   v2 模式跟随 V2 布局（否则岩性带又按旧板界摆，一个世界两套边界）；
         //   生产模式保持单参构造（Parameters.DEFAULT），产出逐位不变。
-        tectonic = MorphTerrainSampler.isV2BaseProvider()
+        tectonic = terrain.usesV2BaseProvider()
                 ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
                 : new TectonicField(seed);
         strata = new StratumField(seed);
@@ -83,6 +76,11 @@ public final class BaseWorldSampler {
                 PrecipField.Params.defaults(), WindField.Params.defaults(), terrain.heightCurve().seaLevelY());
         sampleCache = SAMPLE_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CACHE_SIZE) : null;
+    }
+
+    public boolean usesV2BaseProvider() { return terrain.usesV2BaseProvider(); }
+    public static boolean profileUsesV2BaseProvider(HeightProfile profile) {
+        return MorphTerrainSampler.profileUsesV2BaseProvider(profile);
     }
 
     public double sampleE(double x, double z) {

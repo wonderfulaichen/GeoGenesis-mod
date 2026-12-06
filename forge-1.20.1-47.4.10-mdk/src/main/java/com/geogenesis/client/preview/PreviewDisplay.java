@@ -263,6 +263,7 @@ public class PreviewDisplay extends AbstractWidget {
     long seed;
     int seaLevel, maxY, minY, mountainCap;
     double peakFraction, verticalScale;
+    com.geogenesis.worldgen.terrain.HeightCurve previewHeightCurve;
     /** 高程色阶映射的 e 区间（地形实际可达范围），供图例 Y 标签换算。 */
     double elevEMin = -1.0, elevEMax = 1.0;
     /** 视口变化标记：需要清除纹理重新填充。pan/zoom/seed 变时设 true */
@@ -311,11 +312,11 @@ public class PreviewDisplay extends AbstractWidget {
         this.terrain = terrain;
         this.ownsTerrain = ownsTerrain;
         this.seed = seed;
-        this.seaLevel = params.seaLevel();
-        this.maxY = params.maxY();
-        this.minY = params.minY();
+        this.previewHeightCurve = terrain.heightCurve();
+        this.seaLevel = (int) Math.round(previewHeightCurve.seaLevelY());
+        this.maxY = previewHeightCurve.profile().surfaceMaxY();
+        this.minY = previewHeightCurve.profile().surfaceMinY();
         this.mountainCap = params.mountainCap();
-        this.maxY = params.maxY();
         this.peakFraction = params.peakHeightFraction();
         this.verticalScale = params.verticalScale();
         this.horizontalScale = params.horizontalScale();
@@ -927,16 +928,29 @@ public class PreviewDisplay extends AbstractWidget {
     //       山带起伏完全由 Morph 生成，消除两层起伏叠加。
     // 183 = 2026-12-04 再次纠正（用户："效果远不如修复前"）：撤回类型驱动，
     //       整体层恢复轻量构造带（±830 米、760 格内），地形类型回到原调试效果。
-    static final int CACHE_SCHEMA_VERSION = 183;
-    /** 参数、配置、算法与水文策略共同隔离磁盘缓存。 */
+    // 184 = 新增高度 profile；高度区间变化必须与旧预览磁盘数据隔离。
+    // 186 = 2026-12-06 修「不自然硬边/长折线」：v2 地壳反馈改用 convRaw（原 strengthDiv
+    //       在 1~2 格内跳变）；v2 的 C¹ 窗口（dales 选择器 smoothstep、覆盖层 alpha
+    //       smoothstep、Billow 圆化绝对值）⇒ v2 产出再变；生产模式逐位不变。
+    // 187 = 2026-12-06 恢复「多地形类型平滑衔接」：构造带改为配方质量偏置
+    //       （biasToHighland / biasToLowland，宽包络 2200 格），站点硬换条目降为
+    //       实验开关（默认关）⇒ v2 的类型与高度产出改变。生产模式不装偏置，P1 SHA 仍逐位不变。
+    // 188 = 2026-12-06 修「造山带外缘集中坡折」：V2 构造带/布局的 760 格包络改用
+    //       distConvDirect（不做弱票向 2000wu 的上界混合）。实测真实距边界 402→517 格时，
+    //       distConv 由 371→805 格 ⇒ 760 格包络实际在真实 ~510 格归零、最后 15% 幅值
+    //       压进 ~24 格。直算后北侧同名断面构造项 90–10% 退场宽度 94→293 格，
+    //       合计最大坡度 17.3°→6.0°。生产模式不读新字段，P1 SHA 逐位不变。
+    static final int CACHE_SCHEMA_VERSION = 188;
+    /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
         long strategy = com.geogenesis.worldgen.hydrology.model.ModelHydrologyProvider.outputStrategyFingerprint();
         long algorithm = terrain.usesMorphBase()
-                ? (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler.isV2BaseProvider() ? 2L : 1L)
+                ? (terrain.generator().baseProfileUsesV2Provider() ? 2L : 1L)
                 : 0L;
-        return (((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
-                + CACHE_SCHEMA_VERSION;
+        long height = terrain.heightCurve().profile().hashCode();
+        return ((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
+                + height) * 31L + CACHE_SCHEMA_VERSION;
     }
 
     /** 从磁盘加载历史数据到 CellCache 历史层（滑回/缩放需要时自动回填渲染层，不重新采样）。
@@ -2422,11 +2436,11 @@ public class PreviewDisplay extends AbstractWidget {
         // 只退役"自己拥有的"旧实例；共享实例留给游戏侧管理生命周期
         if (retiredOwned && retired != null && retired != terrain) retired.closeProcessErosion();
         this.seed = seed;
-        this.seaLevel = params.seaLevel();
-        this.maxY = params.maxY();
-        this.minY = params.minY();
+        this.previewHeightCurve = terrain.heightCurve();
+        this.seaLevel = (int) Math.round(previewHeightCurve.seaLevelY());
+        this.maxY = previewHeightCurve.profile().surfaceMaxY();
+        this.minY = previewHeightCurve.profile().surfaceMinY();
         this.mountainCap = params.mountainCap();
-        this.maxY = params.maxY();
         this.peakFraction = params.peakHeightFraction();
         this.verticalScale = params.verticalScale();
         this.horizontalScale = params.horizontalScale();

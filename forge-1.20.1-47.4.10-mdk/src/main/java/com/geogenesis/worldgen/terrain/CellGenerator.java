@@ -48,6 +48,7 @@ public final class CellGenerator {
     private final Noise regionWarp;
 
     private final boolean morphBase;
+    private final HeightProfile heightProfile;
     private final double minWorldY, maxWorldY;
     private com.geogenesis.worldgen.core.BaseWorldSampler baseWorld;
 
@@ -68,13 +69,18 @@ public final class CellGenerator {
 
     /** P1 is selected by the world's persisted algorithm, not by the erosion/river TOML flags. */
     public CellGenerator(TerrainParams p, double minWorldY, double maxWorldY, boolean morphBase) {
+        this(p, HeightProfile.legacy((int) minWorldY, (int) maxWorldY, p.seaLevel()), morphBase);
+    }
+
+    public CellGenerator(TerrainParams p, HeightProfile heightProfile, boolean morphBase) {
         this.morphBase = morphBase;
+        this.heightProfile = heightProfile;
         // ★ 2026-11-06【无开关】物理粒子侵蚀是唯一实现。
         //   morphBase=false（旧 B）仍走老地形；但侵蚀本身不再有第二条调度路径。
-        this.minWorldY = minWorldY;
-        this.maxWorldY = maxWorldY;
+        this.minWorldY = heightProfile.worldMinY();
+        this.maxWorldY = heightProfile.worldMaxY();
         this.continent = new ContinentField(p);
-        this.heightCurve = new HeightCurve(p, minWorldY, maxWorldY);
+        this.heightCurve = new HeightCurve(p, heightProfile);
         this.params = p;
 
         this.tempFreq = 1.0 / p.latitudeScale();   // 纬度缩放可配置
@@ -122,7 +128,7 @@ public final class CellGenerator {
                 com.geogenesis.config.BaseWorldConfigAdapter.snapshot(),
                 (int) minWorldY, (int) maxWorldY,
                 mode, snap, xs, (float) strength,
-                true, "geogenesis-common.toml");
+                true, "geogenesis-common.toml", heightProfile);
         processContext = new com.geogenesis.worldgen.process.ProcessContext(def);
         // ★ 2026-11-06：队列 64 → 512。原 64 在实机里长期打满（一次会话 269,508 次拒绝），
         //   使 processErosionDeltaE 静默按"未侵蚀"兜底。现在拒绝会内联执行（不再丢格），
@@ -167,13 +173,26 @@ public final class CellGenerator {
 
     public boolean processErosionEnabled() { return processRuntime != null; }
 
+    public HeightProfile heightProfile() { return heightProfile; }
+
+    public boolean baseUsesV2Provider() {
+        return baseWorld != null && baseWorld.usesV2BaseProvider();
+    }
+
+    public boolean baseProfileUsesV2Provider() {
+        return processContext != null
+                ? processContext.baseUsesV2Provider()
+                : com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .profileUsesV2BaseProvider(heightProfile);
+    }
+
     /** 新 P 层运行时；model 侧据此绑定同一份 B/P。 */
     public com.geogenesis.worldgen.process.ProcessRuntime processRuntime() { return processRuntime; }
 
     /** 一次性播种所有噪声节点 */
     public void seed(long worldSeed) {
         baseWorld = new com.geogenesis.worldgen.core.BaseWorldSampler(
-                worldSeed, params, (int) minWorldY, (int) maxWorldY,
+                worldSeed, params, heightProfile,
                 com.geogenesis.config.BaseWorldConfigAdapter.snapshot());
         initProcessErosion(worldSeed);
         continent.seed(worldSeed);
@@ -192,7 +211,7 @@ public final class CellGenerator {
 
     /** 海平面 Y */
     public double seaLevel() {
-        return heightCurve.heightFromE(heightCurve.seaE());
+        return heightCurve.seaLevelY();
     }
 
     /** TerrainParams 访问器（门面做块→wu 换算需要）。 */
@@ -416,7 +435,7 @@ public final class CellGenerator {
 
     /** 结构定位用的薄入口：明确只返回 B 高度，绝不触发 P tile 生成。 */
     public double sampleHeightNonBlocking(double wuX, double wuZ) {
-        return baseWorld.height(wuX, wuZ);
+        return heightCurve.clampNaturalSurface(baseWorld.height(wuX, wuZ));
     }
 
     /** 群系快速路径：直接按精确 P delta 装配 cell，不再查询旧 tile 缓存。 */
@@ -435,7 +454,7 @@ public final class CellGenerator {
         if (Double.isNaN(newE) || Double.isInfinite(newE)) newE = cell.e;
         double e = softCapLandE(newE);
         cell.e = e;
-        cell.height = heightCurve.heightFromE(e);
+        cell.height = heightCurve.clampNaturalSurface(heightCurve.heightFromE(e));
         // ★ 阶段六（2026-11-17）：海洋分支也需重新分类——否则海山/洋中脊
         //   只在 `sampleColumn` 那一次生效，侵蚀后若仍 <0 就再也不会被重判。
         //   火山分支同理（基线教训："侵蚀后火山消失"）。

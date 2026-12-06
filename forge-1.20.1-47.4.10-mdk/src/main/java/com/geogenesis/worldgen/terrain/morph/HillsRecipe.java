@@ -95,9 +95,24 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
 
     private final Variant variant;
     private MorphNoise.Node height;
+    /**
+     * ★ 2026-12-06（仅 V2）：把 dales 的「线性窗口」换成 C¹ 平滑窗口。
+     *
+     * <p>参考实现的 dales 用 {@code Clamped(0.3,0.6) → Mapped(0.3,0.6→0,1) → Blend(0.4,0.75)}
+     * 三个<b>线性</b>窗口；输入是 400 格的 1 倍频 Perlin（低频）⇒ 每个窗口边界都是一条
+     * 横贯大陆的长等值线，在阴影图上表现为「不自然的长折线」（用户 2026-12-06 圈图）。
+     * V2 用 {@code Smoothstep} 塑形后两端导数为 0，值域与端点不变。
+     * 生产链保持 {@code false}（逐位复现 P1 SHA）。</p>
+     */
+    private final boolean smoothWindows;
 
     public HillsRecipe(Variant variant) {
+        this(variant, false);
+    }
+
+    public HillsRecipe(Variant variant, boolean smoothWindows) {
         this.variant = variant;
+        this.smoothWindows = smoothWindows;
     }
 
     public String id() { return variant.id(); }
@@ -108,7 +123,7 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
         int base = (int) (worldSeed ^ (worldSeed >>> 32));
         int[] cursor = {base};
         java.util.function.IntSupplier next = () -> cursor[0]++;
-        this.height = build(variant, next);
+        this.height = build(variant, next, smoothWindows);
     }
 
     /**
@@ -116,11 +131,36 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
      * <p>每次调用会从 {@code next} 取若干连续种子，调用顺序必须与参考一致。</p>
      */
     static MorphNoise.Node build(Variant variant, java.util.function.IntSupplier next) {
+        return build(variant, next, false);
+    }
+
+    /** V2 的绝对值圆化半径（见 {@link #smoothWindows}）：只钝化 Billow 的零值折线。 */
+    static final float BILLOW_ROUND = 0.02f;
+
+    /**
+     * Billow 构造（V2 走圆化绝对值）。
+     * <p>折痕成因：{@code |perlin|} 的零值折点 + dales 的 {@code PowerCurve(·,0.5)}
+     * 在 0 处斜率无穷 ⇒ 一条横贯大陆的尖线（用户圈图实证）。</p>
+     */
+    private static MorphNoise.Node billow(java.util.function.IntSupplier next, float scale, int octaves,
+                                          float lacunarity, float gain, boolean smoothWindows) {
+        int seed = next.getAsInt();
+        return smoothWindows
+                ? MorphNoise.Billow.ofScaleRounded(seed, scale, octaves, lacunarity, gain, BILLOW_ROUND)
+                : MorphNoise.Billow.ofScale(seed, scale, octaves, lacunarity, gain);
+    }
+
+    /**
+     * @param smoothWindows V2 专用：dales 的线性窗口改 C¹ 平滑窗口
+     *                      （见 {@link #smoothWindows} 字段说明）。
+     */
+    static MorphNoise.Node build(Variant variant, java.util.function.IntSupplier next,
+                                 boolean smoothWindows) {
         switch (variant) {
             case HILLS_1, HILLS_1_GEO -> {
                 MorphNoise.Node h = MorphNoise.Perlin.ofScale(next.getAsInt(), 200f, 3);
                 MorphNoise.Node scaler = new MorphNoise.AlphaMix(
-                        MorphNoise.Billow.ofScale(next.getAsInt(), variant.envelopeScale, 3, 2f, 0.5f), 0.5f);
+                        billow(next, variant.envelopeScale, 3, 2f, 0.5f, smoothWindows), 0.5f);
                 h = new MorphNoise.Mul(h, scaler);
                 h = MorphNoise.warpPerlin(h, next.getAsInt(), 30f, 3, 20f);
                 h = MorphNoise.warpPerlin(h, next.getAsInt(), 400f, 3, 200f);
@@ -139,7 +179,8 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
                 return new MorphNoise.Mul(h, new MorphNoise.Constant(0.55f));
             }
             case DALES, DALES_GEO, DALES_LO -> {
-                return dales(next, variant.dalesLacunarity, variant.billowOct1, variant.billowOct2);
+                return dales(next, variant.dalesLacunarity, variant.billowOct1, variant.billowOct2,
+                        smoothWindows);
             }
             default -> throw new IllegalStateException("unknown variant " + variant);
         }
@@ -152,20 +193,38 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
      * @param oct2 hills2 billow 倍频（参考 3；DALES_LO 用 2）
      */
     private static MorphNoise.Node dales(java.util.function.IntSupplier next, float lacunarity,
-                                       int oct1, int oct2) {
-        MorphNoise.Node hills1 = MorphNoise.Billow.ofScale(next.getAsInt(), 300f, oct1, lacunarity, 0.8f);
+                                       int oct1, int oct2, boolean smoothWindows) {
+        MorphNoise.Node hills1 = billow(next, 300f, oct1, lacunarity, 0.8f, smoothWindows);
         hills1 = MorphNoise.PowerCurve.of(hills1, 0.5f, 0f, 1f);
+        if (smoothWindows) {
+            // ★ V2：PowerCurve(·,0.5) 会在 billow→0 处还原出 V 折（输出 ~|n|）。
+            //   按项目铁律用圆化绝对值 sqrt(v²+r²)−r 钝化零线（用现成节点组合表达，
+            //   两端导数为 0；r 很小只降幅 r 量级）。
+            float r2 = BILLOW_ROUND * BILLOW_ROUND;
+            hills1 = new MorphNoise.Add(
+                    new MorphNoise.Power(
+                            new MorphNoise.Add(new MorphNoise.Mul(hills1, hills1),
+                                    new MorphNoise.Constant(r2)), 0.5f),
+                    new MorphNoise.Constant(-BILLOW_ROUND));
+        }
         hills1 = new MorphNoise.Mul(hills1, new MorphNoise.Constant(0.75f));
 
-        MorphNoise.Node hills2 = MorphNoise.Billow.ofScale(next.getAsInt(), 350f, oct2, lacunarity, 0.8f);
+        MorphNoise.Node hills2 = billow(next, 350f, oct2, lacunarity, 0.8f, smoothWindows);
         hills2 = new MorphNoise.Power(hills2, 1.25f);
 
         MorphNoise.Node selector = MorphNoise.Perlin.ofScale(next.getAsInt(), 400f, 1);
-        selector = new MorphNoise.Clamped(selector, 0.3f, 0.6f);
-        selector = new MorphNoise.Mapped(selector, 0.3f, 0.6f, 0f, 1f);
-
+        MorphNoise.Node blended;
+        if (smoothWindows) {
+            // ★ V2：C¹ 窗口（值域与端点与原线性窗口一致，两端导数为 0）——
+            //   消除沿 selector 等值线的长折痕（用户圈图实证）。
+            selector = new MorphNoise.Smoothstep(selector, 0.3f, 0.6f);
+            blended = new MorphNoise.Blend(selector, hills1, hills2, 0.5f, 1f, 0f, 1f);
+        } else {
+            selector = new MorphNoise.Clamped(selector, 0.3f, 0.6f);
+            selector = new MorphNoise.Mapped(selector, 0.3f, 0.6f, 0f, 1f);
+            blended = new MorphNoise.Blend(selector, hills1, hills2, 0.4f, 0.75f, 0f, 1f);
+        }
         int warpSeed = next.getAsInt();
-        MorphNoise.Node blended = new MorphNoise.Blend(selector, hills1, hills2, 0.4f, 0.75f, 0f, 1f);
         MorphNoise.Node h = new MorphNoise.Power(blended, 1.125f);
         h = MorphNoise.warpPerlin(h, warpSeed, 300f, 1, 100f);
         return new MorphNoise.Mul(h, new MorphNoise.Constant(0.4f));

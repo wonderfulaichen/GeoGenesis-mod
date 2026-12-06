@@ -130,10 +130,21 @@ final class MorphCatalog {
     private final int[] slotTable;
 
     /**
+     * ★ 2026-12-06（仅 V2）：dales 等配方里的「线性窗口」改 C¹ 平滑窗口
+     * （见 {@link HillsRecipe} 的 {@code smoothWindows}）。生产链固定 false ⇒ P1 SHA 不动。
+     */
+    private final boolean smoothRecipeWindows;
+
+    /**
      * @param seed 世界种子；族种子 = {@code seed + 固定偏移}
      */
     MorphCatalog(long seed) {
+        this(seed, false);
+    }
+
+    MorphCatalog(long seed, boolean smoothRecipeWindows) {
         this.seed = seed;
+        this.smoothRecipeWindows = smoothRecipeWindows;
         buildAtoms();
         int[] cursor = {base(seed)};
         buildComposites(cursor);
@@ -171,8 +182,8 @@ final class MorphCatalog {
         return p;
     }
 
-    private static HillsRecipe dales(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.DALES_GEO);
+    private HillsRecipe dales(long familySeed) {
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.DALES_GEO, smoothRecipeWindows);
         h.seed(familySeed);
         return h;
     }

@@ -145,7 +145,7 @@ public final class OreVeins {
     /**
      * 所有矿种的最小深度带（供方块层剪掉无矿的 Y 区间）。
      *
-     * <p>方块层的 Y 循环从 {@code WORLD_MIN_Y}(-64) 起、最多可到地表下 380 格，
+     * <p>方块层的 Y 循环从世界底 Y(-64) 起、最多可到地表下 380 格，
      * 而矿脉只在地表下 6~220 格内。若不做此剪枝，每列会多出 ~160 次必然失败的
      * {@link #veinAt} 调用（虽每次只是 8 个整数比较，但 256 列 × 160 次 = 4 万次/chunk
      * 属纯浪费）。故方块层用 {@code [surfaceY - MAX_DEPTH, surfaceY - MIN_DEPTH]}

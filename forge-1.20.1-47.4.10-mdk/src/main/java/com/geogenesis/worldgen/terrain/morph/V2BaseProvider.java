@@ -16,8 +16,9 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
  * <p>V2 输出米，生产要 e ∈ [−1,+1]。换算用项目已有的裁定口径
  * （{@code V2MetreToE} 的常量，该类已归档故内联）：
  * <ul>
- *   <li>陆地 4500 m → e = 0.92（留软钳制余量）</li>
- *   <li>海洋 7358 m → e = −0.55</li>
+ *   <li>陆地 4500 m → e = 0.92（v2-512 预设的 HeightCurve 沿用旧斜率，
+ *       默认参数下 Y≈281；之后由高度范围增益把带内高山继续抬向上界 400）</li>
+ *   <li>海洋 7358 m → e = −0.55（预设曲线把深海压到海床下限附近，Y≈20~22）</li>
  *   <li>两者都是过原点比例映射 ⇒ {@code toE(0)=0}，海岸线仍由最终高度过零产生</li>
  * </ul>
  * </p>
@@ -111,7 +112,30 @@ public final class V2BaseProvider implements BaseTerrainProvider {
                 wuX * horizontalScale, wuZ * horizontalScale);
         V2InfiniteUpliftField.Layout l = s.layout();
         return new Sample(toE(s.metres()), s.crust(),
-                new Layout(l.orogen(), l.collision(), l.rift()));
+                new Layout(l.orogen(), l.collision(), l.rift()),
+                // ★ 2026-12-05：起伏预算用「不含构造带」的基面 —— 带高低不再挤压 Morph 余量。
+                toE(s.rampMetres()));
+    }
+
+    /**
+     * 站点级布局（2026-12-05 阶段 4b）：固定邻域口径，供 {@code MorphLandField}
+     * 在建 tile 时给每个 Voronoi 站点定类型用。复用同一份构造采样与门控。
+     */
+    public Layout siteLayout(double wuX, double wuZ, double neighborhoodReachBlocks) {
+        V2InfiniteUpliftField.Layout l = terrain.siteLayout(
+                wuX * horizontalScale, wuZ * horizontalScale, neighborhoodReachBlocks);
+        return new Layout(l.orogen(), l.collision(), l.rift());
+    }
+
+    /**
+     * 类型偏置布局（2026-12-06）：与整体层构造带同一 760 格包络
+     * （见 {@code V2InfiniteTerrain#biasLayout}），供 {@code MorphLandField}
+     * 把构造强度转成「山地/高原成分」的质量迁移。
+     */
+    public Layout biasLayout(double wuX, double wuZ) {
+        V2InfiniteUpliftField.Layout l = terrain.biasLayout(
+                wuX * horizontalScale, wuZ * horizontalScale);
+        return new Layout(l.orogen(), l.collision(), l.rift());
     }
 
     /**

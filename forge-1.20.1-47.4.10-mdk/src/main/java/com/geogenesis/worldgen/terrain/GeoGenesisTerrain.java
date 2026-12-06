@@ -199,6 +199,10 @@ public final class GeoGenesisTerrain {
     /** 海平面 Y */
     public double seaLevel() { return generator.seaLevel(); }
 
+    public double clampNaturalSurface(double y) {
+        return curve.clampNaturalSurface(y);
+    }
+
     /** HeightCurve 暴露（给 Generator 做 eFromHeightF） */
     public HeightCurve heightCurve() { return generator.heightCurve(); }
 
@@ -684,6 +688,13 @@ public final class GeoGenesisTerrain {
         }
         // 湖岸 1 块精度精修（lakeFineFlood / LAKE_FINE_FLOOD）已删除（2026-10-20）：
         // 依赖 legacy RiverLineRegion.LakeNode，且 P2-2 实锤"掩码外灌水"后恒关。
+        if (curve.profile().naturalSurfaceBounds()) {
+            for (Cell cell : cells) {
+                cell.height = curve.clampNaturalSurface(cell.height);
+                cell.riverSurfaceY = curve.clampNaturalSurface(cell.riverSurfaceY);
+                cell.riverLipY = curve.clampNaturalSurface(cell.riverLipY);
+            }
+        }
     }
 
     /**

@@ -293,7 +293,7 @@ public class GeoGenesisBiomeSource extends BiomeSource {
 
         CaveBiomeSelector.CaveBiome cb = CaveBiomeSelector.select(
                 QuartPos.toBlock(x), wy, QuartPos.toBlock(z), surfaceY,
-                GeoGenesisGenerator.WORLD_MIN_Y,
+                GeoGenesisGenerator.minWorldYForCaves(),
                 CaveShape.lithoFactor(rockOrd),
                 biomeOrd >= 0 && biomeOrd < WhittakerType.values().length
                         ? WhittakerType.values()[biomeOrd] : null);

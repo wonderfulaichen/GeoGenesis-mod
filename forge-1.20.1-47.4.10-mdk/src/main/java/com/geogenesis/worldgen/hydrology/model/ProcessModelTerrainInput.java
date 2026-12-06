@@ -43,7 +43,7 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
         this.ownsRuntime = ownsRuntime;
         var d = context.definition();
         hs = d.terrain().horizontalScale();
-        sea = new HeightCurve(d.terrain(), d.minY(), d.maxY()).seaLevelY();
+        sea = new HeightCurve(d.terrain(), d.heightProfile()).seaLevelY();
     }
 
     /** Diagnostics only: bound by pipeline finally, not adapter lifetime or global counters. */

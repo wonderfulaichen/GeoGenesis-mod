@@ -24,19 +24,28 @@ public final class GeoGenesisServerEvents {
 
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel s && s.dimension() == Level.OVERWORLD) {
+        if (event.getLevel() instanceof ServerLevel s && s.dimension() == Level.OVERWORLD
+                && s.getChunkSource().getGenerator() instanceof GeoGenesisGenerator generator) {
             // Forge posts Load before initial spawn marks a new world's level data initialized.
             GeoGenesisWorldData data = GeoGenesisWorldData.get(s);
-            data.initializeAlgorithm(!s.getServer().getWorldData().overworldData().isInitialized());
+            boolean newWorld = !s.getServer().getWorldData().overworldData().isInitialized();
+            data.initializeAlgorithm(newWorld);
             // 按存档级地形参数：读取（或首次冻结）当前世界参数，注入生成器/群系源。
             if (data.getParams() == null) {
                 // 首次加载且尚无存档参数：把当前全局 toml 模板冻结进存档，实现 per-save 隔离。
                 data.setParams(GeoGenesisConfig.INSTANCE.buildParams());
             }
-            GeoGenesisGenerator.bindWorld(s.getSeed(), data.getParams(), data.usesMorphBase());
-            if (s.getChunkSource().getGenerator() instanceof GeoGenesisGenerator generator) {
-                generator.initializeForWorld();
+            int expectedMinY = generator.getMinY();
+            int expectedMaxY = expectedMinY + generator.getGenDepth();
+            if (s.getMinBuildHeight() != expectedMinY || s.getMaxBuildHeight() != expectedMaxY) {
+                throw new IllegalStateException("GeoGenesis dimension height mismatch for profile "
+                        + generator.heightProfile().id() + ": generator=[" + expectedMinY + ","
+                        + expectedMaxY + ") dimension=[" + s.getMinBuildHeight() + ","
+                        + s.getMaxBuildHeight() + ")");
             }
+            GeoGenesisGenerator.bindWorld(s.getSeed(), data.getParams(), data.usesMorphBase(),
+                    generator.heightProfile());
+            generator.initializeForWorld();
         }
     }
 

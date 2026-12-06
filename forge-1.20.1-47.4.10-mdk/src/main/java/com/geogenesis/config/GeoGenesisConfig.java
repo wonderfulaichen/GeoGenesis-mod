@@ -36,8 +36,8 @@ import java.util.Map;
  *   <tr><td>{@code [LEGACY_ONLY]}</td><td>只影响 legacy 存档的地形产出（本次保留但标注）。</td></tr>
  *   <tr><td>{@code [BOTH]}</td><td>两条链都影响（典型：进入 {@code TerrainParams} 且被两边共用的场）。</td></tr>
  *   <tr><td>{@code [DIAGNOSTIC]}</td><td>只影响日志/诊断/自检，<b>不改任何地形产出</b>。</td></tr>
- *   <tr><td>{@code [PREVIEW_ONLY]}</td><td>只影响预览 UI 的显示尺 / 色阶，<b>配置不驱动
- *       {@code GeoGenesisGenerator}</b>（生成器用编译期常量 {@code WORLD_MIN_Y/WORLD_MAX_Y/SEA_LEVEL}）。</td></tr>
+ *   <tr><td>{@code [PREVIEW_ONLY]}</td><td>只影响预览 UI 的显示尺 / 色阶，不改变存档生成器 Codec 中固定的
+ *       {@code height_profile}（legacy-320 或 v2-512）。</td></tr>
  * </table>
  *
  * <p>⚠ <b>标注是注释，不是运行时机制</b>：不引入字段、不引入枚举、无任何运行时开销 ——
@@ -186,20 +186,14 @@ public final class GeoGenesisConfig {
     /** [BOTH] 气候区尺寸（wu）：区内温湿恒定的抖动 Voronoi 网格边长。默认 256。同上。 */
     public final ForgeConfigSpec.DoubleValue climateRegionSize;
 
-    // ===== 世界高度 =====
-    // ⚠ 这三个键【不驱动 generator】：GeoGenesisGenerator 用编译期常量
-    //   WORLD_MIN_Y=-64 / WORLD_MAX_Y=320 / SEA_LEVEL=63（见 getMinY()/getGenDepth()/getSeaLevel()）。
-    //   它们只经 TerrainParams 进入预览 UI（色阶/高度条）与 HeightCurve 的世界高度参数，
-    //   而生产 buildTerrain 传的是那三个常量。改它们只改【预览显示】。
-    /** [PREVIEW_ONLY] 海平面 Y。生产 generator 用常量 {@code SEA_LEVEL=63}；本键只影响预览显示与
-     *  {@code HeightCurve} 的 e→Y 映射（生产传入的是常量）。 */
+    // ===== 旧版预览兼容高度（生产高度由世界生成器中的 HeightProfile 决定） =====
+    /** [PREVIEW_ONLY] 旧版预览兼容海平面 Y。生产 profile 固定使用 Y=63。 */
     public final ForgeConfigSpec.IntValue seaLevel;
-    /** [PREVIEW_ONLY] 世界最小 Y。生产 generator 用常量 {@code WORLD_MIN_Y=-64}。 */
+    /** [PREVIEW_ONLY] 旧版预览兼容世界最小 Y；生产 profile 世界底固定为 -64。 */
     public final ForgeConfigSpec.IntValue minY;
-    /** [PREVIEW_ONLY] 世界最大 Y。生产 generator 用常量 {@code WORLD_MAX_Y=320}。 */
+    /** [PREVIEW_ONLY] 旧版预览兼容世界最大 Y；生产建筑上界由 HeightProfile 决定。 */
     public final ForgeConfigSpec.IntValue maxY;
-    /** [BOTH] 实际峰顶高度占 maxY 的比例（余量避免触顶世界构建上限）。默认 0.92。
-     *  {@code HeightCurve.heightFromE} 真读（两条链的高度映射共用）。 */
+    /** [BOTH] 实际峰顶高度占 profile 自然地表上限的比例。legacy profile 使用此比例；v2 profile 固定封顶 Y=400。 */
     public final ForgeConfigSpec.DoubleValue peakHeightFraction;
 
     // ===== 垂直缩放 =====

@@ -238,9 +238,7 @@ public final class PlanePainter {
 
     // ---- heightFromE ----
     double heightFromE(double e) {
-        if (e <= 0.0) return host.seaLevel - (-e) * (host.seaLevel - host.minY);
-        double t = Math.max(0.0, Math.min(1.0, e * host.verticalScale));
-        return host.seaLevel + t * (host.maxY - host.seaLevel) * host.peakFraction;
+        return host.previewHeightCurve.heightFromE(e);
     }
 
     // ---- drawSpawnMarker ----

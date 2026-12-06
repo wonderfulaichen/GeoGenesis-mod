@@ -349,13 +349,27 @@ abstract class MorphNoise {
         private final int octaves;
         private final float[] spectral;
         private final float max;
+        /**
+         * ★ 2026-12-06（仅 V2）：绝对值圆化半径（0 = 原样 {@code |n|}）。
+         *
+         * <p>{@code |perlin|} 在零值线上的折点 + dales 的 {@code PowerCurve(·,0.5)}
+         * 会把折痕变成一条横贯大陆的尖线（用户圈图实证）。按项目铁律的正解
+         * {@code sqrt(n²+r²)−r} 圆化：r 很小（{@code BILLOW_ROUND}），只钝化零线、
+         * 不改纹理尺度与幅值。</p>
+         */
+        private final float round;
 
         Billow(int seed, float frequency, int octaves, float lacunarity, float gain) {
+            this(seed, frequency, octaves, lacunarity, gain, 0f);
+        }
+
+        Billow(int seed, float frequency, int octaves, float lacunarity, float gain, float round) {
             this.seed = seed;
             this.frequency = frequency;
             this.octaves = Math.min(octaves, 30);
             this.lacunarity = lacunarity;
             this.gain = gain;
+            this.round = round;
             this.spectral = new float[this.octaves];
             float f = 1f;
             for (int i = 0; i < this.octaves; i++) {
@@ -368,6 +382,12 @@ abstract class MorphNoise {
         /** {@code Noises.billow(seed, scale, octaves[, lacunarity[, gain]])}。 */
         static Billow ofScale(int seed, float scale, int octaves, float lacunarity, float gain) {
             return new Billow(seed, 1f / scale, octaves, lacunarity, gain);
+        }
+
+        /** V2 的圆化绝对值版（见 {@link #round}）。 */
+        static Billow ofScaleRounded(int seed, float scale, int octaves, float lacunarity, float gain,
+                                     float round) {
+            return new Billow(seed, 1f / scale, octaves, lacunarity, gain, round);
         }
 
         // ---- 显式访问器：取代原实现里对 Billow 私有字段的反射读取 ----
@@ -384,6 +404,8 @@ abstract class MorphNoise {
 
         float max() { return max; }
 
+        float round() { return round; }
+
         float[] spectral() { return spectral.clone(); }
 
         @Override public float compute(float x, float z) {
@@ -391,7 +413,11 @@ abstract class MorphNoise {
             z *= frequency;
             float amp = 2f, value = 0f, weight = 1f;
             for (int i = 0; i < octaves; i++) {
-                float signal = 1f - Math.abs(Perlin.sample(x, z, seed + i, true));
+                float n = Perlin.sample(x, z, seed + i, true);
+                float a = round > 0f
+                        ? (float) (Math.sqrt((double) n * n + (double) round * round) - round)
+                        : Math.abs(n);
+                float signal = 1f - a;
                 signal *= signal;
                 signal *= weight;
                 weight = clamp(signal * amp, 0f, 1f);

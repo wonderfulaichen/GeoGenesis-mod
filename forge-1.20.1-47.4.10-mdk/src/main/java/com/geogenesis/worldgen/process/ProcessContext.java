@@ -4,6 +4,7 @@ import com.geogenesis.worldgen.core.BaseWorldSampler;
 import com.geogenesis.worldgen.core.BaseWorldSettings;
 import com.geogenesis.worldgen.erosion.ParticleErosionParams;
 import com.geogenesis.worldgen.terrain.HeightCurve;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.RockType;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import java.util.Objects;
@@ -25,7 +26,17 @@ public final class ProcessContext {
     public record Definition(long seed, String baseAlgorithm, TerrainParams terrain,
                              BaseWorldSettings settings, int minY, int maxY,
                              Mode mode, ParticleErosionParams particle, boolean xs,
-                             float strength, boolean material, String parameterSource) {
+                             float strength, boolean material, String parameterSource,
+                             HeightProfile heightProfile) {
+        public Definition(long seed, String baseAlgorithm, TerrainParams terrain,
+                          BaseWorldSettings settings, int minY, int maxY,
+                          Mode mode, ParticleErosionParams particle, boolean xs,
+                          float strength, boolean material, String parameterSource) {
+            this(seed, baseAlgorithm, terrain, settings, minY, maxY, mode, particle, xs,
+                    strength, material, parameterSource,
+                    HeightProfile.legacy(minY, maxY, terrain.seaLevel()));
+        }
+
         public Definition {
             Objects.requireNonNull(baseAlgorithm);
             Objects.requireNonNull(terrain);
@@ -33,6 +44,7 @@ public final class ProcessContext {
             Objects.requireNonNull(mode);
             Objects.requireNonNull(particle);
             Objects.requireNonNull(parameterSource);
+            Objects.requireNonNull(heightProfile);
             if (baseAlgorithm.isBlank() || maxY <= minY || !Float.isFinite(strength)
                     || strength < 0 || !(terrain.horizontalScale() > 0)) {
                 throw new IllegalArgumentException("invalid process definition");
@@ -69,17 +81,20 @@ public final class ProcessContext {
     public ProcessContext(Definition definition) {
         this.definition = Objects.requireNonNull(definition);
         // TerrainParams and its spline children are scalar/nested immutable records.
-        base = new BaseWorldSampler(definition.seed(), definition.terrain(), definition.minY(),
-                definition.maxY(), definition.settings());
-        curve = new HeightCurve(definition.terrain(), definition.minY(), definition.maxY());
+        base = new BaseWorldSampler(definition.seed(), definition.terrain(), definition.heightProfile(),
+                definition.settings());
+        curve = new HeightCurve(definition.terrain(), definition.heightProfile());
+        String heightIdentity = definition.heightProfile().isV2()
+                ? definition.heightProfile().toString()
+                : definition.minY() + "|" + definition.maxY();
         baseIdentity = "B|" + definition.seed() + "|" + definition.baseAlgorithm() + "|"
-                + definition.terrain() + "|" + definition.settings() + "|" + definition.minY()
-                + "|" + definition.maxY() + "|horizontal=wu;vertical=e->HeightCurveY"
+                + definition.terrain() + "|" + definition.settings() + "|" + heightIdentity
+                + "|horizontal=wu;vertical=e->HeightCurveY"
                 // ★ 2026-12-04 骨架归位：v2 模式（-Dgeogenesis.baseProvider=v2）下整体层
                 //   换成 V2 成因链 ⇒ 同一 identity 下的地形输入不同，缓存必须按模式隔离。
                 //   生产模式不加后缀 —— identity 逐字符不变，生产缓存零失效。
-                + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler.isV2BaseProvider()
-                        ? "|base=v2-belt-restored-5" : "");
+                //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
+                + (base.usesV2BaseProvider() ? "|base=v2-envelope-8" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         identity = baseIdentity + "|P|" + ALGORITHM + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
@@ -90,13 +105,18 @@ public final class ProcessContext {
     public Definition definition() { return definition; }
     public String identity() { return identity; }
     public String baseIdentity() { return baseIdentity; }
+    public boolean baseUsesV2Provider() { return base.usesV2BaseProvider(); }
     String baseCacheSamplerId() { return Integer.toHexString(System.identityHashCode(base)); }
     public BaseSample sampleBase(double x, double z) {
         TileGeometry.checkPoint(x, z);
         return baseSample(x, z, baseE(x, z));
     }
     BaseSample baseSample(double x, double z, double e) {
-        return new BaseSample(baseIdentity, x, z, e, curve.heightFromE(e));
+        double y = curve.heightFromE(e);
+        if (definition.heightProfile().naturalSurfaceBounds()) {
+            y = curve.clampNaturalSurface(y);
+        }
+        return new BaseSample(baseIdentity, x, z, e, y);
     }
     BaseSample sampleBase(double x, double z, com.geogenesis.worldgen.core.BaseCacheDiagnostics.Input input) {
         TileGeometry.checkPoint(x, z);
@@ -108,7 +128,11 @@ public final class ProcessContext {
                       com.geogenesis.worldgen.core.BaseCacheDiagnostics.Input input) {
         return base.sampleE(x, z, diag, input);
     }
-    double height(double e) { return curve.heightFromE(e); }
+    double height(double e) {
+        double y = curve.heightFromE(e);
+        return definition.heightProfile().naturalSurfaceBounds()
+                ? curve.clampNaturalSurface(y) : y;
+    }
     float seaE() { return (float) curve.seaE(); }
     double resistance(double x, double z) {
         double sx = (Math.floor(x / 16) + .5) * 16;
@@ -120,6 +144,10 @@ public final class ProcessContext {
     double assemble(double eB, double delta) {
         if (definition.mode() == Mode.OFF) return eB;
         double e = eB + delta;
+        if (definition.heightProfile().naturalSurfaceBounds()) {
+            // v2 预设：HeightCurve 自身对 e→Y 连续收束（旧斜率 + 上界渐近），不再压 e。
+            return e;
+        }
         if (e <= 0) return Math.max(-1, e);
         double hi = com.geogenesis.worldgen.terrain.TerrainParams.MAX_LAND_HI_E;
         double start = hi * .97;

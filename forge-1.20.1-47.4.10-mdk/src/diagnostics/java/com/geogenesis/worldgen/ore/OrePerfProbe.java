@@ -93,9 +93,9 @@ public final class OrePerfProbe {
 
     private OrePerfProbe() { }
 
-    /** 世界最低 Y（与 {@code GeoGenesisGenerator.WORLD_MIN_Y} 一致）。 */
+    /** 世界最低 Y（与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY 一致）。 */
     private static final int WORLD_MIN_Y = -64;
-    /** 世界最高 Y（与 {@code GeoGenesisGenerator.WORLD_MAX_Y} 一致）。 */
+    /** 世界最高 Y（与旧高度预设 {@code HeightProfile.legacy()} 的 worldMaxY 一致）。 */
     private static final int WORLD_MAX_Y = 320;
 
     /**

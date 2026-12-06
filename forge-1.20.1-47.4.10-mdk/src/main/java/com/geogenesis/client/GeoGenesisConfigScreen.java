@@ -170,6 +170,7 @@ public class GeoGenesisConfigScreen extends Screen {
     private TerrainParams previewParams;
     /** 该实例对应的 morphBase（同上）。 */
     private boolean previewMorphBase;
+    private com.geogenesis.worldgen.terrain.HeightProfile previewHeightProfile;
     /** 该实例是否预览自建（false = 共享存档单例，不可交出）。 */
     private boolean previewOwnsTerrain;
     /** 是否已把实例登记为可接管（诊断/避免重复登记）。 */
@@ -629,6 +630,8 @@ public class GeoGenesisConfigScreen extends Screen {
                 .resolvePreviewParams(forNewWorld);
         boolean morphBase = com.geogenesis.worldgen.generator.GeoGenesisGenerator
                 .resolvePreviewMorphBase();
+        var heightProfile = com.geogenesis.worldgen.generator.GeoGenesisGenerator
+                .resolvePreviewHeightProfile(forNewWorld);
 
         // ★ 2026-11-08【共享实例】：种子与参数都等于存档时，复用游戏那份 terrain。
         //
@@ -638,10 +641,10 @@ public class GeoGenesisConfigScreen extends Screen {
         //   边界：用户改了种子/参数试效果时**必须**用独立实例，
         //         否则会画着"别的种子/参数的地形"却写着当前种子（见 previewReusableTerrain 的 javadoc）。
         GeoGenesisTerrain terrain = com.geogenesis.worldgen.generator.GeoGenesisGenerator
-                .previewReusableTerrain(seed, p);
+                .previewReusableTerrain(seed, p, heightProfile);
         boolean shared = terrain != null;
         if (!shared) {
-            CellGenerator gen = new CellGenerator(p, p.minY(), p.maxY(), morphBase);
+            CellGenerator gen = new CellGenerator(p, heightProfile, morphBase);
             terrain = new GeoGenesisTerrain(gen);
             terrain.seed(seed);
         }
@@ -654,6 +657,7 @@ public class GeoGenesisConfigScreen extends Screen {
         this.previewTerrain = terrain;
         this.previewParams = p;
         this.previewMorphBase = morphBase;
+        this.previewHeightProfile = heightProfile;
         this.previewOwnsTerrain = !shared;
         if (preview == null) {
             // ownsTerrain = !shared：共享的存档单例由游戏侧管理生命周期，预览不得关闭它
@@ -830,7 +834,7 @@ public class GeoGenesisConfigScreen extends Screen {
             return;
         }
         com.geogenesis.worldgen.generator.GeoGenesisGenerator.offerPreviewTerrain(
-                previewTerrain, seed, previewParams, previewMorphBase);
+                previewTerrain, seed, previewParams, previewMorphBase, previewHeightProfile);
         // ★ 交出所有权：closePreview() 会调 preview.close()，
         //   若不交权，close() 里的 closeProcessErosion() 会把即将交给游戏的引擎关掉。
         preview.transferOwnership();

@@ -182,7 +182,7 @@ final class MorphNoiseEval {
      */
     private static double ridge(MorphNoise.Node n, double x, double z) {
         int seed, oct;
-        double freq, lac, gain, max;
+        double freq, lac, gain, max, round = 0;
         float[] spectral;
         if (n instanceof MorphNoise.PerlinRidge a) {
             seed = a.seed(); oct = a.octaves(); freq = a.frequency(); lac = a.lacunarity();
@@ -190,13 +190,17 @@ final class MorphNoiseEval {
         } else {
             MorphNoise.Billow a = (MorphNoise.Billow) n;
             seed = a.seed(); oct = a.octaves(); freq = a.frequency(); lac = a.lacunarity();
-            gain = a.gain(); max = a.max(); spectral = a.spectral();
+            gain = a.gain(); max = a.max(); spectral = a.spectral(); round = a.round();
         }
         x *= freq;
         z *= freq;
         double amp = 2, value = 0, weight = 1;
         for (int i = 0; i < oct; i++) {
-            double s = 1 - Math.abs(sample(seed + i, x, z));
+            double n0 = sample(seed + i, x, z);
+            double a = round > 0
+                    ? Math.sqrt(n0 * n0 + round * round) - round
+                    : Math.abs(n0);
+            double s = 1 - a;
             s *= s;
             s *= weight;
             weight = clamp(s * amp, 0, 1);

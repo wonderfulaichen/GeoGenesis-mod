@@ -61,11 +61,26 @@ public interface BaseTerrainProvider {
         }
     }
 
-    /** 一次采样结果。 */
-    record Sample(double baseE, double continental01, Layout layout) {
-        /** 生产实现用：布局为空。 */
+    /**
+     * 一次采样结果。
+     *
+     * @param baseE         整体层高度（e；0 = 海平面）
+     * @param continental01 陆壳占比（0..1）
+     * @param layout        连续构造布局（只描述「哪里是什么带」，不含高度）
+     * @param reliefBaseE   计算局部起伏预算用的基底（e）：<b>不含</b>构造带的区域抬升。
+     *                      构造带高度属于「地面在哪」，不该再挤压 Morph 的起伏余量
+     *                      （2026-12-05 用户口径：整体层给范围，起伏由地形类型负责）。
+     *                      生产实现直接等于 {@code baseE}（行为与接入前逐位一致）。
+     */
+    record Sample(double baseE, double continental01, Layout layout, double reliefBaseE) {
+        /** 生产实现用：布局为空，reliefBaseE = baseE。 */
         public Sample(double baseE, double continental01) {
-            this(baseE, continental01, Layout.NONE);
+            this(baseE, continental01, Layout.NONE, baseE);
+        }
+
+        /** 生产实现用：布局为空，reliefBaseE = baseE。 */
+        public Sample(double baseE, double continental01, Layout layout) {
+            this(baseE, continental01, layout, baseE);
         }
     }
 

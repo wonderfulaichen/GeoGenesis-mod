@@ -63,6 +63,7 @@ public final class TerrainPreview {
     }
 
     private final GeoGenesisTerrain terrain;
+    private final com.geogenesis.worldgen.terrain.HeightCurve heightCurve;
     private final int seaLevel, snowLine, maxY, minY, mountainCap;
     private final double peakFraction, verticalScale, horizontalScale;
     /** 高程色阶映射的 e 区间（地形实际可达范围），供图例 Y 标签换算。 */
@@ -98,14 +99,16 @@ public final class TerrainPreview {
 
     public TerrainPreview(long seed, TerrainParams params) {
         this.seed = seed;
+        var profile = com.geogenesis.worldgen.terrain.HeightProfile.v2();
         com.geogenesis.worldgen.terrain.CellGenerator gen =
-            new com.geogenesis.worldgen.terrain.CellGenerator(params, params.minY(), params.maxY(), true);
+            new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
         this.terrain = new GeoGenesisTerrain(gen);
         this.terrain.seed(seed);
-        this.seaLevel = params.seaLevel();
-        this.snowLine = (int) new com.geogenesis.worldgen.terrain.HeightCurve(params, params.minY(), params.maxY()).heightFromE(params.snowLine());
-        this.maxY = params.maxY();
-        this.minY = params.minY();
+        this.heightCurve = terrain.heightCurve();
+        this.seaLevel = (int) Math.round(heightCurve.seaLevelY());
+        this.snowLine = (int) heightCurve.heightFromE(params.snowLine());
+        this.maxY = profile.surfaceMaxY();
+        this.minY = profile.surfaceMinY();
         this.peakFraction = params.peakHeightFraction();
         this.verticalScale = params.verticalScale();
         this.horizontalScale = params.horizontalScale(); // 2026-08-10 修复：去掉 (int) 强转（HS 非整数被截断）
@@ -413,11 +416,9 @@ public final class TerrainPreview {
         }
     }
 
-    /** e→世界高度 Y（与 HeightCurve.heightFromE 一致的非对称映射：e=0→海平面）。 */
+    /** e→世界高度 Y：与游戏、B/P 和水文使用同一条曲线。 */
     private double heightFromE(double e) {
-        if (e <= 0.0) return seaLevel - (-e) * (seaLevel - minY);
-        double t = Math.max(0.0, Math.min(1.0, e * verticalScale));
-        return seaLevel + t * (maxY - seaLevel) * peakFraction;
+        return heightCurve.heightFromE(e);
     }
 
     // ============================================================

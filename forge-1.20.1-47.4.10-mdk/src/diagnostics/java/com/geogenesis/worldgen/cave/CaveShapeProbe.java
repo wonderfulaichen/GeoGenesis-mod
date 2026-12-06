@@ -39,7 +39,7 @@ public final class CaveShapeProbe {
 
     private CaveShapeProbe() { }
 
-    /** 世界最低 Y（与 {@code GeoGenesisGenerator.WORLD_MIN_Y} 一致）。 */
+    /** 世界最低 Y（与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY 一致）。 */
     private static final int WORLD_MIN_Y = -64;
     /** 合成网格的最高 Y。 */
     private static final int WORLD_MAX_Y = 180;

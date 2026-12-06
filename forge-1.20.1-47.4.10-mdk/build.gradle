@@ -946,6 +946,9 @@ task verifyV2 {
     dependsOn 'verifyV2Purity'
     dependsOn 'verifyV2ParameterRegistry'
     dependsOn 'runV2UpliftContinuityProbe'
+    // 2026-12-05 阶段 4：动态高度范围（构造带包络）+ 站点级类型布局的契约
+    //   （顺序无关 / 类型跟带 / 带内更高 / 全局边界无平顶）。
+    dependsOn 'runV2EnvelopeContractProbe'
     // 2026-12-03 审查：整体层内容一致性（陆不能被算成海 / 海不能被算成陆）。
     // 纳入门禁是为了让「往整体层加一项高幅值短波长噪声」当场变红，
     // 而不是靠人眼看图才发现（这次海岸碎成渣就是那样漏过去的）。
@@ -1512,6 +1515,94 @@ task runPipelineStageRender(type: JavaExec) {
     }
 }
 
+// 板块开发前 P1 Morph 配方输出值域探针（只读）：独立统计 18 个生产内核单条目输出。
+task runMorphEntryRangeProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.MorphEntryRangeProbe'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '2g'
+    if (project.hasProperty('rangeSamples')) {
+        setArgs([rangeSamples.toString()])
+    }
+}
+
+// 高度 profile 契约：固定新区间、旧区间兼容、e↔Y 单调和正反算一致。
+task runHeightProfileProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.HeightProfileProbe'
+}
+
+task runV2HeightProfileIntegrationProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2HeightProfileIntegrationProbe'
+}
+
+// 复合配方 alpha 折痕定位（2026-12-06）：验证长折线是否落在 alpha 的 clamp 边界。
+//   gradlew runMorphAlphaKinkProbe -PprobeArgs="entry,x0,z0,x1,z1,steps"（wu）
+task runMorphAlphaKinkProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.MorphAlphaKinkProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// V2 地壳场跳变定位（2026-12-06）：沿线段打印 crust / 陆核值 / 构造分项，定位地形硬边根因。
+//   gradlew runV2CrustStepProbe -PprobeArgs="x0,z0,x1,z1,steps"（wu）
+task runV2CrustStepProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2CrustStepProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// V2 地形横断面（2026-12-06）：区分「真断崖」与「缓坡+纹理突变」，并给出单步高差/平均坡度。
+//   gradlew runV2SlopeSectionProbe -PprobeArgs="x0,z0,x1,z1,steps[,profileId]"（wu）
+task runV2SlopeSectionProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2SlopeSectionProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// V2 动态高度范围 + 站点级布局契约（阶段 4 门禁）：
+//   ① 采样顺序/窗口无关（跨 tile 三种顺序逐位一致）；② 类型跟带；③ 带内明显更高；④ 全局边界/无平顶。
+//   gradlew runV2EnvelopeContractProbe
+task runV2EnvelopeContractProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2EnvelopeContractProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '3g'
+}
+
+// V2 构造带 → 类型布局 + 动态高度范围 实机对照图（阶段 4 验收，2026-12-05）：
+//   走生产 sampleColumn，出 height/types/layout 三张图 + 量化统计到 build/v2-envelope/<tag>/。
+//   只有「有限 + 不越 profile 自然地表边界」是判据；观感看图。
+//   gradlew runV2EnvelopeLayoutProbe -PprobeArgs="<tag> <size> <radiusWu> <cx> <cz> [seed] [profileId]"
+task runV2EnvelopeLayoutProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2EnvelopeLayoutProbe'
+    systemProperty 'java.awt.headless', 'true'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '3g'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // morph 接缝归因（2026-11-20）：在基础地形断崖两侧逐点打印
 //   weights[18] / regionHeight / coveredHeight / alpha —— 判定断口在哪一层。
 //   gradlew runMorphSeamProbe [-PprobeArgs="seed ax az bx bz steps"]
@@ -1560,7 +1651,8 @@ task runTerrainStripePngProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.TerrainStripePngProbe'
     if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
+        // 兼容逗号分隔（Windows 下含空格参数会被 gradlew.bat 拆坏）。
+        setArgs(probeArgs.split(/[ ,]+/) as List)
     }
 }
 
@@ -2259,6 +2351,7 @@ task runCrustFieldProbe(type: JavaExec) {
 task runWorldgenGate {
     group = 'verification'
     description = '世界生成门禁：只跑当前实�?ALL PASS 的判据型探针（任一 FAIL 即构建失败）'
+    dependsOn 'runHeightProfileProbe'
     dependsOn 'runHydrologyDeterminismProbe'
     dependsOn 'runTectonicWaveProbe'
     dependsOn 'runTerrainGrainProbe'
@@ -3885,6 +3978,7 @@ task runV2TypeLayoutOverlapProbe(type: JavaExec) {
     systemProperty 'geogenesis.baseProvider', 'v2'
     jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
     maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(' ') as List)
 }
 
 // 陆海内容一致性审查（2026-12-03）：量化「陆被算成海 / 海被算成陆」并归因到叠加项。

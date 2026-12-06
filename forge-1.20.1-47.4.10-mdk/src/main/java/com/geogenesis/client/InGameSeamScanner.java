@@ -1,9 +1,11 @@
 package com.geogenesis.client;
 
 import com.geogenesis.config.GeoGenesisConfig;
+import com.geogenesis.worldgen.generator.GeoGenesisGenerator;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -51,15 +53,25 @@ public final class InGameSeamScanner {
             seed = 0L;
             LOGGER.warn("[SeamScan] 非单机模式无法获取世界种子，扫描基于 seed=0，结果与服务器地形不符");
         }
+        // HeightProfile：取当前世界真实纵向档位（v2/legacy 决定 e↔Y 高度映射），
+        // 而不是用 params.minY/maxY 隐式拼一个 legacy profile。
+        // 单机经集成服务器 overworld 的生成器读取，与实机生成同源；
+        // 联机/非 GeoGenesis 生成器时拿不到服务端 profile → 不猜测，降级 legacy 并告警。
+        HeightProfile resolvedProfile = resolveCurrentWorldHeightProfile(mc);
+        if (resolvedProfile == null) {
+            LOGGER.warn("[SeamScan] 无法安全获取当前世界 HeightProfile，扫描回退 legacy，结果可能与实机地形不符");
+        }
+        final HeightProfile heightProfile = resolvedProfile != null ? resolvedProfile : HeightProfile.legacy();
         new Thread(() -> {
             try {
                 TerrainParams p = GeoGenesisConfig.INSTANCE.buildParams();
                 // 参数取证：与独立探针 defaults 对比定位引擎差异
-                LOGGER.info("[SeamScan] 引擎参数: hs={} erosionStrength={} dropsMul={}",
+                LOGGER.info("[SeamScan] 引擎参数: profile={} hs={} erosionStrength={} dropsMul={}",
+                    heightProfile.id(),
                     p.horizontalScale(),
                     GeoGenesisConfig.INSTANCE.erosionStrength.get(),
                     GeoGenesisConfig.INSTANCE.erosionDropsMul.get());
-                CellGenerator gen = new CellGenerator(p, p.minY(), p.maxY(), true);
+                CellGenerator gen = new CellGenerator(p, heightProfile, true);
                 GeoGenesisTerrain terrain = new GeoGenesisTerrain(gen);
                 terrain.seed(seed);
 
@@ -128,5 +140,32 @@ public final class InGameSeamScanner {
                 running = false;
             }
         }, "geogenesis-seam-scan").start();
+    }
+
+    /**
+     * 只读获取当前世界真实 {@link HeightProfile}（不触发任何区块生成）。
+     *
+     * <p>单机：经集成服务器 overworld 的 {@code ChunkGenerator} 读取，与
+     * {@code GeoGenesisServerEvents} 绑定世界时用的是同一份 profile；这也是
+     * {@code GeoGenesisConfigScreen#currentGenerator} 已用的安全入口。</p>
+     *
+     * <p>非单机、或生成器不是 {@link GeoGenesisGenerator} 时返回 {@code null}
+     * —— 客户端无法安全拿到服务端的 profile，调用方据此降级 legacy 并告警，
+     * <b>不凭配置猜测</b>。</p>
+     */
+    private static HeightProfile resolveCurrentWorldHeightProfile(Minecraft mc) {
+        try {
+            var server = mc.getSingleplayerServer();
+            if (server != null) {
+                var level = server.overworld();
+                if (level != null
+                        && level.getChunkSource().getGenerator() instanceof GeoGenesisGenerator generator) {
+                    return generator.heightProfile();
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("[SeamScan] 读取当前世界 HeightProfile 失败", t);
+        }
+        return null;
     }
 }

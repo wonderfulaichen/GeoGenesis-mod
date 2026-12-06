@@ -48,7 +48,9 @@ import java.util.Map;
  *
  * <h2>★ PREVIEW_ONLY 的特殊处置</h2>
  * <p>{@code seaLevel} / {@code minY} / {@code maxY} <b>不驱动 generator</b>
- * （{@code GeoGenesisGenerator} 用编译期常量 -64/320/63）。它们曾摆在「世界高度」分组里
+ * （{@code GeoGenesisGenerator} 的世界高度来自存档里的高度预设 {@code HeightProfile}：
+ * 新建世界 {@code v2-512} = -64..512 / 海平面 63，旧存档 {@code legacy-320} = -64..320）。
+ * 它们曾摆在「世界高度」分组里
  * 冒充世界设置 —— 用户拖了以为世界变高，实际只有预览标尺动。现归入
  * {@link Visibility#PREVIEW_SCALE}，页签上必须显式写「仅预览标尺，不驱动世界」。</p>
  *

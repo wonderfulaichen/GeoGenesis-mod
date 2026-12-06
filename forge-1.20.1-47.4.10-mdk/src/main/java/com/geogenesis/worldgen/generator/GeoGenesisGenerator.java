@@ -20,6 +20,7 @@ import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
 import com.geogenesis.worldgen.terrain.StratumField;
 import com.geogenesis.worldgen.terrain.TerrainClass;
 import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -55,13 +56,15 @@ import com.geogenesis.diagnostics.WorldGenProfiler;
  * GeoGenesis 地形生成器（Forge 1.20.1 ChunkGenerator）。
  *
  * 大地形管线：GeoGenesisTerrain（缓存 Cell 网格）→ fillFromNoise（逐格填方块）。
- * CODEC 仅序列化 biome_source；地形参数走按存档级 {@code GeoGenesisWorldData}（不进 level.dat 生成器 Codec），
+ * CODEC 序列化 biome_source 与高度 profile；地形参数走按存档级 {@code GeoGenesisWorldData}，
  * 运行时由 resolveParams() 解析（存档优先，缺失回退全局 toml 默认模板）。
  */
 public class GeoGenesisGenerator extends ChunkGenerator {
 
     public static final String CODEC_ID = "geogenesis:generator";
     private static final Logger LOGGER = LogManager.getLogger(CODEC_ID);
+    private static final String LEGACY_HEIGHT_PROFILE = HeightProfile.LEGACY_ID;
+    private final HeightProfile heightProfile;
 
     /**
      * ★ 2026-09-18 全流程诊断短别名（仅省字，不改语义）。
@@ -83,17 +86,23 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         private WGP() { }
     }
 
-    // CODEC: RecordCodecBuilder with biome_source only (settings come from global config)
     public static final Codec<GeoGenesisGenerator> CODEC = RecordCodecBuilder.create(instance ->
         instance.group(
-            BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource)
+            BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
+            Codec.STRING.optionalFieldOf("height_profile", LEGACY_HEIGHT_PROFILE)
+                    .forGetter(g -> g.heightProfile.id())
         ).apply(instance, GeoGenesisGenerator::new)
     );
 
-    // 硬编码世界高度（可后续改为配置驱动）
-    static final int WORLD_MIN_Y = -64;
-    static final int WORLD_MAX_Y = 320;
-    static final int SEA_LEVEL = 63;
+    /**
+     * 本生成器的纵向契约（唯一事实来源）：世界底/顶、海平面、自然地表边界都从这里取。
+     * 新建 GeoGenesis 世界为 {@code v2-512}；旧存档缺字段时解码为 {@code legacy-320}。
+     * ⚠ 不再有编译期高度常量 —— 探针要旧口径请显式用 {@link HeightProfile#legacy()}。
+     */
+    public HeightProfile heightProfile() { return heightProfile; }
+    private int worldMinY() { return heightProfile.worldMinY(); }
+    private int worldMaxY() { return heightProfile.worldMaxY(); }
+    private int seaLevelY() { return heightProfile.seaLevelY(); }
     /**
      * 陡坡裸岩的坡度阈值（无量纲 tan 坡角，按 2wu≈4 块中心差分测得）：>0.40 地表出露岩石。
      *
@@ -508,6 +517,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 用静态持有：单 JVM 同一时刻只有一个主世界，与现有 {@code worldSeed} 静态方案一致。
      */
     private static volatile TerrainParams currentWorldParams = null;
+    private static volatile HeightProfile currentWorldHeightProfile = HeightProfile.legacy();
     // New-world preview defaults to P1; loading an existing save explicitly replaces this choice.
     private static volatile boolean currentWorldMorphBase = true;
 
@@ -532,7 +542,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 三项全等才接管；任一不等则丢弃。
      */
     public record OfferedTerrain(GeoGenesisTerrain terrain, long seed,
-                                 TerrainParams params, boolean morphBase) { }
+                                 TerrainParams params, boolean morphBase,
+                                 HeightProfile heightProfile) { }
 
     /**
      * 交出预览算好的地形实例，等待进世界接管。
@@ -550,8 +561,14 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      */
     public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
                                            TerrainParams params, boolean morphBase) {
-        offeredTerrain = (terrain != null && terrain.isUsable() && params != null)
-                ? new OfferedTerrain(terrain, seed, params, morphBase)
+        offerPreviewTerrain(terrain, seed, params, morphBase, HeightProfile.legacy());
+    }
+
+    public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
+                                           TerrainParams params, boolean morphBase,
+                                           HeightProfile heightProfile) {
+        offeredTerrain = (terrain != null && terrain.isUsable() && params != null && heightProfile != null)
+                ? new OfferedTerrain(terrain, seed, params, morphBase, heightProfile)
                 : null;
     }
 
@@ -587,11 +604,18 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     public static void bindWorld(long seed, TerrainParams params, boolean morphBase) {
+        bindWorld(seed, params, morphBase, HeightProfile.legacy());
+    }
+
+    public static void bindWorld(long seed, TerrainParams params, boolean morphBase,
+                                 HeightProfile heightProfile) {
         java.util.Objects.requireNonNull(params);
+        java.util.Objects.requireNonNull(heightProfile);
         GeoGenesisTerrain retired;
         synchronized (WORLD_LIFECYCLE) {
             currentWorldParams = params;
             currentWorldMorphBase = morphBase;
+            currentWorldHeightProfile = heightProfile;
             retired = bindSeedLocked(seed);
         }
         retireTerrain(retired);
@@ -604,6 +628,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             WORLD_LIFECYCLE.unbind();
             currentWorldParams = null;
             currentWorldMorphBase = true;
+            currentWorldHeightProfile = HeightProfile.legacy();
             invalidateSteepJitter();
         }
         retireTerrain(retired);
@@ -620,6 +645,22 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     /** 当前是否已有<b>存档级</b>参数（= 已绑定世界）。 */
     public static boolean hasWorldParams() { return currentWorldParams != null; }
+
+    public static HeightProfile resolvePreviewHeightProfile(boolean forNewWorld) {
+        return forNewWorld ? HeightProfile.v2() : currentWorldHeightProfile;
+    }
+
+    private static HeightProfile heightProfileForCurrentWorld() {
+        return currentWorldHeightProfile;
+    }
+
+    public static boolean isV2HeightProfile() {
+        return currentWorldHeightProfile.isV2();
+    }
+
+    public static int minWorldYForCaves() {
+        return currentWorldHeightProfile.worldMinY();
+    }
 
     /**
      * <b>预览专用</b>的统一参数入口（★ 2026-11-08）。
@@ -671,10 +712,14 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             new WorldSeedLifecycle<>();
 
     public static GeoGenesisTerrain buildTerrain(TerrainParams params) {
+        return buildTerrain(params, heightProfileForCurrentWorld());
+    }
+
+    public static GeoGenesisTerrain buildTerrain(TerrainParams params, HeightProfile heightProfile) {
         synchronized (WORLD_LIFECYCLE) {
             return WORLD_LIFECYCLE.getOrBuild(seed -> {
                 TerrainParams effective = currentWorldParams != null ? currentWorldParams : params;
-                CellGenerator gen = new CellGenerator(effective, WORLD_MIN_Y, WORLD_MAX_Y,
+                CellGenerator gen = new CellGenerator(effective, heightProfile,
                         currentWorldMorphBase);
                 GeoGenesisTerrain built = new GeoGenesisTerrain(gen);
                 built.seed(seed);
@@ -719,28 +764,34 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * @return 可复用的存档 terrain；不匹配或无存档时 null
      */
     public static GeoGenesisTerrain previewReusableTerrain(long desiredSeed, TerrainParams desiredParams) {
-        if (desiredParams == null) return null;
+        return previewReusableTerrain(desiredSeed, desiredParams, HeightProfile.legacy());
+    }
+
+    public static GeoGenesisTerrain previewReusableTerrain(long desiredSeed, TerrainParams desiredParams,
+                                                            HeightProfile desiredProfile) {
+        if (desiredParams == null || desiredProfile == null) return null;
         synchronized (WORLD_LIFECYCLE) {
             if (!WORLD_LIFECYCLE.isBound()) return null;
             if (WORLD_LIFECYCLE.seed() != desiredSeed) return null;
-            // 存档参数必须与预览参数完全一致（record 结构相等）
-            if (!java.util.Objects.equals(currentWorldParams, desiredParams)) return null;
+            if (!java.util.Objects.equals(currentWorldParams, desiredParams)
+                    || !currentWorldHeightProfile.equals(desiredProfile)) return null;
             GeoGenesisTerrain current = WORLD_LIFECYCLE.current();
             if (current == null) return null;
-            // 进程已关闭（换世界后 retire）的引擎不能再复用
             return current.isUsable() ? current : null;
         }
     }
 
     public GeoGenesisGenerator(BiomeSource biomeSource) {
-        // ★ 2026-09-16：注入过滤版 generationSettingsGetter。
-        //   原版 applyBiomeDecoration 会按 BiomeGenerationSettings 放置全部特征，
-        //   其中包括会打散本地层（StratumField 水平岩层）的原版"岩块团块"
-        //   （ore_granite/diorite/andesite/tuff/dirt/gravel）。
-        //   该 getter 同时驱动 featuresPerStep 与 applyBiomeDecoration ⇒
-        //   在注入处过滤即可让原版管线自动跳过被剔除项（无需重写装饰循环）。
-        //   详见 VanillaDecorationFilter 的 javadoc（含实机取证日志）。
+        this(biomeSource, LEGACY_HEIGHT_PROFILE);
+    }
+
+    private GeoGenesisGenerator(BiomeSource biomeSource, String heightProfileId) {
+        this(biomeSource, HeightProfile.fromId(heightProfileId));
+    }
+
+    public GeoGenesisGenerator(BiomeSource biomeSource, HeightProfile heightProfile) {
         super(biomeSource, VanillaDecorationFilter::filter);
+        this.heightProfile = java.util.Objects.requireNonNull(heightProfile);
     }
 
     // ===== 初始化 =====
@@ -753,7 +804,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     /** 惰性初始化并注入 BiomeSource，群系与方块填充使用同一地形场。 */
     private void ensureEngine() {
         synchronized (WORLD_LIFECYCLE) {
-            GeoGenesisTerrain current = buildTerrain(resolveParams());
+            GeoGenesisTerrain current = buildTerrain(resolveParams(), heightProfile);
             if (terrain != current) {
                 terrain = current;
                 if (biomeSource instanceof GeoGenesisBiomeSource gbs) {
@@ -858,8 +909,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // ★ 判据抽在 PreviewTerrainAdoption（纯函数）—— 本类继承 ChunkGenerator，
         //   探针进程无法加载它（BuiltInRegistries 未 bootstrap），判据必须独立可测。
         if (off != null && PreviewTerrainAdoption.shouldAdopt(
-                off.terrain(), off.seed(), off.params(), off.morphBase(),
-                seed, currentWorldParams, currentWorldMorphBase)) {
+                off.terrain(), off.seed(), off.params(), off.morphBase(), off.heightProfile(),
+                seed, currentWorldParams, currentWorldMorphBase, currentWorldHeightProfile)) {
             GeoGenesisTerrain retired = WORLD_LIFECYCLE.current();
             WORLD_LIFECYCLE.unbind();
             configureWorldSeed(seed);
@@ -874,8 +925,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         }
         if (off != null) {
             LOGGER.info("[Preview] 不接管预览地形：{}", PreviewTerrainAdoption.rejectReason(
-                    off.terrain(), off.seed(), off.params(), off.morphBase(),
-                    seed, currentWorldParams, currentWorldMorphBase));
+                    off.terrain(), off.seed(), off.params(), off.morphBase(), off.heightProfile(),
+                    seed, currentWorldParams, currentWorldMorphBase, currentWorldHeightProfile));
         }
 
         GeoGenesisTerrain retired = WORLD_LIFECYCLE.current();
@@ -981,7 +1032,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         acceptanceWaterTrace("NOISE", chunk, cells);
         acceptanceWaterTrace("BEFORE_CARVERS", chunk, cells);
         long caveStart = System.nanoTime();
-        CaveCarver.carve(chunk, cells, WORLD_MIN_Y, getSeaLevel());
+        CaveCarver.carve(chunk, cells, getMinY(), getSeaLevel());
         long caveNanos = System.nanoTime() - caveStart;
         acceptanceWaterTrace("AFTER_CARVERS", chunk, cells);
         long t4 = System.nanoTime();
@@ -1015,7 +1066,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 关键修复（旧版 bug）：
      * - 地表用 {@code y == surfaceY}（surfaceY = floor(height)），不再用 {@code y == (int)height}
      *   整等——小数高度下草层永远铺不上（大面积裸石）。
-     * - 海洋列补齐水柱（surfaceY+1 .. SEA_LEVEL 填水），旧版 else-if 链使海洋无水。
+     * - 海洋列补齐水柱（surfaceY+1 .. 海平面 填水），旧版 else-if 链使海洋无水。
      * - 表层方块随 terrainType/水陆决定：陆地 GRASS+DIRT，海滩/浅水 SAND，深水 GRAVEL。
      */
     private void fillTerrainColumn(ChunkAccess chunk, BlockPos.MutableBlockPos mPos,
@@ -1025,10 +1076,16 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // ★ RTF 范式（2026-08-26）：河谷已由 generateChunk 雕刻回写 cell.height（Zone1-4
         //   平滑谷），此处不再二次雕刻，仅按 waterTable 水面做灌水判定（Streams isStreamBed：
         //   雕刻后地面 < 水面 − 0.5 才灌水；岸坡/漫滩只塑形不上水）。
-        double groundY = cell.height;
+        double groundY = heightProfile.naturalSurfaceBounds()
+                ? terrain.clampNaturalSurface(cell.height) : cell.height;
+        cell.height = groundY;
+        cell.riverSurfaceY = heightProfile.naturalSurfaceBounds()
+                ? terrain.clampNaturalSurface(cell.riverSurfaceY) : cell.riverSurfaceY;
+        cell.riverLipY = heightProfile.naturalSurfaceBounds()
+                ? terrain.clampNaturalSurface(cell.riverLipY) : cell.riverLipY;
         boolean riverWater = false;
         boolean riverWall = false;
-        double waterTop = SEA_LEVEL;
+        double waterTop = getSeaLevel();
         if (hydrologyOn) {
             // ★ 水文模型：灌水判定完全由水文雕刻计划决定（fillWater 已含河道中心门控）
             if (cell.riverType != 0 && cell.riverSurfaceY > groundY) {
@@ -1073,7 +1130,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             else if (groundY < waterTop) { top = SAND; fill = SAND; }      // 浅岸
             else { top = DIRT; fill = DIRT; }                              // 露出河岸裸土
         } else if (water) {
-            top  = (groundY <= SEA_LEVEL - 3) ? GRAVEL : SAND;  // 深水砾石 / 浅水沙
+            top  = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;  // 深水砾石 / 浅水沙
             fill = top;
         } else if (beach) {
             top  = SAND;
@@ -1201,10 +1258,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             // 基准：海平面 + 区域倾斜（tilt 使层界面在区域尺度起伏 = 褶皱）
             rockBase = (int) Math.round(seaLevel + cell.rockTilt);
         }
-        for (int y = WORLD_MIN_Y; y < WORLD_MAX_Y; y++) {
+        for (int y = getMinY(); y < getMinY() + getGenDepth(); y++) {
             mPos.set(wx, y, wz);
             BlockState state;
-            if (y == WORLD_MIN_Y) {
+            if (y == getMinY()) {
                 state = BEDROCK;
             } else if (y < surfaceY - 3) {
                 if (rockTh != null && rockPeriod > 0) {
@@ -1231,9 +1288,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                         //      ⚠ 走【两阶段】版本：只有"擦肩而过"的体素才做 6 邻洞穴预测
                         //        （实测该优化把联动增量从 +2.32 降到 +0.37 ms/chunk）。
                         int ore = caveLinked
-                                ? OreVeins.veinAtLinked(wx, y, wz, surfaceY, ord, WORLD_MIN_Y,
+                                ? OreVeins.veinAtLinked(wx, y, wz, surfaceY, ord, getMinY(),
                                         CaveShape.lithoFactor(cell.rockTypeId))
-                                : OreVeins.veinAt(wx, y, wz, surfaceY, ord, WORLD_MIN_Y);
+                                : OreVeins.veinAt(wx, y, wz, surfaceY, ord, getMinY());
                         if (ore >= 0 && ore < ORE_BLOCKS.length) state = ORE_BLOCKS[ore];
                     }
                 } else {
@@ -1255,7 +1312,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // 与 BiomeClassifier 的垂直带共用同一阈值（消除此前"两套雪线"）。
         if (!water && cell.isSnow) {
             int snowY = surfaceY + 1;
-            if (snowY < WORLD_MAX_Y) {
+            if (snowY < getMinY() + getGenDepth()) {
                 mPos.set(wx, snowY, wz);
                 chunk.setBlockState(mPos, SNOW, false);
             }
@@ -1277,17 +1334,17 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     @Override
     public int getGenDepth() {
-        return WORLD_MAX_Y - WORLD_MIN_Y;
+        return worldMaxY() - worldMinY();
     }
 
     @Override
     public int getSeaLevel() {
-        return SEA_LEVEL;
+        return seaLevelY();
     }
 
     @Override
     public int getMinY() {
-        return WORLD_MIN_Y;
+        return worldMinY();
     }
 
     @Override
@@ -1398,7 +1455,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 diag.runtime("terrain=" + (terrain == null ? "none" : System.identityHashCode(terrain)));
                 diag.outcome(terrain == null ? "noTerrainFallback" : "heightQuery");
             }
-            double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : SEA_LEVEL;
+            double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : getSeaLevel();
             return (int) Math.round(h);
         }
     }
@@ -1419,13 +1476,13 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     private NoiseColumn baseColumnObserved(int x, int z) {
         // 同 getBaseHeight：非阻塞两级降级，绝不触发侵蚀 tile（详见上方注释）
-        double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : SEA_LEVEL;
+        double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : getSeaLevel();
         int iy = (int) Math.round(h);
         BlockState[] states = new BlockState[getGenDepth()];
         for (int i = 0; i < getGenDepth(); i++) {
             int y = getMinY() + i;
             if (y <= iy - 1) states[i] = y < 0 ? DEEPSLATE : STONE;
-            else if (y <= SEA_LEVEL) states[i] = WATER;
+            else if (y <= getSeaLevel()) states[i] = WATER;
             else states[i] = AIR;
         }
         return new NoiseColumn(getMinY(), states);

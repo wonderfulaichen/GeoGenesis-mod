@@ -7,19 +7,21 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
 import java.util.Locale;
 
 /**
- * 类型-构造对齐门禁：山地/高原配方是否真的落在构造带上。
+ * 类型-构造对齐诊断（只报告）：山地/高原配方是否真的落在构造带上。
  *
- * <h2>为什么需要它</h2>
- * <p>历史上 Morph 的 18 条 recipe 由独立的 Voronoi 场决定，与 V2 造山带无关 ——
- * 表现为「山带在图上，山地类型却在别处」。本探针把这件事量化成两条：
- * 构造带内 vs 带外的山地权重均值差，以及带外是否仍有大量山地。</p>
- *
- * <p>判据只用 V2 自己的连续包络（同一次采样），不引入最终高度或群系。</p>
+ * <p>★ 2026-12-05 阶段 4 起改为<b>只报告</b>，判据移到
+ * {@link V2EnvelopeContractProbe}（已在 {@code verifyV2} 门禁内）。原因：本探针用
+ * {@link TerrainParams#defaults()}，而「带在哪」随参数变化 —— 固定一个窗口做 PASS/FAIL
+ * 会把「这个窗口恰好没带」误判成实现错误。契约探针用同一个固定窗口 + 明确的阈值，
+ * 两者窗口已对齐，数字可直接对照。</p>
  */
 public final class V2TypeLayoutOverlapProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;
-    private static final int SIZE = 200;
+    /** 与 V2EnvelopeContractProbe 同一窗口（x0=1800, z0=6000，SIZE×STEP=4800wu）。 */
+    private static final int SIZE = 120;
     private static final double STEP = 40.0;
+    private static final double X0 = 1800.0;
+    private static final double Z0 = 6000.0;
     /** 构造带判定门限（包络 0..1）。 */
     private static final double BELT_GATE = 0.35;
 
@@ -40,11 +42,10 @@ public final class V2TypeLayoutOverlapProbe {
         double mountainCellsOutside = 0.0;
         int landCells = 0;
 
-        double half = SIZE * STEP * 0.5;
         for (int j = 0; j < SIZE; j++) {
-            double wz = -half + (j + 0.5) * STEP;
+            double wz = Z0 + (j + 0.5) * STEP;
             for (int i = 0; i < SIZE; i++) {
-                double wx = -half + (i + 0.5) * STEP;
+                double wx = X0 + (i + 0.5) * STEP;
                 // 探针坐标是 wu；V2 内部用块。
                 double bx = wx * params.horizontalScale();
                 double bz = wz * params.horizontalScale();
@@ -85,9 +86,7 @@ public final class V2TypeLayoutOverlapProbe {
                         + "带外主导为山地比例: %.2f%%%n",
                 landCells, inBelt, outBelt, inM, outM, outM > 1e-9 ? inM / outM : Double.POSITIVE_INFINITY,
                 inP, outP, 100.0 * outsideMountainFrac);
-
-        boolean pass = inM > outM * 1.5 && outsideMountainFrac < 0.20;
-        System.out.println(pass ? "PASS：山地配方集中在构造带内" : "FAIL：山地配方与构造带不对齐");
-        if (!pass) System.exit(1);
+        // 只报告：判据在 V2EnvelopeContractProbe（verifyV2 门禁）。
+        System.out.println("（报告式：对齐判据见 V2EnvelopeContractProbe）");
     }
 }

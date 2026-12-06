@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.generator;
 
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 /**
@@ -44,11 +45,19 @@ public final class PreviewTerrainAdoption {
                                       boolean offeredMorphBase,
                                       long wantSeed, TerrainParams wantParams,
                                       boolean wantMorphBase) {
+        return shouldAdopt(offered, offeredSeed, offeredParams, offeredMorphBase,
+                HeightProfile.legacy(), wantSeed, wantParams, wantMorphBase, HeightProfile.legacy());
+    }
+
+    public static boolean shouldAdopt(GeoGenesisTerrain offered,
+                                      long offeredSeed, TerrainParams offeredParams,
+                                      boolean offeredMorphBase, HeightProfile offeredProfile,
+                                      long wantSeed, TerrainParams wantParams,
+                                      boolean wantMorphBase, HeightProfile wantProfile) {
         if (offered == null || !offered.isUsable()) return false;
-        if (offeredParams == null || wantParams == null) return false;
-        if (offeredSeed != wantSeed) return false;
-        if (offeredMorphBase != wantMorphBase) return false;
-        return offeredParams.equals(wantParams);
+        if (offeredParams == null || wantParams == null || offeredProfile == null || wantProfile == null) return false;
+        if (offeredSeed != wantSeed || offeredMorphBase != wantMorphBase) return false;
+        return offeredParams.equals(wantParams) && offeredProfile.equals(wantProfile);
     }
 
     /** 不可接管的原因（诊断日志/探针用）。 */
@@ -57,6 +66,15 @@ public final class PreviewTerrainAdoption {
                                       boolean offeredMorphBase,
                                       long wantSeed, TerrainParams wantParams,
                                       boolean wantMorphBase) {
+        return rejectReason(offered, offeredSeed, offeredParams, offeredMorphBase,
+                HeightProfile.legacy(), wantSeed, wantParams, wantMorphBase, HeightProfile.legacy());
+    }
+
+    public static String rejectReason(GeoGenesisTerrain offered,
+                                      long offeredSeed, TerrainParams offeredParams,
+                                      boolean offeredMorphBase, HeightProfile offeredProfile,
+                                      long wantSeed, TerrainParams wantParams,
+                                      boolean wantMorphBase, HeightProfile wantProfile) {
         if (offered == null) return "无待接管实例";
         if (!offered.isUsable()) return "实例已退役（isUsable=false）";
         if (offeredParams == null || wantParams == null) return "参数为 null";
@@ -67,6 +85,7 @@ public final class PreviewTerrainAdoption {
             return "morphBase 不同（预览 " + offeredMorphBase + " / 世界 " + wantMorphBase + "）";
         }
         if (!offeredParams.equals(wantParams)) return "参数不同（用户改过旋钮）";
+        if (!java.util.Objects.equals(offeredProfile, wantProfile)) return "高度 profile 不同";
         return "";
     }
 }

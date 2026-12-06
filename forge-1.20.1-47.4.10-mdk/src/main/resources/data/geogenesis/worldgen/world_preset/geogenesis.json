@@ -1,9 +1,10 @@
 {
   "dimensions": {
     "minecraft:overworld": {
-      "type": "minecraft:overworld",
+      "type": "geogenesis:overworld",
       "generator": {
         "type": "geogenesis:generator",
+        "height_profile": "v2-512",
         "biome_source": {
           "type": "geogenesis:biomesource"
         }

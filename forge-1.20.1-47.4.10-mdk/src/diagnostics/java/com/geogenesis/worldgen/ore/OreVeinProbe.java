@@ -47,7 +47,7 @@ public final class OreVeinProbe {
 
     private OreVeinProbe() { }
 
-    /** 世界最低 Y（与 {@code GeoGenesisGenerator.WORLD_MIN_Y} 一致）。 */
+    /** 世界最低 Y（与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY 一致）。 */
     private static final int WORLD_MIN_Y = -64;
     /** 合成扫描固定地表高度（保证所有矿的深度带都可达）。 */
     private static final int SYN_SURFACE = 260;

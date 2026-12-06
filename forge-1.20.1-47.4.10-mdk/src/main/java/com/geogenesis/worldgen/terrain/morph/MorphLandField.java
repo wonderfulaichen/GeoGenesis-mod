@@ -127,6 +127,25 @@ public final class MorphLandField {
      * 不参与高度叠加。V2 模式用它把山地/高原/低地配方放到构造带位置。</p>
      */
     private TerrainDistributionFn distributionFn;
+
+    /**
+     * 站点级类型选择回调（{@code null} = 关闭，产出与旧口径逐位相同）。
+     *
+     * <p>★ 2026-12-05（阶段 4b）：与 {@link #distributionFn} 的<b>逐点重分配</b>相对，
+     * 这里在<b>建 tile 时</b>给每个 Voronoi 站点（格）定一次最终条目。</p>
+     *
+     * <p>⚠ 2026-12-06 实测结论：这种「整格换条目」会让相邻站点在空间上连成
+     * <b>同类型省份</b>（造山带内尤其明显），省界与低地相邻时读作「拼上去的」。
+     * V2 已默认改用 {@link #setTypeBias} 的权重偏置（继承旧版 biasByTrend），
+     * 本回调只作实验开关（{@code -Dgeogenesis.v2SiteTypes=true}）。</p>
+     */
+    private SiteEntryFn siteEntryFn;
+
+    /**
+     * 类型偏置回调（{@code null} = 关闭）。★ 2026-12-06：V2 用它继承旧版
+     * 「多地形类型平滑衔接」—— 见 {@link #biasToHighland}。
+     */
+    private TypeBiasFn typeBiasFn;
     // sample/tileAt/stats share this instance's monitor: LinkedHashMap.get
     // mutates access order, and the last-point cache and counters must move atomically with it.
     private final Map<Long, Tile> tiles;
@@ -134,6 +153,8 @@ public final class MorphLandField {
     private double lastX = Double.NaN;
     private double lastZ = Double.NaN;
     private Sample cached;
+    /** ★ 2026-12-06（仅 V2）：覆盖层 alpha 用 C¹ 窗口（见 {@link #setSmoothOverlay}）。 */
+    private boolean smoothOverlay;
     private long tilesBuilt;
     private long tileEvictions;
     private long points;
@@ -227,6 +248,54 @@ public final class MorphLandField {
         this.distributionFn = fn;
     }
 
+    /**
+     * 站点级类型选择回调：给一个 Voronoi 站点定最终条目。
+     *
+     * <p>为什么放在这一层（而不是逐点）：V2 的类型布局教训（2026-12-04）是
+     * 「按构造包络逐点改权重 ⇒ 沿包络等值线生硬分界 + 多配方 raw 混糊」。
+     * 站点级只做「这一格放哪种配方」一个决定，格内仍是纯配方。</p>
+     */
+    @FunctionalInterface
+    public interface SiteEntryFn {
+        /**
+         * @param cellX     站点格索引（u 平面，只由种子与坐标决定）
+         * @param cellZ     同上
+         * @param worldX    站点格心的世界坐标（反 warp 求得；单位与本类采样坐标相同）
+         * @param worldZ    同上
+         * @param slot      票槽下标 0..44（可当作该站点独立的均匀随机数用）
+         * @param baseEntry 票槽抽到的原始条目
+         * @return 该站点的最终条目下标（0..17）
+         */
+        int entryOf(int cellX, int cellZ, double worldX, double worldZ, int slot, int baseEntry);
+    }
+
+    /** 注入站点级类型选择回调。必须在首次 {@link #sample} 前设置；{@code null} = 关闭。 */
+    public void setSiteEntrySelector(SiteEntryFn fn) {
+        this.siteEntryFn = fn;
+    }
+
+    /**
+     * 类型偏置回调：把构造强度（造山/碰撞/裂谷）转成<b>配方质量迁移</b>。
+     *
+     * <p>★ 2026-12-06 用户纠偏（「旧版是细胞分布，多地形类型平滑衔接已经实现了」）：
+     * 旧版的会聚带→山地耦合走的就是 {@link #biasByTrend}：把低地条目的<b>权重</b>
+     * 按比例迁给山地/高原，权重随构造强度连续变化 ⇒ 地形在几格到几百格的每个尺度上
+     * 都是渐变的。V2 阶段 4b 改成了「按站点硬换条目」，会在带缘形成整片同类型省份，
+     * 省界看起来像拼上去的（同窗 A/B 实测）。现恢复为权重偏置。</p>
+     *
+     * <p>坐标 x/z 与 {@link #sample} 相同（wu）；返回值是质量迁移份额：
+     * 正 = 低地 → 山地/高原，负 = 山地/高原 → 丘陵（裂谷压回谷底）。</p>
+     */
+    @FunctionalInterface
+    public interface TypeBiasFn {
+        double shift(double x, double z);
+    }
+
+    /** 注入类型偏置回调。必须在首次 {@link #sample} 前设置；{@code null} = 关闭。 */
+    public void setTypeBias(TypeBiasFn fn) {
+        this.typeBiasFn = fn;
+    }
+
     private Map<Long, Tile> tileCache() {
         return new LinkedHashMap<>(16, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<Long, Tile> eldest) {
@@ -310,6 +379,16 @@ public final class MorphLandField {
         //   null ⇒ 不进入该分支 ⇒ 与旧口径逐位相同（P1 契约）。
         if (distributionFn != null) {
             distributionFn.distribute(x, z, merged);
+        }
+        // ★ 类型偏置（可选）：只在权重层做连续质量迁移，绝不替换条目 ——
+        //   与旧版 biasByTrend 同一机制（见 TypeBiasFn）。null ⇒ 逐位不变。
+        if (typeBiasFn != null) {
+            double shift = typeBiasFn.shift(x, z);
+            if (shift > 0.0) {
+                biasToHighland(merged, shift);
+            } else if (shift < 0.0) {
+                biasToLowland(merged, -shift);
+            }
         }
         double region = heightForMerged(x, z, merged);
         double select = maskValue(x, z);
@@ -420,8 +499,17 @@ public final class MorphLandField {
         return engine.sampleLand(x, z, w);
     }
 
-    /** 覆盖层：逐行复刻 {@link MorphAssembly} 的覆盖层口径（含 float alpha 与分支顺序）。 */
+    /**
+     * 覆盖层：逐行复刻 {@link MorphAssembly} 的覆盖层口径（含 float alpha 与分支顺序）。
+     *
+     * <p>★ 2026-12-06（仅 V2）：{@link #smoothOverlay} 开时 alpha 改用 smoothstep
+     * （见 {@link #smoothAlpha}），消除 select = blendLow/blendHigh 两条等值线上的斜率突变。</p>
+     */
     double overlay(double region, double select, double oldPlateau) {
+        if (smoothOverlay) {
+            double alpha = smoothAlpha(select);
+            return alpha <= 0.0 ? region : region + (oldPlateau - region) * alpha;
+        }
         if (select < blendLow) {
             return region;
         }
@@ -434,6 +522,7 @@ public final class MorphLandField {
 
     /** alpha（[0,1]；mask 在两阈值之外时为 0 / 1，与 {@link #overlay} 同口径）。 */
     double alphaOf(double select) {
+        if (smoothOverlay) return smoothAlpha(select);
         if (select < blendLow) {
             return 0f;
         }
@@ -441,6 +530,18 @@ public final class MorphLandField {
             return 1f;
         }
         return (select - blendLow) / (blendHigh - blendLow);
+    }
+
+    /** V2 的 C¹ 覆盖混合系数：两端导数为 0（值域/端点与线性版一致）。 */
+    private double smoothAlpha(double select) {
+        double t = (select - blendLow) / (blendHigh - blendLow);
+        t = t <= 0.0 ? 0.0 : (t >= 1.0 ? 1.0 : t);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    /** 注入 V2 的 C¹ 覆盖窗口（必须在首次 {@link #sample} 前设置；默认 false = 原线性口径）。 */
+    public void setSmoothOverlay(boolean smooth) {
+        this.smoothOverlay = smooth;
     }
 
     /**
@@ -556,8 +657,22 @@ public final class MorphLandField {
             return;   // 张裂（负）不改类型偏好：谷底地貌由类型系统自行决定
         }
         // 迁移比例：trend=CONV_PEAK(0.17) ⇒ 约 22% 的质量迁向山地/高原
-        double shift = Math.min(0.35, trend / MorphScale.TREND_PEAK * 0.22);
-        if (shift <= 0.0) {
+        biasToHighland(merged, Math.min(0.35, trend / MorphScale.TREND_PEAK * 0.22));
+    }
+
+    /**
+     * ★ 2026-12-06：把「低地类」条目的质量按比例迁给山地/高原（V2 类型偏置与
+     * 生产 {@link #biasByTrend} 共用；生产走 0.22 系数、V2 走构造强度）。
+     *
+     * <p>为什么这是「平滑衔接」：迁移的是<b>权重</b>，内核会把两个配方的 raw 与
+     * amp/bias 外壳同时按权重混合，所以类型变化在空间上连续，不依赖条目替换；
+     * 权重随构造强度变化 ⇒ 带缘只是「山地成分逐渐变少」，没有省界。</p>
+     *
+     * @param merged 18 条目权重（Σ=1）
+     * @param shift  迁移份额 [0,1]；{@code 0.5} ⇒ 低地一半质量变山地/高原
+     */
+    static void biasToHighland(double[] merged, double shift) {
+        if (!(shift > 0.0)) {
             return;
         }
         // 从「低地类」条目按当前权重的比例扣除 shift（重新分配，不是凭空增加）
@@ -579,6 +694,32 @@ public final class MorphLandField {
         // 迁入：山地 70% / 台地 30%（山地带更符合会聚带的观感）
         merged[MorphCatalog.IDX_MOUNTAIN] += take * 0.7;
         merged[MorphCatalog.IDX_PLATEAU] += take * 0.3;
+        normalize(merged);
+    }
+
+    /**
+     * ★ 2026-12-06：{@link #biasToHighland} 的镜像 —— 把山地/台地质量迁给丘陵族。
+     * 用于裂谷（「裂谷压低山地」），同样只改权重、不换条目。
+     */
+    static void biasToLowland(double[] merged, double shift) {
+        if (!(shift > 0.0)) {
+            return;
+        }
+        double highMass = merged[MorphCatalog.IDX_MOUNTAIN] + merged[MorphCatalog.IDX_PLATEAU]
+                + merged[MorphCatalog.IDX_BADLANDS];
+        if (highMass <= 1e-12) {
+            return;   // 本来就是低地
+        }
+        double take = Math.min(shift, highMass * 0.9);
+        for (int i : new int[]{MorphCatalog.IDX_MOUNTAIN, MorphCatalog.IDX_PLATEAU,
+                MorphCatalog.IDX_BADLANDS}) {
+            if (merged[i] > 0.0) {
+                merged[i] -= merged[i] / highMass * take;
+            }
+        }
+        // 迁入：丘陵原子 1/2（条目下标 3、4）各一半 —— 谷底不做玻璃板平地
+        merged[3] += take * 0.5;
+        merged[4] += take * 0.5;
         normalize(merged);
     }
 
@@ -631,7 +772,7 @@ public final class MorphLandField {
                 center(tx), center(tz), QUERY_RADIUS, REQ_HALF, CHORD_TOL,
                 assembly.slotCount(), assembly.slotCategories(), assembly.seed());
         g.setMaxSeg(MAX_SEG_BLOCKS);
-        Tile built = new Tile(catalog, g, tx, tz, (System.nanoTime() - t0) / 1_000_000L);
+        Tile built = new Tile(catalog, g, tx, tz, (System.nanoTime() - t0) / 1_000_000L, siteEntryFn);
         synchronized (tileLock) {
             Tile existing = tiles.get(key);
             if (existing != null) return existing;   // 别人先建好了 ⇒ 用他的，丢弃本次
@@ -754,7 +895,9 @@ public final class MorphLandField {
         private final double[][] chunkMaxZ;
         private final MorphBoundaryGeometry geometry;
 
-        Tile(MorphCatalog catalog, MorphBoundaryGeometry g, int tx, int tz, long millis) {
+        /** @param selector 站点级类型选择回调；{@code null} = 用票槽抽到的原始条目 */
+        Tile(MorphCatalog catalog, MorphBoundaryGeometry g, int tx, int tz, long millis,
+             SiteEntryFn selector) {
             this.geometry = g;
             this.tileX = tx;
             this.tileZ = tz;
@@ -772,11 +915,21 @@ public final class MorphLandField {
                 siteU[i] = s.vx();
                 siteV[i] = s.vz();
                 slot[i] = g.slotOfCell(s.cellX(), s.cellZ());
-                entry[i] = slot[i] < 0 ? -1 : catalog.slotEntry(slot[i]);
-                if (entry[i] < 0) {
+                int base = slot[i] < 0 ? -1 : catalog.slotEntry(slot[i]);
+                if (base < 0) {
                     throw new IllegalStateException("site " + s + " has slot " + slot[i]
                             + " outside the catalog table");
                 }
+                if (selector != null) {
+                    // 站点世界坐标：反 warp 牛顿解，初值只取决于站点自身 ⇒ 与查询窗口无关。
+                    double[] world = g.warpInverse(s.vx(), s.vz(), Double.NaN, Double.NaN);
+                    base = selector.entryOf(s.cellX(), s.cellZ(), world[0], world[1], slot[i], base);
+                    if (base < 0 || base >= ENTRY_COUNT) {
+                        throw new IllegalStateException("site " + s + " got entry " + base
+                                + " outside [0," + ENTRY_COUNT + ")");
+                    }
+                }
+                entry[i] = base;
             }
             List<MorphBoundaryGeometry.Edge> edges = g.edges();
             this.edgeCount = edges.size();

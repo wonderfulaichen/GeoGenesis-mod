@@ -158,7 +158,8 @@ public final class WorldSeedLifecycleProbe {
                 "production seeds and verifies actual runtime");
         check(!gen.contains("worldSeed = 12345") && !gen.contains("synchronized (GeoGenesisGenerator.class)"),
                 "no default seed or competing monitor");
-        check(events.contains("bindWorld(s.getSeed(), data.getParams(), data.usesMorphBase())"), "atomic save binding");
+        check(events.contains("bindWorld(s.getSeed(), data.getParams(), data.usesMorphBase(),")
+                        && events.contains("generator.heightProfile()"), "atomic save binding includes generator height profile");
         check(events.contains("GeoGenesisGenerator.unbindWorld()"), "Unload unbinds");
         int guard = biome.indexOf("if (!GeoGenesisGenerator.WORLD_LIFECYCLE.isBound())");
         int fallback = biome.indexOf("return fallbackBiome();", guard);
@@ -196,7 +197,7 @@ public final class WorldSeedLifecycleProbe {
                         && biome.contains("caveBiomeAt(x, y, z, info)"), "exact P and classification inputs unchanged");
         check(!biome.contains("biomeCacheValues[slot] = plains"), "early fallback not cached");
         for (String method : new String[]{"setCurrentWorldMorphBase(boolean", "setCurrentWorldParams(TerrainParams",
-                "bindWorld(long", "unbindWorld()", "setWorldSeed(long"}) {
+                "bindWorld(long seed, TerrainParams params, boolean morphBase,", "unbindWorld()", "setWorldSeed(long"}) {
             int start = gen.indexOf("public static void " + method);
             int lock = gen.indexOf("synchronized (WORLD_LIFECYCLE)", start);
             int endLock = blockEnd(gen, lock);

@@ -241,7 +241,20 @@ public final class V2InfiniteCrustField {
                 t.distCollision() * horizontalScale, COLL_CENTER_BLOCKS, COLL_WIDTH_BLOCKS, COLL_REACH_BLOCKS);
         double margin = ANDES_THICKEN * subduction * feedbackEnvelope(
                 t.distConv() * horizontalScale, ANDES_CENTER_BLOCKS, ANDES_WIDTH_BLOCKS, ANDES_REACH_BLOCKS);
-        return (compression + margin - OPEN_THIN * t.strengthDiv()) * gate * feedbackStrength;
+        // ★★ 2026-12-06 修「地形硬边」（用户圈出）：拉薄改用<b>局部离散度</b>
+        //   {@code max(0, -convRaw)}，不再用 {@code strengthDiv}。
+        //
+        //   strengthDiv 是「最近那条离散边界」的强度：另一条离散配对进入/离开类型
+        //   分箱时，加权平均的分母会从"只有远场微弱票"变为"包含这条近边界"
+        //   ⇒ 实测在 1~2 格内 0 → 0.59（zoomA 断面）。它经本反馈进入地壳，
+        //   再经「地壳 → 基底」的陡映射（近岸 ~1100 米 / 单位 c）放大
+        //   ⇒ 地形上 10~40 格的缝合线（用户截图圈出的正是这些）。
+        //
+        //   convRaw 是<b>全对加权平均</b>（无类型分箱、无"最近边"选择），
+        //   实测在同断面平滑（−0.176 → −0.207）。裂谷仍会拉薄地壳，
+        //   只是强度连续变化、不再有逐格跳变。
+        double divergence = Math.max(0.0, -t.convRaw());
+        return (compression + margin - OPEN_THIN * divergence) * gate * feedbackStrength;
     }
 
     private static double feedbackEnvelope(double distance, double centre, double width, double reach) {

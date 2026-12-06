@@ -20,6 +20,14 @@ public final class V2InfiniteUpliftField {
     /** 布局折算参考强度：只做连续归一，不是地质阈值。 */
     private static final double LAYOUT_CONV_REF = 0.20;
     private static final double LAYOUT_DIV_REF = 0.20;
+    /**
+     * 站点固定邻域内「满强」的比例（2026-12-05 阶段 4b）。
+     *
+     * <p>邻域包络 = 半径 {@code flat = SITE_FULL_FRACTION × reach} 以内恒 1，
+     * 之后 cos² 收到 reach 处为 0。取 0.6：满强区 ≈ 构造带真实核心，
+     * 收尾区负责把「带从格角穿过」的格子也纳入（否则窄带会被格链跳空）。</p>
+     */
+    private static final double SITE_FULL_FRACTION = 0.60;
 
     private V2InfiniteUpliftField() {
     }
@@ -44,21 +52,73 @@ public final class V2InfiniteUpliftField {
         double land = V2InfiniteCrustField.smooth(0.45, 0.62, crust01);
         if (land <= 0.0) return NONE;   // 海侧：陆地配方布局不参与
 
-        double dBlocks = s.distConv() * horizontalScale;
-        double env = dBlocks >= beltReachBlocks ? 0.0
-                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / beltReachBlocks), 2.0);
-        if (env <= 0.0) return NONE;
+        // ★ 2026-12-06：与基底构造带同源改用 distConvDirect —— 不做弱票上界混合，
+        //   760 格包络按真实空间距离展开（原因见 TectonicField.Sample#distConvDirect）。
+        double convEnv = beltEnvelope(s.distConvDirect() * horizontalScale, beltReachBlocks);
+        double divEnv = beltEnvelope(s.distDivDirect() * horizontalScale, beltReachBlocks);
+        if (convEnv <= 0.0 && divEnv <= 0.0) return NONE;
 
         double convRaw = s.convRaw();
         // 汇聚：造山带（orogen）+ 碰撞份额（两侧都是陆）
-        double orogenStrength = saturate(convRaw / LAYOUT_CONV_REF) * land * env;
-        double collisionShare = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * env;
+        double orogenStrength = saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv;
+        double collisionShare = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv;
         double orogen = Math.min(1.0, orogenStrength);
         double collision = Math.min(1.0, collisionShare);
-        // 拉张：裂谷（只在大陆内部，与整体层构造带的门控同口径）
-        double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * env
+        // 拉张：裂谷（只在大陆内部）。★ 2026-12-05：改用拉张距离（distDiv），
+        // 否则离汇聚边界超过 reach 的离散边界根本不产生裂谷布局。
+        double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
                 * V2InfiniteCrustField.smooth(0.60, 0.85, crust01);
         return new Layout(orogen, collision, Math.min(1.0, rift));
+    }
+
+    /**
+     * 站点级布局（2026-12-05，阶段 4b）：同 {@link #layoutOf} 的门控与归一，
+     * 但距离包络换成「固定邻域」口径（见 {@link #SITE_FULL_FRACTION}）。
+     */
+    public static Layout siteLayoutOf(TectonicField.Sample s, double crust01,
+                                      double horizontalScale, double neighborhoodReachBlocks) {
+        if (s == null) return NONE;
+        // ★ 站点口径的陆壳门控比整体层更宽（0.30~0.55 而不是 0.45~0.62）：
+        //   站点的世界位置是格心，岛国海岸/半岛的格心常落在近海 ⇒ 严格门控会让
+        //   「带穿过半岛」整段不触发。海侧类型本来就不走陆地配方（类型由海洋分支给出），
+        //   放宽不会把山铺到深海；深海 crust < 0.30 仍然为 0。
+        double land = V2InfiniteCrustField.smooth(0.30, 0.55, crust01);
+        if (land <= 0.0) return NONE;
+        double convEnv = siteEnvelope(s.distConvDirect() * horizontalScale, neighborhoodReachBlocks);
+        double divEnv = siteEnvelope(s.distDivDirect() * horizontalScale, neighborhoodReachBlocks);
+        if (convEnv <= 0.0 && divEnv <= 0.0) return NONE;
+
+        double convRaw = s.convRaw();
+        double orogen = Math.min(1.0, saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv);
+        double collision = Math.min(1.0,
+                saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv);
+        double rift = Math.min(1.0, saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
+                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01));
+        return new Layout(orogen, collision, rift);
+    }
+
+    /**
+     * cos² 距离包络：0 → 1（带心）、reach → 0，C¹。
+     *
+     * <p>⚠ 入参必须是 {@link TectonicField.Sample#distConvDirect()} /
+     * {@link TectonicField.Sample#distDivDirect()}（真实空间直算距离），
+     * 不能是经弱票上界混合的 {@code distConv}（见 {@code PARAMETERS-V2.md} §5.10）。</p>
+     */
+    private static double beltEnvelope(double dBlocks, double reachBlocks) {
+        return dBlocks >= reachBlocks ? 0.0
+                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / reachBlocks), 2.0);
+    }
+
+    /**
+     * 站点固定邻域包络：{@code flat = SITE_FULL_FRACTION×reach} 内恒 1，
+     * 其后 cos² 收到 reach 处为 0（两段在 flat 处导数都为 0 ⇒ C¹）。
+     */
+    private static double siteEnvelope(double dBlocks, double reachBlocks) {
+        if (!(reachBlocks > 0.0) || dBlocks >= reachBlocks) return 0.0;
+        double flat = SITE_FULL_FRACTION * reachBlocks;
+        if (dBlocks <= flat) return 1.0;
+        double t = (dBlocks - flat) / (reachBlocks - flat);
+        return Math.pow(Math.cos(Math.PI * 0.5 * t), 2.0);
     }
 
     private static double saturate(double v) {

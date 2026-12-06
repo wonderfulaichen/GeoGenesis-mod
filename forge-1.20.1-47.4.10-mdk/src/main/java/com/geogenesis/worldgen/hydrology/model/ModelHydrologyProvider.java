@@ -1719,7 +1719,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double minCells = Double.parseDouble(System.getProperty("geogenesis.channelMinCells", "150"));
         if (!Double.isFinite(minCells) || minCells < 1 || minCells > 4096)
             throw new IllegalArgumentException("world source threshold must be 1..4096 cells");
-        return new WorldDrainage(STEP, (int) Math.ceil(minCells), input.params().seaLevel(),
+        return new WorldDrainage(STEP, (int) Math.ceil(minCells), input.seaLevel(),
                 (x, z) -> input.processHeightAtBlock(x, z));
     }
 
@@ -1985,7 +1985,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         },
                         originX, originZ, STEP,
                         Integer.getInteger("geogenesis.outsideSteps", 2048),
-                        input.params().seaLevel()),
+                        input.seaLevel()),
                 // ★ v2：wires 与角色一起进 build（不再有"有 base 就自动 pass1"的默认）。
                 base, role,
                 new DeterministicSkeleton.CoreBounds(originX + HALO, originZ + HALO,

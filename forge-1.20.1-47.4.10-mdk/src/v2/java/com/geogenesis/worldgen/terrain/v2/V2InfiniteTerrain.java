@@ -59,6 +59,7 @@ public final class V2InfiniteTerrain {
 
     /** 造山带半宽（格）：到最近汇聚边界距离超过它，构造带归零。 */
     private static final double BELT_REACH_BLOCKS = 760.0;
+
     /** 造山带峰值（e）：与生产 {@code TectonicTrend.CONV_PEAK} 同值。 */
     private static final double BELT_CONV_PEAK_E = 0.17;
     /** 裂谷沉降谷值（e，负）：与生产 {@code TectonicTrend.DIV_TROUGH} 同值。 */
@@ -79,17 +80,38 @@ public final class V2InfiniteTerrain {
      *
      * <p>只用于给地形类型层一个连续的「区域起伏」参考与布局语义；
      * 山脊、坡面、谷地等形态由 Morph 配方生成。</p>
+     *
+     * <p>★ 2026-12-05：<b>裂谷改用拉张距离</b>（{@code distDiv}）。此前裂谷与造山
+     * 共用「到最近汇聚边界的距离」⇒ 离汇聚边界超过 760 格时包络恒为 0，
+     * 离散边界旁的裂谷在图上根本不成带（只在三联点附近偶然可见）。</p>
      */
     private double beltMetres(double c, double xBlocks, double zBlocks) {
         TectonicField.Sample s = tectonic.sample(
                 xBlocks / horizontalScale, zBlocks / horizontalScale);
-        double dBlocks = s.distConv() * horizontalScale;
-        double env = dBlocks >= BELT_REACH_BLOCKS ? 0.0
-                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
+        // ★ 2026-12-06 修「山麓外缘集中坡折」：包络距离改用 distConvDirect。
+        //   旧版读 distConv（弱票区向 2000wu 混合），实测真实到边界距离 402→517 格时，
+        //   distConv 从 371 冲到 805 格 ⇒ 760 格名义包络实际在真实 ~510 格就归零，
+        //   最后 15% 幅值压进 ~24 格（北侧断面）。改用同一组权重、不做上界混合的
+        //   直算平均后，包络重新按真实空间距离展开；带心幅值/门控不变。
+        double convEnv = beltEnvelope(s.distConvDirect() * horizontalScale);
+        double divEnv = beltEnvelope(s.distDivDirect() * horizontalScale);
         double orogeny = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, s.convRaw());
         double rifting = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, -s.convRaw())
                 * smooth(BELT_RIFT_INLAND_LO, BELT_RIFT_INLAND_HI, c);
-        return (BELT_CONV_PEAK_E * orogeny + BELT_DIV_TROUGH_E * rifting) * env * METRES_PER_E;
+        return (BELT_CONV_PEAK_E * orogeny * convEnv + BELT_DIV_TROUGH_E * rifting * divEnv)
+                * METRES_PER_E;
+    }
+
+    /**
+     * 构造带距离包络（cos² 半宽 = {@link #BELT_REACH_BLOCKS}）。
+     *
+     * <p>⚠ 入参必须是 {@link TectonicField.Sample#distConvDirect()}（真实空间直算距离），
+     * 不能是 {@code distConv}：后者在弱票区向 2000wu 混合，会把 760 格包络压窄
+     * （2026-12-06 山麓外缘集中坡折的根因，见 {@code PARAMETERS-V2.md} §5.10）。</p>
+     */
+    private static double beltEnvelope(double dBlocks) {
+        return dBlocks >= BELT_REACH_BLOCKS ? 0.0
+                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
     }
 
     /** 使用 V2 默认板块布局和坐标比例。 */
@@ -160,14 +182,22 @@ public final class V2InfiniteTerrain {
      *
      * <p>三者由同一次 {@code crust()} 与构造场派生，Morph 用 layout 决定
      * 「哪里放山地/高原/低地」，不需要再算第二遍构造场。</p>
+     *
+     * @param metres     整体层高度（米）：基面 + 轻量构造带（含海侧弧脊）
+     * @param crust      陆壳占比
+     * @param layout     连续构造布局（0..1）
+     * @param rampMetres <b>不含构造带</b>的基面高度（米）——局部起伏预算用它，
+     *                   否则带越高、Morph 可用余量越小（两层互相挤压的老问题）
      */
-    public record LayoutSample(double metres, double crust, V2InfiniteUpliftField.Layout layout) { }
+    public record LayoutSample(double metres, double crust, V2InfiniteUpliftField.Layout layout,
+                               double rampMetres) { }
 
     /** 整体层单次采样（含类型布局）。 */
     public LayoutSample sampleLayout(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
-        double metres = ramp(c) + beltMetres(c, xBlocks, zBlocks);
-        return new LayoutSample(metres, c, tectonicLayout(c, xBlocks, zBlocks));
+        double ramp = ramp(c);
+        double metres = ramp + beltMetres(c, xBlocks, zBlocks);
+        return new LayoutSample(metres, c, tectonicLayout(c, xBlocks, zBlocks), ramp);
     }
 
     /**
@@ -180,6 +210,46 @@ public final class V2InfiniteTerrain {
         return V2InfiniteUpliftField.layoutOf(
                 tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
                 c, horizontalScale, BELT_REACH_BLOCKS);
+    }
+
+    /**
+     * 站点级类型布局（2026-12-05，阶段 4b）：
+     * 与 {@link #tectonicLayout} 同一套构造采样与门控，但用<b>更宽的固定邻域</b>
+     * （{@code neighborhoodReachBlocks}，通常取区域尺度的一部分）。
+     *
+     * <p>为什么：构造带的真实半宽只有 760 格，比 Morph 的 Voronoi 格（1200 wu = 2400 块）窄得多
+     * ⇒ 只按格心判「带内/带外」会让带从格角穿过而不触发任何类型改变。
+     * 用一个「格心到边界距离 ≤ 固定邻域」的口径，保证窄带被连续的格链覆盖。
+     * 距离仍由连续场给出（同一次 {@code TectonicField.sample}），无阈值硬切换。</p>
+     */
+    public V2InfiniteUpliftField.Layout siteLayout(double c, double xBlocks, double zBlocks,
+                                                   double neighborhoodReachBlocks) {
+        return V2InfiniteUpliftField.siteLayoutOf(
+                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
+                c, horizontalScale, neighborhoodReachBlocks);
+    }
+
+    /** 便捷重载：自己采样地壳值（站点级调用，每站点一次，成本可忽略）。 */
+    public V2InfiniteUpliftField.Layout siteLayout(double xBlocks, double zBlocks,
+                                                   double neighborhoodReachBlocks) {
+        return siteLayout(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks, neighborhoodReachBlocks);
+    }
+
+    /**
+     * 类型偏置布局（2026-12-06）：与 {@link #tectonicLayout} 同一套构造采样与门控、
+     * 同一个 {@link #BELT_REACH_BLOCKS} 包络。
+     *
+     * <p>用户口径「继承旧版多地形类型平滑衔接」：旧版的会聚带→山地走
+     * {@code MorphLandField.biasByTrend}，只在<b>权重</b>层做连续质量迁移。
+     * 本方法给它提供与整体层构造带同位置的 0..1 布局。</p>
+     *
+     * <p>陆壳门控传 1.0（此处只给陆侧权重偏置用，海侧由采样链的 morphGate 压掉），
+     * 避免在偏置回调里再算一次地壳场。</p>
+     */
+    public V2InfiniteUpliftField.Layout biasLayout(double xBlocks, double zBlocks) {
+        return V2InfiniteUpliftField.layoutOf(
+                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
+                1.0, horizontalScale, BELT_REACH_BLOCKS);
     }
 
     public Sample sample(double xBlocks, double zBlocks) {

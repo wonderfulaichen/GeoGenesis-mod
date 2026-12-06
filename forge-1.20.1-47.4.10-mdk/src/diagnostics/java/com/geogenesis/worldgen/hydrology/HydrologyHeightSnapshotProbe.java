@@ -80,7 +80,7 @@ import java.util.Locale;
  */
 public final class HydrologyHeightSnapshotProbe {
 
-    /** 与 {@code GeoGenesisGenerator.WORLD_MIN_Y / WORLD_MAX_Y} 同值（生产构造参数）。 */
+    /** 与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY / worldMaxY 同值（legacy 存档口径；v2-512 新世界顶为 512）。 */
     static final int WORLD_MIN_Y = -64, WORLD_MAX_Y = 320;
     static final Path DEFAULT_TOML = Path.of("run", "config", "geogenesis-common.toml");
     /** 每次运行一个唯一子目录（Files.createTempDirectory），避免覆盖既有副本。 */

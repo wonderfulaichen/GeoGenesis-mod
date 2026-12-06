@@ -26,10 +26,11 @@ import java.util.function.Function;
  * <p>前三类的共同病根是<b>页签按历史堆积而不是按消费点划分</b>。现在域由
  * {@link ConfigKeyCatalog.Domain} 定义、页由 {@code PanelLayout} 派生，
  * 这个类只剩第 4 类 —— 而那三个键恰恰是<b>最容易误导用户</b>的一类：
- * 它们只改预览色阶与高度条，<b>不驱动游戏世界</b>（generator 用编译期常量
- * {@code WORLD_MIN_Y=-64 / WORLD_MAX_Y=320 / SEA_LEVEL=63}）。</p>
+ * 它们只改本面板的标尺示意图，<b>不驱动游戏世界</b>（世界高度由存档里生成器的
+ * 高度预设 {@code HeightProfile} 决定：新建 GeoGenesis 世界 {@code v2-512}、
+ * 旧存档 {@code legacy-320}；预览上色同样走该预设的 {@code HeightCurve}，不读本面板）。</p>
  *
- * <p>所以本面板的标题、副标题、每个滑块的 tooltip 都必须写明「仅预览」。</p>
+ * <p>所以本面板的标题、副标题、每个滑块的 tooltip 都必须写明「仅预览」。新世界实际生成范围固定由 generator profile 决定。</p>
  */
 public class ParameterConfigPanel extends ConfigPanel {
 
@@ -119,7 +120,8 @@ public class ParameterConfigPanel extends ConfigPanel {
         int curY = top() + 2;
 
         // ★ 必须显式写在界面上：这三个键不驱动世界。旧版把它们称作"世界高度"，
-        //   用户拖完以为世界变高，实际只有预览色阶动（真实误导）。
+        //   用户拖完以为世界变高，实际只有本面板的标尺示意图动（真实误导；
+        //   预览地图的上色走 HeightProfile 的 HeightCurve，也不读这三个键）。
         //   ★ v8：改为<b>折行</b>（这句 40+ 字，单行必被面板右缘裁掉）
         UiKit.drawWrapped(g, WARN, x, curY, Math.max(60, w), 0xFFFFAA00);
 
@@ -195,7 +197,7 @@ public class ParameterConfigPanel extends ConfigPanel {
 
     /** 顶部警示文字（render 与 layoutRows 共用同一份）。 */
     private static final String WARN =
-            "仅预览标尺：不驱动游戏世界（生成器用编译期常量 -64 / 320 / 63）。";
+            "仅预览标尺：不驱动游戏世界（世界高度由生成器的高度预设决定）。";
 
     /**
      * 行区与标尺栏的 y（★ v8 单一来源，render 与 mouseClicked 共用）。
