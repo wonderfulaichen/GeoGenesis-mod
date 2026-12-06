@@ -228,6 +228,14 @@ public final class MorphTerrainSampler {
 
     /** 带心最多迁给山地/高原的低地质量份额（0.50 ⇒ 带内山地权重约为带外 1.5~2 倍）。 */
     private static final double V2_TYPE_BIAS_MAX = 0.50;
+    /**
+     * 类型偏置里 {@code max(orogen, collision)} 的圆化半宽（0..1 布局单位）。
+     *
+     * <p>2026-12-06 第二轮排查：裸 {@code Math.max} 在两条布局相等处一阶不连续，
+     * 碰撞/造山成分交接处可能留下长折痕。改用 {@link TectonicField#smoothMax}，
+     * 只在等值线附近 ±0.02 内圆化。</p>
+     */
+    private static final double V2_TYPE_BIAS_MAX_ROUND = 0.02;
     /** 裂谷最多迁回丘陵的山地/台地份额（「裂谷压低山地」）。 */
     private static final double V2_RIFT_BIAS_MAX = 0.35;
 
@@ -431,7 +439,8 @@ public final class MorphTerrainSampler {
             return 0.0;
         }
         BaseTerrainProvider.Layout layout = v2.biasLayout(x, z);
-        double high = Math.max(layout.orogen(), layout.collision());
+        double high = TectonicField.smoothMax(layout.orogen(), layout.collision(),
+                V2_TYPE_BIAS_MAX_ROUND);
         return V2_TYPE_BIAS_MAX * high - V2_RIFT_BIAS_MAX * layout.rift();
     }
 

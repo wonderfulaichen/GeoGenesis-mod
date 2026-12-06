@@ -85,6 +85,7 @@
 | `ANDES_WIDTH_BLOCKS` | 安第斯增厚宽度 | 格 | 2250 | 借鉴 wegener | — |
 | `ANDES_REACH_BLOCKS` | 安第斯增厚最远距离 | 格 | 7000 | 原型标定 | — |
 | `OPEN_THIN` | 张裂带地壳减薄幅度 | — | 0.5 | 借鉴 1.0 的 5 成 | 张裂带陆地率 < 全球 |
+| `DIVERGENCE_ROUND` | 拉张减薄正部的圆化半宽（convRaw 单位） | — | 0.02 | 2026-12-06 消除 convRaw=0 折痕（smoothPos） |
 | `FEEDBACK_STRENGTH` | 构造反馈总倍率（0=关闭） | — | 1.0 | 原型标定 | A/B 开关 |
 
 > ★ **2026-12-06 修复「地形缝合线」**：减薄强度的输入从 `strengthDiv`
@@ -442,6 +443,7 @@ V2 的 tile 管线有这一步，但生产接入走的点函数 `baseHeightMetre
 |---|---|---|
 | `V2_TYPE_BIAS` | v2 类型偏置总开关（`-Dgeogenesis.v2TypeBias=false` 关） | 开 |
 | `V2_TYPE_BIAS_MAX` | 带心最多迁给山地/高原的低地质量份额 | 0.50 |
+| `V2_TYPE_BIAS_MAX_ROUND` | `max(orogen, collision)` 的圆化半宽（0..1 布局单位） | 0.02 |
 | `V2_RIFT_BIAS_MAX` | 裂谷最多迁回丘陵的山地/台地份额 | 0.35 |
 | `V2_SITE_TYPES` | 阶段 4b 硬换条目（**实验，默认关**；`-Dgeogenesis.v2SiteTypes=true` 才开） | 关 |
 
@@ -514,6 +516,36 @@ Y P90 差 57.2 格，边界/平顶 0）；500² 同窗统计几乎不变
 
 **注**：§5.7 的 `strengthDiv→convRaw` 修复修的是另一条**地壳反馈**硬边（1~2 格内跳变），
 不是这次红线的主因；两者都已保留。
+
+---
+
+### 5.11 第二轮排查：剩余裸 max 的圆化（2026-12-06，用户「还有其他类似边界」）
+
+**排查方法**：
+
+1. 以 500² 同窗图为中心，出四张 600² / 4 格每像素放大图
+   （`build/v2-envelope/sweep-{nw,ne,sw,se}`），逐张看 height + rough；
+2. 对可疑地形（西侧盆地边缘、裂谷谷壁、东北碰撞带）跑
+   `V2SlopeSectionProbe`，按「基底 / Morph / 合计」拆坡度。
+
+**结果**：没有发现新的「整条肩线」级别边界。西侧盆地边缘合计最大坡度 6.8°
+（构造项仅 1.7°）；裂谷谷壁是连续坡度（约 20°~30° 的自然谷壁），`eBase` 逐点平滑；
+东北碰撞带在 rough 图上基本全黑（无折痕）。原先红线的同类问题已由 §5.10 全局修复
+（所有造山/裂谷带共用同一距离口径）。
+
+**代码审计发现的两处裸 max**（项目硬规则禁止直接进地形）：
+
+| 位置 | 原写法 | 现写法 | 圆化半宽 |
+|---|---|---|---|
+| `V2InfiniteCrustField` 拉张减薄正部 | `Math.max(0, −convRaw)` | `TectonicField.smoothPos(−convRaw, DIVERGENCE_ROUND)` | 0.02 |
+| `MorphTerrainSampler.v2TypeBias` | `Math.max(orogen, collision)` | `TectonicField.smoothMax(…, V2_TYPE_BIAS_MAX_ROUND)` | 0.02 |
+
+**实测影响**：裂谷过零断面（x=3400..3800, z=8100）修复前后 `eBase` 前 5 位一致，
+Y 最大差 0.02 格；碰撞-造山过渡断面（z=7300，401 点）`max|ΔY|=0.05` 格
+⇒ 两处原本都**不是**可见边界，本次属「消除规则隐患」的预防性修复，
+不改变带心标定。若后续在别的种子/窗口出现同类折痕，优先检查这两处是否还有别的裸 max。
+
+**缓存身份**：`CACHE_SCHEMA_VERSION` 188→**189**；`ProcessContext` `v2-envelope-8`→**9**。
 
 ---
 

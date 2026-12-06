@@ -940,7 +940,11 @@ public class PreviewDisplay extends AbstractWidget {
     //       distConv 由 371→805 格 ⇒ 760 格包络实际在真实 ~510 格归零、最后 15% 幅值
     //       压进 ~24 格。直算后北侧同名断面构造项 90–10% 退场宽度 94→293 格，
     //       合计最大坡度 17.3°→6.0°。生产模式不读新字段，P1 SHA 逐位不变。
-    static final int CACHE_SCHEMA_VERSION = 188;
+    // 189 = 2026-12-06 第二轮排查：两处裸 max 圆化 —— 地壳拉张正部改 smoothPos
+    //       （DIVERGENCE_ROUND=0.02，消除 convRaw=0 折痕）；类型偏置改 smoothMax
+    //       （V2_TYPE_BIAS_MAX_ROUND=0.02，消除 orogen=collision 折痕）。
+    //       只在等值线附近生效，带心标定不变；生产模式逐位不变。
+    static final int CACHE_SCHEMA_VERSION = 189;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

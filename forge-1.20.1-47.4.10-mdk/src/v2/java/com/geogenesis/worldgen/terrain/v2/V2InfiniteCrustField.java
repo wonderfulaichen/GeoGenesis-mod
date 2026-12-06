@@ -98,6 +98,15 @@ public final class V2InfiniteCrustField {
 
     /** 快速张裂带的地壳减薄幅度。 */
     private static final double OPEN_THIN = 0.5;
+    /**
+     * 拉张减薄正部的圆化半宽（convRaw 单位）。
+     *
+     * <p>2026-12-06 第二轮排查：{@code Math.max(0, −convRaw)} 在 convRaw=0 处
+     * 一阶不连续（项目硬规则禁止把裸正部直接乘进地形）。改用
+     * {@link TectonicField#smoothPos} 后只在 ±0.02 内圆化；实际裂谷强度
+     * （|convRaw| 0.1~0.5）与标定不变。</p>
+     */
+    private static final double DIVERGENCE_ROUND = 0.02;
     /** 构造反馈总强度倍率（0 = 关闭；用于 A/B）。 */
     private static final double FEEDBACK_STRENGTH = 1.0;
 
@@ -253,7 +262,10 @@ public final class V2InfiniteCrustField {
         //   convRaw 是<b>全对加权平均</b>（无类型分箱、无"最近边"选择），
         //   实测在同断面平滑（−0.176 → −0.207）。裂谷仍会拉薄地壳，
         //   只是强度连续变化、不再有逐格跳变。
-        double divergence = Math.max(0.0, -t.convRaw());
+        //
+        //   ★ 2026-12-06 第二轮：正部改用 smoothPos 圆化 —— 裸 max(0,·) 在
+        //     convRaw=0 处斜率突变，会沿过零线留下折痕（项目硬规则禁止）。
+        double divergence = TectonicField.smoothPos(-t.convRaw(), DIVERGENCE_ROUND);
         return (compression + margin - OPEN_THIN * divergence) * gate * feedbackStrength;
     }
 

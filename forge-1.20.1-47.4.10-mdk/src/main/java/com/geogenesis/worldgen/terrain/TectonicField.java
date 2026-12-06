@@ -724,6 +724,20 @@ public final class TectonicField {
     }
 
     /**
+     * 平滑最大值 {@code smoothMax(a,b,k)}：{@code max} 的 C¹ 版本（公共工具）。
+     *
+     * <p>直接 {@code Math.max} 在 {@code a=b} 处一阶不连续 ⇒ 沿该等值线留下
+     * <b>折痕</b>（与 {@link #smoothPos} 同一类坑）。本式 =
+     * {@code -smoothMin(-a,-b,k)}：{@code |a−b| ≥ k} 时精确等于 {@code max}，
+     * 只在过渡带圆化，不改变两侧的标定。</p>
+     *
+     * @param k 过渡宽度（&gt;0；a,b 相差 ≫k 时退化为精确 max）
+     */
+    public static double smoothMax(double a, double b, double k) {
+        return -smoothMin(-a, -b, k);
+    }
+
+    /**
      * 正部圆化半宽（应力单位）。
      *
      * <p>应力范围约 [−1,1]，取 0.18：过渡带约占值域 18%——足以消除折痕，
