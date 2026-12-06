@@ -91,6 +91,11 @@ public final class MorphLandField {
     private static final double BAND = MorphBoundaryGeometry.BAND_HALF_BLOCKS;
     /** 每 cell 有序线段的分块大小（连续段数）；分块 bbox 粗剔除用。 */
     private static final int CHUNK_SEGMENTS = 16;
+    /**
+     * 站点质量迁移 `min(shift, mass×0.9)` 的圆化半宽（权重份额）。
+     * 2026-12-06 第五次纠正：站点份额也要软钳制（`Math.min` 在相等处一阶不连续）。
+     */
+    private static final double BIAS_ROUND = 0.03;
 
     // ============================================================ 状态
 
@@ -129,23 +134,13 @@ public final class MorphLandField {
     private TerrainDistributionFn distributionFn;
 
     /**
-     * 站点级类型选择回调（{@code null} = 关闭，产出与旧口径逐位相同）。
+     * 站点级<b>软份额</b>回调（{@code null} = 原始单条目 one-hot）。
      *
-     * <p>★ 2026-12-05（阶段 4b）：与 {@link #distributionFn} 的<b>逐点重分配</b>相对，
-     * 这里在<b>建 tile 时</b>给每个 Voronoi 站点（格）定一次最终条目。</p>
-     *
-     * <p>⚠ 2026-12-06 实测结论：这种「整格换条目」会让相邻站点在空间上连成
-     * <b>同类型省份</b>（造山带内尤其明显），省界与低地相邻时读作「拼上去的」。
-     * V2 已默认改用 {@link #setTypeBias} 的权重偏置（继承旧版 biasByTrend），
-     * 本回调只作实验开关（{@code -Dgeogenesis.v2SiteTypes=true}）。</p>
+     * <p>★ 2026-12-06（第五次纠正）：每个站点返回 18 条目权重向量（Σ=1），
+     * 构造布局只连续迁移质量；格内固定，格界走原生 ±120 权重带。
+     * 取代了旧的「整格硬换条目」（会成省份）与「逐点偏置」（会沿包络留边界）。</p>
      */
-    private SiteEntryFn siteEntryFn;
-
-    /**
-     * 类型偏置回调（{@code null} = 关闭）。★ 2026-12-06：V2 用它继承旧版
-     * 「多地形类型平滑衔接」—— 见 {@link #biasToHighland}。
-     */
-    private TypeBiasFn typeBiasFn;
+    private SiteWeightsFn siteWeightsFn;
     // sample/tileAt/stats share this instance's monitor: LinkedHashMap.get
     // mutates access order, and the last-point cache and counters must move atomically with it.
     private final Map<Long, Tile> tiles;
@@ -249,51 +244,34 @@ public final class MorphLandField {
     }
 
     /**
-     * 站点级类型选择回调：给一个 Voronoi 站点定最终条目。
+     * ★ 2026-12-06（第五次纠正）：站点级<b>软份额</b>回调。
      *
-     * <p>为什么放在这一层（而不是逐点）：V2 的类型布局教训（2026-12-04）是
-     * 「按构造包络逐点改权重 ⇒ 沿包络等值线生硬分界 + 多配方 raw 混糊」。
-     * 站点级只做「这一格放哪种配方」一个决定，格内仍是纯配方。</p>
+     * <p>旧版 {@code SiteEntryFn} 给每个站点硬选一个条目（哈希抽签）⇒ 带缘出现整片
+     * 同类型“省份”。现改为返回该站点的<b>18 条目权重向量</b>（Σ=1）：构造布局只
+     * 连续地迁移质量，站点内是混合配方，格内固定；格边界仍走原生 ±120
+     * {@link MorphBoundaryGeometry#progress} 平滑带——与旧 Voronoi 类型过渡同一机制。</p>
+     *
+     * <p>为什么放在站点层（而不是逐点）：逐点按包络改权重会沿包络等值线留下
+     * 生硬分界（2026-12-04 用户否决）；站点级一次决定 + 原生边界混合才是
+     * “像类型平滑过渡一样”的做法。</p>
      */
     @FunctionalInterface
-    public interface SiteEntryFn {
+    public interface SiteWeightsFn {
         /**
          * @param cellX     站点格索引（u 平面，只由种子与坐标决定）
          * @param cellZ     同上
          * @param worldX    站点格心的世界坐标（反 warp 求得；单位与本类采样坐标相同）
          * @param worldZ    同上
-         * @param slot      票槽下标 0..44（可当作该站点独立的均匀随机数用）
+         * @param slot      票槽下标 0..44
          * @param baseEntry 票槽抽到的原始条目
-         * @return 该站点的最终条目下标（0..17）
+         * @return 长度 18、Σ=1 的条目权重（方法内新建，调用方不缓存）
          */
-        int entryOf(int cellX, int cellZ, double worldX, double worldZ, int slot, int baseEntry);
+        double[] weightsOf(int cellX, int cellZ, double worldX, double worldZ, int slot, int baseEntry);
     }
 
-    /** 注入站点级类型选择回调。必须在首次 {@link #sample} 前设置；{@code null} = 关闭。 */
-    public void setSiteEntrySelector(SiteEntryFn fn) {
-        this.siteEntryFn = fn;
-    }
-
-    /**
-     * 类型偏置回调：把构造强度（造山/碰撞/裂谷）转成<b>配方质量迁移</b>。
-     *
-     * <p>★ 2026-12-06 用户纠偏（「旧版是细胞分布，多地形类型平滑衔接已经实现了」）：
-     * 旧版的会聚带→山地耦合走的就是 {@link #biasByTrend}：把低地条目的<b>权重</b>
-     * 按比例迁给山地/高原，权重随构造强度连续变化 ⇒ 地形在几格到几百格的每个尺度上
-     * 都是渐变的。V2 阶段 4b 改成了「按站点硬换条目」，会在带缘形成整片同类型省份，
-     * 省界看起来像拼上去的（同窗 A/B 实测）。现恢复为权重偏置。</p>
-     *
-     * <p>坐标 x/z 与 {@link #sample} 相同（wu）；返回值是质量迁移份额：
-     * 正 = 低地 → 山地/高原，负 = 山地/高原 → 丘陵（裂谷压回谷底）。</p>
-     */
-    @FunctionalInterface
-    public interface TypeBiasFn {
-        double shift(double x, double z);
-    }
-
-    /** 注入类型偏置回调。必须在首次 {@link #sample} 前设置；{@code null} = 关闭。 */
-    public void setTypeBias(TypeBiasFn fn) {
-        this.typeBiasFn = fn;
+    /** 注入站点级软份额回调。必须在首次 {@link #sample} 前设置；{@code null} = 原始单条目。 */
+    public void setSiteWeightsSelector(SiteWeightsFn fn) {
+        this.siteWeightsFn = fn;
     }
 
     private Map<Long, Tile> tileCache() {
@@ -374,21 +352,11 @@ public final class MorphLandField {
             }
         }
         Tile tile = tileFor(x, z);          // 慢路径已在内部移出锁
-        double[] merged = mergeToEntries(tile.entryOfSite(), tile.weights(x, z));
+        double[] merged = mergeToEntries(tile.entryWeightsOfSite(), tile.weights(x, z));
         // ★ 类型布局（可选）：按构造带重分配 recipe 权重，不叠加高度。
         //   null ⇒ 不进入该分支 ⇒ 与旧口径逐位相同（P1 契约）。
         if (distributionFn != null) {
             distributionFn.distribute(x, z, merged);
-        }
-        // ★ 类型偏置（可选）：只在权重层做连续质量迁移，绝不替换条目 ——
-        //   与旧版 biasByTrend 同一机制（见 TypeBiasFn）。null ⇒ 逐位不变。
-        if (typeBiasFn != null) {
-            double shift = typeBiasFn.shift(x, z);
-            if (shift > 0.0) {
-                biasToHighland(merged, shift);
-            } else if (shift < 0.0) {
-                biasToLowland(merged, -shift);
-            }
         }
         double region = heightForMerged(x, z, merged);
         double select = maskValue(x, z);
@@ -565,22 +533,24 @@ public final class MorphLandField {
 
     // ============================================================ 权重链
 
-    /** site 权重 → 18 条目权重（同 recipe 归并、归一、残差落到最大项使和恰为 1）。 */
-    static double[] mergeToEntries(int[] entryOfSite, double[] siteWeights) {
-        if (entryOfSite.length != siteWeights.length) {
-            throw new IllegalArgumentException("entryOfSite/siteWeights length mismatch: "
-                    + entryOfSite.length + " vs " + siteWeights.length);
+    /** 站点权重 → 18 条目权重（按每站点的软份额向量加权、归一）。 */
+    static double[] mergeToEntries(double[][] entryWeightsOfSite, double[] siteWeights) {
+        if (entryWeightsOfSite.length != siteWeights.length) {
+            throw new IllegalArgumentException("entryWeights/siteWeights length mismatch: "
+                    + entryWeightsOfSite.length + " vs " + siteWeights.length);
         }
         double[] merged = new double[ENTRY_COUNT];
         for (int i = 0; i < siteWeights.length; i++) {
             double w = siteWeights[i];
-            if (w != 0.0) {
-                int e = entryOfSite[i];
-                if (e < 0 || e >= ENTRY_COUNT) {
-                    throw new IllegalArgumentException("site " + i + " has entry " + e
-                            + " outside [0," + ENTRY_COUNT + ")");
-                }
-                merged[e] += w;
+            if (w == 0.0) {
+                continue;
+            }
+            double[] vec = entryWeightsOfSite[i];
+            if (vec == null || vec.length != ENTRY_COUNT) {
+                throw new IllegalArgumentException("site " + i + " has invalid weight vector");
+            }
+            for (int e = 0; e < ENTRY_COUNT; e++) {
+                merged[e] += w * vec[e];
             }
         }
         normalize(merged);
@@ -638,6 +608,14 @@ public final class MorphLandField {
         return best;
     }
 
+    /** C¹ 软最小值（只在 |a−b|<k 内圆化；a/b 相差 ≫k 时精确等于 min）。 */
+    private static double softMin(double a, double b, double k) {
+        if (a - b >= k) return b;
+        if (b - a >= k) return a;
+        double h = (k - Math.abs(a - b)) / k;
+        return Math.min(a, b) - h * h * k * 0.25;
+    }
+
     /**
      * ★ 阶段五（2026-11-16）：趋势对<b>票槽权重</b>的同源偏置。
      *
@@ -672,6 +650,14 @@ public final class MorphLandField {
      * @param shift  迁移份额 [0,1]；{@code 0.5} ⇒ 低地一半质量变山地/高原
      */
     static void biasToHighland(double[] merged, double shift) {
+        biasToHighland(merged, shift, 0.0);
+    }
+
+    /**
+     * @param round 钳制圆化半宽；{@code 0} = 旧口径精确 {@code min}（生产 P1 用），
+     *              {@code >0} = C¹ 软钳制（V2 站点软份额用）
+     */
+    static void biasToHighland(double[] merged, double shift, double round) {
         if (!(shift > 0.0)) {
             return;
         }
@@ -685,7 +671,8 @@ public final class MorphLandField {
         if (lowMass <= 1e-12) {
             return;   // 已是纯山地/台地：无需偏置
         }
-        double take = Math.min(shift, lowMass * 0.9);   // 最多扣 90%，避免整类消失
+        double cap = lowMass * 0.9;   // 最多扣 90%，避免整类消失
+        double take = round > 0.0 ? softMin(shift, cap, round) : Math.min(shift, cap);
         for (int i = 0; i < merged.length; i++) {
             if (isLowland(i) && merged[i] > 0.0) {
                 merged[i] -= merged[i] / lowMass * take;
@@ -702,6 +689,11 @@ public final class MorphLandField {
      * 用于裂谷（「裂谷压低山地」），同样只改权重、不换条目。
      */
     static void biasToLowland(double[] merged, double shift) {
+        biasToLowland(merged, shift, 0.0);
+    }
+
+    /** @param round 同 {@link #biasToHighland(double[], double, double)} 的圆化半宽。 */
+    static void biasToLowland(double[] merged, double shift, double round) {
         if (!(shift > 0.0)) {
             return;
         }
@@ -710,7 +702,8 @@ public final class MorphLandField {
         if (highMass <= 1e-12) {
             return;   // 本来就是低地
         }
-        double take = Math.min(shift, highMass * 0.9);
+        double cap = highMass * 0.9;
+        double take = round > 0.0 ? softMin(shift, cap, round) : Math.min(shift, cap);
         for (int i : new int[]{MorphCatalog.IDX_MOUNTAIN, MorphCatalog.IDX_PLATEAU,
                 MorphCatalog.IDX_BADLANDS}) {
             if (merged[i] > 0.0) {
@@ -772,7 +765,7 @@ public final class MorphLandField {
                 center(tx), center(tz), QUERY_RADIUS, REQ_HALF, CHORD_TOL,
                 assembly.slotCount(), assembly.slotCategories(), assembly.seed());
         g.setMaxSeg(MAX_SEG_BLOCKS);
-        Tile built = new Tile(catalog, g, tx, tz, (System.nanoTime() - t0) / 1_000_000L, siteEntryFn);
+        Tile built = new Tile(catalog, g, tx, tz, (System.nanoTime() - t0) / 1_000_000L, siteWeightsFn);
         synchronized (tileLock) {
             Tile existing = tiles.get(key);
             if (existing != null) return existing;   // 别人先建好了 ⇒ 用他的，丢弃本次
@@ -870,7 +863,8 @@ public final class MorphLandField {
         final int edgeCount;
         final int segmentCount;
         final int[] slot;
-        final int[] entry;
+        /** 每站点的 18 条目权重向量（Σ=1；构造后只读）。{@code null} 选择器 ⇒ 单条目 one-hot。 */
+        final double[][] entryWeights;
         final double[] siteU;
         final double[] siteV;
         private final double[] segX0;
@@ -895,9 +889,9 @@ public final class MorphLandField {
         private final double[][] chunkMaxZ;
         private final MorphBoundaryGeometry geometry;
 
-        /** @param selector 站点级类型选择回调；{@code null} = 用票槽抽到的原始条目 */
+        /** @param selector 站点级软份额回调；{@code null} = 用票槽抽到的原始条目（one-hot） */
         Tile(MorphCatalog catalog, MorphBoundaryGeometry g, int tx, int tz, long millis,
-             SiteEntryFn selector) {
+             SiteWeightsFn selector) {
             this.geometry = g;
             this.tileX = tx;
             this.tileZ = tz;
@@ -907,7 +901,7 @@ public final class MorphLandField {
             List<MorphBoundaryGeometry.Site> sites = g.sites();
             this.siteCount = sites.size();
             this.slot = new int[siteCount];
-            this.entry = new int[siteCount];
+            this.entryWeights = new double[siteCount][];
             this.siteU = new double[siteCount];
             this.siteV = new double[siteCount];
             for (int i = 0; i < siteCount; i++) {
@@ -920,16 +914,30 @@ public final class MorphLandField {
                     throw new IllegalStateException("site " + s + " has slot " + slot[i]
                             + " outside the catalog table");
                 }
+                double[] vec;
                 if (selector != null) {
                     // 站点世界坐标：反 warp 牛顿解，初值只取决于站点自身 ⇒ 与查询窗口无关。
                     double[] world = g.warpInverse(s.vx(), s.vz(), Double.NaN, Double.NaN);
-                    base = selector.entryOf(s.cellX(), s.cellZ(), world[0], world[1], slot[i], base);
-                    if (base < 0 || base >= ENTRY_COUNT) {
-                        throw new IllegalStateException("site " + s + " got entry " + base
-                                + " outside [0," + ENTRY_COUNT + ")");
+                    vec = selector.weightsOf(s.cellX(), s.cellZ(), world[0], world[1], slot[i], base);
+                    if (vec == null || vec.length != ENTRY_COUNT) {
+                        throw new IllegalStateException("site " + s + " weights must have length "
+                                + ENTRY_COUNT);
                     }
+                    double sum = 0.0;
+                    for (double v : vec) {
+                        if (v < 0.0 || !Double.isFinite(v)) {
+                            throw new IllegalStateException("site " + s + " has invalid weight " + v);
+                        }
+                        sum += v;
+                    }
+                    if (Math.abs(sum - 1.0) > 1e-9) {
+                        throw new IllegalStateException("site " + s + " weights sum to " + sum);
+                    }
+                } else {
+                    vec = new double[ENTRY_COUNT];
+                    vec[base] = 1.0;
                 }
-                entry[i] = base;
+                entryWeights[i] = vec;
             }
             List<MorphBoundaryGeometry.Edge> edges = g.edges();
             this.edgeCount = edges.size();
@@ -1069,13 +1077,9 @@ public final class MorphLandField {
             chunkMaxZ[site] = mxz;
         }
 
-        int entryOf(int site) {
-            return entry[site];
-        }
-
-        /** 站点 → 条目 的整表（0..siteCount-1）；check 归并权重要用整表。 */
-        int[] entryOfSite() {
-            return entry.clone();
+        /** 站点 → 18 条目权重向量的整表（0..siteCount-1，构造后只读）。 */
+        double[][] entryWeightsOfSite() {
+            return entryWeights;
         }
 
         double centerX() {

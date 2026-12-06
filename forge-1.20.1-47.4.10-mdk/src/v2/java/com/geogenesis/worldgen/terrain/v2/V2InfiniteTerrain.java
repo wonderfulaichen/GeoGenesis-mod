@@ -45,74 +45,34 @@ public final class V2InfiniteTerrain {
     //   用户口径：整体地形不做实质起伏地形，只确定「地形类型生成区域在哪里」；
     //   实际起伏全部由地形类型层（Morph）生成。
     //
-    //   ★ 2026-12-04 第二次纠正（用户："这地形效果不对，感觉你理解错了"）：
-    //     我曾把它换成 4500 米级的完整 uplift 响应表，结果整体层与 Morph 各造一次山，
-    //     既叠加起伏、又逼出 0.75e 的基底把 Morph 余量压到 0.20 —— 地形类型被压坏，
-    //     且按包络切换配方会沿包络等值线出「生硬分界线」。
-    //     已恢复为<b>轻量构造带</b>（与开始做板块地形那一版一致）：
-    //     造山 +0.17e / 裂谷 −0.025e，只在边界 760 格内成带，板内为 0，
-    //     最强约 ±830 米，属「区域起伏」量级，山形细节全部留给 Morph。
+    //   ★ 2026-12-06 第五次纠正（用户："像被钳制了一样，应该软钳制"）：
+    //     基底 +0.17e 的「轻量构造带」已移除——同窗 A/B 证明它就是那条沿构造等值线、
+    //     均匀抬升的楔形带的骨架（关掉后 A 段只剩 79.3→84.9）。
+    //     现在构造只通过两路起作用：站点软份额（类型放哪里，见 V2SiteTypeSelector）
+    //     与各类型高度上下限（能长多高，见 V2TypeHeightRange）。本类不再产出高度。
     //
     //   宽度教训（保留防重蹈）：不要自设 cos²(dist/reach) 距离窗 ——
     //   距离场等值线忠实复制 Voronoi 直线几何，会画出直边矩形条（实测）。
-    //   这里只在 760 格内起「带」的作用，是用户已认可的那一版尺度。
+    //   现在 760 格只用于布局包络（供上面两路读取），不直接进高度。
 
-    /** 造山带半宽（格）：到最近汇聚边界距离超过它，构造带归零。 */
+    /** 造山带半宽（格）：到最近汇聚边界距离超过它，构造布局归零。 */
     private static final double BELT_REACH_BLOCKS = 760.0;
 
-    /** 造山带峰值（e）：与生产 {@code TectonicTrend.CONV_PEAK} 同值。 */
-    private static final double BELT_CONV_PEAK_E = 0.17;
-    /** 裂谷沉降谷值（e，负）：与生产 {@code TectonicTrend.DIV_TROUGH} 同值。 */
-    private static final double BELT_DIV_TROUGH_E = -0.025;
-    /** 汇聚/拉张渐入门限（连续，无跳变）。 */
-    private static final double BELT_CONV_GATE_LO = 0.02;
-    private static final double BELT_CONV_GATE_HI = 0.20;
-    /** 裂谷只在大陆内部生效（沿海低地不被压成水下）。 */
-    private static final double BELT_RIFT_INLAND_LO = 0.60;
-    private static final double BELT_RIFT_INLAND_HI = 0.85;
+    /*
+     * ★ 2026-12-06 第五次纠正：<b>整体层不再加构造带高度</b>。
+     *
+     * 2026-12-03（811518a0）已经证明：在整体层强行造山，无论用 TectonicTrend 还是
+     * convRaw + 距离包络，都会留下直边楔形/Voronoi 伪影。第五次圈图再次确认：
+     * 基底 +0.17e 的“轻量构造带”就是那条像被钳制的长带的骨架（关掉它后同断面
+     * 只剩 79.3→84.9）。现在构造只通过两条路起作用：
+     *   ① 站点软份额（类型放哪里）—— MorphLandField.SiteWeightsFn；
+     *   ② 各类型高度上下限（能长多高）—— V2TypeHeightRange。
+     * 本类只保留 {@link #tectonicLayout} 的 0..1 布局（供上面两者读取），不再产出高度。
+     */
 
     private final V2InfiniteCrustField crust;
     private final TectonicField tectonic;
     private final double horizontalScale;
-
-    /**
-     * 构造带高度（米）：轻量区域起伏，<b>不是</b>山脉本体。
-     *
-     * <p>只用于给地形类型层一个连续的「区域起伏」参考与布局语义；
-     * 山脊、坡面、谷地等形态由 Morph 配方生成。</p>
-     *
-     * <p>★ 2026-12-05：<b>裂谷改用拉张距离</b>（{@code distDiv}）。此前裂谷与造山
-     * 共用「到最近汇聚边界的距离」⇒ 离汇聚边界超过 760 格时包络恒为 0，
-     * 离散边界旁的裂谷在图上根本不成带（只在三联点附近偶然可见）。</p>
-     */
-    private double beltMetres(double c, double xBlocks, double zBlocks) {
-        TectonicField.Sample s = tectonic.sample(
-                xBlocks / horizontalScale, zBlocks / horizontalScale);
-        // ★ 2026-12-06 修「山麓外缘集中坡折」：包络距离改用 distConvDirect。
-        //   旧版读 distConv（弱票区向 2000wu 混合），实测真实到边界距离 402→517 格时，
-        //   distConv 从 371 冲到 805 格 ⇒ 760 格名义包络实际在真实 ~510 格就归零，
-        //   最后 15% 幅值压进 ~24 格（北侧断面）。改用同一组权重、不做上界混合的
-        //   直算平均后，包络重新按真实空间距离展开；带心幅值/门控不变。
-        double convEnv = beltEnvelope(s.distConvDirect() * horizontalScale);
-        double divEnv = beltEnvelope(s.distDivDirect() * horizontalScale);
-        double orogeny = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, s.convRaw());
-        double rifting = smooth(BELT_CONV_GATE_LO, BELT_CONV_GATE_HI, -s.convRaw())
-                * smooth(BELT_RIFT_INLAND_LO, BELT_RIFT_INLAND_HI, c);
-        return (BELT_CONV_PEAK_E * orogeny * convEnv + BELT_DIV_TROUGH_E * rifting * divEnv)
-                * METRES_PER_E;
-    }
-
-    /**
-     * 构造带距离包络（cos² 半宽 = {@link #BELT_REACH_BLOCKS}）。
-     *
-     * <p>⚠ 入参必须是 {@link TectonicField.Sample#distConvDirect()}（真实空间直算距离），
-     * 不能是 {@code distConv}：后者在弱票区向 2000wu 混合，会把 760 格包络压窄
-     * （2026-12-06 山麓外缘集中坡折的根因，见 {@code PARAMETERS-V2.md} §5.10）。</p>
-     */
-    private static double beltEnvelope(double dBlocks) {
-        return dBlocks >= BELT_REACH_BLOCKS ? 0.0
-                : Math.pow(Math.cos(Math.PI * 0.5 * dBlocks / BELT_REACH_BLOCKS), 2.0);
-    }
 
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
@@ -183,11 +143,10 @@ public final class V2InfiniteTerrain {
      * <p>三者由同一次 {@code crust()} 与构造场派生，Morph 用 layout 决定
      * 「哪里放山地/高原/低地」，不需要再算第二遍构造场。</p>
      *
-     * @param metres     整体层高度（米）：基面 + 轻量构造带（含海侧弧脊）
+     * @param metres     整体层高度（米）：只含基面（构造带高度已按 2026-12-06 移除）
      * @param crust      陆壳占比
      * @param layout     连续构造布局（0..1）
-     * @param rampMetres <b>不含构造带</b>的基面高度（米）——局部起伏预算用它，
-     *                   否则带越高、Morph 可用余量越小（两层互相挤压的老问题）
+     * @param rampMetres 基面高度（米）；当前与 {@code metres} 相同，保留字段供预算/探针对拍
      */
     public record LayoutSample(double metres, double crust, V2InfiniteUpliftField.Layout layout,
                                double rampMetres) { }
@@ -196,7 +155,8 @@ public final class V2InfiniteTerrain {
     public LayoutSample sampleLayout(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
         double ramp = ramp(c);
-        double metres = ramp + beltMetres(c, xBlocks, zBlocks);
+        // ★ 2026-12-06：整体层不再加构造带高度（见上方注释）；构造只走站点份额/高度上下限。
+        double metres = ramp;
         return new LayoutSample(metres, c, tectonicLayout(c, xBlocks, zBlocks), ramp);
     }
 
@@ -233,23 +193,6 @@ public final class V2InfiniteTerrain {
     public V2InfiniteUpliftField.Layout siteLayout(double xBlocks, double zBlocks,
                                                    double neighborhoodReachBlocks) {
         return siteLayout(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks, neighborhoodReachBlocks);
-    }
-
-    /**
-     * 类型偏置布局（2026-12-06）：与 {@link #tectonicLayout} 同一套构造采样与门控、
-     * 同一个 {@link #BELT_REACH_BLOCKS} 包络。
-     *
-     * <p>用户口径「继承旧版多地形类型平滑衔接」：旧版的会聚带→山地走
-     * {@code MorphLandField.biasByTrend}，只在<b>权重</b>层做连续质量迁移。
-     * 本方法给它提供与整体层构造带同位置的 0..1 布局。</p>
-     *
-     * <p>陆壳门控传 1.0（此处只给陆侧权重偏置用，海侧由采样链的 morphGate 压掉），
-     * 避免在偏置回调里再算一次地壳场。</p>
-     */
-    public V2InfiniteUpliftField.Layout biasLayout(double xBlocks, double zBlocks) {
-        return V2InfiniteUpliftField.layoutOf(
-                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
-                1.0, horizontalScale, BELT_REACH_BLOCKS);
     }
 
     public Sample sample(double xBlocks, double zBlocks) {
@@ -333,7 +276,8 @@ public final class V2InfiniteTerrain {
      * @param c 地壳值
      */
     public BaseComponents baseComponents(double c, double xBlocks, double zBlocks) {
-        return new BaseComponents(ramp(c), beltMetres(c, xBlocks, zBlocks));
+        // ★ 2026-12-06：belt 恒为 0（整体层不再加构造带高度）。保留字段供探针分解/对拍。
+        return new BaseComponents(ramp(c), 0.0);
     }
 
     /**

@@ -12,11 +12,10 @@ import java.util.Locale;
  * <p>逐点打印 eBase、budget、局部增量、最终 e 与主导类型，
  * 对照带内/带外各取若干样点。只读。</p>
  *
- * <p>★ 2026-12-05 阶段 4a 起：v2 模式的起伏预算改用 <b>不含构造带</b> 的基面
- * （{@code reliefBaseE}），并用构造带增益放大可用范围（{@code V2LandEnvelope}）。
- * 本探针在下表里仍按旧式 {@code budget = CAP − eBase} 打印 —— eBase 列<b>含</b>构造带，
- * 只用于对照「带内 eBase 有多高」，不代表生产预算；要看真实增益请用
- * {@code V2EnvelopeLayoutProbe} 的统计或 {@code V2LandEnvelope} 的标定表。</p>
+ * <p>★ 2026-12-06 第五次纠正后：v2 基底<b>不再含构造带高度</b>（beltMetres 已删除），
+ * 起伏由「站点软份额（类型放置）+ 各类型高度上下限（V2TypeHeightRange）」提供。
+ * 本探针的旧式 {@code budget = CAP − eBase} 只作对照；要看真实类型/范围请用
+ * {@code V2EnvelopeLayoutProbe} 的统计或 {@code V2TypeHeightRange} 的标定表。</p>
  */
 public final class V2MorphBudgetProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;

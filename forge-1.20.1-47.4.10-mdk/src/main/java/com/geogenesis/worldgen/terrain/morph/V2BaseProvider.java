@@ -29,10 +29,10 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
  *   <tr><th></th><th>生产 ProductionBaseProvider</th><th>本类 V2BaseProvider</th></tr>
  *   <tr><td>基底</td><td>CrustPropertyField 浮力 + BackgroundReliefField</td>
  *       <td>V2 baseElevation（陆核复合瓣驱动的基底）</td></tr>
- *   <tr><td>构造抬升</td><td>TectonicTrend（预算式权重调制）</td>
- *       <td>轻量构造带（造山 +0.17e / 裂谷 −0.025e，仅边界 760 格内）。
- *           完整 uplift 响应表已退役：整体层不做实质起伏，
- *           山形由 Morph 地形类型生成（2026-12-04 用户口径）</td></tr>
+ *   <tr><td>构造</td><td>TectonicTrend（预算式权重调制）</td>
+ *       <td>只产出 0..1 连续布局，<b>不加高度</b>（2026-12-06 第五次纠正）：
+ *           布局供站点软份额（类型放置）与各类型高度上下限（输出映射）读取。
+ *           完整 uplift 响应表与“轻量构造带”都已退役。</td></tr>
  *   <tr><td>陆壳占比</td><td>properties.continental01()</td>
  *       <td>V2 crust.crust()（同样连续，但来自复合瓣+漂移）</td></tr>
  * </table>
@@ -124,17 +124,6 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     public Layout siteLayout(double wuX, double wuZ, double neighborhoodReachBlocks) {
         V2InfiniteUpliftField.Layout l = terrain.siteLayout(
                 wuX * horizontalScale, wuZ * horizontalScale, neighborhoodReachBlocks);
-        return new Layout(l.orogen(), l.collision(), l.rift());
-    }
-
-    /**
-     * 类型偏置布局（2026-12-06）：与整体层构造带同一 760 格包络
-     * （见 {@code V2InfiniteTerrain#biasLayout}），供 {@code MorphLandField}
-     * 把构造强度转成「山地/高原成分」的质量迁移。
-     */
-    public Layout biasLayout(double wuX, double wuZ) {
-        V2InfiniteUpliftField.Layout l = terrain.biasLayout(
-                wuX * horizontalScale, wuZ * horizontalScale);
         return new Layout(l.orogen(), l.collision(), l.rift());
     }
 

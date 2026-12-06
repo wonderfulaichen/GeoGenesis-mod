@@ -944,7 +944,11 @@ public class PreviewDisplay extends AbstractWidget {
     //       （DIVERGENCE_ROUND=0.02，消除 convRaw=0 折痕）；类型偏置改 smoothMax
     //       （V2_TYPE_BIAS_MAX_ROUND=0.02，消除 orogen=collision 折痕）。
     //       只在等值线附近生效，带心标定不变；生产模式逐位不变。
-    static final int CACHE_SCHEMA_VERSION = 189;
+    // 190 = 2026-12-06 第五次纠正：构造只定「类型放置 + 各类型高度上下限」——
+    //       基底构造带高度归零（beltMetres 删除）、全局增益/逐点偏置删除；
+    //       站点软份额（V2SiteTypeSelector）+ 高度范围映射（V2TypeHeightRange）。
+    //       契约：带内/外山地权重 1.90、Y P90 差 32.2 格。
+    static final int CACHE_SCHEMA_VERSION = 190;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

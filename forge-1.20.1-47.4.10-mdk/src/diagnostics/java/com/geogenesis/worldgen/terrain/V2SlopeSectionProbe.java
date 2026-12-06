@@ -52,12 +52,10 @@ public final class V2SlopeSectionProbe {
             TerrainParams params = config.params();   // 读真实 toml（与出图探针同口径）
             config.printSummary(SEED);
             System.out.printf(Locale.ROOT,
-                    "JVM: baseProvider=%s v2Envelope=%s v2TypeBias=%s v2SiteTypes=%s "
-                            + "tectonicFeatures=%s tectonicTrend=%s%n",
+                    "JVM: baseProvider=%s v2SiteShares=%s tectonicFeatures=%s "
+                            + "tectonicTrend=%s%n",
                     System.getProperty("geogenesis.baseProvider", "<profile>"),
-                    System.getProperty("geogenesis.v2Envelope", "true"),
-                    System.getProperty("geogenesis.v2TypeBias", "true"),
-                    System.getProperty("geogenesis.v2SiteTypes", "false"),
+                    System.getProperty("geogenesis.v2SiteShares", "true"),
                     System.getProperty("geogenesis.tectonicFeatures", "true"),
                     System.getProperty("geogenesis.tectonicTrend", "true"));
 

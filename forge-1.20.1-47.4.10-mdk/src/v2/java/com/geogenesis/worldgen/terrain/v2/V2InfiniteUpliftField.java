@@ -13,8 +13,10 @@ import com.geogenesis.worldgen.terrain.TectonicField;
  * 布局再切换配方 ⇒ 两层起伏叠加，且按包络切换配方会沿包络等值线出现生硬分界线。
  * 现已彻底移除高度职责，只输出 0..1 的连续布局包络。</p>
  *
- * <p>布局与整体高度的「构造带」共用同一份 {@code TectonicField.Sample} 与同一个
- * 760 格带宽，因此「哪里放山地」与「整体层的轻量区域起伏」位置一致。</p>
+ * <p>布局只供两条消费链读取：① 站点软份额（类型放在哪里，见
+ * {@code MorphLandField.SiteWeightsFn}）；② 各类型高度上下限（能长多高，见
+ * {@code V2TypeHeightRange}）。整体层自 2026-12-06 起不再有构造带高度，
+ * 因此本类不再与任何“整体层高度”共用带宽。</p>
  */
 public final class V2InfiniteUpliftField {
     /** 布局折算参考强度：只做连续归一，不是地质阈值。 */
@@ -28,6 +30,8 @@ public final class V2InfiniteUpliftField {
      * 收尾区负责把「带从格角穿过」的格子也纳入（否则窄带会被格链跳空）。</p>
      */
     private static final double SITE_FULL_FRACTION = 0.60;
+    /** 布局饱和的软钳制半宽（0..1 单位）：消掉 0 与 1 两端的硬角。 */
+    private static final double LAYOUT_ROUND = 0.02;
 
     private V2InfiniteUpliftField() {
     }
@@ -121,8 +125,13 @@ public final class V2InfiniteUpliftField {
         return Math.pow(Math.cos(Math.PI * 0.5 * t), 2.0);
     }
 
+    /**
+     * 软饱和：0 侧用 {@link TectonicField#smoothPos}（C¹ 正部），1 侧用
+     * {@link TectonicField#smoothMin}（C¹ 圆角）。2026-12-06 第五次纠正后
+     * 布局不再有硬 `min`/`max` 角（旧 `saturate` 会在等值线处留下斜率突变）。
+     */
     private static double saturate(double v) {
-        if (!(v > 0.0)) return 0.0;
-        return v >= 1.0 ? 1.0 : v;
+        double pos = TectonicField.smoothPos(v, LAYOUT_ROUND);
+        return TectonicField.smoothMin(pos, 1.0, LAYOUT_ROUND);
     }
 }

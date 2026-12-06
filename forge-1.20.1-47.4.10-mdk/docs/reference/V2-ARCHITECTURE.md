@@ -1,7 +1,12 @@
 # V2 地形链架构（唯一事实来源）
 
+> ⚠ **2026-12-06 起部分失效**：本文描述的是旧 tile 后处理链（`V2InfiniteTileTerrain`
+> + uplift + 细节噪声），这些类已归档；现行 V2 链是「基底 ramp + 站点类型放置 +
+> 各类型高度上下限」，见 [`PARAMETERS-V2.md`](PARAMETERS-V2.md) §5.12 与 `AGENTS.md`
+> 的三层架构。本文只作历史架构背景，**不要按它改代码**。
+>
 > 日期：2026-12-03
-> 状态：现行
+> 状态：历史（2026-12-06 标注失效）
 > 适用范围：`forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/terrain/v2/`
 
 ---

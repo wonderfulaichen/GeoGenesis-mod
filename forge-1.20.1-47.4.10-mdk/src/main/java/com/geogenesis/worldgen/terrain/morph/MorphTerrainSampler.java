@@ -207,44 +207,14 @@ public final class MorphTerrainSampler {
     }
 
     /**
-     * 实验开关（默认关）：v2 站点级类型布局 = 阶段 4b 的「按站点硬换条目」。
+     * V2 站点软份额（默认开）：在稳定站点上把构造布局连续转成类型质量迁移。
      *
-     * <p>2026-12-06 用户纠偏后默认关闭：同窗 A/B 显示硬换条目会在带缘形成整片同类型
-     * 省份，省界读作「分离感」。默认链路已改为 {@link #V2_TYPE_BIAS} 的权重偏置
-     * （继承旧版 biasByTrend 的平滑衔接）。本开关只用于对照。</p>
+     * <p>置 {@code -Dgeogenesis.v2SiteShares=false} 只保留票槽原始条目（one-hot），
+     * 用于 A/B 基线。旧的「整格硬换条目」「逐点偏置」「全局增益」已按
+     * 2026-12-06 第五次纠正移除（见 PARAMETERS-V2.md §5.12）。</p>
      */
-    private static final boolean V2_SITE_TYPES =
-            "true".equals(System.getProperty("geogenesis.v2SiteTypes"));
-
-    /**
-     * v2 类型偏置（默认开）：构造强度 → 「低地 → 山地/高原」的配方质量迁移。
-     *
-     * <p>与旧版 {@code MorphLandField.biasByTrend} 同一机制：只改 18 条目权重，
-     * 不替换站点条目 ⇒ 类型成分随构造强度连续变化，没有省份/省界。
-     * 置 {@code -Dgeogenesis.v2TypeBias=false} 关闭。</p>
-     */
-    private static final boolean V2_TYPE_BIAS =
-            !"false".equals(System.getProperty("geogenesis.v2TypeBias"));
-
-    /** 带心最多迁给山地/高原的低地质量份额（0.50 ⇒ 带内山地权重约为带外 1.5~2 倍）。 */
-    private static final double V2_TYPE_BIAS_MAX = 0.50;
-    /**
-     * 类型偏置里 {@code max(orogen, collision)} 的圆化半宽（0..1 布局单位）。
-     *
-     * <p>2026-12-06 第二轮排查：裸 {@code Math.max} 在两条布局相等处一阶不连续，
-     * 碰撞/造山成分交接处可能留下长折痕。改用 {@link TectonicField#smoothMax}，
-     * 只在等值线附近 ±0.02 内圆化。</p>
-     */
-    private static final double V2_TYPE_BIAS_MAX_ROUND = 0.02;
-    /** 裂谷最多迁回丘陵的山地/台地份额（「裂谷压低山地」）。 */
-    private static final double V2_RIFT_BIAS_MAX = 0.35;
-
-    /**
-     * A/B 诊断开关（默认开，不改产出）：v2 动态高度范围增益。
-     * 置 {@code -Dgeogenesis.v2Envelope=false} 关闭构造带增益（gain 恒 1）。
-     */
-    private static final boolean V2_ENVELOPE =
-            !"false".equals(System.getProperty("geogenesis.v2Envelope"));
+    private static final boolean V2_SITE_SHARES =
+            !"false".equals(System.getProperty("geogenesis.v2SiteShares"));
 
     /** 整体层显式诊断覆盖。未设置时由 HeightProfile 选择默认 provider。 */
     private static final String BASE_PROVIDER = System.getProperty("geogenesis.baseProvider");
@@ -342,15 +312,11 @@ public final class MorphTerrainSampler {
             this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
                     unifiedBase.sample(x, z).eBase()));
         }
-        if (v2Provider && V2_SITE_TYPES) {
-            // 实验（默认关）：按站点硬换条目 —— 见 V2_SITE_TYPES 注。
-            this.land.setSiteEntrySelector(new V2SiteTypeSelector((V2BaseProvider) baseProvider,
+        if (v2Provider && V2_SITE_SHARES) {
+            // 2026-12-06 第五次纠正：站点级软份额 —— 构造只定「类型放在哪里」。
+            this.land.setSiteWeightsSelector(new V2SiteTypeSelector((V2BaseProvider) baseProvider,
                     V2SiteTypeSelector.SITE_REACH_FRACTION * regionScale
                             * params.horizontalScale()));
-        }
-        if (v2Provider && V2_TYPE_BIAS) {
-            // 2026-12-06：默认链路 —— 构造强度只做配方质量迁移（旧版平滑衔接）。
-            this.land.setTypeBias(this::v2TypeBias);
         }
         if (TECTONIC_FEATURES && !v2Mode) {
             this.oceanFeatures = new OceanFeatures();
@@ -426,24 +392,6 @@ public final class MorphTerrainSampler {
                                     double oceanFeatureE, OceanFeatures.FeatureResult features,
                                     double finalE) { }
 
-    /**
-     * v2 类型偏置：构造强度 → 配方质量迁移份额。
-     *
-     * <p>造山/碰撞为正（低地 → 山地/高原），裂谷为负（山地/台地 → 丘陵）。
-     * 布局与整体层构造带同一个 760 格包络（2026-12-06 起同用直算距离
-     * {@code distConvDirect}，避免弱票上界把包络压窄；见 PARAMETERS-V2.md §5.10），
-     * 让山地成分在带外随包络连续稀释；x/z 是 Morph 的 wu 坐标。</p>
-     */
-    private double v2TypeBias(double x, double z) {
-        if (!(baseProvider instanceof V2BaseProvider v2)) {
-            return 0.0;
-        }
-        BaseTerrainProvider.Layout layout = v2.biasLayout(x, z);
-        double high = TectonicField.smoothMax(layout.orogen(), layout.collision(),
-                V2_TYPE_BIAS_MAX_ROUND);
-        return V2_TYPE_BIAS_MAX * high - V2_RIFT_BIAS_MAX * layout.rift();
-    }
-
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
         UnifiedBaseField.Sample base = unifiedBase.sample(x, z);
@@ -499,20 +447,26 @@ public final class MorphTerrainSampler {
         double landLocal;
         double volcanoEdifice;
         if (v2Mode) {
-            // ★★ 2026-12-05 阶段 4a：V2 的「动态高度范围」（见 V2LandEnvelope）。
+            // ★★ 2026-12-06 第五次纠正：各类型高度上下限（见 V2TypeHeightRange）。
             //
-            //   此前：预算 = 0.95 − eBase（eBase 含构造带 +0.17e）⇒ 带越强、Morph 余量越小，
-            //   带内山体被压成平坦白台地（1702db45 实测余量掉到 0.20）。
-            //   现在：预算只扣基面（不含构造带）；带内用 gain 放大该处所有类型的
-            //   「可用起伏范围」；火山乘同一个 gain、同一个门控，折进这一份保序映射
-            //   （不再是预算之外的裸加项）。板内 gain=1 ⇒ 与接入前同式。
+            //   旧版是「全局增益 1.6/0.5」：整条带统一乘 ⇒ 类型场被压成一条均匀的
+            //   钳制带（用户圈图：像被钳制）。现在只按 18 条目权重映射各类型自己的
+            //   [min,max]：造山抬高山地/丘陵上限、碰撞抬高高原上限、裂谷压低山地/高原
+            //   上限；映射保序、端点 C¹ 软收。基底不再加构造带高度（beltMetres 已归零）。
+            double hMapped = V2TypeHeightRange.map(landSample.coveredHeight(),
+                    landSample.weight(), overridden.layout());
+            double mappedE = Math.max(MorphScale.GROUND_E
+                    + hMapped * MorphScale.E_SPAN, 0.0);
+            double mappedHeadroom = Math.max(0.0,
+                    1.0 - mappedE / MorphScale.LAND_E_CAP);
+            double mappedWithTrendE = Math.max(
+                    mappedE + landSample.trend() * mappedHeadroom, 0.0);
             budget = Math.max(0.0,
                     MorphScale.LAND_E_CAP - Math.max(overridden.reliefBaseE(), 0.0));
-            double gain = V2_ENVELOPE
-                    ? V2LandEnvelope.reliefGain(overridden.layout()) : 1.0;
             landLocal = morphGate
-                    * (gain * (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE * budget
-                    + V2LandEnvelope.volcanoGain(gain) * landSample.volcanoEdifice());
+                    * ((mappedWithTrendE - MORPH_LOCAL_CENTER_E)
+                            * MORPH_LOCAL_SCALE * budget
+                    + landSample.volcanoEdifice());
             volcanoEdifice = 0.0;
             // 旧高度曲线在 e=1 处硬钳：v2 叠在旧预设（诊断用 -D 组合）时仍守住「峰顶不触钳」。
             // v2-512 预设的曲线自带渐近收束，不需要这一层。
