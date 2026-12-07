@@ -345,6 +345,10 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
    - ③ **model 链是 legacy 链的升级版**（取代关系，非平行方案）
      ⇒ legacy 的既有优点（如跨区机制）**必须被 model 继承**
    > 详见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md) §〇。**这三条推翻了我此前多次的错误表述，不得再用旧说法。**
+9. **★ 调试不得污染视觉判断**（2026-12-06 用户再次强调，此前已说过一次）：
+   任何调试开关 / 诊断插桩都**不能改变画面本身**（地形、配色、海陆分布、光照）。
+   A/B 对比图必须**只有被测的那一项有差异**；把整片地变成海、关闭大半地形再对比，
+   结论无效。诊断可以改数值计算，但不能让"看图的判断"失真。
 
 ## 文档地图
 

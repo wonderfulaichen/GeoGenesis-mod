@@ -72,10 +72,43 @@ public final class V2ContinentLobeFields {
     }
 
     /**
+     * 诊断只读（2026-12-07）：与 {@link #value} 逐式相同的分项，用于归因弧形折痕：
+     * {@code [best, seaCut, val, winnerKinkFlag, winnerQ]}。
+     *
+     * <p>{@code winnerKinkFlag=1} 表示最优瓣的 {@code valueAt} 走了
+     * {@code LOBE_KINK} 线性尾分支（其自变量的切换线是一条 C¹ 折痕）；
+     * {@code best=0} 附近是内海钳制膝部（{@code min(max(0,best), seaCut·0.32)}）。</p>
+     */
+    public double[] diagParts(double x, double z) {
+        long gx0 = (long) Math.floor(x / gridBlocks);
+        long gz0 = (long) Math.floor(z / gridBlocks);
+        double best = Double.NEGATIVE_INFINITY;
+        double seaCut = 0.0;
+        V2ContinentLobe.Lobe winner = null;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    double v = lobe.valueAt(x, z);
+                    if (lobe.sea()) {
+                        seaCut = Math.max(seaCut, v);
+                    } else if (v > best) {
+                        best = v;
+                        winner = lobe;
+                    }
+                }
+            }
+        }
+        if (winner == null) return new double[]{-1.0, 0.0, -1.0, -1.0, Double.NaN};
+        double val = best - Math.min(Math.max(0.0, best), seaCut * 0.32);
+        double[] wq = winner.diagQ(x, z);
+        return new double[]{best, seaCut, val, wq[1], wq[0]};
+    }
+
+    /**
      * 古大陆场值：{@code >0} 陆核内，{@code =0} 海岸线，{@code <0} 洋壳。
      *
      * <p>陆瓣取最大值，内海取最深的压低量，各内海瓣从边缘的零值连续接入。
-     * 这样"内海"真的能把已经抬起来的陆核挖成海湾。</p>
+     * 这样"内海"真的能把已经抬起来的陆地挖成海湾。</p>
      */
     public double value(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
@@ -97,6 +130,34 @@ public final class V2ContinentLobeFields {
         }
         if (best == Double.NEGATIVE_INFINITY) return -1.0;
         return best - Math.min(Math.max(0.0, best), seaCut * 0.32);
+    }
+
+    /**
+     * 诊断只读：返回该点<b>前两大非内海瓣值</b> {@code [max1, max2, gap]}。
+     *
+     * <p>{@code gap = max1 − max2 = 0} 的地方就是两瓣相等的中垂线——原
+     * {@code Math.max} 合成在绝处一阶不连续，形成沿该直线的 V 形沟/脊。
+     * 仅用于出图验证，不参与生产。</p>
+     */
+    public double[] topTwoGap(double x, double z) {
+        long gx0 = (long) Math.floor(x / gridBlocks);
+        long gz0 = (long) Math.floor(z / gridBlocks);
+        double m1 = Double.NEGATIVE_INFINITY, m2 = Double.NEGATIVE_INFINITY;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    if (lobe.sea()) continue;
+                    double v = lobe.valueAt(x, z);
+                    if (v > m1) {
+                        m2 = m1;
+                        m1 = v;
+                    } else if (v > m2) {
+                        m2 = v;
+                    }
+                }
+            }
+        }
+        return new double[]{m1, m2, m1 - m2};
     }
 
     /** 一个陆核格点的瓣集合（含副瓣 / 半岛 / 内海），带缓存。 */

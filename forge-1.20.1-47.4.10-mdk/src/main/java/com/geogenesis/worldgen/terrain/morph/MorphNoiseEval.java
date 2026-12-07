@@ -186,7 +186,7 @@ final class MorphNoiseEval {
         float[] spectral;
         if (n instanceof MorphNoise.PerlinRidge a) {
             seed = a.seed(); oct = a.octaves(); freq = a.frequency(); lac = a.lacunarity();
-            gain = a.gain(); max = a.max(); spectral = a.spectral();
+            gain = a.gain(); max = a.max(); spectral = a.spectral(); round = a.round();
         } else {
             MorphNoise.Billow a = (MorphNoise.Billow) n;
             seed = a.seed(); oct = a.octaves(); freq = a.frequency(); lac = a.lacunarity();
@@ -336,6 +336,20 @@ final class MorphNoiseEval {
         double v = clamp(eval(a.input(), x, z), 0, 0.999999);
         double inMin = a.inMin(), inMax = a.inMax();
         double spacing = (inMax - inMin) / (steps - 1);
+        // ★ 2026-12-07（V2）：与 MorphNoise.Terrace.compute 同一修复——取最近台阶，
+        //   窗口完全落在该档内，消除 index 切换处 spacing/2 的硬跳变。
+        if (a.smoothWindows() && a.indexBySpacing()) {
+            int near = (int) Math.floor((v - inMin) / spacing + 0.5);
+            near = Math.max(0, Math.min(steps - 1, near));
+            double level = near * spacing;
+            if (near == steps - 1) return level;
+            double half = (spacing - spacing * a.blendRange()) / 2;
+            double lo = level - half, hi = level + half;
+            if (v < lo) return level;
+            if (v > hi) return level + spacing;
+            double aa = (v - lo) / (hi - lo);
+            return level + spacing * (aa * aa * (3 - 2 * aa));
+        }
         int index = a.indexBySpacing()
                 ? (int) Math.min(steps - 1, Math.floor((v - inMin) / spacing))
                 : (int) Math.min(steps - 1, Math.floor(v * steps));
@@ -348,6 +362,17 @@ final class MorphNoiseEval {
         if (v > upper) return value + spacing;
         double rampT = 1 - ramp * 0.5, cliffT = 1 - cliff * 0.5;
         double alpha = (v - lower) / (upper - lower), out = value;
+        if (a.smoothWindows()) {
+            // V2：整窗单一 smoothstep —— 台阶从"平顶+缓坡+陡崖"三段改为一段软阶。
+            //
+            // 2026-12-06 用户圈出的 Y 形折痕：陡崖段（窗口最后 7.5%）把 0.23 h 的
+            // 差异压在 ~10wu 内；共享阶地在台地权重仅 8.9% 时按比例混入
+            // （≈0.02 h ≈ 4~5 格）⇒ 沿 v=const 等值线留下可见小陡坎（折痕）。
+            // 单 smoothstep 让整窗 0..1 平滑抬升（C¹，两端导数为 0），
+            // 台阶形态保留、陡坎消失；生产 false ⇒ 参考三段式原样。
+            double s = alpha * alpha * (3 - 2 * alpha);
+            return value + spacing * s;
+        }
         if (alpha > rampT) {
             double rampAlpha = (alpha - rampT) / (1 - rampT);
             out += spacing * rampAlpha * rampHeight;

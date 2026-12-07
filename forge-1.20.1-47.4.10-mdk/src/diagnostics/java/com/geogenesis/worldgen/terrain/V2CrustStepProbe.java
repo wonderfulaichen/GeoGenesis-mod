@@ -45,7 +45,8 @@ public final class V2CrustStepProbe {
                         TectonicField.Parameters.V2_REFERENCE),
                 hs, V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS, 0.0);
 
-        System.out.println("t,x(wu),crust,noFeedback,lobeDrift,sConvCb,sCollCb,sDivCb,distConvCb,distCollCb,gate,Δcrust");
+        System.out.println("t,x(wu),crust,noFeedback,lobeDrift,sConvCb,sCollCb,sDivCb,distConvCb,distCollCb,gate,Δcrust,"
+                + "wX,wZ,rawLobe,wStrConv,wStrColl,wDistConv,wDistColl,wConvRaw,wDist,wDistDiv,wStrDiv,wGate,comp,margin,div,dCrust");
         TectonicField tectonicCb = new TectonicField(9_139_912_035_078_620_160L, params,
                 TectonicField.Parameters.V2_REFERENCE);
         double prev = Double.NaN;
@@ -57,6 +58,7 @@ public final class V2CrustStepProbe {
             double bx = x * hs;
             double bz = z * hs;
             double c = crustField.crust(bx, bz);
+            V2InfiniteCrustField.FeedbackDiagnostics fd = crustField.feedbackDiagnostics(bx, bz);
             TectonicField.Sample plain = new TectonicField(9_139_912_035_078_620_160L, params,
                     TectonicField.Parameters.V2_REFERENCE).sample(x, z);
             double lx = bx - V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS * plain.plateVelX();
@@ -71,10 +73,16 @@ public final class V2CrustStepProbe {
             double gate = smooth01(-0.55, 0.10, lobeDrift);
             double d = Double.isNaN(prev) ? 0.0 : c - prev;
             System.out.printf(Locale.ROOT,
-                    "%.4f,%.2f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f,%.2f,%.2f,%.3f,%.6f%n",
+                    "%.4f,%.2f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f,%.2f,%.2f,%.3f,%.6f,"
+                            + "%.2f,%.2f,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%.1f,%.4f,%.3f,%.4f,%.4f,%.4f,%.4f%n",
                     t, x, c, noFeedback.crust(bx, bz), lobeDrift,
                     s.strengthConv(), s.strengthCollision(), s.strengthDiv(),
-                    s.distConv() * hs, s.distCollision() * hs, gate, d);
+                    s.distConv() * hs, s.distCollision() * hs, gate, d,
+                    fd.warpedX(), fd.warpedZ(), fd.rawLobe(), fd.strengthConv(),
+                    fd.strengthCollision(), fd.distConv() * hs, fd.distCollision() * hs,
+                    fd.convRaw(), fd.distToBoundary() * hs, fd.distDiv() * hs, fd.strengthDiv(),
+                    fd.gate(), fd.compression(), fd.margin(),
+                    fd.divergence(), fd.dCrust());
             prev = c;
         }
     }

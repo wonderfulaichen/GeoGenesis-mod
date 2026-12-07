@@ -99,16 +99,47 @@ public final class V2InfiniteCrustField {
     /** 快速张裂带的地壳减薄幅度。 */
     private static final double OPEN_THIN = 0.5;
     /**
-     * 拉张减薄正部的圆化半宽（convRaw 单位）。
+     * 拉张减薄正部的<b>膝宽</b>（convRaw 单位）。
      *
-     * <p>2026-12-06 第二轮排查：{@code Math.max(0, −convRaw)} 在 convRaw=0 处
-     * 一阶不连续（项目硬规则禁止把裸正部直接乘进地形）。改用
-     * {@link TectonicField#smoothPos} 后只在 ±0.02 内圆化；实际裂谷强度
-     * （|convRaw| 0.1~0.5）与标定不变。</p>
+     * <p>2026-12-06 第二轮曾用 {@link TectonicField#smoothPos}（圆化半宽 0.02）替代裸
+     * {@code max(0, −convRaw)}。但 {@code smoothPos} 在 {@code |v|>0.02} 处就是
+     * <b>硬钳在 0</b>：convRaw 的空间梯度约 0.02/wu ⇒ 膝只有约 2wu 宽，
+     * {@code divergence} 在 2wu 内从 0 跳到 ~0.13 ⇒ {@code dCrust} 跳 ~0.065
+     * ⇒ 地形约 3~4 格的直壁（用户圈出的“硬钳制接缝”）。</p>
+     *
+     * <p>现改为 C∞ 正部 {@link #softPos}（{@code 0.5(v+√(v²+r²))}），膝宽 r=0.12
+     * ⇒ 空间膝宽约 12wu，钳制边界被摊成缓坡；远处仍趋近 {@code −convRaw}
+     * （|convRaw|=0.5 时误差 &lt;2%），裂谷强度标定不变。</p>
      */
-    private static final double DIVERGENCE_ROUND = 0.02;
+    private static final double DIVERGENCE_KNEE = 0.12;
+    /**
+     * 陆核门控（{@code gate}）的 tanh 中心与斜率：{@code gate = 0.5(1+tanh(k(x−c)))}。
+     *
+     * <p>取代原 {@code smooth(-0.55, 0.10, x)} —— 后者在 {@code x ≥ 0.10} 处
+     * 被钳死在 1，而平原 rawLobe≈0.10~0.11 正好压在钳制线上，
+     * 于是构造反馈沿 rawLobe=0.10 的等值线被直线切断（用户圈出的接缝）。</p>
+     * <p>取 c=−0.15、k=5：深海 x=−0.55 → 0.018；x=−0.3 → 0.18；x=0 → 0.82；
+     * 陆上 0.1~0.3 → 0.92~0.99。值域 (0,1)、处处导数非零 ⇒ 无钳制边界。</p>
+     */
+    private static final double GATE_CENTER = -0.15;
+    /** 见 {@link #GATE_CENTER}。 */
+    private static final double GATE_SLOPE = 5.0;
+    /** 俯冲项 {@code softPos(strengthConv−collision)} 的膝宽（强度单位）。 */
+    private static final double SUBDUCTION_KNEE = 0.08;
+    /**
+     * 地壳值映射的 tanh 斜率：{@code crust = 0.5 + 0.5·tanh(slope·(raw−shift)/0.45)}。
+     * 取 3.333，使 x=0 处斜率（1.667）与原 {@code smooth(-0.45,0.45)} 相同。
+     */
+    private static final double CRUST_TANH_SLOPE = 3.3333333;
     /** 构造反馈总强度倍率（0 = 关闭；用于 A/B）。 */
     private static final double FEEDBACK_STRENGTH = 1.0;
+    /**
+     * 张裂减薄的软作用半径（格）。见 {@link #feedbackTerms} 第三轮注释：
+     * 只让"真的靠近离散边界"的 convRaw 参与减薄，压掉远场配对平均的翻转伪影。
+     * 350 格 ≈ 板块间距(3600 格)的 1/10；高斯门在 0 格=1、175 格≈0.78、350 格≈0.37、
+     * 700 格≈0.018。
+     */
+    private static final double DIVERGENCE_REACH_BLOCKS = 350.0;
 
     public V2InfiniteCrustField(long worldSeed) {
         this(worldSeed, DEFAULT_CONTINENT_GRID);
@@ -176,12 +207,21 @@ public final class V2InfiniteCrustField {
         //     -0.70 → 浅海 20.6%，但 P50 = -147（一半世界在 0m 附近 ⇒ 大片碎岛/碎点）
         //     -0.45 → 折中：浅海中度，P50 保持在深海一侧，碎点可控
         //   ⇒ 取 -0.45。浅海比例靠 baseElevation 的陆架段宽度补，不靠压平 c 分布。
-        return smooth(-0.45, 0.45, rawCrust(xBlocks, zBlocks) - shift());
+        //
+        // ★ 2026-12-07：`smooth(-0.45,0.45,·)` 在两端把地壳值钳在 0/1（大片陆侧
+        //   恒等于 1、深海恒等于 0）—— 钳制边界是一条等值线，阴影上就是折痕。
+        //   改为 tanh：值域 (0,1) 但永不等于 0/1，处处有非零导数；零处斜率取 3.333
+        //   与 smoothstep 在 x=0 的斜率 1.667 一致，海岸附近的标定不变。
+        double x = (rawCrust(xBlocks, zBlocks) - shift()) / 0.45;
+        return 0.5 + 0.5 * Math.tanh(CRUST_TANH_SLOPE * x);
     }
 
     /** 板块种子取增厚前的 V2 古陆底图，避免地壳反馈反过来参与自身判定。 */
     private double precursorContinental(double xWu, double zWu) {
-        return smooth(-0.45, 0.45, lobeField.value(xWu * horizontalScale, zWu * horizontalScale));
+        // ★ 2026-12-07：同一 tanh 软映射（见 crust()），避免陆核门控在 0/1 钳死
+        //   而使构造投票沿等值线产生硬边。
+        double x = lobeField.value(xWu * horizontalScale, zWu * horizontalScale) / 0.45;
+        return 0.5 + 0.5 * Math.tanh(CRUST_TANH_SLOPE * x);
     }
 
     TectonicField.Sample sampleTectonics(double xWu, double zWu) {
@@ -228,6 +268,13 @@ public final class V2InfiniteCrustField {
         return v;
     }
 
+    /** 诊断只读：海岸 fBm 项（与 {@link #rawCrust} 内同式，供逐层成像/剖面归因）。 */
+    public double coastTerm(double xBlocks, double zBlocks) {
+        return COAST_AMPLITUDE
+                * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,
+                0.0, COAST_OCTAVES, 2.1, 0.55);
+    }
+
     /**
      * ★ 2026-12-03 阶段 2：<b>构造反馈到地壳</b>（补 P1 的"构造 → 地壳"闭环）。
      *
@@ -243,9 +290,26 @@ public final class V2InfiniteCrustField {
      * @param rawLobe 漂移后的原始陆核值（用于门控：深海不参与）
      */
     private double tectonicFeedback(TectonicField.Sample t, double rawLobe) {
-        double gate = smooth(-0.55, 0.10, rawLobe);
+        return feedbackTerms(t, rawLobe).dCrust();
+    }
+
+    /**
+     * 反馈分项的唯一计算点：生产 {@link #tectonicFeedback} 与诊断
+     * {@link #feedbackDiagnostics} 共用，避免"探针口径 ≠ 生产口径"。
+     */
+    private FeedbackTerms feedbackTerms(TectonicField.Sample t, double rawLobe) {
+        // ★ 2026-12-07：陆核门控不再用 saturating smoothstep。
+        //
+        //   原式 `smooth(-0.55, 0.10, rawLobe)` 在 rawLobe ≥ 0.10 处被<b>钳死在 1</b>：
+        //   平原的 rawLobe ≈ 0.10~0.11，正压在钳制边界上 ⇒ 整片地形的构造反馈
+        //   沿 rawLobe=0.10 的等值线被一条直线“切断”（用户圈出的接缝）。
+        //   改为 tanh 门：值域 (0,1) 但永不等于 0/1，处处有非零导数 ⇒ 无钳制边界。
+        //   陆上（rawLobe 0.1~0.3）仍 ≈0.92~0.99，深海（≤−0.55）≈0。
+        double gate = 0.5 * (1.0 + Math.tanh(GATE_SLOPE * (rawLobe - GATE_CENTER)));
         double collision = t.strengthCollision();
-        double subduction = Math.max(0.0, t.strengthConv() - collision);
+        // ★ 2026-12-07：`max(0, strengthConv − collision)` 在两者相等的等值线上
+        //   硬钳（斜率突变）⇒ 换成 C∞ 软正部（膝 0.08）。
+        double subduction = softPos(t.strengthConv() - collision, SUBDUCTION_KNEE);
         double compression = COLL_THICKEN * collision * feedbackEnvelope(
                 t.distCollision() * horizontalScale, COLL_CENTER_BLOCKS, COLL_WIDTH_BLOCKS, COLL_REACH_BLOCKS);
         double margin = ANDES_THICKEN * subduction * feedbackEnvelope(
@@ -265,13 +329,101 @@ public final class V2InfiniteCrustField {
         //
         //   ★ 2026-12-06 第二轮：正部改用 smoothPos 圆化 —— 裸 max(0,·) 在
         //     convRaw=0 处斜率突变，会沿过零线留下折痕（项目硬规则禁止）。
-        double divergence = TectonicField.smoothPos(-t.convRaw(), DIVERGENCE_ROUND);
-        return (compression + margin - OPEN_THIN * divergence) * gate * feedbackStrength;
+        //
+        //   ★★ 2026-12-06 第三轮：<b>再乘一个到离散边界的软距离门</b>。
+        //     convRaw 是"全对加权平均"，但权重只按中垂线贴近度（prox）与远场抑制，
+        //     <b>没有"必须靠近边界"的约束</b>：离最近边界 532wu 的点上，几条远场
+        //     配对（sn≈−0.65 与 +0.75）的权重几乎相等，交叉处平均值的翻转宽度
+        //     只有约 1wu ⇒ dCrust 从 −0.324 跳到 0 ⇒ 地壳 0.41→0.89 ⇒ 地形 32 格断崖
+        //     （V2CrustJumpScanProbe：x≈5505wu,z≈10628wu 的直边）。这不是裂谷，
+        //     是"远场票平均"在边界之外的伪影。
+        //     ⇒ 用 distDiv（到最近离散边界的距离，已带平滑饱和）做高斯软门：
+        //       真裂谷边界（几十~几百格内）仍满幅；无离散边界（distDiv→2000wu）
+        //       平滑归零。门函数 C∞、无阈值硬切。
+        double divergence = softPos(-t.convRaw(), DIVERGENCE_KNEE)
+                * divergenceGate(t.distDiv() * horizontalScale);
+        double dCrust = (compression + margin - OPEN_THIN * divergence) * gate * feedbackStrength;
+        return new FeedbackTerms(gate, collision, subduction, compression, margin, divergence, dCrust);
+    }
+
+    /**
+     * 反馈分项（生产与诊断共用；数值即生产实际使用的量）。
+     *
+     * <p>★ 仅供诊断读取，不参与任何决策。字段语义：
+     * {@code gate} 陆核门控、{@code strengthCollision}/{@code subduction} 类型化构造强度、
+     * {@code compression}/{@code margin} 碰撞增厚/安第斯增厚、
+     * {@code divergence} 张裂减薄正部、{@code dCrust} 合计地壳修正。</p>
+     */
+    private record FeedbackTerms(double gate, double strengthCollision, double subduction,
+                                 double compression, double margin, double divergence, double dCrust) {
+    }
+
+    /**
+     * 诊断只读：与 {@link #rawCrust} 同一口径的扭曲坐标、构造样本与反馈分项。
+     *
+     * <p>存在的理由：{@code V2CrustStepProbe} 从外面只能采到<b>未扭曲</b>坐标的构造场，
+     * 而地壳实际用的是扭曲后坐标。2026-12-06 排查「单点 dCrust=+0.44 尖峰」时，
+     * 外部样本在该点 strength 全为 0、与内部行为矛盾，无法定位到具体项。</p>
+     *
+     * <p>本方法不写入任何缓存、不改变生产产出；仅 {@code diagnostics/**} 调用。</p>
+     */
+    public FeedbackDiagnostics feedbackDiagnostics(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
+        double lx = wx;
+        double lz = wz;
+        double rawLobe = lobeField.value(lx, lz);
+        if (tectonicField == null || driftBlocks == 0.0) {
+            return new FeedbackDiagnostics(wx, wz, lx, lz, rawLobe, t.dist(), t.strengthConv(),
+                    t.strengthCollision(), t.strengthDiv(), t.distConv(), t.distDiv(),
+                    t.distCollision(), t.convRaw(), 0.0, 0.0, 0.0, 0.0, 0.0);
+        }
+        lx = wx - driftBlocks * t.plateVelX();
+        lz = wz - driftBlocks * t.plateVelZ();
+        rawLobe = lobeField.value(lx, lz);
+        FeedbackTerms f = feedbackTerms(t, rawLobe);
+        return new FeedbackDiagnostics(wx, wz, lx, lz, rawLobe, t.dist(), t.strengthConv(),
+                t.strengthCollision(), t.strengthDiv(), t.distConv(), t.distDiv(),
+                t.distCollision(), t.convRaw(), f.gate(), f.compression(), f.margin(),
+                f.divergence(), f.dCrust());
+    }
+
+    /** {@link #feedbackDiagnostics} 的扁平结果（坐标单位：格；距离单位：wu）。 */
+    public record FeedbackDiagnostics(double warpedX, double warpedZ, double lobeX, double lobeZ,
+                                      double rawLobe, double distToBoundary, double strengthConv,
+                                      double strengthCollision, double strengthDiv,
+                                      double distConv, double distDiv, double distCollision,
+                                      double convRaw, double gate, double compression,
+                                      double margin, double divergence, double dCrust) {
     }
 
     private static double feedbackEnvelope(double distance, double centre, double width, double reach) {
         double u = (distance - centre) / width;
-        return Math.exp(-u * u) * (1.0 - smooth(reach - width, reach, distance));
+        // ★ 2026-12-07：原 `1 − smooth(reach−width, reach, d)` 在 d < reach−width 处
+        //   恒等于 1、d > reach 处恒等于 0 —— 两段钳制的边界都是等值线。
+        //   换 tanh 渐隐（中点 reach−width/2、斜率与原 smoothstep 相同），不再有恒等段。
+        double cut = 0.5 * (1.0 + Math.tanh((reach - 0.5 * width - distance) / (width / 3.0)));
+        return Math.exp(-u * u) * cut;
+    }
+
+    /** 张裂减薄的软距离门：C∞，0 格=1，远场平滑归零（无阈值硬切）。 */
+    private static double divergenceGate(double distanceBlocks) {
+        double u = distanceBlocks / DIVERGENCE_REACH_BLOCKS;
+        return Math.exp(-u * u);
+    }
+
+    /**
+     * C∞ 正部：{@code v ≫ r} 时趋近 {@code v}，{@code v ≪ −r} 时趋近 0，
+     * 膝宽由 r 控制（{@link #DIVERGENCE_KNEE}）。
+     *
+     * <p>不能再用 {@link TectonicField#smoothPos}：它在 {@code |v|>r} 处是
+     * <b>硬钳</b>，r 很小时等于把地形沿等值线硬切；本式在整个值域光滑，
+     * 只是把钳制边界摊成约 r/|∇v| 宽的缓坡。</p>
+     */
+    private static double softPos(double v, double r) {
+        double t = v / r;
+        return t > 0.0 ? v + r * Math.log1p(Math.exp(-t)) : r * Math.log1p(Math.exp(t));
     }
 
     /**

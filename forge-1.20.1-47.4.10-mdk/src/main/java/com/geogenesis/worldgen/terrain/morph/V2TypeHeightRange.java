@@ -74,6 +74,8 @@ final class V2TypeHeightRange {
     private static final double COLLISION_GAIN = 0.30;
     /** 满强度裂谷把上限压低多少 h。 */
     private static final double RIFT_GAIN = 0.20;
+    /** 映射增益软下限的膝宽（增益单位）：C∞ 过渡，禁止 max(1,·) 硬切换。 */
+    private static final double GAIN_KNEE = 0.15;
     /** 范围最小跨度（h）：防纯低地把跨度压到 0。 */
     private static final double MIN_SPAN = 0.05;
     /** 端点软收的半宽（h）；{@link #MIN_SPAN} 必须大于 2×它。 */
@@ -93,6 +95,22 @@ final class V2TypeHeightRange {
      * @return 映射后的 h（保序；端点 C¹ 软收）
      */
     static double map(double h, double[] w, BaseTerrainProvider.Layout layout) {
+        double[] c = components(h, w, layout);
+        if (c == null) {
+            return h;   // 退化保护（权重异常时保持原值）
+        }
+        return softCap(c[4], c[2], c[3]);
+    }
+
+    /**
+     * 诊断只读：返回映射的中间量 {@code {lo0,hi0,lo,hi,mapped,span0}}（权重退化时 null）。
+     * 仅 {@code diagnostics/**} 调用，不参与生产计算。
+     */
+    static double[] debugComponents(double h, double[] w, BaseTerrainProvider.Layout layout) {
+        return components(h, w, layout);
+    }
+
+    private static double[] components(double h, double[] w, BaseTerrainProvider.Layout layout) {
         double oro = TectonicField.smoothPos(layout.orogen(), STRENGTH_ROUND);
         double col = TectonicField.smoothPos(layout.collision(), STRENGTH_ROUND);
         double rift = TectonicField.smoothPos(layout.rift(), STRENGTH_ROUND);
@@ -120,24 +138,75 @@ final class V2TypeHeightRange {
         }
         double span0 = hi0 - lo0;
         if (!(span0 > 1e-9)) {
-            return h;   // 退化保护（权重异常时保持原值）
+            return null;
         }
-        double mapped = lo + (h - lo0) * (hi - lo) / span0;
-        return softCap(mapped, lo, hi);
+        // ★ 2026-12-07（用户圈图：过渡带像被钳制）：原式按 (hi−lo)/span0 做仿射，
+        //   在「造山→裂谷」过渡带该增益从 1.9 降到 0.78 —— 即把整条带的局部起伏
+        //   等比压平（与旧版全局增益同一机制，只是空间变化版）。
+        //   改为：增益下限锁 1 —— 造山侧仍按比例抬高（拉伸），裂谷/过渡带只允许
+        //   softCap 在 hi 处封顶，起伏本体保留。保序性不变（单调仿射 + C∞ 端点）。
+        // ★ 2026-12-07（用户圈图：⑪b 生效增益上的分界线）：上一版用 max(1,k)
+        //   是硬切换（k=1 处导数跳变）⇒ 增益场被切出一条直线。按项目铁律改
+        //   C∞ 软下限：gain = 1 + softPos(k−1, GAIN_KNEE)。
+        //   k≫1 仍≈k（造山拉伸不变）；k<1 侧≈1（不压缩）；k≈1 附近平滑过渡。
+        double gain = 1.0 + TectonicField.smoothPos((hi - lo) / span0 - 1.0, GAIN_KNEE);
+        double mapped = lo + (h - lo0) * gain;
+        return new double[]{lo0, hi0, lo, hi, mapped, span0};
     }
 
     /**
-     * 把值软收到 {@code [lo,hi]}：区间内恒等，越界时 C¹ 渐近到端点（永不平台）。
-     * 比 {@code smoothMin/Max} 更适合“高度上限”：不会把极端峰顶压成平顶。
+     * 诊断只读：返回当前点的构造布局与「MIN_SPAN 硬钳制」的余量。
+     *
+     * <p>返回 {@code {oro, col, rift, minMargin, clampedCount, activeCount}}，
+     * 其中 {@code minMargin = min(hiI − (loI + MIN_SPAN))}（&le;0 即被钳）。
+     * 只用于定位折痕是否来自 {@link #map} 中那处 {@code MIN_SPAN} 硬钳制；
+     * 不参与任何生产计算。</p>
+     */
+    static double[] debugMinSpan(double[] w, BaseTerrainProvider.Layout layout) {
+        double oro = TectonicField.smoothPos(layout.orogen(), STRENGTH_ROUND);
+        double col = TectonicField.smoothPos(layout.collision(), STRENGTH_ROUND);
+        double rift = TectonicField.smoothPos(layout.rift(), STRENGTH_ROUND);
+        double minMargin = Double.POSITIVE_INFINITY;
+        int clamped = 0;
+        int active = 0;
+        for (int i = 0; i < w.length; i++) {
+            if (w[i] == 0.0) {
+                continue;
+            }
+            active++;
+            double loI = LO0[i];
+            double hiI = HI0[i]
+                    + OROGEN_GAIN * OROGEN_SENS[i] * oro
+                    + COLLISION_GAIN * COLLISION_SENS[i] * col
+                    - RIFT_GAIN * RIFT_SENS[i] * rift;
+            double margin = hiI - (loI + MIN_SPAN);
+            if (margin <= 0.0) {
+                clamped++;
+            }
+            minMargin = Math.min(minMargin, margin);
+        }
+        return new double[]{oro, col, rift,
+                active == 0 ? 0.0 : minMargin, clamped, active};
+    }
+
+    /**
+     * 把值软收到 {@code [lo,hi]}：区间内部<b>恒等</b>，越界时 C∞ 渐近到
+     * {@code lo / hi}（永不平台、永不等于端点）。
+     *
+     * <p>2026-12-07：原实现用 exp 分支，两端接缝处只有 C¹（曲率跳变），
+     * 沿收束边仍可读到一条“接缝线”。改用 softplus 差式，处处 C∞。</p>
      */
     private static double softCap(double v, double lo, double hi) {
         double k = CAP_ROUND;
-        if (v < lo + k) {
-            return lo + k * Math.exp((v - (lo + k)) / k);
-        }
-        if (v > hi - k) {
-            return hi - k * Math.exp(-(v - (hi - k)) / k);
-        }
-        return v;
+        // 对称 softplus 差：区间内部 ≈ 恒等，两端 C∞ 渐近到 lo/hi。
+        // ⚠ 2026-12-07：旧式 {@code v − k·sp((v−hi+k)/k) + k·sp((lo+k−v′)/k)} 在靠近
+        //   下界处会整体抬升（v=lo 时偏移 ≈0.7k 而非 ≈0），内部不再是恒等；已换成本式。
+        return lo + k * (softPlus((v - lo) / k) - softPlus((v - hi) / k));
+    }
+
+    /** {@code ln(1+e^t)} 的数值稳定实现。 */
+    private static double softPlus(double t) {
+        if (t > 0.0) return t + Math.log1p(Math.exp(-t));
+        return Math.log1p(Math.exp(t));
     }
 }

@@ -55,8 +55,32 @@ final class V2ContinentLobe {
     record Lobe(double x, double z, double r, double cos, double sin,
                 double el, double taper, boolean sea, double refR) {
 
+        /** 诊断只读（2026-12-07）：{@code [q, kinkFlag]}，kinkFlag=1 表示走线性尾分支。 */
+        double[] diagQ(double px, double pz) {
+            double dx = px - x;
+            double dz = pz - z;
+            double proj = dx * cos + dz * sin;
+            double perp = -dx * sin + dz * cos;
+            double u = proj * el;
+            double wf = 1.0;
+            if (taper > 0.0) {
+                double t = u / r;
+                wf = 1.0 - taper * t / Math.sqrt(1.0 + t * t);
+            }
+            double v = perp / (el * wf);
+            double q = Math.sqrt(u * u + v * v) / r;
+            double m0 = r * el * wf / refR;
+            double m = Math.sqrt(m0 * m0 + LOBE_M_MIN * LOBE_M_MIN);
+            double val = m * (1.0 - q);
+            if (q < 1.0) {
+                double u1 = 1.0 - q;
+                val += (1.0 - m) * smoothstep(0.35, 0.6, m) * u1 * u1 * u1;
+            }
+            return new double[]{q, val < LOBE_KINK ? 1.0 : 0.0};
+        }
+
         /**
-         * 瓣值：{@code >0} 在瓣内，{@code =0} 恰在边缘，{@code <0} 在瓣外。
+         * 瓣值：{@code >0} 在瓣内，{@code =0} 恰在瓣边缘，{@code <0} 在瓣外。
          *
          * <p>与 wegener {@code lobeVal} 逐行等价（含内部抬升项与转折拖尾）。</p>
          */

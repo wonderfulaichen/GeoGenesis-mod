@@ -120,8 +120,23 @@ public final class HeightCurve {
      * <p>因为普通段与 legacy 同斜率，所有按 e 标定的量（雪线 0.70e ≈ Y 229、侵蚀 ±0.22e…）
      * 在新预设下的<b>格数含义不变</b>。</p>
      */
+    /**
+     * ★ 2026-12-08（用户口径：海陆交界也要像类型过渡一样自然）：
+     * 水线斜率连续化。旧行为海侧 127 格/e、陆侧 236 格/e，在 e=0 处<b>导数跳变 86%</b>
+     * ⇒ 沿岸一条坡度折痕（C¹ 断裂）。现在 |e| &lt; {@link #COAST_SLOPE_BAND_E}
+     * 内用 smoothstep 把斜率从海侧值 C¹ 过渡到陆侧值；两端斜率与旧式逐位一致，
+     * 远离海岸的高度不变。仅 v2 预设（naturalSurfaceBounds）。
+     */
     private double naturalSurfaceFromE(double e) {
-        if (e <= 0.0) {
+        double band = COAST_SLOPE_BAND_E;
+        if (e > -band && e < band) {
+            double t = (e + band) / (2.0 * band);
+            double w = t * t * (3.0 - 2.0 * t);
+            double slope = legacySeaSlope()
+                    + (legacyLandSlope() - legacySeaSlope()) * w;
+            return seaLevelY + e * slope;
+        }
+        if (e <= -band) {
             double depth = -e * legacySeaSlope();
             double maxDepth = seaLevelY - profile.surfaceMinY();
             double knee = Math.min(SEA_FLOOR_KNEE_BLOCKS, 0.5 * Math.max(1.0e-9, maxDepth));
@@ -133,6 +148,9 @@ public final class HeightCurve {
         double room = profile.surfaceMaxY() - (seaLevelY + knee);
         return seaLevelY + knee + room * (1.0 - Math.exp(-(linear - knee) / room));
     }
+
+    /** 水线两侧斜率过渡带半宽（e 单位；0.10e ≈ 近岸 12~24 格）。 */
+    private static final double COAST_SLOPE_BAND_E = 0.10;
 
     /** 旧海侧斜率（格/e）：海平面 → 旧世界底。 */
     private double legacySeaSlope() {

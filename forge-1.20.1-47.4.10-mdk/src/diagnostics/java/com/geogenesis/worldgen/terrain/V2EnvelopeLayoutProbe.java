@@ -44,6 +44,13 @@ public final class V2EnvelopeLayoutProbe {
     private static final long DEFAULT_SEED = 9_139_912_035_078_620_160L;
     /** 山体阴影的垂直放大（纯可视化，不改地形）。 */
     private static final double VERTICAL_EXAGGERATION = 6.0;
+    /** 诊断：光照方向可换（默认 -0.5/0.5），用于判断“直线”是否只是光照等值线。 */
+    private static final double LIGHT_X =
+            Double.parseDouble(System.getProperty("geogenesis.shadeLightX", "-0.5"));
+    private static final double LIGHT_Y =
+            Double.parseDouble(System.getProperty("geogenesis.shadeLightY", "0.5"));
+    private static final double LIGHT_Z =
+            Math.sqrt(Math.max(0.0, 1.0 - LIGHT_X * LIGHT_X - LIGHT_Y * LIGHT_Y));
     private static final Path OUT_ROOT = Path.of("build/v2-envelope");
 
     private V2EnvelopeLayoutProbe() {
@@ -383,8 +390,8 @@ public final class V2EnvelopeLayoutProbe {
                 double nx = -gx * VERTICAL_EXAGGERATION;
                 double ny = -gy * VERTICAL_EXAGGERATION;
                 double len = Math.sqrt(nx * nx + ny * ny + 1.0);
-                double dd = (nx * -0.5 + ny * 0.5 + 0.7071) / len;
-                double sh = 0.35 + 0.85 * Math.max(0.0, Math.min(1.0, dd));
+                double dd = (nx * LIGHT_X + ny * LIGHT_Y + LIGHT_Z) / len;
+                double sh = 0.55 + 0.45 * dd;   // 无 clamp：避免“明暗终止线”伪影
                 int c = img.getRGB(i, j);
                 int r = Math.min(255, (int) (((c >> 16) & 0xFF) * sh));
                 int gg = Math.min(255, (int) (((c >> 8) & 0xFF) * sh));

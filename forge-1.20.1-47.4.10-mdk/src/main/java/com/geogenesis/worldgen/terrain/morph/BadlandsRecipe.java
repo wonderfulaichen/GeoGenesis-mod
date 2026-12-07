@@ -28,8 +28,16 @@ public final class BadlandsRecipe {
 
     private MorphNoise.Node height;
     private MorphNoise.Node dbgMask, dbgHills, dbgDetail, dbgShape;
+    private final boolean smoothWindows;
 
-    public BadlandsRecipe() { }
+    public BadlandsRecipe() {
+        this(false);
+    }
+
+    /** @param smoothWindows V2 专用：PerlinRidge 绝对值圆化（{@link MorphNoise#RIDGE_ROUND}）。 */
+    public BadlandsRecipe(boolean smoothWindows) {
+        this.smoothWindows = smoothWindows;
+    }
 
     public String id() { return "ref"; }
 
@@ -44,7 +52,11 @@ public final class BadlandsRecipe {
                 new MorphNoise.Clamped(MorphNoise.Perlin.ofScale(next.getAsInt(), 270f, 3), 0.35f, 0.65f),
                 0.35f, 0.65f, 0f, 1f);
 
-        MorphNoise.Node hills = MorphNoise.PerlinRidge.ofScale(next.getAsInt(), 275f, 4);
+        int hillsSeed = next.getAsInt();
+        MorphNoise.Node hills = smoothWindows
+                ? MorphNoise.PerlinRidge.ofScaleRounded(hillsSeed, 275f, 4, 2f, 0.975f,
+                        MorphNoise.RIDGE_ROUND)
+                : MorphNoise.PerlinRidge.ofScale(hillsSeed, 275f, 4);
         hills = MorphNoise.warpPerlin(hills, next.getAsInt(), 400f, 2, 100f);
         hills = MorphNoise.warpPerlin(hills, next.getAsInt(), 18f, 1, 20f);
         hills = new MorphNoise.Mul(hills, mask);

@@ -948,7 +948,47 @@ public class PreviewDisplay extends AbstractWidget {
     //       基底构造带高度归零（beltMetres 删除）、全局增益/逐点偏置删除；
     //       站点软份额（V2SiteTypeSelector）+ 高度范围映射（V2TypeHeightRange）。
     //       契约：带内/外山地权重 1.90、Y P90 差 32.2 格。
-    static final int CACHE_SCHEMA_VERSION = 190;
+    // 191 = 2026-12-06 第五次纠正续：PerlinRidge 绝对值在 V2 圆化（RIDGE_ROUND=0.02，
+    //       HillsRecipe HILLS_2 / MountainsRecipe m1/m2 / BadlandsRecipe），
+    //       消除丘陵/山地的零值折痕；生产 round=0 逐位不变。
+    // 192 = 2026-12-06 第六轮：修「远场构造票翻转 → 地壳假裂谷断崖」——
+    //       张裂减薄乘到离散边界的软距离门（DIVERGENCE_REACH_BLOCKS=350）；
+    //       同一窗口 |Δcrust|>0.02 的相邻对 1814→0，海岸三角平台/直边消失。
+    // 193 = 2026-12-06 第七轮：Y 形折痕两处 C¹ 化（仅 V2；生产逐位不变）——
+    //       ① 复合 alpha 窗口改 smoothstep（MorphLandRecipe + Entry.smoothAlpha）；
+    //       ② 共享台地阶地改单段 smoothstep + indexBySpacing（修 0.3 硬跳变）。
+    //       站点距离 smoothMin 试过后撤销：会在站点边界产生串珠状点线伪影。
+    // 194 = 2026-12-07：全面取消 V2 高度链的硬钳制（用户口径：只能软钳制）——
+    //       gate tanh、divergence/subduction softPos、crust/precursor tanh、
+    //       布局软饱和 LAYOUT_KNEE、复合条目与输出侧 max(0,·) 软正部、
+    //       softCap softplus、morphGate 窗 1.05、feedbackEnvelope tanh 渐隐。
+    //       同窗直线折痕阴影对比 −54%；P1 双 SHA 未变。
+    // 195 = 2026-12-07：修掉残余直线的真凶——旧 saturate 在负侧返负值，被 Layout.clamp01
+    //       硬截成 0 平台（边界=convRaw 过零线）；改 softplus 差式 + 去掉冗余 min(1,·)，
+    //       并修正 softCap 旧式（下界附近整体抬升）。同窗高通图连续直线消失。
+    // 196 = 2026-12-07：Terrace 台阶边界半个台阶高的硬跳变（V2 indexBySpacing 分支）——
+    //       剖面实测 source 过 0.30 时 terrace 输出 0.450→0.300。改「取最近台阶 + 窗口
+    //       完全落在档内」，float/double 两条路径同步；生产 smoothWindows=false 逐位不变。
+    // 197 = 2026-12-07：修复「V2 圆化修复被断线」——MorphCatalog.hills1()/hills2() 构造
+    //       HillsRecipe 时未传 smoothRecipeWindows，导致 191 记录的 Billow/PerlinRidge
+    //       |n| 圆化在 HILLS_1/HILLS_2 上恒不生效（生产口径被带进 V2）。
+    //       实测证据：B2 剖面双折痕线处 ridge≈0.817/0.819（值域顶）＝两条 |n| 零线交叉。
+    //       现改为与 dales() 相同：构造时传 smoothRecipeWindows(=v2Mode)。生产逐位不变。
+    // 198 = 2026-12-07：V2TypeHeightRange.map 增益下限锁 1——裂谷/过渡带不再等比压缩
+    //       局部起伏（用户圈图：过渡带像被钳制；⑩region→⑪hMapped 对比实证）。
+    //       造山侧拉伸不变；生产不经过该类，P1 逐位不变。
+    // 199 = 2026-12-07：映射增益下限改 C∞ 软下限——max(1,k) 在 k=1 处切出直线
+    //       （用户圈图：⑪b 生效增益上的分界线）。gain = 1 + softPos(k−1, 0.15)。
+    // 200 = 2026-12-08：复合选择器 V2 改 3 倍频（边界有机不规则，过渡带宽不变），
+    //       消除复合内部过渡的「规律带」观感。生产 1 倍频原样，P1 逐位不变。
+    // 201 = 2026-12-08：HeightCurve 水线斜率连续化（海侧 127↔陆侧 236 格/e 在
+    //       |e|<0.10 内 C¹ 过渡），消除海陆交界处的坡度折痕。仅 v2 预设。
+    // 202 = 2026-12-08：PerlinRidge/Billow 倍频权重反馈的硬 clamp(signal·amp,0,1)
+    //       改 C∞ 软饱和（仅 V2，round>0）——其边界是沿 |n|≈0.293 的规律等值线。
+    //       生产 round=0 原样，P1 逐位不变。
+    // 203 = 2026-12-08：多倍频选择器归一化修正（峰值 0.571 → RMS 0.875），
+    //       恢复 alpha 统计与类型平衡（此前 alpha 几乎全 0、整窗变纯 PLAIN）。
+    static final int CACHE_SCHEMA_VERSION = 203;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

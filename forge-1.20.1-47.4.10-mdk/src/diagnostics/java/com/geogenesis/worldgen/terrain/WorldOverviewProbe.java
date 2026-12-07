@@ -286,7 +286,7 @@ public final class WorldOverviewProbe {
                 double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 // NW 光（左上方），与 V2 layers 的 hillshade 同一照明方向
                 double dd = (nx * -0.5 + ny * 0.5 + nz * 0.7071) / len;
-                double sh = 0.35 + 0.85 * Math.max(0, Math.min(1, dd));
+                double sh = 0.55 + 0.45 * dd;   // 无 clamp：避免“明暗终止线”伪影
                 int c = img.getRGB(i, j);
                 int r = Math.min(255, (int) (((c >> 16) & 0xFF) * sh));
                 int g = Math.min(255, (int) (((c >> 8) & 0xFF) * sh));

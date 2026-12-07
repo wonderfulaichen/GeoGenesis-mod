@@ -188,14 +188,14 @@ final class MorphCatalog {
         return h;
     }
 
-    private static HillsRecipe hills1(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_1_GEO);
+    private HillsRecipe hills1(long familySeed) {
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_1_GEO, smoothRecipeWindows);
         h.seed(familySeed);
         return h;
     }
 
-    private static HillsRecipe hills2(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_2);
+    private HillsRecipe hills2(long familySeed) {
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_2, smoothRecipeWindows);
         h.seed(familySeed);
         return h;
     }
@@ -257,7 +257,7 @@ final class MorphCatalog {
      * {@code scaler=Perlin(b+5,200,3)}。</p>
      */
     private Entry badlands(long familySeed) {
-        BadlandsRecipe b = new BadlandsRecipe();
+        BadlandsRecipe b = new BadlandsRecipe(smoothRecipeWindows);
         b.seed(familySeed);
         MorphNoise.Node height = b.heightNode();
         MorphNoise.Node dbgHills = b.hillsNode();
@@ -284,7 +284,7 @@ final class MorphCatalog {
      * 断言结构后取 {@code Erosion.input} 作 raw，并把 direction 与 erosion 种子交给引擎。</p>
      */
     private Entry mountain(long familySeed) {
-        MountainsRecipe m = new MountainsRecipe(MountainsRecipe.Variant.M1_GEO);
+        MountainsRecipe m = new MountainsRecipe(MountainsRecipe.Variant.M1_GEO, smoothRecipeWindows);
         m.seed(familySeed);
         MorphNoise.Node height = m.heightNode();
         if (!(height instanceof MorphNoise.Mul mul) || !(mul.b() instanceof MorphNoise.Constant c)
@@ -317,11 +317,24 @@ final class MorphCatalog {
         int k = MIXABLE;
         for (int i = 0; i < MIXABLE; i++) {
             for (int j = i + 1; j < MIXABLE; j++) {
-                MorphNoise.Node selector = MorphNoise.Perlin.ofScale(cursor[0]++, SELECTOR_SCALE, 1);
+                // ★ 2026-12-08（用户口径：复合内部过渡要像类型过渡一样自然）：
+                //   原选择器是 1 倍频 Perlin(600) ⇒ alpha 等值线是横贯 300+wu 的平滑长条，
+                //   过渡带读作「规律带」。V2 改为 3 倍频（600/300/150）并归一化回单倍频
+                //   幅度（0.5/0.875）⇒ 过渡带宽不变、边界变为有机不规则
+                //   （与站点 ±120 边界带同类的自然形状）。生产保持 1 倍频原样，P1 逐位不变。
+                MorphNoise.Node selector = smoothRecipeWindows
+                        ? new MorphNoise.Mul(
+                                MorphNoise.Perlin.ofScale(cursor[0], SELECTOR_SCALE, 3),
+                                // RMS 归一化（3 倍频 σ≈0.573·0.35 vs 单倍频 0.5·0.35 ⇒ ×0.875），
+                                // 保持 alpha 统计与单倍频一致（此前按峰值 0.571 归一导致 alpha 几乎全 0）。
+                                new MorphNoise.Constant(0.875f))
+                        : MorphNoise.Perlin.ofScale(cursor[0], SELECTOR_SCALE, 1);
+                cursor[0]++;
                 selector = MorphNoise.warpPerlin(selector, cursor[0]++, SELECTOR_SCALE / 2f, 2,
                         SELECTOR_SCALE / 2f);
                 entries[k] = Entry.composite(k, entries[i].id + "+" + entries[j].id,
-                        (entries[i].weight + entries[j].weight) / 2f, entries[i], entries[j], selector);
+                        (entries[i].weight + entries[j].weight) / 2f, entries[i], entries[j],
+                        selector, smoothRecipeWindows);
                 k++;
             }
         }
@@ -452,6 +465,17 @@ final class MorphCatalog {
         private Entry left;
         private Entry right;
         private MorphNoise.Node selector;
+        /**
+         * 复合 alpha 是否走 smoothstep（仅 V2）。
+         *
+         * <p>2026-12-06 第七轮：复合选择器 alpha 原来是
+         * {@code map(selector, 0.375, 0.625)} 的<b>线性</b>窗口 —— 在窗口两端
+         * 导数从 0 突变为常数 ⇒ alpha 等值线（warped Perlin 的等值线，鞍点处呈 Y 形）
+         * 上留下<b>折痕</b>。用户圈出的「奇怪折痕」正是 STEPPE+HILLS1 复合条目
+         * （entry 8）的平滑斑块边缘。V2 改 smoothstep 后两端导数为 0（C¹）；
+         * 生产 {@code false} ⇒ 线性原样，P1 逐位不变。</p>
+         */
+        private boolean smoothAlpha;
         private MorphNoise.Node terrace;
         private MorphNoise.Node surface;
         /**
@@ -484,10 +508,16 @@ final class MorphCatalog {
 
         static Entry composite(int index, String id, float weight, Entry a, Entry b,
                                MorphNoise.Node selector) {
+            return composite(index, id, weight, a, b, selector, false);
+        }
+
+        static Entry composite(int index, String id, float weight, Entry a, Entry b,
+                               MorphNoise.Node selector, boolean smoothAlphaFlag) {
             Entry e = new Entry(index, id, Kind.LOW, weight, -1);
             e.left = a;
             e.right = b;
             e.selector = selector;
+            e.smoothAlpha = smoothAlphaFlag;
             e.clampStrength = 1f;
             return e;
         }
@@ -505,6 +535,9 @@ final class MorphCatalog {
         Entry right() { return right; }
 
         boolean clamped() { return clampStrength == 1f; }
+
+        /** 复合 alpha 是否走 smoothstep（仅 V2；见 {@link #smoothAlpha} 字段）。 */
+        boolean smoothAlpha() { return smoothAlpha; }
 
         /** 信号层（复合条目按 alpha 现算）。 */
         double raw(double x, double z) {
@@ -542,7 +575,9 @@ final class MorphCatalog {
             if (!isComposite()) {
                 return Double.NaN;
             }
-            return MorphNoiseEval.map(MorphNoiseEval.eval(selector, x, z), ALPHA_LO, ALPHA_HI);
+            double t = MorphNoiseEval.map(MorphNoiseEval.eval(selector, x, z), ALPHA_LO, ALPHA_HI);
+            // V2：窗口两端导数为 0（C¹），消除 alpha 等值线上的折痕；生产保持线性原样。
+            return smoothAlpha ? t * t * (3.0 - 2.0 * t) : t;
         }
 
         /** 复合条目的选择器节点（{@code warpPerlin(perlin(600,1), 300, 2, 300)}）；非复合为 null。 */

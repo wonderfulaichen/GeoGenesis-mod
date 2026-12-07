@@ -149,6 +149,8 @@ public final class MorphTerrainSampler {
     static final double MORPH_LOCAL_SCALE = 0.55;
     /** {@code smoothMin} 的软饱和宽度（e），C¹ 避免折痕。 */
     private static final double SEABED_SOFT_SAT = 0.03;
+    /** V2 输出侧 {@code max(0,·)} 的软正部膝宽（e 单位）。 */
+    private static final double E_SOFT_KNEE = 0.02;
 
     /**
      * ★ 阶段五（2026-11-16）：构造趋势开关——{@code true}（默认）时板块边界
@@ -299,7 +301,8 @@ public final class MorphTerrainSampler {
                 : (x, z, ignored) -> trend.trend(x, z,
                         unifiedBase.crustProperties(x, z).continental01());
         this.land = new MorphLandField(catalog, assembly, regionScale,
-                new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(), true), trendFn);
+                new MorphKernel(MorphLandRecipe.all(catalog), catalog.seed(),
+                        true, false, v2Mode), trendFn);
         // ★ 2026-12-06（仅 V2）：覆盖层 alpha 用 C¹ 窗口 —— 原线性 alpha 在
         //   select = blendLow/blendHigh 两条等值线上有斜率突变（横贯大陆的长折线）。
         this.land.setSmoothOverlay(v2Mode);
@@ -384,13 +387,35 @@ public final class MorphTerrainSampler {
     public TerrainComponents terrainComponents(double wuX, double wuZ) {
         TerrainSample sample = terrainSample(wuX, wuZ);
         return new TerrainComponents(sample.base(), sample.landWeight(), sample.landLocalE(),
-                sample.crustOceanLocalE(), sample.oceanFeatureE(), sample.features(), sample.e());
+                sample.crustOceanLocalE(), sample.oceanFeatureE(), sample.features(), sample.e(),
+                sample.diagGate(), sample.diagMappedE(), sample.diagMappedWithTrendE(),
+                sample.diagBudget());
+    }
+
+    /**
+     * 诊断只读：该点 {@link V2TypeHeightRange} 的 MIN_SPAN 硬钳制余量
+     * （{@code {oro,col,rift,minMargin,clampedCount,activeCount}}）。仅 {@code diagnostics/**} 调用。
+     */
+    public double[] debugTypeRangeState(double wuX, double wuZ) {
+        UnifiedBaseField.Sample base = unifiedBase.sample(wuX, wuZ);
+        BaseTerrainProvider.Sample overridden = baseProvider.sample(wuX, wuZ, base);
+        return V2TypeHeightRange.debugMinSpan(land.entryWeightsAt(wuX, wuZ),
+                overridden.layout());
+    }
+
+    /** 诊断只读：{@link V2TypeHeightRange} 映射中间量（见其 {@code debugComponents}）。 */
+    public double[] debugTypeMapComponents(double wuX, double wuZ, double h, double[] weights) {
+        UnifiedBaseField.Sample base = unifiedBase.sample(wuX, wuZ);
+        BaseTerrainProvider.Sample overridden = baseProvider.sample(wuX, wuZ, base);
+        return V2TypeHeightRange.debugComponents(h, weights, overridden.layout());
     }
 
     public record TerrainComponents(UnifiedBaseField.Sample base, double landWeight,
                                     double landLocalE, double crustOceanLocalE,
                                     double oceanFeatureE, OceanFeatures.FeatureResult features,
-                                    double finalE) { }
+                                    double finalE,
+                                    double morphGate, double mappedE, double mappedWithTrendE,
+                                    double budget) { }
 
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
@@ -442,10 +467,16 @@ public final class MorphTerrainSampler {
         // ★ 局部形态门控：类型场是覆盖全平面的 Voronoi 几何，在大陆壳很薄或不存在处
         //   （浅海/洋中）仍会给出“山地高度”。用比海陆混合更强的连续门控把它压掉，
         //   否则恢复幅度后会在浅海长出刀片状窄山脊。仍只由连续场决定，不设 c 阈值。
-        double morphGate = smoothstep(0.45, 0.85, landWeight);
+        // ★ 2026-12-07（V2）：门控窗放宽到 1.05 —— 原 (0.45,0.85) 在 landW>0.85
+        //   处被钳死在 1，而平原 landW≈0.85，正压在钳制边界上（两条 0.85 等值线
+        //   就是用户圈出的平行接缝）。landW<1 ⇒ 新窗不会触顶，边界消失。
+        //   生产（非 V2）保持 0.85 原式 ⇒ P1 逐位不变。
+        double morphGate = smoothstep(0.45, v2Mode ? 1.05 : 0.85, landWeight);
         double budget;
         double landLocal;
         double volcanoEdifice;
+        double mappedE = 0.0;
+        double mappedWithTrendE = 0.0;
         if (v2Mode) {
             // ★★ 2026-12-06 第五次纠正：各类型高度上下限（见 V2TypeHeightRange）。
             //
@@ -455,14 +486,17 @@ public final class MorphTerrainSampler {
             //   上限；映射保序、端点 C¹ 软收。基底不再加构造带高度（beltMetres 已归零）。
             double hMapped = V2TypeHeightRange.map(landSample.coveredHeight(),
                     landSample.weight(), overridden.layout());
-            double mappedE = Math.max(MorphScale.GROUND_E
-                    + hMapped * MorphScale.E_SPAN, 0.0);
+            // ★ 2026-12-07（V2）：这三个 max(0,·) 是硬钳制（钳制边界是一条等值线，
+            //   阴影上就是折痕直边）。换成 C∞ 软正部（膝 0.02e）；运行区间远离 0 时
+            //   与原式差 < 1e-4，只在钳制处把边界摊开。
+            mappedE = softPos(MorphScale.GROUND_E
+                    + hMapped * MorphScale.E_SPAN, E_SOFT_KNEE);
             double mappedHeadroom = Math.max(0.0,
                     1.0 - mappedE / MorphScale.LAND_E_CAP);
-            double mappedWithTrendE = Math.max(
-                    mappedE + landSample.trend() * mappedHeadroom, 0.0);
-            budget = Math.max(0.0,
-                    MorphScale.LAND_E_CAP - Math.max(overridden.reliefBaseE(), 0.0));
+            mappedWithTrendE = softPos(
+                    mappedE + landSample.trend() * mappedHeadroom, E_SOFT_KNEE);
+            budget = softPos(MorphScale.LAND_E_CAP
+                    - softPos(overridden.reliefBaseE(), E_SOFT_KNEE), E_SOFT_KNEE);
             landLocal = morphGate
                     * ((mappedWithTrendE - MORPH_LOCAL_CENTER_E)
                             * MORPH_LOCAL_SCALE * budget
@@ -502,7 +536,11 @@ public final class MorphTerrainSampler {
         OceanFeatures.FeatureResult weightedFeatures = scaleFeatures(features, oceanWeight);
         return new TerrainSample(base, landWeight, landLocal,
                 crustDeltaRelativeBase * oceanWeight,
-                oceanFeatureForType * oceanWeight, weightedFeatures, e);
+                oceanFeatureForType * oceanWeight, weightedFeatures, e,
+                v2Mode ? morphGate : 0.0,
+                v2Mode ? mappedE : 0.0,
+                v2Mode ? mappedWithTrendE : 0.0,
+                v2Mode ? budget : 0.0);
     }
 
     private static OceanFeatures.FeatureResult scaleFeatures(OceanFeatures.FeatureResult f,
@@ -513,10 +551,20 @@ public final class MorphTerrainSampler {
                 f.ridgeEnvelope * scale);
     }
 
+    /** C∞ 正部（无偏）：{@code v/(1+e^{−v/k})}；{@code v≫k→v}，{@code v≪−k→0}。 */
+    private static double softPos(double v, double k) {
+        double t = v / k;
+        if (t > 40.0) return v;
+        if (t < -40.0) return 0.0;
+        return v / (1.0 + Math.exp(-t));
+    }
+
     private record TerrainSample(UnifiedBaseField.Sample base, double landWeight,
                                  double landLocalE, double crustOceanLocalE,
                                  double oceanFeatureE, OceanFeatures.FeatureResult features,
-                                 double e) { }
+                                 double e,
+                                 double diagGate, double diagMappedE,
+                                 double diagMappedWithTrendE, double diagBudget) { }
 
     /**
      * 世界点的高度 Y：{@code curve.heightFromE(sampleE(wuX, wuZ))}，<b>不做任何额外换算</b>。

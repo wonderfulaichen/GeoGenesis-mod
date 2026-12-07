@@ -30,8 +30,11 @@ public final class V2InfiniteUpliftField {
      * 收尾区负责把「带从格角穿过」的格子也纳入（否则窄带会被格链跳空）。</p>
      */
     private static final double SITE_FULL_FRACTION = 0.60;
-    /** 布局饱和的软钳制半宽（0..1 单位）：消掉 0 与 1 两端的硬角。 */
-    private static final double LAYOUT_ROUND = 0.02;
+    /**
+     * 布局软饱和的膝宽（0..1 单位）。0.02 时等价于硬钳；0.05 让内部
+     * {@code v∈[0.05,1]} 与恒等差 {@code <0.005}，两端仍为 C∞ 渐近。
+     */
+    private static final double LAYOUT_KNEE = 0.05;
 
     private V2InfiniteUpliftField() {
     }
@@ -66,13 +69,13 @@ public final class V2InfiniteUpliftField {
         // 汇聚：造山带（orogen）+ 碰撞份额（两侧都是陆）
         double orogenStrength = saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv;
         double collisionShare = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv;
-        double orogen = Math.min(1.0, orogenStrength);
-        double collision = Math.min(1.0, collisionShare);
+        double orogen = orogenStrength;
+        double collision = collisionShare;
         // 拉张：裂谷（只在大陆内部）。★ 2026-12-05：改用拉张距离（distDiv），
         // 否则离汇聚边界超过 reach 的离散边界根本不产生裂谷布局。
         double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
                 * V2InfiniteCrustField.smooth(0.60, 0.85, crust01);
-        return new Layout(orogen, collision, Math.min(1.0, rift));
+        return new Layout(orogen, collision, rift);
     }
 
     /**
@@ -93,11 +96,10 @@ public final class V2InfiniteUpliftField {
         if (convEnv <= 0.0 && divEnv <= 0.0) return NONE;
 
         double convRaw = s.convRaw();
-        double orogen = Math.min(1.0, saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv);
-        double collision = Math.min(1.0,
-                saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv);
-        double rift = Math.min(1.0, saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
-                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01));
+        double orogen = saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv;
+        double collision = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv;
+        double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
+                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01);
         return new Layout(orogen, collision, rift);
     }
 
@@ -126,12 +128,25 @@ public final class V2InfiniteUpliftField {
     }
 
     /**
-     * 软饱和：0 侧用 {@link TectonicField#smoothPos}（C¹ 正部），1 侧用
-     * {@link TectonicField#smoothMin}（C¹ 圆角）。2026-12-06 第五次纠正后
-     * 布局不再有硬 `min`/`max` 角（旧 `saturate` 会在等值线处留下斜率突变）。
+     * 软 0..1 收束：内部近似恒等、两端 C∞ 渐近到 0/1，<b>永不平台、永不为负</b>。
+     *
+     * <p>★ 2026-12-07 第六次纠正（用户圈出的残余直线，剖面实证）：
+     * 旧实现 {@code 1 − softPos(1 − softPos(v,k),k)} 在 {@code v<0} 时返回<b>负值</b>
+     * （如 {@code v=−0.0011} → {@code −0.0026}），而 {@code BaseTerrainProvider.Layout}
+     * 的 {@code clamp01} 会把负值硬截成 0 ⇒ 零侧变成恒 0 平台，其边界
+     * （{@code convRaw=0} 等值线）上曲率跳变，经类型高度上限放大成可见直线折痕。
+     * 换 softplus 差分式：{@code k·(softplus(v/k) − softplus((v−1)/k))}，
+     * 值域严格在 (0,1)，内部与 {@code v} 的差 {@code <0.01}，无需再套 {@code min(1,·)}。</p>
      */
     private static double saturate(double v) {
-        double pos = TectonicField.smoothPos(v, LAYOUT_ROUND);
-        return TectonicField.smoothMin(pos, 1.0, LAYOUT_ROUND);
+        double k = LAYOUT_KNEE;
+        return k * (softPlus(v / k) - softPlus((v - 1.0) / k));
     }
+
+    /** {@code ln(1+e^t)} 的数值稳定实现。 */
+    private static double softPlus(double t) {
+        if (t > 0.0) return t + Math.log1p(Math.exp(-t));
+        return Math.log1p(Math.exp(t));
+    }
+
 }

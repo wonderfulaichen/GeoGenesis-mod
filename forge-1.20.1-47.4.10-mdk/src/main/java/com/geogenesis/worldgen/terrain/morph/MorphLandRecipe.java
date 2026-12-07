@@ -32,11 +32,16 @@ final class MorphLandRecipe implements MorphRecipe {
         return r;
     }
 
-    /** 复合过渡量：selector 经 [0.375,0.625] 归一并 clamp 到 [0,1]。 */
+    /** 复合过渡量：selector 经 [0.375,0.625] 归一并 clamp 到 [0,1]。
+     *
+     * <p>V2：再套 smoothstep（{@link MorphCatalog.Entry#smoothAlpha()}）——
+     * 线性 alpha 在 clamp 两端导数从 0 突变为常数，沿 selector 等值线留下折痕；
+     * smoothstep 两端导数为 0（C¹）。生产 false ⇒ 线性原样。</p> */
     private double alpha(double x, double z) {
         double s = MorphNoiseEval.eval(entry.selector(), x, z);
-        return Math.max(0, Math.min(1, (s - MorphCatalog.ALPHA_LO)
+        double t = Math.max(0, Math.min(1, (s - MorphCatalog.ALPHA_LO)
                 / (MorphCatalog.ALPHA_HI - MorphCatalog.ALPHA_LO)));
+        return entry.smoothAlpha() ? t * t * (3 - 2 * t) : t;
     }
 
     @Override public double raw(double x, double z) {

@@ -86,7 +86,15 @@
 | `ANDES_REACH_BLOCKS` | 安第斯增厚最远距离 | 格 | 7000 | 原型标定 | — |
 | `OPEN_THIN` | 张裂带地壳减薄幅度 | — | 0.5 | 借鉴 1.0 的 5 成 | 张裂带陆地率 < 全球 |
 | `DIVERGENCE_ROUND` | 拉张减薄正部的圆化半宽（convRaw 单位） | — | 0.02 | 2026-12-06 消除 convRaw=0 折痕（smoothPos） |
+| `DIVERGENCE_REACH_BLOCKS` | 拉张减薄的软作用半径（到离散边界距离） | 格 | 350 | 2026-12-06 第六轮：隔离远场配对平均的翻转伪影（见 §5.13） |
 | `FEEDBACK_STRENGTH` | 构造反馈总倍率（0=关闭） | — | 1.0 | 原型标定 | A/B 开关 |
+
+### 复合/台地窗口（V2 专用，2026-12-06 第七轮，见 §5.14）
+
+| 名称 | 含义 | 默认值 | 说明 |
+|---|---|---|---|
+| `Entry.smoothAlpha` | 复合条目 alpha 走 smoothstep | V2 true / 生产 false | 消除 selector 等值线折痕 |
+| `Terrace.smoothWindows` | 阶地整窗单段 smoothstep | V2 true / 生产 false | 同时把索引改为 `indexBySpacing`（修 0.3 硬跳变） |
 
 > ★ **2026-12-06 修复「地形缝合线」**：减薄强度的输入从 `strengthDiv`
 > （「最近那条离散边界」的强度）改为**局部离散度** `max(0, −convRaw)`。
@@ -98,6 +106,10 @@
 > **注（2026-12-06 第四次圈图后校正）**：用户红线标在「造山带外缘」的集中坡折，
 > 主因是类型化距离 `distConv` 的弱票上界混合把 760 格包络压窄，与本条无关；
 > 见 §5.10。本条修复仍然有效，两者都保留。
+> **注（2026-12-06 第六轮再校正）**：`convRaw` 只在**有边界参与主导**时平滑；
+> 远离边界（本例 532wu）时全部权重都很小，两组远场票的权重比可在 ~1wu 内翻转，
+> 使 convRaw 从 −0.65 跳到 +0.75。因此本条不足以单独保证连续，必须叠加
+> §5.13 的离散边界软距离门。
 
 ### 山麓缓坡裙（阶段 2，`V2InfiniteUpliftField`）
 
@@ -391,8 +403,13 @@ V2 的 tile 管线有这一步，但生产接入走的点函数 `baseHeightMetre
 **实证**：同一断面折痕从「斜率 −0.06 → +0.17 格/格（1 格内反号）」变为
 「−0.007 → +0.16 平滑过渡」；3 格/像素放大图上直边消失。
 
-**仍未圆化的项**：`PerlinRidge`（HILLS_2 振幅包络 / 台地 valley / mountain 细节）
-仍是照实复刻的 `1−|n|`。若同类长线再现，按同一方法加 `round` 变体即可。
+**★ 2026-12-06 第五次纠正后已圆化**：`PerlinRidge`（HILLS_2 振幅包络 / BADLANDS /
+M1 山地脊线）在 V2 走 `PerlinRidge.ofScaleRounded(..., RIDGE_ROUND=0.02)`
+（`sqrt(n²+r²)−r`），消除 `1−|n|` 在噪声零值线上的直边条带/三角面；
+生产链 `round=0` 照实复刻，P1 逐位不变。台地 valley 仍用参考原式（本轮未改）。
+
+**缓存身份**：`CACHE_SCHEMA_VERSION` 190→**191**；`ProcessContext`
+`v2-envelope-10`→**v2-envelope-11**（仅 V2 圆化生效，生产逐位不变）。
 
 ---
 
@@ -636,6 +653,253 @@ h'  = lo + (h − lo0)·(hi − lo)/(hi0 − lo0)   // 一次保序仿射映射
 
 **缓存身份**：`CACHE_SCHEMA_VERSION` 189→**190**；`ProcessContext`
 `v2-envelope-9`→**v2-envelope-10**。
+
+---
+
+### 5.13 第六轮：远场构造票翻转造成的「假裂谷断崖」（2026-12-06，用户第六次圈图）
+
+**用户圈图**（`build/v2-envelope/rr-wide`，2200wu 同窗）：四处「被钳制」的直边——
+左下台阶、左上山→丘梯级、中右带小湖的三角平台、右缘海岸/陆架直边。
+此前的台地/平坦 PLAIN/PerlinRidge 判断都**不是**用户所指。
+
+**定位工具（本轮新增）**：
+
+1. `V2CrustJumpScanProbe`（`runV2CrustJumpScanProbe`）——在 2D 窗口逐点比较相邻
+   `crust`，自动列出最大单步跳变。第一次扫（x 4900..5700 / z 10400..11150 wu，
+   步长 2wu）就抓到 **543 处 |Δcrust|>0.05、406 处 >0.10、1814 处 >0.02**，
+   全部沿同一条斜直边分布（x≈5476..5518，z≈10606..10636）。
+2. `V2CrustStepProbe` 增加**内部反馈分项**（`V2InfiniteCrustField.feedbackDiagnostics`，
+   与生产共用 `feedbackTerms`，只读不写）。关键读数（z=10628wu）：
+   - 断崖两侧 `crust` 0.408 → 0.895，`Y` +32 格；
+   - 到最近构造边界 **532wu（1065 格）**，`strengthConv/Collision/Div` 全为 0，
+     `distDiv=2000wu`（无离散边界）；
+   - 但 `convRaw` 在 **约 1wu** 内从 **−0.6487 翻到 +0.75**；
+   - ⇒ `divergence=smoothPos(−convRaw)` 从 0.6487 → 0，`dCrust` 从 −0.324 → 0。
+
+**根因**：`convRaw` 是「窗口内全部种子对」的加权平均，本身**没有"必须靠近边界"的约束**。
+远离所有边界时，各对权重都很小且量级相近；两组 sn 相反的远场票，其权重比在
+~1wu 内即可完成交叉（交叉宽度 ∝ σ²/prox，prox 越大越窄）⇒ 平均值翻转 1.4。
+这不是裂谷，是**远场票平均的伪影**；它经地壳→高度映射放大成 32 格断崖与直边平台。
+
+**修复**：`divergence` 再乘一个到**离散边界**的 C∞ 高斯软门：
+
+```
+divergence = smoothPos(−convRaw, DIVERGENCE_ROUND)
+             × exp(−(distDiv·horizontalScale / DIVERGENCE_REACH_BLOCKS)²)
+DIVERGENCE_REACH_BLOCKS = 350
+```
+
+`distDiv` 是 `TectonicField.Sample` 已有的「到最近离散边界距离」，带 `satD` 平滑饱和
+（无边界时平滑趋于 2000wu，不会硬跳）。真裂谷边界（几十~几百格）仍满幅；
+离边界 350 格≈0.37、700 格≈0.018、无离散边界（→4000 格）≈0。
+门函数无阈值硬切，符合项目硬规则。
+
+**验证**：
+
+| 项目 | 修复前 | 修复后 |
+|---|---|---|
+| 同窗 `|Δcrust|>0.05` 相邻对（2wu 步长） | 543 | **0** |
+| 同窗 `|Δcrust|>0.10` | 406 | **0** |
+| 同窗 `|Δcrust|>0.02` | 1814 | **0** |
+| z=10628 断面 crust（x 5499→5510） | 0.41→0.89 断崖 | **0.8334 平滑** |
+| 700² 同窗出图（`rr-gate` vs `rr-wide`） | 三角平台/直海岸/湖 | **全部消失，海岸自然** |
+| 陆地占比 | 79.11% | 84.37% |
+| 陆地坡度 >45° / >60° | 0.11% / 0.07% | **0.00% / 0.00%** |
+| `V2FeedbackProbe` | PASS | **PASS**（碰撞 0.833 > 全球 0.572 > 张裂 0.491；差 0.125→0.342） |
+
+`rr-gate` 的契约仍 PASS（非有限值 0、越界 0）。
+
+**缓存身份**：`CACHE_SCHEMA_VERSION` 191→**192**；`ProcessContext`
+`v2-envelope-11`→**v2-envelope-12**。
+
+**给后续的判据**：凡「把点值强度乘进地壳/基底」的项，除了 1~5 格连续性，
+还必须确认该强度**只由附近边界主导**；全对加权平均在场远离边界时不可信
+（权重都小，比值可极快翻转）。同类候选：`compression/margin` 已由
+`strengthCollision/subduction` 的 `soft=exp(−prox/40)` 天然局域化，
+但若未来改回用 `convRaw` 类量，必须同样加距离门。
+
+---
+
+### 5.14 第七轮：Y 形折痕（复合 alpha + 台地阶地，2026-12-06 用户第七次圈图）
+
+**症状**：用户圈出的 Y 形折痕（顶点在 ≈(4535, 9940)wu，两支沿东北/西南展开），
+以及同一区域若干细小直折线。断面 `max|ΔY|` 只有 0.2~0.5 格/格，是**折痕**不是断崖。
+
+**排查工具（本轮新增）**：
+- `V2CreaseScanProbe`（`runV2CreaseScanProbe`）：2D 窗口按二阶差分
+  `|Y(x+1)−2Y(x)+Y(x−1)|/step²` 找折痕，输出坐标 + 曲率 + 该点 18 条目权重。
+- `MorphAlphaKinkProbe` 扩展：`entry=-1` 扫全部条目 raw 的曲率；
+  `entry=-2` 用 `MorphKernel.stages()` 把 `sampleLand` 拆成
+  `[rawMixed, afterTerrace, afterErosion, amp, bias, value, out]` 逐段比曲率。
+
+**两个独立病因**：
+
+1. **共享台地阶地的索引错位（主因）**
+   - `MorphKernel` 的 `Terrace` 用 `indexBySpacing=false`（`floor(v*4)`，带宽 0.25），
+     而台阶值间隔是 `1.05/3 = 0.35`。第 3 带窗口上界 0.805 越过带边界 0.75：
+     带内末点输出 ≈0.751，跨过 v=0.75 立即返回末级 1.05 ⇒ **0.3 的硬跳变**。
+   - 台地权重只有 8.9% 时仍按比例混入 ⇒ 0.027 h ≈ 6 格，沿 v=0.75 等值线成 Y 形折痕。
+   - 这正是 `PlateauRecipe` 在 2026-11-21 用 `indexBySpacing=true` 修过的同一个 bug；
+     kernel 那次 A/B 的测点被覆盖层（alpha=1）遮住，误判为"无影响"（注释已更正）。
+   - 修复（仅 V2）：`Terrace` 增 `smoothWindows`；V2 走
+     `indexBySpacing=true` + **单段 smoothstep**（整窗 0..1 平滑抬升，C¹），
+     台地形态保留、陡坎消失。
+
+2. **复合 alpha 的线性窗口**
+   - `MorphLandRecipe.alpha` / `Entry.alpha` 用 `clamp((selector−0.375)/0.25)` 线性窗口，
+     两端导数从 0 突变为常数 ⇒ 沿 selector 等值线留折痕。
+   - 修复（仅 V2）：`Entry.smoothAlpha` + `MorphLandRecipe.alpha` 套 smoothstep。
+
+**★ 试过但撤销的修法**：站点边界距离改 `smoothMin(8wu)`（想消折线顶点中轴线的
+梯度折转）。实测**在站点边界上产生串珠状点线**（`rr-gate2`/`rr-gate3` 新增，
+`rr-gate` 无）—— 逐段链式软 min 会让距离沿边界周期起伏。已完整撤销
+（`MorphLandField` 恢复硬 `min`，`weights/signedDistance/bandDistance` 签名复原）。
+
+**验证**：
+- 折痕顶点断面逐段曲率（z=10392 线段）：修复前 `afterTerrace` 段 0.0019（其余段 ≤0.00005），
+  修复后全段 ≤0.00008 —— 台地硬跳来源消失。
+- `V2CreaseScanProbe` 同窗（4400..4800×9800..10400，步长 2wu）：
+  修复前最大曲率 0.257 @ (4792,10392)（就是台地硬跳点）；修复后**该点从排名中消失**，
+  窗内最大值降为 0.165 @ (4586,9862)。
+- 但 (4586,9862)/(4534,9942) 一带仍有 0.13~0.17 的**弱边界**：逐段分解显示它**不在**
+  台地/侵蚀段，而在复合 raw 的 alpha 过渡（PLAIN_GEO ↔ HILLS2 的纹理强度渐变）。
+  V2 已把 alpha 改成 smoothstep（高度 C¹）；若用户仍嫌这条纹理过渡太"硬"，
+  下一步是**加宽 alpha 窗口**（`ALPHA_LO/HI` 从 0.375/0.625 放宽）或对纹理强度单独平滑，
+  属视觉偏好决策，需另行裁定。
+- `rr-gate4` 同窗图：原 Y 形折痕的"锐利小陡坎"消失；站点边界**无**串珠点线
+  （对照 `rr-gate3`——那版被试后撤销的 smoothMin 引入了串珠伪影）。
+- `runP1CellRenderProbe`：`0584ed82…` / `42899fb8…` **逐位不变**（修复仅 V2 分支）。
+  ⚠ 本轮曾因 `preBad` 重构误返 `[1]`（漏掉山顶侵蚀纹理）导致 P1 漂移
+  （`32241209…`），已改为 `[2]` 并复验。
+- `runWorldgenGate` 全绿（含 P1、verifyBaseCore、构造/水文/矿脉等全部探针）。
+
+**缓存身份**：`CACHE_SCHEMA_VERSION` 192→**193**；`ProcessContext`
+`v2-envelope-12`→**v2-envelope-13**。
+
+---
+
+## 5.15 软钳制（2026-12-07，用户口径：不能硬钳制）
+
+> 背景：用户圈出的直线“折痕/接缝”与硬钳制边界对应。原则：值域只在渐近意义上有界
+> （`tanh` / logistic 软正部），不再出现「触顶后恒等」的段；膝宽按空间尺度取，
+> 且远场误差 ≤2%。
+
+| 常量 | 值 | 位置 | 含义 |
+|---|---|---|---|
+| `DIVERGENCE_KNEE` | 0.12 | `V2InfiniteCrustField` | 张裂减薄正部的膝宽（convRaw 单位）；取代 `smoothPos(·,0.02)` 的硬钳 |
+| `GATE_CENTER` | −0.15 | `V2InfiniteCrustField` | 陆核门控 tanh 的中心（rawLobe 单位） |
+| `GATE_SLOPE` | 5.0 | `V2InfiniteCrustField` | 陆核门控 tanh 斜率；陆上 ≈0.92~0.99，深海 ≈0 |
+| `SUBDUCTION_KNEE` | 0.08 | `V2InfiniteCrustField` | 俯冲项 `softPos(strengthConv−collision)` 的膝宽 |
+| `CRUST_TANH_SLOPE` | 3.3333333 | `V2InfiniteCrustField` | 地壳值 tanh 映射斜率（零处斜率与原 smoothstep 一致）；两端永不等于 0/1 |
+| `LAYOUT_KNEE` | 0.05 | `V2InfiniteUpliftField` | 布局软 0..1 收束的膝宽（softplus 差式）；0.02 时等价于硬钳，0.05 时内部 `v∈[0.05,1]` 与恒等差 <0.005 |
+
+配套（非常量）：`MorphKernel.CLAMP_KNEE`（复合条目软正部，V2）、
+`MorphTerrainSampler.E_SOFT_KNEE`（输出侧 max(0,·)）、`V2TypeHeightRange.softCap`
+（softplus 差式双向收束）、`MorphLandField.E_SOFT_KNEE`、`feedbackEnvelope` 的 tanh 渐隐、
+`precursorContinental` 的 tanh 映射、`morphGate` 窗放宽到 1.05（V2）。
+
+**2026-12-07 补（用户圈出的残余直线，剖面实证）**：旧 `saturate`
+（`1 − softPos(1 − softPos(v))`）在 `v<0` 时返**负值**，而 `BaseTerrainProvider.Layout`
+的 `clamp01` 把负值硬截为 0 ⇒ `convRaw=0` 等值线两侧形成「恒 0 平台」，边界上曲率跳变，
+经 `V2TypeHeightRange` 上限放大成可见直线。已改 softplus 差式
+`k·(softplus(v/k) − softplus((v−1)/k))`（值域严格 (0,1)，无负尾、无平台），
+并删除 `Math.min(1,·)` 冗余硬截。同窗口剖面 `t=−1.40` 处 `mapHi` 的 d2 由 3.9e-4
+降到 1.2e-5，高通图上的连续直线消失（只剩噪声纹理）。
+同时修正 `softCap` 旧式：原式在靠近下界处整体抬升（`v=lo` 偏移 ≈0.7k），
+现改为对称 softplus 差式，内部真正恒等。
+
+**实测效果**：同窗（60wu，中心 4520,9868）检测直线 1 的阴影对比（法向梯度 p90）
+由 **4.6 → 2.1**（软钳制一轮，−54%）；残余直线经上述 saturate 修复后**消失**。
+P1 双 SHA 未变（`0584ed82…` / `42899fb8…`）。
+
+**2026-12-07 再补（500wu 局部图上的细“裂纹/闭合小环”）**：`Terrace` 在
+`smoothWindows && indexBySpacing`（仅 V2）下用 `floor((v−inMin)/spacing)` 取「下方台阶」，
+但斜坡窗口以该台阶**下沿**为中心、一半跨进下一档 ⇒ index 在 `v=k·spacing` 切换时两侧
+公式不等，输出跳 `spacing/2`。剖面实证：`source` 由 0.300016 平滑降到 0.299993 时，
+`terrace` 输出由 0.450040 跳到 0.300000（Δ=0.15），乘台地权重后高度阶跃 0.0015h
+（≈0.25 格）——阴影上就是细裂纹，闭合小环是其等值线。修法：取**最近**台阶
+（`+0.5`）、窗口完全落在该档内；`MorphNoise` 与 `MorphNoiseEval` 两条路径同步。
+生产 `smoothWindows=false` 走原分支，P1 逐位不变。
+
+**缓存身份**：输出已变，`CACHE_SCHEMA_VERSION`（196）与 `ProcessContext`
+V2 基底身份（`v2-envelope-16`）已递增。
+
+**2026-12-07 三补（500wu 图上“贯穿长直线”的最终归因：诊断阴影的终止线 clamp）**：
+把同一高度场换光照方向重渲（仅改 `-PlightX/-PlightY`），直线从
+`(507,263)–(780,430)` 移到 `(553,183)–(873,501)` ⇒ 直线随光照移动，**不在高度场里**。
+根因是诊断 hillshade 的 `sh = 0.35 + 0.85·clamp(dd, 0, 1)`：`dd=0` 的明暗终止线外侧
+被压成恒 0.35 平台，边界即一条随光照移动的长线。改为无 clamp 的
+`sh = 0.55 + 0.45·dd` 后，500wu 图最长非标签线状分量由 **6622 px 降到 804 px**
+（其余为自然纹理/短边）。该修改只在 `diagnostics/**`，不影响产出、不升缓存。
+
+另：排查中实测 3D `Simplex3` 在 `z=0` 平面（coast/warp 取样面）存在真断点
+（1e-5 wu 步长跳 `3.7e-3`，`max/p99≈374`）；但其经地壳→高度后的幅度仅
+`~0.006` 格，与上述长线无关。2D 噪声替换会改变海岸图案并使 V2 契约
+「带内外 Y 差 ≥30 格」降到 27.9 ⇒ **已回退**，作为已知低影响问题记录，待单独评估。
+
+**2026-12-07 四补（用户第二轮圈图：①lobe 弧线 + ⑧→⑨ landlocal 双线）**：
+先按「C¹ 坡度折转」重做判据 —— 沿法向剖面把步长从 0.4wu 细到 0.05wu，
+比较二阶差分 d2 的缩放：平滑（C²）d2∝步长²（比值≈4）、坡度折转（C¹）d2∝步长（≈2）、
+值跳变（C⁰）d2 恒定（≈1）。判定结果：
+- 折痕 A（lobe 弧线，drift 坐标）：lobe/crust/ebase/h/landlocal/e/y 全部 r≈3.7~4.0
+  ⇒ **平滑**。弧线是 8-bit 截断量化在平滑场上的等值带拥挤（|∇| 极小处带距收缩），
+  不是地形折痕。
+- 折痕 B（landlocal 双线，B2 剖面 t=−41.1）：全部 r≈3.7~4.0 ⇒ **平滑**；
+  t=−24.7 处 crust/ebase/coast 有值跳变（r≈1.5）但 y 基本平滑（r≈3.18）——
+  即 3D Simplex3 z=0 的已知值跳变，经地壳→高度后幅度 ~0.002~0.004 格。
+- 同判据复核 E 线（t≈−39.4，coast 真跳变）：y 的 d2 不随步长缩小 ⇒ 确为
+  Simplex3 z=0 值跳变线；幅度 0.0025 格（C⁰ 值跳），游戏内不可见。
+
+**修复 1（诊断污染）**：`V2StageRenderProbe.write()/writeFixed()` 的 8-bit 截断量化为
+假折痕源（违反「调试不得污染视觉判断」）⇒ 两处加 Bayer 4×4 有序抖动（±0.5 LSB，
+只改呈现不改数值）；拼图缩略图改 LANCZOS 重采样。抖动后锯齿等值带消失。
+
+**修复 2（V2 圆化断线）**：`MorphCatalog.hills1()/hills2()` 构造 `HillsRecipe` 时未传
+`smoothRecipeWindows` —— 191 记录的「HILLS_2 PerlinRidge |n| 圆化（仅 V2）」实际恒不生效
+（生产口径被带进 V2）。实测证据：B2 剖面双线处 `ridge≈0.817/0.819`（值域顶
+0.7286..0.8273）＝两条 |n| 零线交叉。现与 `dales()` 同式传入
+`smoothRecipeWindows(=v2Mode)`；生产 `false` 逐位不变（P1 双 SHA 通过）。
+
+**2026-12-07 五补（用户圈图：⑩region→⑪hMapped 对比指出「过渡带被钳制」）**：
+按用户指认补齐完整阶段链（此前漏了 MorphLandField 装配段与类型映射段）：
+新增图层 mask / 覆盖 alpha / 覆盖前 region / 旧覆盖族 / hMapped / 局部增益 k。
+- 覆盖层排除：全窗 mask≈0.39~0.42（阈值 0.55/0.78），覆盖 alpha **恒 0**；
+  `TectonicTypeDistribution`（构造重分配配方权重）2026-12-04 已停用、无调用。
+- **定位（mapk 图层实证）**：`V2TypeHeightRange.map` 的仿射增益
+  `k = (hi−lo)/(hi0−lo0)` 在全窗从 **1.9（造山侧）降到 0.78（裂谷侧）**，
+  其过渡带与用户圈区逐点重合 ⇒ 过渡带的整条局部起伏被按 0.78 等比压平。
+  这与文档批评过的旧版「全局增益 1.6/0.5 把类型场压成均匀钳制带」是同一机制，
+  只是从常数增益变成空间变化增益。
+- **修复（两轮）**：
+  ① 增益下限从 0 提升到 1；初版用 `max(1,k)` —— 用户圈图指出 ⑪b 生效增益上
+     **k=1 处被硬切换切出一条直线**（违反"不能做生硬的机制"）；
+  ② 改为 C∞ 软下限 `gain = 1 + softPos(k−1, GAIN_KNEE=0.15)`：k≫1≈k（造山拉伸），
+     k<1≈1（不压缩），k≈1 平滑过渡。保序性不变。
+- 缓存 198 / `v2-envelope-18`；生产不经过 `V2TypeHeightRange`，P1 逐位不变。
+
+**2026-12-08 六补（用户口径：整个世界都要像类型过渡一样自然——禁止机械/规律过渡）**：
+全面审计 V2 主链的"机械"点后，修两处：
+
+1. **复合选择器多倍频（V2）**：`MorphCatalog.buildComposites` 的选择器原为
+   `Perlin(600, 1 倍频)` —— alpha 等值线是横贯 300+wu 的平滑长条，过渡带读作
+   "规律带"。V2 改为 3 倍频（600/300/150）并归一化回单倍频幅度（×0.5/0.875），
+   过渡带宽不变、边界变为有机不规则。生产 1 倍频原样 ⇒ P1 逐位不变。
+2. **HeightCurve 水线斜率连续化（仅 v2 预设）**：旧式海侧 127 格/e、陆侧
+   236 格/e，在 e=0（水线）处导数跳变 86% ⇒ 沿岸一条坡度折痕。现 |e|<0.10
+   内用 smoothstep 把斜率从海侧值 C¹ 过渡到陆侧值；两端斜率与旧式一致，
+   远离海岸高度不变。
+
+审计未发现问题的点（已核对）：`siteEnvelope`（cos² 平段，C¹）、
+`V2InfiniteCrustField/InfiniteTerrain.smooth`（smoothstep，端点导数 0）、
+`composeUnifiedE`（线性混合）、`feedbackEnvelope`（tanh 渐隐）、
+`site weights`（跨站点单步最大跳变 0.006，连续混合）。
+`MorphNoise` 的 `clamp(signal·amp,0,1)`（Billow/PerlinRidge 倍频间权重反馈的硬钳）：
+按用户指正——该硬钳的边界是一条沿 |n|≈0.293 的<b>规律等值线</b>，属"机械机制"类
+（此前用 C⁰/C¹ 判据测不到，判据不适用）⇒ 已改 C∞ 软饱和
+`softSaturate01(x, WEIGHT_KNEE=0.10)`（softplus 差式，仅 V2 round>0；生产原样）。
+
+**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=202`、`ProcessContext`
+V2 基底身份 `v2-envelope-22`（复合选择器多倍频 + 水线斜率连续化 + 权重反馈软饱和）。
 
 ---
 

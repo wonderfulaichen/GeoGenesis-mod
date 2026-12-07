@@ -30,6 +30,8 @@ final class MorphKernel {
 
     private final MorphRecipe[] recipes;
     private final boolean mountainTexture, macroGuide;
+    /** V2：复合条目的 {@code max(·,0)} 用软正部（与 {@code smoothTerrace} 同开关）。 */
+    private final boolean softClamp;
     private final MorphNoise.Node direction, erosion, surface, badX, badZ, scaler;
     /**
      * 台地阶地：输入是<b>标量信号值</b>（{@link MorphNoise.ScalarIdentity}）。
@@ -40,8 +42,7 @@ final class MorphKernel {
      * （见 {@code MorphAssembly.of()} 的 coverage 族），不是本算子。
      * ⇒ 本算子维持参考原样 {@code false}，避免无实测依据的产出改动。</p>
      */
-    private final MorphNoise.Node terrace = new MorphNoise.Terrace(new MorphNoise.ScalarIdentity(),
-            .9f, .15f, .35f, .4f, 4, 0, .75f * .6f + .3f + .15f, false);
+    private final MorphNoise.Node terrace;
     private final MorphNoise.Node steps4 = new MorphNoise.Steps(new MorphNoise.ScalarIdentity(),
             4, .6f, .7f, false);
     private final MorphNoise.Node steps10 = new MorphNoise.Steps(new MorphNoise.ScalarIdentity(),
@@ -60,9 +61,31 @@ final class MorphKernel {
 
     /** 宏观导向旁路锐边算子与10wu方向扰动，不作为最终地表。 */
     MorphKernel(MorphRecipe[] recipes, long seed, boolean mountainTexture, boolean macroGuide) {
+        this(recipes, seed, mountainTexture, macroGuide, false);
+    }
+
+    /**
+     * @param smoothTerrace V2：台地阶地的 ramp/cliff 窗口改 smoothstep（C¹），
+     *                      <b>并把台阶索引改成 indexBySpacing</b>。
+     *                      生产 false ⇒ 参考线性窗口 + 原索引原样，P1 逐位不变。
+     *
+     * <p>为什么必须（2026-12-06 用户圈出的 Y 形折痕，stage 分解实证）：
+     * 原索引 {@code floor(v*4)} 把输入切成宽 0.25 的带，而台阶值间隔是
+     * {@code 1.05/3 = 0.35} —— 两套刻度错位，到第 3 带时窗口上界 0.805 已越过带边界 0.75：
+     * 带内最后一点输出 ≈0.751，跨过 v=0.75 立刻返回末级 1.05 ⇒ <b>0.3 的硬跳变</b>
+     * （× 台地权重 0.09 ≈ 0.027 h ≈ 6 格），沿 v=0.75 等值线形成 Y 形折痕。
+     * 这正是 {@link PlateauRecipe} 在 2026-11-21 用 {@code indexBySpacing=true} 修过的
+     * 同一个 bug；本算子的那次 A/B 因测点被覆盖层（alpha=1）遮住而误判为"无影响"。</p>
+     */
+    MorphKernel(MorphRecipe[] recipes, long seed, boolean mountainTexture, boolean macroGuide,
+                boolean smoothTerrace) {
         this.recipes = recipes.clone();
+        this.terrace = new MorphNoise.Terrace(new MorphNoise.ScalarIdentity(),
+                .9f, .15f, .35f, .4f, 4, 0, .75f * .6f + .3f + .15f,
+                smoothTerrace, smoothTerrace);
         this.mountainTexture = mountainTexture;
         this.macroGuide = macroGuide;
+        this.softClamp = smoothTerrace;
         int m = base(seed + 77), p = base(seed + 44), b = base(seed + 55);
         direction = MorphNoise.Perlin.ofScale(m + 3, 10, 1);
         MorphRecipe mountain = Arrays.stream(recipes)
@@ -118,6 +141,26 @@ final class MorphKernel {
         return e.sample(x, z);
     }
 
+    /**
+     * 诊断只读：把 {@link #sampleLand} 的中间量逐段返回，用于定位折痕来自哪一段。
+     *
+     * <p>返回 {@code [rawMixed, afterTerrace, afterBad, afterErosion, amp, bias, value, clip]}：
+     * 相邻两项之差就是该段的贡献。仅 {@code diagnostics/**} 调用，不改变任何状态。</p>
+     */
+    double[] stages(double x, double z, double[] weights) {
+        return new Evaluation(weights).stages(x, z);
+    }
+
+    /** 诊断只读：第 {@code i} 条配方的 bias / amplitude（仅 {@code diagnostics/**} 调用）。 */
+    double debugRecipeParam(int i, double x, double z, boolean bias) {
+        return bias ? recipes[i].bias(x, z) : recipes[i].amplitude(x, z);
+    }
+
+    /** 诊断只读：台地链中间量（见 {@code Evaluation#terraceChain}）。 */
+    double[] debugTerraceChain(double x, double z, double[] weights) {
+        return new Evaluation(weights).terraceChain(x, z);
+    }
+
     // ============================================================ 单点求值
 
     private final class Evaluation {
@@ -145,22 +188,68 @@ final class MorphKernel {
             // 复合条目的软截断：只对被 clamp 的条目施加 max(·,0)，
             // 强度 = 它们的权重和 ⇒ 权重退化到单条目时行为与"纯该条目"逐位一致。
             double clipping = clampStrength();
-            return value + (Math.max(value, 0) - value) * clipping;
+            // ★ 2026-12-07（V2）：复合条目的 max(·,0) 是硬钳制 —— 值≤0 的区域被钳成
+            //   全平，平地与其边界在阴影上就是折痕直边。V2 改为 C∞ 软正部（膝 0.03 h，
+            //   空间膝宽 ≈ 0.09/|∇value| ≈ 40~80 格）；生产仍用原 max ⇒ P1 逐位不变。
+            double positive = softClamp
+                    ? softPos(value, CLAMP_KNEE)
+                    : Math.max(value, 0.0);
+            return value + (positive - value) * clipping;
         }
 
         /** 劣地与山地接管之前的信号层。 */
         double preBad(double x, double z) {
-            double mountain = role(MorphRecipe.Role.MOUNTAIN), plateau = role(MorphRecipe.Role.PLATEAU);
+            // stages 返回 [rawMixed, afterTerrace, afterErosion]；preBad 的成品是最后一项。
+            return preBadStages(x, z)[2];
+        }
+
+        /**
+         * 诊断只读：台地链中间量
+         * {@code [source, terraceOut, surfaceOut, plateauW, mountainW, dx, dz]}。
+         */
+        double[] terraceChain(double x, double z) {
+            double mountain = role(MorphRecipe.Role.MOUNTAIN);
+            double plateau = role(MorphRecipe.Role.PLATEAU);
             double[] point = domain(x, z, mountain);
             double source = parameter(point[0], point[1], 0);
+            double terr = MorphNoiseEval.eval(terrace, source, 0);
+            double surf = MorphNoiseEval.eval(surface, point[0], point[1]);
+            return new double[]{source, terr, surf, plateau, mountain,
+                    point[0] - x, point[1] - z};
+        }
+
+        /**
+         * 分阶段求值（诊断用）：{@code [rawMixed, afterTerrace, afterErosion]}。
+         * 与 {@link #preBad} 逐位同式，只是把中间量留下。
+         */
+        double[] preBadStages(double x, double z) {
+            double mountain = role(MorphRecipe.Role.MOUNTAIN), plateau = role(MorphRecipe.Role.PLATEAU);
+            double[] point = domain(x, z, mountain);
+            double rawMixed = parameter(point[0], point[1], 0);
+            double source = rawMixed;
             if (!macroGuide && plateau != 0) {
                 source = rounded(blend(source, MorphNoiseEval.eval(terrace, source, 0), plateau)
                         + rounded(MorphNoiseEval.eval(surface, point[0], point[1]) * plateau));
             }
+            double afterTerrace = source;
             if (mountainTexture && mountain != 0) {
                 source = blend(MorphNoiseEval.eval(erosion, point[0], point[1]), source, 1 - .65 * mountain);
             }
-            return source;
+            return new double[]{rawMixed, afterTerrace, source};
+        }
+
+        /** 分阶段总装（诊断用）：{@code [rawMixed, afterTerrace, afterErosion, amp, bias, value, out]}。 */
+        double[] stages(double x, double z) {
+            double[] s = preBadStages(x, z);
+            double source = s[2];
+            double bad = role(MorphRecipe.Role.BADLANDS);
+            if (!macroGuide && bad != 0) source = blend(source, badShape(x, z, source), bad);
+            double[] domain = domain(x, z, role(MorphRecipe.Role.MOUNTAIN));
+            double amp = parameter(domain[0], domain[1], 1), bias = parameter(domain[0], domain[1], 2);
+            double value = source * amp + bias;
+            double clipping = clampStrength();
+            double out = value + (Math.max(value, 0) - value) * clipping;
+            return new double[]{s[0], s[1], s[2], amp, bias, value, out};
         }
 
         /**
@@ -258,4 +347,27 @@ final class MorphKernel {
     }
 
     private static int base(long seed) { return (int) (seed ^ (seed >>> 32)); }
+
+    /**
+     * 复合条目软正部的膝宽（h 单位，仅 V2）。
+     *
+     * <p>{@code value ≈ 0} 的平原上，{@code |∇value| ≈ 0.0015/wu} ⇒ 空间膝宽
+     * {@code ≈ 6·k/|∇| ≈ 120wu}；{@code |value| > 3k} 时与原 {@code max(·,0)}
+     * 的差 &lt; 1.5%。</p>
+     */
+    static final double CLAMP_KNEE = 0.03;
+
+    /**
+     * C∞ 正部（无偏）：{@code v/(1+e^{−v/k})}。{@code v≫k} → {@code v}；
+     * {@code v≪−k} → 0；{@code v=0} → 0，且导数处处连续（膝宽约 ±3k）。
+     *
+     * <p>不用 {@code sqrt(v²+r²)−r} 类：它们在远处有常量偏移，会让整片平原抬高；
+     * logistic 形式在两侧都精确趋近原值。</p>
+     */
+    static double softPos(double v, double k) {
+        double t = v / k;
+        if (t > 40.0) return v;
+        if (t < -40.0) return 0.0;
+        return v / (1.0 + Math.exp(-t));
+    }
 }

@@ -173,8 +173,12 @@ public final class HillsRecipe implements MorphCatalog.HasHeightNode {
                 h = new MorphNoise.Mul(h, scaler1);
                 h = MorphNoise.warpPerlin(h, next.getAsInt(), 30f, 3, 20f);
                 h = MorphNoise.warpPerlin(h, next.getAsInt(), 400f, 3, 200f);
+                int ridgeSeed = next.getAsInt();
                 MorphNoise.Node scaler2 = new MorphNoise.AlphaMix(
-                        MorphNoise.PerlinRidge.ofScale(next.getAsInt(), 512f, 2), 0.8f);
+                        smoothWindows
+                                ? MorphNoise.PerlinRidge.ofScaleRounded(ridgeSeed, 512f, 2, 2f, 0.975f,
+                                        MorphNoise.RIDGE_ROUND)
+                                : MorphNoise.PerlinRidge.ofScale(ridgeSeed, 512f, 2), 0.8f);
                 h = new MorphNoise.Mul(h, scaler2);
                 return new MorphNoise.Mul(h, new MorphNoise.Constant(0.55f));
             }

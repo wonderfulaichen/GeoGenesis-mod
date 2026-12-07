@@ -96,6 +96,8 @@ public final class MorphLandField {
      * 2026-12-06 第五次纠正：站点份额也要软钳制（`Math.min` 在相等处一阶不连续）。
      */
     private static final double BIAS_ROUND = 0.03;
+    /** V2 的 {@code max(·,0)} 软正部膝宽（e 单位）。 */
+    private static final double E_SOFT_KNEE = 0.02;
 
     // ============================================================ 状态
 
@@ -306,9 +308,78 @@ public final class MorphLandField {
         return sample(x, z).regionHeight();
     }
 
+    /**
+     * 诊断只读：与 {@link #sample} 同口径的 18 条目权重（含 distributionFn 重分配）。
+     * 不改任何缓存与生产状态；仅 {@code diagnostics/**} 调用。
+     */
+    public double[] entryWeightsAt(double x, double z) {
+        Tile tile = tileFor(x, z);
+        double[] merged = mergeToEntries(tile.entryWeightsOfSite(), tile.weights(x, z));
+        if (distributionFn != null) {
+            distributionFn.distribute(x, z, merged);
+        }
+        return merged;
+    }
+
     /** 条目权重快照（长度 18，和 = 1；<b>返回副本</b>，调用方可以随意改）。 */
     public double[] weights(double x, double z) {
         return sample(x, z).weight().clone();
+    }
+
+    /**
+     * 诊断只读：内核分阶段值 + 18 条目权重，供逐段定位折痕。
+     *
+     * <p>返回 {@code [rawMixed, afterTerrace, afterBad, afterErosion, amp, bias, value, clip,
+     * w0..w17]}（见 {@code MorphKernel#stages}）。仅 {@code diagnostics/**} 调用。</p>
+     */
+    public double[] debugKernelTrace(double x, double z) {
+        Sample s = sample(x, z);
+        double[] stages = engine.stages(x, z, s.weight());
+        double[] out = new double[stages.length + s.weight().length];
+        System.arraycopy(stages, 0, out, 0, stages.length);
+        System.arraycopy(s.weight(), 0, out, stages.length, s.weight().length);
+        return out;
+    }
+
+    /** 诊断只读：第 {@code index} 条复合条目的 alpha（非复合/越界为 NaN）。 */
+    public double debugCompositeAlpha(int index, double x, double z) {
+        if (index < 0 || index >= MorphCatalog.ENTRY_COUNT) return Double.NaN;
+        return catalog.entry(index).alpha(x, z);
+    }
+
+    /**
+     * 诊断只读：站点状态 {@code [winnerIndex, siteW0..siteWn]}。
+     * 用于验证「最近邻 winner 切换是否造成权重阶跃」（AGENTS 铁律三）。
+     */
+    public double[] debugSiteState(double x, double z) {
+        Tile tile = tileFor(x, z);
+        double[] w = tile.weights(x, z);
+        double[] out = new double[w.length + 1];
+        out[0] = tile.winnerIndex(x, z);
+        System.arraycopy(w, 0, out, 1, w.length);
+        return out;
+    }
+
+    /**
+     * 诊断只读：第 {@code index} 条条目的信号值。
+     * {@code which}: 0 = 成品 raw（复合为 alpha 混合），1 = 左成员 raw，2 = 右成员 raw。
+     */
+    public double debugEntryValue(int index, int which, double x, double z) {
+        if (index < 0 || index >= MorphCatalog.ENTRY_COUNT) return Double.NaN;
+        MorphCatalog.Entry e = catalog.entry(index);
+        MorphCatalog.Entry target = which == 1 ? e.left() : which == 2 ? e.right() : e;
+        return target == null ? Double.NaN : target.raw(x, z);
+    }
+
+    /** 诊断只读：第 {@code index} 条配方的 bias（{@code bias=true}）或 amplitude。 */
+    public double debugRecipeParam(int index, double x, double z, boolean bias) {
+        if (index < 0 || index >= MorphCatalog.ENTRY_COUNT) return Double.NaN;
+        return engine.debugRecipeParam(index, x, z, bias);
+    }
+
+    /** 诊断只读：台地链中间量（source/terraceOut/surfaceOut/plateauW/mountainW/dx/dz）。 */
+    public double[] debugTerraceChain(double x, double z, double[] weights) {
+        return engine.debugTerraceChain(x, z, weights);
     }
 
     /** 权重最大的条目下标（并列取最小下标）。 */
@@ -405,7 +476,10 @@ public final class MorphLandField {
         //   必须走独立分支，完全绕开新式。
         double e;
         if (trend == 0.0 && volcanoEdifice == 0.0) {
-            e = Math.max(MorphScale.GROUND_E + covered * MorphScale.E_SPAN, 0.0);
+            // ★ 2026-12-07（V2）：max(·,0) 是硬钳制；V2 用 C∞ 软正部（膝 0.02e）。
+            //   生产走原式 ⇒ P1 逐位不变。
+            double raw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
+            e = smoothOverlay ? softPos(raw, E_SOFT_KNEE) : Math.max(raw, 0.0);
         } else {
             // ★ 2026-11-16 修正（用户验收：初版把山脊压平了 + 灌水成湖）。
             //
@@ -423,9 +497,12 @@ public final class MorphLandField {
             //   ★ 火山（阶段六）同理用<b>余量注入</b>：`volcanoEdifice` 加在
             //     trend 之前，与 trend 共用同一个 headroom 缩放（高山处火山
             //     增量也被压缩，避免峰顶超 LAND_E_CAP）。
-            double base = Math.max(MorphScale.GROUND_E + covered * MorphScale.E_SPAN, 0.0);
+            double baseRaw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
+            double base = smoothOverlay ? softPos(baseRaw, E_SOFT_KNEE)
+                    : Math.max(baseRaw, 0.0);
             double headroom = Math.max(0.0, 1.0 - base / MorphScale.LAND_E_CAP);
-            e = Math.max(base + (trend + volcanoEdifice) * headroom, 0.0);
+            double eRaw = base + (trend + volcanoEdifice) * headroom;
+            e = smoothOverlay ? softPos(eRaw, E_SOFT_KNEE) : Math.max(eRaw, 0.0);
         }
         Sample s = new Sample(region, covered, e, select, alphaOf(select), dominant(merged),
                 merged, activeCount(merged), trend, volcanoGate, volcanoEdifice);
@@ -614,6 +691,14 @@ public final class MorphLandField {
         if (b - a >= k) return a;
         double h = (k - Math.abs(a - b)) / k;
         return Math.min(a, b) - h * h * k * 0.25;
+    }
+
+    /** C∞ 正部（无偏）：{@code v/(1+e^{−v/k})}；{@code v≫k→v}，{@code v≪−k→0}。 */
+    private static double softPos(double v, double k) {
+        double t = v / k;
+        if (t > 40.0) return v;
+        if (t < -40.0) return 0.0;
+        return v / (1.0 + Math.exp(-t));
     }
 
     /**

@@ -68,10 +68,20 @@ public final class MountainsRecipe {
     }
 
     private final Variant variant;
+    private final boolean smoothWindows;
     private MorphNoise.Node height;
 
     public MountainsRecipe(Variant variant) {
+        this(variant, false);
+    }
+
+    /**
+     * @param smoothWindows V2 专用：PerlinRidge 的绝对值圆化（{@link MorphNoise#RIDGE_ROUND}），
+     *                      消除 1−|n| 在零值线上的直边条带。生产固定 false ⇒ P1 逐位不变。
+     */
+    public MountainsRecipe(Variant variant, boolean smoothWindows) {
         this.variant = variant;
+        this.smoothWindows = smoothWindows;
     }
 
     public String id() { return variant.id(); }
@@ -83,15 +93,21 @@ public final class MountainsRecipe {
         int[] cursor = {base};
         java.util.function.IntSupplier next = () -> cursor[0]++;
         this.height = switch (variant.kind) {
-            case 1 -> m1(next, variant.scalerScale, variant.scalerAlpha);
-            case 2 -> m2(next, variant.cellScale, variant.surfaceAlpha, 0, false);
-            default -> m2(next, variant.cellScale, variant.surfaceAlpha, variant.terraceSteps, true);
+            case 1 -> m1(next, variant.scalerScale, variant.scalerAlpha, smoothWindows);
+            case 2 -> m2(next, variant.cellScale, variant.surfaceAlpha, 0, false, smoothWindows);
+            default -> m2(next, variant.cellScale, variant.surfaceAlpha, variant.terraceSteps,
+                    true, smoothWindows);
         };
     }
 
     /** mountains_1：多频脊线 × 振幅调制 → 大位移 warp → fancy → ×0.7（参考 legacy 值）。 */
-    private static MorphNoise.Node m1(java.util.function.IntSupplier next, float scalerScale, float scalerAlpha) {
-        MorphNoise.Node h = new MorphNoise.PerlinRidge(next.getAsInt(), 1f / 610f, 4, 2.35f, 1.15f);
+    private static MorphNoise.Node m1(java.util.function.IntSupplier next, float scalerScale,
+                                      float scalerAlpha, boolean smoothWindows) {
+        int ridgeSeed = next.getAsInt();
+        MorphNoise.Node h = smoothWindows
+                ? MorphNoise.PerlinRidge.ofScaleRounded(ridgeSeed, 610f, 4, 2.35f, 1.15f,
+                        MorphNoise.RIDGE_ROUND)
+                : new MorphNoise.PerlinRidge(ridgeSeed, 1f / 610f, 4, 2.35f, 1.15f);
         MorphNoise.Node scaler = new MorphNoise.AlphaMix(
                 MorphNoise.Perlin.ofScale(next.getAsInt(), scalerScale, 4), scalerAlpha);
         h = new MorphNoise.Mul(h, scaler);
@@ -108,15 +124,20 @@ public final class MountainsRecipe {
      * @param terraceSteps 阶地级数（0 = 不做阶地；参考 24）
      */
     private static MorphNoise.Node m2(java.util.function.IntSupplier next, float cellScale,
-                                    float surfaceAlpha, int terraceSteps, boolean terrace) {
+                                    float surfaceAlpha, int terraceSteps, boolean terrace,
+                                    boolean smoothWindows) {
         MorphNoise.Node cell = MorphNoise.WorleyEdge.ofScale(next.getAsInt(), cellScale);
         cell = new MorphNoise.Mul(cell, new MorphNoise.Constant(1.2f));
         cell = new MorphNoise.Clamped(cell, 0f, 1f);
         cell = MorphNoise.warpPerlin(cell, next.getAsInt(), 200f, 2, 100f);
 
         MorphNoise.Node blur = new MorphNoise.AlphaMix(MorphNoise.Perlin.ofScale(next.getAsInt(), 10f, 1), 0.025f);
+        int surfaceSeed = next.getAsInt();
         MorphNoise.Node surface = new MorphNoise.AlphaMix(
-                MorphNoise.PerlinRidge.ofScale(next.getAsInt(), 125f, 4), surfaceAlpha);
+                smoothWindows
+                        ? MorphNoise.PerlinRidge.ofScaleRounded(surfaceSeed, 125f, 4, 2f, 0.975f,
+                                MorphNoise.RIDGE_ROUND)
+                        : MorphNoise.PerlinRidge.ofScale(surfaceSeed, 125f, 4), surfaceAlpha);
 
         MorphNoise.Node h = new MorphNoise.Clamped(cell, 0f, 1f);
         h = new MorphNoise.Mul(h, blur);

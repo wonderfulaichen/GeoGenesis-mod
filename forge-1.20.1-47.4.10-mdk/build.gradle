@@ -1564,6 +1564,66 @@ task runV2CrustStepProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// V2 分阶段成像（2026-12-07）：同一窗口把 古陆核→地壳→基底→morph→最终Y 每层各出一张图，
+//   用于定位「直线状明暗带」最先出现在哪一层。输出 build/v2-stage/。
+//   gradlew runV2StageRenderProbe -PprobeArgs="size,radiusWu,cx,cz"（wu）
+task runV2StageRenderProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2StageRenderProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '3g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// Perlin mapClamped 平台占比（2026-12-07）：验证波峰是否被压成平台（等值线折痕源）。
+task runPerlinClampFractionProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.PerlinClampFractionProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+task runLobeArcProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.LobeArcProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// HILLS_2 噪声树逐节点剖面（2026-12-07）：定位第⑧→⑨步双折痕的起源节点。
+task runV2Hills2FoldProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.morph.V2Hills2FoldProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// V2 地壳场跳变二维扫描（2026-12-06）：先自动找跳变位置，再沿断面看细节。
+//   gradlew runV2CrustJumpScanProbe -PprobeArgs="x0,z0,x1,z1,stepWu[,topN]"（wu）
+task runV2CrustJumpScanProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2CrustJumpScanProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// V2 地形折痕二维扫描（2026-12-06）：按二阶差分找「连续但斜率折转」的折痕线。
+//   gradlew runV2CreaseScanProbe -PprobeArgs="x0,z0,x1,z1,stepWu[,topN]"（wu）
+task runV2CreaseScanProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2CreaseScanProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // V2 地形横断面（2026-12-06）：区分「真断崖」与「缓坡+纹理突变」，并给出单步高差/平均坡度。
 //   gradlew runV2SlopeSectionProbe -PprobeArgs="x0,z0,x1,z1,steps[,profileId]"（wu）
 task runV2SlopeSectionProbe(type: JavaExec) {
@@ -1600,6 +1660,9 @@ task runV2EnvelopeLayoutProbe(type: JavaExec) {
     System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
         systemProperty it.key, it.value
     }
+    // 光照方向 A/B（仅诊断）：-PlightX=... -PlightY=...
+    if (project.hasProperty('lightX')) systemProperty 'geogenesis.shadeLightX', project.lightX
+    if (project.hasProperty('lightY')) systemProperty 'geogenesis.shadeLightY', project.lightY
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 

@@ -24,10 +24,17 @@ package com.geogenesis.worldgen.terrain.morph;
  * 任何运行期反射。</p>
  *
  * <h3>⚠ 参考的 PerlinRidge 折痕</h3>
- * <p>参考用 {@code 1-|n|} 在 n=0 处留 V 形折痕。本类照实复刻（这是"复刻"口径）；
- * 若将来需要圆化，应另开节点类，不要改这里 —— 改这里会同时改掉 ALL 地形的产出。</p>
+ * <p>参考用 {@code 1-|n|} 在 n=0 处留 V 形折痕。生产链仍照实复刻（{@code round=0}，
+ * P1 逐位不变）；V2 用 {@code PerlinRidge.ofScaleRounded(..., RIDGE_ROUND)} 圆化
+ * （2026-12-06 第五次纠正：丘陵/山地的直边条带与三角面）。</p>
  */
 abstract class MorphNoise {
+
+    /**
+     * V2 的脊线绝对值圆化半径（PerlinRidge；与 {@code HillsRecipe.BILLOW_ROUND} 同值）。
+     * 只钝化噪声零值线上的 V 折，不改纹理尺度与幅值。
+     */
+    static final float RIDGE_ROUND = 0.02f;
 
     private MorphNoise() { }
 
@@ -183,13 +190,28 @@ abstract class MorphNoise {
         private final int octaves;
         private final float[] spectral;
         private final float max;
+        /**
+         * ★ 2026-12-06（仅 V2）：绝对值圆化半径（0 = 原样 {@code |n|}）。
+         *
+         * <p>{@code 1−|perlin|} 在噪声零值线上是 V 折（一阶不连续）⇒ 地形上一条
+         * 沿零等值线的长折痕/条带（用户第五次圈图：丘陵里的直边条带与三角面）。
+         * 按项目铁律 {@code sqrt(n²+r²)−r} 圆化；r 很小（{@link MorphNoise#RIDGE_ROUND}），
+         * 只钝化零线，不改纹理尺度与幅值。生产链固定 0 ⇒ P1 逐位不变。</p>
+         */
+        private final float round;
 
         PerlinRidge(int seed, float frequency, int octaves, float lacunarity, float gain) {
+            this(seed, frequency, octaves, lacunarity, gain, 0f);
+        }
+
+        PerlinRidge(int seed, float frequency, int octaves, float lacunarity, float gain,
+                    float round) {
             this.seed = seed;
             this.frequency = frequency;
             this.octaves = Math.min(octaves, 30);
             this.lacunarity = lacunarity;
             this.gain = gain;
+            this.round = round;
             this.spectral = new float[this.octaves];
             float f = 1f;
             for (int i = 0; i < this.octaves; i++) {
@@ -202,6 +224,12 @@ abstract class MorphNoise {
         /** {@code Noises.perlinRidge(seed, scale, octaves)}：lacunarity=2, gain=0.975。 */
         static PerlinRidge ofScale(int seed, float scale, int octaves) {
             return new PerlinRidge(seed, 1f / scale, octaves, 2f, 0.975f);
+        }
+
+        /** V2 的圆化绝对值版（见 {@link #round}）。 */
+        static PerlinRidge ofScaleRounded(int seed, float scale, int octaves, float lacunarity,
+                                          float gain, float round) {
+            return new PerlinRidge(seed, 1f / scale, octaves, lacunarity, gain, round);
         }
 
         // ---- 显式访问器：取代原实现里对 PerlinRidge 私有字段的反射读取 ----
@@ -218,6 +246,8 @@ abstract class MorphNoise {
 
         float max() { return max; }
 
+        float round() { return round; }
+
         float[] spectral() { return spectral.clone(); }
 
         @Override public float compute(float x, float z) {
@@ -225,10 +255,19 @@ abstract class MorphNoise {
             z *= frequency;
             float amp = 2f, value = 0f, weight = 1f;
             for (int i = 0; i < octaves; i++) {
-                float signal = 1f - Math.abs(Perlin.sample(x, z, seed + i, true));
+                float n = Perlin.sample(x, z, seed + i, true);
+                float a = round > 0f
+                        ? (float) (Math.sqrt((double) n * n + (double) round * round) - round)
+                        : Math.abs(n);
+                float signal = 1f - a;
                 signal *= signal;
                 signal *= weight;
-                weight = clamp(signal * amp, 0f, 1f);
+                // ★ 2026-12-08（仅 V2，round>0）：倍频间权重反馈的硬 clamp 是沿
+                //   |n|≈0.293 等值线的「规律过渡」⇒ 改 C∞ 软饱和（softplus 差式）。
+                //   生产 round=0 走原 clamp ⇒ P1 逐位不变。
+                weight = round > 0f
+                        ? softSaturate01(signal * amp, WEIGHT_KNEE)
+                        : clamp(signal * amp, 0f, 1f);
                 value += signal * spectral[i];
                 x *= lacunarity;
                 z *= lacunarity;
@@ -420,7 +459,12 @@ abstract class MorphNoise {
                 float signal = 1f - a;
                 signal *= signal;
                 signal *= weight;
-                weight = clamp(signal * amp, 0f, 1f);
+                // ★ 2026-12-08（仅 V2，round>0）：倍频间权重反馈的硬 clamp 是沿
+                //   |n|≈0.293 等值线的「规律过渡」⇒ 改 C∞ 软饱和（softplus 差式）。
+                //   生产 round=0 走原 clamp ⇒ P1 逐位不变。
+                weight = round > 0f
+                        ? softSaturate01(signal * amp, WEIGHT_KNEE)
+                        : clamp(signal * amp, 0f, 1f);
                 value += signal * spectral[i];
                 x *= lacunarity;
                 z *= lacunarity;
@@ -891,12 +935,37 @@ abstract class MorphNoise {
      */
     record Terrace(Node input, float ramp, float cliff, float rampHeight,
                    float blendRange, int steps, float inMin, float inMax,
-                   boolean indexBySpacing) implements Node {
+                   boolean indexBySpacing, boolean smoothWindows) implements Node {
+        Terrace(Node input, float ramp, float cliff, float rampHeight, float blendRange,
+                int steps, float inMin, float inMax, boolean indexBySpacing) {
+            this(input, ramp, cliff, rampHeight, blendRange, steps, inMin, inMax,
+                    indexBySpacing, false);
+        }
+
         @Override public float compute(float x, float z) {
             int n = Math.max(2, steps);
             float v = clamp(input.compute(x, z), 0f, 0.999999f);
             float range = inMax - inMin;
             float spacing = range / (n - 1);
+            // ★ 2026-12-07（V2）：`floor((v−inMin)/spacing)` 取的是「下方台阶」，而斜坡
+            //   窗口以该台阶<b>下沿</b>为中心、一半跨进下一档 ⇒ index 在 v=k·spacing
+            //   处切换时两侧公式不等，输出跳 spacing/2（实测 0.15）。用户圈出的直线
+            //   接缝/闭合小环正是台地权重混入后的这条等值线。
+            //   修法：取<b>最近</b>台阶（+0.5），窗口完全落在该档内；仍 C¹、仍单段
+            //   smoothstep。生产（smoothWindows=false）走原分支，P1 逐位不变。
+            if (smoothWindows && indexBySpacing) {
+                int near = (int) Math.floor((v - inMin) / spacing + 0.5f);
+                near = Math.max(0, Math.min(n - 1, near));
+                float level = near * spacing;
+                if (near == n - 1) return level;
+                float half = (spacing - spacing * blendRange) / 2f;
+                float lo = level - half;
+                float hi = level + half;
+                if (v < lo) return level;
+                if (v > hi) return level + spacing;
+                float a = (v - lo) / (hi - lo);
+                return level + spacing * (a * a * (3f - 2f * a));
+            }
             // 参考原码用 floor(v × n)；地理修正版改用 v/spacing（与台阶值同刻度）。
             int index = indexBySpacing
                     ? Math.min(n - 1, (int) Math.floor((v - inMin) / spacing))
@@ -914,6 +983,11 @@ abstract class MorphNoise {
             float cliffT = 1f - cliff * 0.5f;
             float alpha = (v - lower) / (upper - lower);
             float out = value;
+            if (smoothWindows) {
+                // 与 MorphNoiseEval 的 double 路径同式（V2 单一 smoothstep 软阶）。
+                float s = alpha * alpha * (3f - 2f * alpha);
+                return value + spacing * s;
+            }
             if (alpha > rampT) {
                 float rampAlpha = (alpha - rampT) / (1f - rampT);
                 out += spacing * rampAlpha * rampHeight;
@@ -959,6 +1033,18 @@ abstract class MorphNoise {
     static float hermite(float t) { return t * t * (3f - 2f * t); }
 
     static float lerp(float a, float b, float t) { return a + t * (b - a); }
+
+    /** V2 权重反馈膝宽（信号×amp 单位）。 */
+    static final float WEIGHT_KNEE = 0.10f;
+
+    /** C∞ 软饱和 [0,1]：softplus 差式；x≪1≈x，x≫1 渐近 1，永不平台。 */
+    static float softSaturate01(float x, float k) {
+        double t = x / k;
+        double sp1 = t > 0 ? t + Math.log1p(Math.exp(-t)) : Math.log1p(Math.exp(t));
+        double u = (x - 1f) / k;
+        double sp2 = u > 0 ? u + Math.log1p(Math.exp(-u)) : Math.log1p(Math.exp(u));
+        return (float) (k * (sp1 - sp2));
+    }
 
     static float clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 }
