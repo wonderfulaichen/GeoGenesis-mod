@@ -898,8 +898,13 @@ V2 基底身份（`v2-envelope-16`）已递增。
 （此前用 C⁰/C¹ 判据测不到，判据不适用）⇒ 已改 C∞ 软饱和
 `softSaturate01(x, WEIGHT_KNEE=0.10)`（softplus 差式，仅 V2 round>0；生产原样）。
 
-**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=202`、`ProcessContext`
-V2 基底身份 `v2-envelope-22`（复合选择器多倍频 + 水线斜率连续化 + 权重反馈软饱和）。
+**2026-12-08 六补续（归一化纠正）**：多倍频选择器初版按**峰值**归一（×0.571）
+导致 alpha 统计偏小、几乎全 0（整窗退化为纯 PLAIN）；改按 **RMS** 归一
+（×0.875：3 倍频 σ≈0.573×0.35 vs 单倍频 0.5×0.35），恢复 alpha 分布与类型平衡，
+同时保留多倍频带来的有机边界细节。缓存 203 / `v2-envelope-23`。
+
+**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=203`、`ProcessContext`
+V2 基底身份 `v2-envelope-23`（复合选择器多倍频 RMS 归一 + 水线斜率连续化 + 权重反馈软饱和）。
 
 ---
 
