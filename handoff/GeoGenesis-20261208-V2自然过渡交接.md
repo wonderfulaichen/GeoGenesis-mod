@@ -10,7 +10,8 @@
 
 用户完成 V2 地形「整个世界像地形类型那样自然过渡」的验收：清除全链的**机械/规律过渡**，
 覆盖复合配方内部、类型高度映射、海陆交界；生产路径逐位不变（P1 双 SHA 不变），
-V2 缓存 203 / `v2-envelope-23`。两提交已入库；**2026-12-08 已推送并合并到 `main`**。
+V2 缓存 203 / `v2-envelope-23`（当轮）；同日海洋局部层恢复后为 **204 / `v2-envelope-24`**（见 §10）。
+两提交已入库；**2026-12-08 已推送并合并到 `main`**。
 
 ## 2. 仓库状态（建立时）
 
@@ -19,7 +20,7 @@ V2 缓存 203 / `v2-envelope-23`。两提交已入库；**2026-12-08 已推送�
 | 分支 | `redesign/terrain-v2` 与 `main` 均已推送且同点（2026-12-08 快进合并）；后续开发仍建议在 `redesign/terrain-v2` |
 | HEAD | `6144e26b`（文档维护）；代码提交 `bde29cd9`（全链自然过渡清理） |
 | 工作区 | 干净 |
-| 缓存 | `CACHE_SCHEMA_VERSION=203`、`ProcessContext` V2 身份 `v2-envelope-23` |
+| 缓存 | 建立时 `CACHE_SCHEMA_VERSION=203`、`v2-envelope-23`；海洋层恢复后为 **204 / `v2-envelope-24`**（§10） |
 | 生产 SHA | `productionCellSha=0584ed82aead0b6bca1e402328e28bdc64af165c1adb2cf95838110f2426ce67`；`landCells=572736`、`landCellSha=42899fb8578e8e49f9b93dfe62ab8624f1abb6cec998e69415f1e6d7659561de`（本轮零漂移） |
 
 ## 3. 用户口径（本轮最高优先级，不要忘记）
@@ -111,4 +112,6 @@ grep -n "v2-envelope-" forge-1.20.1-47.4.10-mdk/src/main/java/com/geogenesis/wor
 - [ ] 大范围海岸（8000wu）用户已口头认可「看着正常」，但未做实机 `runClient` 目检。
 - [ ] 遗留低影响问题：`Simplex3` 在 z=0 退化切片有真值跳变（~0.0025 格，不可见）；
       2D 替换会让 V2 契约「带内外 Y 差 ≥30」降到 27.9，此前已回退。
-- [ ] 缓存版本会继续增长：下次改地形产出记得升 203→204 与 `v2-envelope-23`→24。
+- [x] 2026-12-08：v2 海洋局部层恢复（`OceanFeatures` + `oceanLocalDelta`），
+      此前 v2Mode 两边同时关闭导致海底只剩 ramp；缓存已升 203→204 / `v2-envelope-23`→24。
+- [ ] 缓存版本会继续增长：下次改地形产出记得升 204→205 与 `v2-envelope-24`→25。

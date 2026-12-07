@@ -903,8 +903,43 @@ V2 基底身份（`v2-envelope-16`）已递增。
 （×0.875：3 倍频 σ≈0.573×0.35 vs 单倍频 0.5×0.35），恢复 alpha 分布与类型平衡，
 同时保留多倍频带来的有机边界细节。缓存 203 / `v2-envelope-23`。
 
-**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=203`、`ProcessContext`
-V2 基底身份 `v2-envelope-23`（复合选择器多倍频 RMS 归一 + 水线斜率连续化 + 权重反馈软饱和）。
+**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=204`、`ProcessContext`
+V2 基底身份 `v2-envelope-24`（复合选择器多倍频 RMS 归一 + 水线斜率连续化 +
+权重反馈软饱和 + v2 海洋局部层恢复）。
+
+## 5.16 海洋局部层恢复（2026-12-08，用户看图发现 V2 海底无地形）
+
+**现象**：`build/v2-envelope/coast8000/height.png` 中 8000wu 海底全是深蓝平滑面，
+没有海山、洋中脊、海沟或深海丘陵。
+
+**根因**：v2 链路把海洋局部层在两边同时关掉了，而替代它的层已退出高度：
+1. `MorphTerrainSampler` 构造条件 `TECTONIC_FEATURES && !v2Mode` ⇒ v2 下
+   `OceanFeatures` 为 `null`（洋中脊/海山/弧沟消失）；
+2. `terrainSample` 在 v2 下 `ts = null`、`crustDelta = 0` ⇒
+   `CrustField.oceanLocalDelta` 也不跑（岛链/海沟/深海丘陵消失）；
+3. 2026-12-04 Step 2 之所以关闭它们，是让 `V2InfiniteUpliftField` 接管
+   「海沟/弧/洋中脊」；但 2026-12-06 第五次纠正让整体层退出高度
+   （`V2InfiniteTerrain.sampleLayout` 的 `metres = ramp`），接管已不存在。
+   结果：海洋高度只剩 `ramp(c)`（深海 −4500 → 陆架 −160）的平滑基底。
+
+**修复（仅 v2 模式；生产路径逐位不变）**：
+- `MorphTerrainSampler` 构造改为两模式共用 `OceanFeatures`；
+  v2 分支的海山深度门控用 **V2 同源基底**（`V2BaseProvider.sample().baseE()`）
+  与 **V2 crust 作为 `continental01`**，避免把海山撒到 V2 陆地上
+  （生产 eBase 的大陆位置与 V2 独立，影子实测符号一致率 60.4%）。
+- `terrainSample` 恢复 `tectonic.sample(x, z)` 与 `CrustField.oceanLocalDelta`；
+  v2 的 `ts` 来自共享的 `TectonicField(V2_REFERENCE)`，`landWeight` 来自
+  `V2BaseProvider` ⇒ 海洋特征与 V2 板块边界/大陆同源。
+- `age01` 仍取生产年龄场（V2 无等价物，只调沉积物厚度，不决定陆海）。
+
+**验证**：
+- `runP1CellRenderProbe`：`productionCellSha=0584ed82…`、
+  `landCellSha=42899fb8…`、`landCells=572736` **逐位不变**；
+- `verifyV2` / `verifyBaseCore` / `runWorldgenGate` 全项 PASS；
+- 重出 `coast8000`：洋中脊脊带、海山鼓包、深海丘陵纹理可见，契约
+  「非有限值 0 / 越界 0」保持 PASS。
+
+**缓存**：204 / `v2-envelope-24`。
 
 ---
 

@@ -321,13 +321,33 @@ public final class MorphTerrainSampler {
                     V2SiteTypeSelector.SITE_REACH_FRACTION * regionScale
                             * params.horizontalScale()));
         }
-        if (TECTONIC_FEATURES && !v2Mode) {
+        if (TECTONIC_FEATURES) {
             this.oceanFeatures = new OceanFeatures();
             this.oceanFeatures.seed(seed);
-            this.oceanFeatures.setSeamountDepthChecker((x, z) ->
-                    unifiedBase.sample(x, z).eBase()
-                            + CrustField.oceanLocalDelta(tectonic.sample(x, z), x, z, seed,
-                                    unifiedBase.crustProperties(x, z).age01()));
+            if (v2Provider) {
+                // ★ 2026-12-08：v2 模式恢复海洋特征层（海山/洋中脊/弧沟）。
+                //
+                //   此前 v2Mode 直接把 oceanFeatures 置 null，与 oceanLocalDelta 的
+                //   关闭合并造成「V2 海底没有任何地形」。关闭的理由（2026-12-04
+                //   Step 2）是让 V2InfiniteUpliftField 接管；但 2026-12-06 整体层
+                //   退出高度后该接管不存在，海底只剩 ramp 平滑基底。
+                //
+                //   深度门控必须用 <b>V2 同源基底</b>：生产 eBase 的大陆位置与 V2
+                //   基本独立（影子实测一致率 60.4%），继续用会把海山撒到 V2 陆地上。
+                //   age01 仍取生产年龄场（V2 无等价物，只调沉积物厚度，不决定陆海）。
+                V2BaseProvider v2 = (V2BaseProvider) baseProvider;
+                this.oceanFeatures.setSeamountDepthChecker((x, z) -> {
+                    BaseTerrainProvider.Sample v2Sample = v2.sample(x, z, null);
+                    return v2Sample.baseE() + CrustField.oceanLocalDelta(
+                            tectonic.sample(x, z), unifiedBase.crustProperties(x, z).age01(),
+                            v2Sample.continental01(), x, z, seed);
+                });
+            } else {
+                this.oceanFeatures.setSeamountDepthChecker((x, z) ->
+                        unifiedBase.sample(x, z).eBase()
+                                + CrustField.oceanLocalDelta(tectonic.sample(x, z), x, z, seed,
+                                        unifiedBase.crustProperties(x, z).age01()));
+            }
         } else {
             this.oceanFeatures = null;
         }
@@ -443,13 +463,18 @@ public final class MorphTerrainSampler {
         double landWeight = overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
-        // ★ 2026-12-04 Step 2：v2 模式不再叠旧生产的海洋局部项 ——
-        //   海沟/弧/洋中脊由 V2InfiniteUpliftField 提供（整体层分布），
-        //   再跑旧层 = 两套海底特征双计。生产模式逐位不变。
-        TectonicField.Sample ts = v2Mode ? null : tectonic.sample(x, z);
-        double crustDelta = v2Mode ? 0.0
-                : CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
-                        x, z, seed);
+        // ★ 2026-12-08：v2 模式恢复海洋局部层（岛链/海沟/深海丘陵）。
+        //
+        //   2026-12-04 Step 2 关闭它，是因为当时 V2InfiniteUpliftField 要接管
+        //   海沟/弧/洋中脊；但 2026-12-06 第五次纠正让整体层退出高度后，该接管
+        //   已不存在，海洋只剩 ramp 平滑基底 —— 用户看图发现 coast8000 海底
+        //   全为深蓝平板、无海山/洋中脊，根因即此。
+        //   现两模式共用同一条已验证的海洋局部链：基底/骨架/门控均取 V2 同源值
+        //   （ts 用 v2 共享的 TectonicField，landWeight 来自 V2BaseProvider），
+        //   生产路径的 ts/properties 与接入前完全相同 ⇒ 逐位不变。
+        TectonicField.Sample ts = tectonic.sample(x, z);
+        double crustDelta = CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
+                x, z, seed);
         double crustDeltaRelativeBase = crustDelta;
         double featureBaseE = base.eBase() + crustDeltaRelativeBase;
         OceanFeatures.FeatureResult features = oceanFeatures == null ? null

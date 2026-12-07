@@ -988,7 +988,10 @@ public class PreviewDisplay extends AbstractWidget {
     //       生产 round=0 原样，P1 逐位不变。
     // 203 = 2026-12-08：多倍频选择器归一化修正（峰值 0.571 → RMS 0.875），
     //       恢复 alpha 统计与类型平衡（此前 alpha 几乎全 0、整窗变纯 PLAIN）。
-    static final int CACHE_SCHEMA_VERSION = 203;
+    // 204 = 2026-12-08：v2 模式恢复海洋局部层（OceanFeatures + oceanLocalDelta）——
+    //       此前 v2Mode 两边同时关闭，海底只剩 ramp 平滑基底、无海山/洋中脊/海沟。
+    //       仅 v2 产出改变；生产路径 ts/properties 与接入前相同，P1 逐位不变。
+    static final int CACHE_SCHEMA_VERSION = 204;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
