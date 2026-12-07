@@ -1,0 +1,114 @@
+# GeoGenesis V2 地形「全链自然过渡」交接（2026-12-08）
+
+> 本文是**当时那一刻**的快照：HEAD、缓存号、图路径都会过期，引用前按文末 §9 自检。
+> 当前事实源：根 `AGENTS.md`、`docs/reference/PARAMETERS-V2.md`（§5.15 逐轮修复）、
+> `audit/GeoGenesis-需求对齐基线-20261121.md`（唯一需求口径）。
+
+---
+
+## 1. 一句话
+
+用户完成 V2 地形「整个世界像地形类型那样自然过渡」的验收：清除全链的**机械/规律过渡**，
+覆盖复合配方内部、类型高度映射、海陆交界；生产路径逐位不变（P1 双 SHA 不变），
+V2 缓存 203 / `v2-envelope-23`。两提交已入库、未推送。
+
+## 2. 仓库状态（建立时）
+
+| 项 | 值 |
+|---|---|
+| 分支 | `redesign/terrain-v2`（主线仍是 `main`，本分支未合并、未推送） |
+| HEAD | `6144e26b`（文档维护）；代码提交 `bde29cd9`（全链自然过渡清理） |
+| 工作区 | 干净 |
+| 缓存 | `CACHE_SCHEMA_VERSION=203`、`ProcessContext` V2 身份 `v2-envelope-23` |
+| 生产 SHA | `productionCellSha=0584ed82aead0b6bca1e402328e28bdc64af165c1adb2cf95838110f2426ce67`；`landCells=572736`、`landCellSha=42899fb8578e8e49f9b93dfe62ab8624f1abb6cec998e69415f1e6d7659561de`（本轮零漂移） |
+
+## 3. 用户口径（本轮最高优先级，不要忘记）
+
+1. **「整个世界（无论海陆、海陆交界）的地形过渡都要像我们的地形类型过渡那样自然」**
+   ——不接受硬钳制、不接受机械/规律带；
+2. **「地形类型平滑过渡机制只有一个」**（站点级软份额 + 原生 ±120 格边界带，
+   `V2SiteTypeSelector` → `MorphBoundaryGeometry`）——不要把复合配方内部交叉渐变
+   混称为「类型过渡」；
+3. 判断折痕不能只看 C⁰/C¹ 断裂：用户圈的多处是**起伏被规律压弱/切分**，
+   按断裂判据测不到 ≠ 没问题；
+4. 调试不得污染视觉判断（AGENTS 用户规则 9）：诊断图自身的 8-bit 量化带曾造成假折痕。
+
+## 4. 本轮修复（均已入 `bde29cd9`）
+
+| # | 位置 | 病因（用户圈图后逐层定位） | 修复（全部仅 V2，生产逐位不变） |
+|---|---|---|---|
+| 1 | `V2TypeHeightRange.components()` | 仿射增益 `k=(hi−lo)/span0` 在造山→裂谷过渡带从 1.9 降到 0.78 ⇒ 起伏被等比压平 | 增益下限抬到 1，用 **C∞ 软下限** `gain=1+softPos(k−1, 0.15)`（初版 `max(1,k)` 被用户指出有硬切线，已改） |
+| 2 | `MorphCatalog.buildComposites()` | 复合选择器 `Perlin(600, 1 倍频)` ⇒ alpha 等值线是 300+wu 平滑长条（规律带） | 3 倍频（600/300/150）+ **RMS 归一 ×0.875** ⇒ 边界有机斑块；曾误按峰值 ×0.571 归一导致 alpha 几乎全 0，已纠正（缓存 203） |
+| 3 | `HeightCurve.naturalSurfaceFromE()` | 海侧 127 ↔ 陆侧 236 格/e，水线处导数跳变 86%（沿岸坡度折痕） | \|e\|<0.10 内 smoothstep C¹ 过渡，两端斜率不变 |
+| 4 | `MorphNoise` PerlinRidge/Billow | 倍频权重反馈 `clamp(signal·amp,0,1)` 边界=沿 \|n\|≈0.293 的规律等值线 | `softSaturate01(x, 0.10)` softplus 差式软饱和 |
+| 5 | `MorphCatalog.hills1()/hills2()` | 构造 `HillsRecipe` 未传 `smoothRecipeWindows`，191 号注释记录的 \|n\| 圆化恒不生效 | 传 `smoothRecipeWindows(=v2Mode)` |
+| 6 | 诊断 `V2StageRenderProbe.write()/writeFixed()` | 8-bit 截断量化把平滑场切成假等值带（违反用户规则 9） | Bayer 4×4 抖动（只改呈现，不改数值） |
+
+**审计确认无问题的环节**（不要重复查）：站点权重跨站点单步最大跳变 0.006（连续混合）、
+`siteEnvelope`（cos² 平段 C¹）、`composeUnifiedE`（线性混合）、`feedbackEnvelope`（tanh 渐隐）、
+`TectonicField.smoothPos/smoothMin`、`V2InfiniteCrustField/InfiniteTerrain.smooth`（smoothstep 端点导数为 0）。
+`TectonicTypeDistribution`（构造重分配配方权重）已于 2026-12-04 停用、无调用。
+
+## 5. 验证结果（建立时）
+
+| 项 | 结果 |
+|---|---|
+| `runP1CellRenderProbe` | PASS，双 SHA 见 §2，生产零漂移 |
+| `runWorldgenGate` | ALL PASS（13 项，0 FAIL） |
+| `runV2EnvelopeLayoutProbe local500final 900 250 4520 9868` | PASS：非有限值 0、越界 0；陆地坡度平均 3.2° / P95 9.8° / 无 >45° |
+| `runV2EnvelopeLayoutProbe coast4000/coast8000` | PASS，海岸线/沙滩/陆海过渡目检自然 |
+| 完整阶段链拼图 | `stages-chain-203.png`（17 层，新增 mask/alpha/region/hMapped/mapk/alpha8 等此前漏掉的环节） |
+
+## 6. 关键产物路径（build/ 未进 git，换机器需重跑）
+
+```
+forge-1.20.1-47.4.10-mdk/build/v2-stage/stages-chain-203.png   # 完整阶段链拼图
+forge-1.20.1-47.4.10-mdk/build/v2-envelope/local500final/height.png  # 500wu 最终
+forge-1.20.1-47.4.10-mdk/build/v2-envelope/coast2000/height.png       # 2000wu 海岸
+forge-1.20.1-47.4.10-mdk/build/v2-envelope/coast4000/height.png       # 4000wu
+forge-1.20.1-47.4.10-mdk/build/v2-envelope/coast8000/height.png       # 8000wu 大陆尺度
+forge-1.20.1-47.4.10-mdk/build/v2-stage/hills2fold.csv / profile*.csv  # 逐节点剖面
+```
+
+## 7. Runbook（复现关键操作）
+
+```bash
+cd "D:/Office software/Development Project/GeoGenesis-mod/forge-1.20.1-47.4.10-mdk"
+./gradlew runV2StageRenderProbe -PprobeArgs="900,250,4520,9868"        # 全链 17 层 PNG
+./gradlew runV2EnvelopeLayoutProbe -PprobeArgs="local500final 900 250 4520 9868"
+./gradlew runV2EnvelopeLayoutProbe -PprobeArgs="coast8000 900 4000 4520 9868"
+./gradlew runP1CellRenderProbe                                          # 生产 SHA
+./gradlew runWorldgenGate                                              # 全门禁（约 8 分钟）
+# 改地形产出必做：升 PreviewDisplay.CACHE_SCHEMA_VERSION + ProcessContext 的 v2-envelope-N
+```
+
+## 8. 踩过的坑（按代价排序）
+
+1. **判断折痕的判据必须匹配病因**：C⁰/C¹ 断裂判据测不到「规律压弱/机械过渡」；
+   用户连续 3 轮圈出的都是后者，别再用 d2 缩放表示"没问题"。
+2. **多倍频归一化按 RMS 不按峰值**：按峰值 ×0.571 让 alpha 几乎全 0（整窗纯 PLAIN）。
+3. **不要在长任务运行中途改源码**：门禁跑到 `StratumProbe` 时改类文件会导致
+   `NoClassDefFoundError: CellGenerator`（增量编译竞争），非代码回归。
+4. **Edit 工具偶尔静默不落盘**：改完必须 `grep -c` 验证；diagnostics 文件必要时用脚本写。
+5. **Mimosa 钩子**：Bash 直接写 `src/v2` 会被拒，用 Write/Edit 工具。
+6. **中文提交信息**：用 `git commit -F file.txt`（UTF-8），别用 `python -c` 传中文
+   （GBK 破坏写入，曾产生乱码行，已撤销重写）。
+7. **macOS/Windows 换行**：git 会警告 LF→CRLF，属正常。
+
+## 9. 接手自检清单
+
+```bash
+git log --oneline -3                    # 确认 HEAD 是否仍是 6144e26b/bde29cd9
+git status -sb                          # 分支与工作区
+grep -n "CACHE_SCHEMA_VERSION" forge-1.20.1-47.4.10-mdk/src/main/java/com/geogenesis/client/preview/PreviewDisplay.java
+grep -n "v2-envelope-" forge-1.20.1-47.4.10-mdk/src/main/java/com/geogenesis/worldgen/process/ProcessContext.java
+```
+若以上与 §2 不符，以代码为准并更新本文。
+
+## 10. 待办 / 未决
+
+- [ ] 本分支 `redesign/terrain-v2` 未合并 `main`、未推送（需用户决定）。
+- [ ] 大范围海岸（8000wu）用户已口头认可「看着正常」，但未做实机 `runClient` 目检。
+- [ ] 遗留低影响问题：`Simplex3` 在 z=0 退化切片有真值跳变（~0.0025 格，不可见）；
+      2D 替换会让 V2 契约「带内外 Y 差 ≥30」降到 27.9，此前已回退。
+- [ ] 缓存版本会继续增长：下次改地形产出记得升 203→204 与 `v2-envelope-23`→24。
