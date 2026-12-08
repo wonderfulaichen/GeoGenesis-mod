@@ -328,6 +328,74 @@ public final class CrustField {
         return -(matureM / METERS_PER_E);
     }
 
+    // ======================================================= V2 海洋局部层
+    //
+    // ★ 2026-12-08：V2 不能直接沿用生产重载。归因探针
+    //   （V2OceanComponentProbe）实测：海洋平顶点 555/27422，主因 555/555 都是
+    //   crustLocal —— 生产的 250wu κ 岛链带把整条汇聚边界抬到 islandTarget，
+    //   在 V2 深基底上增量达 0.36~0.48e，被海床守护统一钉在 −0.02e ⇒ 宽平台。
+    //   另：生产用 METERS_PER_E=11000 把米转 e；V2 的米→e 是 4891，
+    //   直接沿用会把同样米数放大 2.25 倍。
+    //
+    //   V2 版本只保留「深海丘陵 + 窄海沟」两项有界形态；岛链/海山/洋中脊/弧
+    //   交给 OceanFeatures 的有限支撑剖面，避免整条边界被抬成等高带。
+
+    /** V2 米→e：与 {@code V2BaseProvider} 同源（4500 m → 0.92e）。 */
+    private static final double V2_METERS_PER_E = 4_500.0 / 0.92;
+    /** V2 深海丘陵振幅（米）：127 格/e ⇒ 400m ≈ 5.2 格。 */
+    private static final double V2_ABYSS_HILLS_M = 400.0;
+    /** V2 海沟深度目标（米）；实际还受剩余海深收束。 */
+    private static final double V2_TRENCH_M = 2_000.0;
+    /** V2 海沟横向半宽（wu；e^{-1} 处，全宽约 2 倍）。 */
+    private static final double V2_TRENCH_WU = 30.0;
+    /** V2 特征与海平面/海床下限之间保留的余量（e）。 */
+    private static final double V2_SEABED_MARGIN = 0.02;
+    /**
+     * v2-512 的海床下限 e：{@code (海平面 63 − surfaceMinY 20) / 海侧斜率 127}。
+     * 用于把海沟收束在「不触底」的范围内（触底会把槽压成平底）。
+     */
+    private static final double V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0;
+
+    /**
+     * V2 专用海洋局部增量（e）：深海丘陵 + 窄海沟。
+     *
+     * @param ts            构造采样；<b>必须是 V2 扭曲坐标下的采样</b>
+     *                      （与地壳同源，板界才会弯曲，见 {@code V2BaseProvider.oceanTectonics}）
+     * @param age01         洋壳年龄代理（沿用生产年龄场）
+     * @param continental01  与高度同源的陆壳占比
+     * @param baseE         该点 V2 基面 e（用于按剩余海深收束）
+     */
+    public static double oceanLocalDeltaV2(TectonicField.Sample ts, double age01,
+                                           double continental01, double baseE,
+                                           double wx, double wz, long seed) {
+        double oceanGate = 1.0 - smoothstep(0.30, 0.70, continental01);
+        if (oceanGate <= 0.0) return 0.0;
+
+        // 深海丘陵：500/250/125wu 三倍频，各向同性起伏（不做岛链宽带）。
+        double hs = valueNoise(wx / 500.0, wz / 500.0, seed ^ SALT_HILLS)
+                + 0.5 * valueNoise(wx / 250.0, wz / 250.0, seed ^ (SALT_HILLS + 7919L))
+                + 0.25 * valueNoise(wx / 125.0, wz / 125.0, seed ^ (SALT_HILLS + 15811L));
+        double sediment = 1.0 - 0.6 * smoothstep(0.15, 0.75, age01);
+        double hills = (V2_ABYSS_HILLS_M / V2_METERS_PER_E) * (hs / 1.75 - 0.5) * sediment;
+
+        // 正向起伏不顶穿海面（软收束，不钉成平台）。
+        double positiveRoom = Math.max(0.0, -baseE - V2_SEABED_MARGIN);
+        if (hills > positiveRoom) {
+            hills = TectonicField.smoothMin(hills, positiveRoom, 0.03);
+        }
+
+        // 海沟：窄负槽；幅度先按剩余海深收束，避免触到海床下限变成平底。
+        double trenchWant = (V2_TRENCH_M / V2_METERS_PER_E)
+                * smoothstep(0.15, 0.65, ts.conv())
+                * Math.exp(-(ts.distRaw() * ts.distRaw())
+                        / (V2_TRENCH_WU * V2_TRENCH_WU));
+        double depthRoom = Math.max(0.0,
+                baseE - V2_OCEAN_FLOOR_E - V2_SEABED_MARGIN);
+        double trench = -TectonicField.smoothMin(trenchWant, depthRoom, 0.05);
+
+        return (hills + trench) * oceanGate;
+    }
+
     public static double oceanLocalDelta(TectonicField.Sample ts, double wx, double wz, long seed,
                                          double age) {
         double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())

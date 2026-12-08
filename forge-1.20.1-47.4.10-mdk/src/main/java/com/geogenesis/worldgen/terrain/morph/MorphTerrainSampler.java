@@ -107,6 +107,15 @@ public final class MorphTerrainSampler {
      */
     /** ★ 阶段六：海山 / 洋中脊 / 弧沟特征（洋侧）。 */
     private final OceanFeatures oceanFeatures;
+    /**
+     * ★ 2026-12-08：V2 整体层实现（v2 模式非 null）。
+     *
+     * <p>海洋局部层要取<b>与 V2 地壳同源扭曲</b>的构造采样
+     * （{@link V2BaseProvider#oceanTectonics}），否则 V2_REFERENCE 的
+     * {@code warpAmplitudeWu=0} 会让板界保持纯 Voronoi 直线。生产模式为 null，
+     * 继续走原来的 {@code tectonic.sample}，产出逐位不变。</p>
+     */
+    private final V2BaseProvider v2Base;
 
     /**
      * ★ 构造特征开关（唯一读取点）——{@code true}（默认）时海山/洋中脊
@@ -291,7 +300,7 @@ public final class MorphTerrainSampler {
         this.continent.seed(seed);
         this.unifiedBase = new UnifiedBaseField(seed, params);
         this.tectonic = v2Mode
-                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
+                ? new TectonicField(seed, params, TectonicField.Parameters.v2ReferenceParameters())
                 : new TectonicField(seed, params);
         BaseTerrainProvider resolved = baseProviderOverride != null
                 ? baseProviderOverride : configuredBaseProvider(seed, params, profile, this.tectonic);
@@ -307,6 +316,7 @@ public final class MorphTerrainSampler {
         //   select = blendLow/blendHigh 两条等值线上有斜率突变（横贯大陆的长折线）。
         this.land.setSmoothOverlay(v2Mode);
         boolean v2Provider = v2Mode && baseProvider instanceof V2BaseProvider;
+        this.v2Base = v2Provider ? (V2BaseProvider) baseProvider : null;
         if (v2Provider) {
             V2BaseProvider v2 = (V2BaseProvider) baseProvider;
             this.land.setVolcanoLandProbe((x, z) ->
@@ -338,9 +348,11 @@ public final class MorphTerrainSampler {
                 V2BaseProvider v2 = (V2BaseProvider) baseProvider;
                 this.oceanFeatures.setSeamountDepthChecker((x, z) -> {
                     BaseTerrainProvider.Sample v2Sample = v2.sample(x, z, null);
-                    return v2Sample.baseE() + CrustField.oceanLocalDelta(
-                            tectonic.sample(x, z), unifiedBase.crustProperties(x, z).age01(),
-                            v2Sample.continental01(), x, z, seed);
+                    // 与海洋局部层同一口径：扭曲板界 + V2 米→e 特征幅度。
+                    return v2Sample.baseE() + CrustField.oceanLocalDeltaV2(
+                            v2.oceanTectonics(x, z),
+                            unifiedBase.crustProperties(x, z).age01(),
+                            v2Sample.continental01(), v2Sample.baseE(), x, z, seed);
                 });
             } else {
                 this.oceanFeatures.setSeamountDepthChecker((x, z) ->
@@ -463,18 +475,22 @@ public final class MorphTerrainSampler {
         double landWeight = overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
-        // ★ 2026-12-08：v2 模式恢复海洋局部层（岛链/海沟/深海丘陵）。
+        // ★ 2026-12-08（第二轮纠偏）：v2 模式改用 V2 专用海洋局部层 + 同源扭曲采样。
         //
-        //   2026-12-04 Step 2 关闭它，是因为当时 V2InfiniteUpliftField 要接管
-        //   海沟/弧/洋中脊；但 2026-12-06 第五次纠正让整体层退出高度后，该接管
-        //   已不存在，海洋只剩 ramp 平滑基底 —— 用户看图发现 coast8000 海底
-        //   全为深蓝平板、无海山/洋中脊，根因即此。
-        //   现两模式共用同一条已验证的海洋局部链：基底/骨架/门控均取 V2 同源值
-        //   （ts 用 v2 共享的 TectonicField，landWeight 来自 V2BaseProvider），
-        //   生产路径的 ts/properties 与接入前完全相同 ⇒ 逐位不变。
-        TectonicField.Sample ts = tectonic.sample(x, z);
-        double crustDelta = CrustField.oceanLocalDelta(ts, properties.age01(), landWeight,
-                x, z, seed);
+        //   第一轮（同日早些）只是把生产链重新打开；归因探针（V2OceanComponentProbe）
+        //   实测 555/555 个海底平顶点都由 CrustField 的 250wu 岛链宽带造成
+        //   （增量 0.36~0.48e，被海床守护钉在 −0.02e），而 V2_REFERENCE 关闭了
+        //   生产那层域扭曲 ⇒ 板界是纯 Voronoi 直线，海洋特征沿直线走、顶点成 Y 形。
+        //   现在：① ts 取 V2 地壳同源扭曲采样；② V2 用 oceanLocalDeltaV2
+        //   （只保留深海丘陵 + 窄海沟；岛链/海山/洋中脊/弧交给 OceanFeatures
+        //   的有限支撑剖面）；③ 生产路径仍走原方法 ⇒ P1 逐位不变。
+        TectonicField.Sample ts = v2Base != null
+                ? v2Base.oceanTectonics(x, z)
+                : tectonic.sample(x, z);
+        double crustDelta = v2Base != null
+                ? CrustField.oceanLocalDeltaV2(ts, properties.age01(), landWeight,
+                        base.eBase(), x, z, seed)
+                : CrustField.oceanLocalDelta(ts, properties.age01(), landWeight, x, z, seed);
         double crustDeltaRelativeBase = crustDelta;
         double featureBaseE = base.eBase() + crustDeltaRelativeBase;
         OceanFeatures.FeatureResult features = oceanFeatures == null ? null

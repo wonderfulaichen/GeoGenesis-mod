@@ -57,7 +57,7 @@ public final class BaseWorldSampler {
         //   v2 模式跟随 V2 布局（否则岩性带又按旧板界摆，一个世界两套边界）；
         //   生产模式保持单参构造（Parameters.DEFAULT），产出逐位不变。
         tectonic = terrain.usesV2BaseProvider()
-                ? new TectonicField(seed, params, TectonicField.Parameters.V2_REFERENCE)
+                ? new TectonicField(seed, params, TectonicField.Parameters.v2ReferenceParameters())
                 : new TectonicField(seed);
         strata = new StratumField(seed);
         tempFreq = 1.0 / params.latitudeScale();

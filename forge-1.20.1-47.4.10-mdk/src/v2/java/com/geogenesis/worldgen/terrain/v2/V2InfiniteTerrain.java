@@ -38,7 +38,7 @@ public final class V2InfiniteTerrain {
      * 生产参数一旦调整，探针/兼容构造就会与实机漂移（2026-12-04 审查教训）。
      */
     private static final TectonicField.Parameters V2_PLATE_PARAMETERS =
-            TectonicField.Parameters.V2_REFERENCE;
+            TectonicField.Parameters.v2ReferenceParameters();
 
     // ===== 构造带：只表达「分布布局」，不做实质起伏（2026-12-04 设计纠正）=====
     //
@@ -83,7 +83,8 @@ public final class V2InfiniteTerrain {
 
     /** Unified-skeleton constructor: caller supplies the production plate field and unit scale. */
     public V2InfiniteTerrain(long worldSeed, TectonicField tectonic, double horizontalScale) {
-        this(worldSeed, tectonic, horizontalScale, V2InfiniteCrustField.DEFAULT_CONTINENT_GRID);
+        this(worldSeed, tectonic, horizontalScale,
+                V2InfiniteCrustField.continentGridBlocksDefault());
     }
 
     /**
@@ -199,6 +200,23 @@ public final class V2InfiniteTerrain {
         double c = crust.crust(xBlocks, zBlocks);
         double base = baseComponents(c, xBlocks, zBlocks).total();
         return new Sample(base, c);
+    }
+
+    /**
+     * ★ 2026-12-08：<b>与 V2 地壳同源扭曲</b>的构造采样（供海洋局部层使用）。
+     *
+     * <p>为什么必须走这里：V2 的 {@link TectonicField} 参数 {@code V2_REFERENCE}
+     * 的 {@code warpAmplitudeWu=0}（生产默认 500wu）。此前海洋特征直接用
+     * {@code tectonic.sample(x,z)}，得到的是<b>纯 Voronoi 直线</b>板界 ⇒
+     * 海沟/洋中脊/弧沿直线走，在三板交汇处成 Y 形（用户圈图）。
+     * 而 V2 地壳自身在 {@link V2InfiniteCrustField} 内有一层坐标扭曲，
+     * 两套骨架只允许一次扭曲 —— 因此海洋侧必须取这份<b>扭曲后</b>的采样，
+     * 才能与大陆/板界同源。生产路径不经过本方法，逐位不变。</p>
+     *
+     * @param wuX 世界坐标（wu，与 {@code MorphTerrainSampler} 同口径）
+     */
+    public TectonicField.Sample warpedTectonicSample(double wuX, double wuZ) {
+        return crust.sampleWarpedTectonics(wuX * horizontalScale, wuZ * horizontalScale);
     }
 
 

@@ -308,6 +308,36 @@ public final class TectonicField {
         public static final Parameters V2_REFERENCE = new Parameters(
                 1_800.0, 0.45, 0.0, 1_000.0, 0.6, 2, LayoutMode.V2_REFERENCE);
 
+        /**
+         * ★ 2026-12-08：V2 骨架的<b>诊断覆盖</b>入口。
+         *
+         * <p>默认与 {@link #V2_REFERENCE} 逐位相同；只有显式设置
+         * {@code -Dgeogenesis.v2PlateSpacingWu=<wu>} 时才替换板间距。
+         * 用途是尺度 A/B（3600/5400/7200 格 = 1800/2700/3600 wu）——
+         * 其它参数必须保持一致，否则比较的不是"板块尺度"。</p>
+         *
+         * <p>属性<b>全仓只在本方法读取</b>（开关铁律 1）；两条生产链
+         * （{@code MorphTerrainSampler} 与 {@code BaseWorldSampler}）都调本方法，
+         * 保证岩层与地形用同一套骨架（H8）。不设属性时返回
+         * {@link #V2_REFERENCE} 同一实例 ⇒ 默认产出逐位不变。</p>
+         */
+        public static Parameters v2ReferenceParameters() {
+            String raw = System.getProperty("geogenesis.v2PlateSpacingWu");
+            if (raw == null || raw.isBlank()) return V2_REFERENCE;
+            double spacing;
+            try {
+                spacing = Double.parseDouble(raw);
+            } catch (NumberFormatException e) {
+                return V2_REFERENCE;
+            }
+            if (!(spacing >= 400.0 && spacing <= 10_000.0) || !Double.isFinite(spacing)) {
+                return V2_REFERENCE;
+            }
+            if (spacing == 1_800.0) return V2_REFERENCE;
+            return new Parameters(spacing, 0.45, 0.0, 1_000.0, 0.6, 2,
+                    LayoutMode.V2_REFERENCE);
+        }
+
         /** 兼容构造：生产布局。 */
         public Parameters(double plateSpacingWu, double seedJitter,
                           double warpAmplitudeWu, double warpWavelengthWu,

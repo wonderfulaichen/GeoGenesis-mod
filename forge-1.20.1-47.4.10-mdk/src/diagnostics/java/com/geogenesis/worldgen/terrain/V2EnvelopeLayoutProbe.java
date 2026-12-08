@@ -8,7 +8,9 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -125,11 +127,13 @@ public final class V2EnvelopeLayoutProbe {
         }
         // 布局包络取自同种子的 V2 整体层（与采样器内部同一骨架参数）。
         V2InfiniteTerrain v2 = new V2InfiniteTerrain(o.seed(),
-                new TectonicField(o.seed(), params, TectonicField.Parameters.V2_REFERENCE),
+                new TectonicField(o.seed(), params,
+                        TectonicField.Parameters.v2ReferenceParameters()),
                 params.horizontalScale());
         Grid g = sampleGrid(o, sampler, v2, params.horizontalScale(), out);
         boolean contractOk = contractLine(g, o.profile(), out);
         landLine(g, out);
+        connectivityLine(g, o.wuPerPx() * params.horizontalScale(), out);
         heightLines(g, o.profile(), out);
         typeLines(g, out);
         slopeLine(g, o.wuPerPx() * params.horizontalScale(), out);
@@ -248,6 +252,86 @@ public final class V2EnvelopeLayoutProbe {
                 "[海陆] 陆地 %.2f%%（%d 点）  带内占陆地 %.2f%%（造山 %.2f%% / 碰撞 %.2f%% / 裂谷 %.2f%%）%n",
                 pct(land, (long) g.n() * g.n()), land, pct(inAny, land), pct(inOro, land),
                 pct(inCol, land), pct(inRif, land)));
+    }
+
+    /**
+     * ★ 2026-12-08：连通陆块测量（尺度 A/B 用）。
+     *
+     * <p>窗口里的「陆地占比」会随窗口落在大陆何处而漂（同窗 16000 格 52%，
+     * 4000 格 94%），不能当大陆尺寸。这里对 {@code e>0} 做 4 邻洪泛，
+     * 过滤碎点（&lt;20 px），并<b>排除接触窗口边界的被裁断块</b>，
+     * 输出完整陆块数、最大/第二大块面积（格²）与占比，用于判断
+     * 「板块间距 vs 可见大陆」的层级关系。</p>
+     */
+    private static void connectivityLine(Grid g, double blocksPerPx, StringBuilder out) {
+        int n = g.n();
+        boolean[][] seen = new boolean[n][n];
+        int[] stack = new int[n * n];
+        List<long[]> blocks = new ArrayList<>();   // {像素数, 是否接触窗口边界}
+        int minPx = 20;
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                if (seen[j][i] || !g.land(i, j)) continue;
+                int sp = 0;
+                stack[sp++] = j * n + i;
+                seen[j][i] = true;
+                int size = 0;
+                boolean edge = false;
+                while (sp > 0) {
+                    int k = stack[--sp];
+                    int x = k % n, y = k / n;
+                    size++;
+                    if (x == 0 || y == 0 || x == n - 1 || y == n - 1) edge = true;
+                    if (x > 0 && !seen[y][x - 1] && g.land(x - 1, y)) {
+                        seen[y][x - 1] = true;
+                        stack[sp++] = y * n + x - 1;
+                    }
+                    if (x + 1 < n && !seen[y][x + 1] && g.land(x + 1, y)) {
+                        seen[y][x + 1] = true;
+                        stack[sp++] = y * n + x + 1;
+                    }
+                    if (y > 0 && !seen[y - 1][x] && g.land(x, y - 1)) {
+                        seen[y - 1][x] = true;
+                        stack[sp++] = (y - 1) * n + x;
+                    }
+                    if (y + 1 < n && !seen[y + 1][x] && g.land(x, y + 1)) {
+                        seen[y + 1][x] = true;
+                        stack[sp++] = (y + 1) * n + x;
+                    }
+                }
+                if (size >= minPx) blocks.add(new long[]{size, edge ? 1L : 0L});
+            }
+        }
+        blocks.sort((a, b) -> Long.compare(b[0], a[0]));
+        double pxArea = blocksPerPx * blocksPerPx;
+        long total = 0;
+        long clipped = 0;
+        for (long[] b : blocks) {
+            total += b[0];
+            clipped += b[1];
+        }
+        out.append(String.format(Locale.ROOT,
+                "[陆块] %d 块（含接触窗口边界 %d 块；碎点<%dpx 已滤）%n",
+                blocks.size(), clipped, minPx));
+        if (!blocks.isEmpty()) {
+            long largest = blocks.get(0)[0];
+            long second = blocks.size() > 1 ? blocks.get(1)[0] : 0;
+            out.append(String.format(Locale.ROOT,
+                    "[陆块面积] 最大 %.0f 格²（%s，占窗口陆地 %.1f%%）  第二大 %.0f 格²"
+                            + "（最大/第二 %.2f）  中位 %.0f 格²%n",
+                    largest * pxArea, blocks.get(0)[1] == 1 ? "接触边界·被裁断" : "完整",
+                    pct(largest, total), second * pxArea,
+                    second > 0 ? (double) largest / second : Double.NaN,
+                    blocks.get(blocks.size() / 2)[0] * pxArea));
+            StringBuilder top = new StringBuilder("[陆块前5] ");
+            for (int k = 0; k < Math.min(5, blocks.size()); k++) {
+                if (k > 0) top.append("  ");
+                top.append(String.format(Locale.ROOT, "%.1f万格²%s",
+                        blocks.get(k)[0] * pxArea / 10_000.0,
+                        blocks.get(k)[1] == 1 ? "·裁" : ""));
+            }
+            out.append(top).append('\n');
+        }
     }
 
     private static void heightLines(Grid g, HeightProfile profile, StringBuilder out) {

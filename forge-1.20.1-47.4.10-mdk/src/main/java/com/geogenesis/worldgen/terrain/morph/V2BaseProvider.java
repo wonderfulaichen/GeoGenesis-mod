@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.terrain.morph;
 
+import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
@@ -41,9 +42,19 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     /** 陆地峰值（米）对应 e = 0.92 —— 与 V2MetreToE 口径一致。 */
     private static final double LAND_PEAK_M = 4_500.0;
     private static final double LAND_PEAK_E = 0.92;
-    /** 海洋参考深度（米）对应 e = −0.55。 */
+    /**
+     * 海洋参考深度（米）对应 e。
+     *
+     * <p>★ 2026-12-08 修正：原值 0.55 超出 v2-512 海侧可用深度 ——
+     * {@code HeightProfile.v2()} 的海床下限 Y=20、海平面 63、海侧斜率 127 格/e
+     * ⇒ 可用深度只有 {@code (63−20)/127 ≈ 0.339e}。参考深海（7358m）按 0.55
+     * 映射得到 −0.55e，落地时会被曲线压到 −0.339e，导致<b>整片深海触底</b>
+     * （实测海洋 e p50=−0.329、p05=−0.340），海沟/深海丘陵没有下挖空间。
+     * 压回 0.32 让参考深度占满可用海深，并留 ≈0.02e 给局部特征；
+     * 海沟再按实际剩余纵深收束（见 {@code CrustField.oceanLocalDeltaV2}）。</p>
+     */
     private static final double SEA_DEPTH_M = 7_358.0;
-    private static final double SEA_DEPTH_E = 0.55;
+    private static final double SEA_DEPTH_E = 0.32;
 
     private final V2InfiniteTerrain terrain;
     /** wu → 块 的换算（V2 内部用块坐标；生产传 wu）。 */
@@ -135,6 +146,20 @@ public final class V2BaseProvider implements BaseTerrainProvider {
                 wuX * horizontalScale, wuZ * horizontalScale);
         V2InfiniteUpliftField.Layout l = s.layout();
         return new Layout(l.orogen(), l.collision(), l.rift());
+    }
+
+    /**
+     * ★ 2026-12-08：<b>与 V2 地壳同源扭曲</b>的构造采样，供海洋局部层
+     * （{@code CrustField.oceanLocalDeltaV2} / {@code OceanFeatures}）使用。
+     *
+     * <p>V2 的共享骨架 {@code V2_REFERENCE} 关闭了生产那层 500wu 域扭曲，
+     * 扭曲只存在于 V2 地壳场内部。海洋特征若直接用未扭曲的
+     * {@code TectonicField.sample}，板界是纯 Voronoi 直线，会在图上印出
+     * 笔直长带 + Y 形交汇。本方法把同一份扭曲后的样本交给海洋侧，
+     * 保证“大陆说这里是哪条边界”与“海洋特征沿哪条边界长”一致。</p>
+     */
+    public TectonicField.Sample oceanTectonics(double wuX, double wuZ) {
+        return terrain.warpedTectonicSample(wuX, wuZ);
     }
 
     /** 米 → e：分段比例映射，过原点（海岸线不失真）。 */

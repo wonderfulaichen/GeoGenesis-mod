@@ -36,6 +36,39 @@ public final class V2InfiniteCrustField {
      * 近岸海底抬到海面以上）。压低到 0.40 补偿这个偏移。</p>
      */
     private static final double LAND_TARGET = 0.38;
+
+    /**
+     * ★ 2026-12-08：<b>大陆尺度诊断覆盖</b>（默认 9000 格，见
+     * {@link #DEFAULT_CONTINENT_GRID}）。
+     *
+     * <p>用途：用户指出「大陆相对板块过大、陆地占比超过 41%」，需要在<b>同一套</b>
+     * V2 海洋修复下比较不同大陆格距。属性全仓只在本方法读取（开关铁律 1）；
+     * 不设属性时返回原常量 ⇒ 默认产出逐位不变。</p>
+     */
+    public static double continentGridBlocksDefault() {
+        String raw = System.getProperty("geogenesis.v2ContinentGridBlocks");
+        if (raw == null || raw.isBlank()) return DEFAULT_CONTINENT_GRID;
+        try {
+            double v = Double.parseDouble(raw);
+            if (v >= 2_000.0 && v <= 30_000.0 && Double.isFinite(v)) return v;
+        } catch (NumberFormatException ignored) {
+            // 非法值回退默认
+        }
+        return DEFAULT_CONTINENT_GRID;
+    }
+
+    /** ★ 2026-12-08：陆地目标诊断覆盖（默认 {@link #LAND_TARGET} = 0.38）。 */
+    private static double landTarget() {
+        String raw = System.getProperty("geogenesis.v2LandTarget");
+        if (raw == null || raw.isBlank()) return LAND_TARGET;
+        try {
+            double v = Double.parseDouble(raw);
+            if (v >= 0.10 && v <= 0.60 && Double.isFinite(v)) return v;
+        } catch (NumberFormatException ignored) {
+            // 非法值回退默认
+        }
+        return LAND_TARGET;
+    }
     /**
      * 海岸噪声幅度。
      *
@@ -67,8 +100,16 @@ public final class V2InfiniteCrustField {
     /** 构造反馈总强度倍率。0 = 关闭（退回阶段 1 行为，用于 A/B）。 */
     private final double feedbackStrength;
 
-    /** 大陆格距默认值：wegener {@code PANGAEA_GRID = 11500}（"大陆尺寸接近地球"）。 */
-    public static final double DEFAULT_CONTINENT_GRID = 11_500.0;
+    /**
+     * 大陆格距默认值（格）。
+     *
+     * <p>★ 2026-12-08 用户裁定：板块间距保持 3600 格，大陆格距由 11500 缩到
+     * <b>9000</b> —— 原值下大陆主瓣直径 5520~12650 格，是板块的 1.5~3.5 倍，
+     * 与现实中大陆/板块 0.55~0.9 的直径比差距过大。9000 格下主瓣直径
+     * 4320~9900，比值约 1.2~2.75，同时保留大陆连贯度（6500 档已试：陆地
+     * 26%、大陆偏细碎；5000 档碎成群岛）。</p>
+     */
+    public static final double DEFAULT_CONTINENT_GRID = 9_000.0;
     /**
      * 默认漂移量（格/单位速度）。参考项目 {@code DRIFT=1500}；
      * 我方尺度尚未标定，先取同一量级，由 A/B 出图裁定。
@@ -142,7 +183,7 @@ public final class V2InfiniteCrustField {
     private static final double DIVERGENCE_REACH_BLOCKS = 350.0;
 
     public V2InfiniteCrustField(long worldSeed) {
-        this(worldSeed, DEFAULT_CONTINENT_GRID);
+        this(worldSeed, continentGridBlocksDefault());
     }
 
     public V2InfiniteCrustField(long worldSeed, double continentGridBlocks) {
@@ -485,7 +526,7 @@ public final class V2InfiniteCrustField {
             for (int i : order) {
                 acc += 1.0;
                 quantile = values[i];
-                if (acc >= total * LAND_TARGET * CALIBRATION_SHARE) break;
+                if (acc >= total * landTarget() * CALIBRATION_SHARE) break;
             }
             double computed = quantile - SEA_VALUE;
             globalShift = computed;

@@ -2232,6 +2232,19 @@ task runOceanFeaturesProbe(type: JavaExec) {
     }
 }
 
+// V2 海洋分量归因（2026-12-08）：海底平顶/直边到底来自基底、oceanLocalDelta
+//   还是 OceanFeatures。输出 stats.txt 与代表点剖面 TSV，只读不改产出。
+//   gradlew runV2OceanComponentProbe [-PprobeArgs="<span> <n> <cx> <cz> [seed]"]
+task runV2OceanComponentProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2OceanComponentProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    } else {
+        args = ['8000', '240', '4520', '9868']
+    }
+}
+
 // 火山形态判据门禁（2026-11-17 阶段六修正）：类型层覆盖族（VolcanoRecipe）的实际形态。
 //   锁死用户目检定稿：R=120wu / amp=0.24e / 火口凹 ≥0.03e / 独立不连带 / 覆盖 <3%。
 //   判据型探针（FAIL 时 exit 1）。取代已删除的 runTectonicFeaturesProbe 陆侧部分。
