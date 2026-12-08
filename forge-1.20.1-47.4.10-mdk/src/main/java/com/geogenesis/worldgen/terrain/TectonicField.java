@@ -33,6 +33,7 @@ package com.geogenesis.worldgen.terrain;
  */
 public final class TectonicField {
 
+
     // ===== 边界类型（与 worldgen src/plates/boundary.rs 一致） =====
     public static final int INTERIOR = 0;
     public static final int CONVERGENT = 1;
@@ -897,16 +898,32 @@ public final class TectonicField {
              * 包络因此实际在真实 ~510 格处就归零，最后 15% 幅值被压进 ~24 格
              * ⇒ 山麓外缘出现集中坡折（用户红线）。
              *
-             * <p>本字段 = {@code distC/sumC}（<b>同一组权重、同一次采样</b>），
-             * 只在「窗口内没有任何汇聚票」时取 {@link #TYPE_DIST_INF}。
-             * 它保留「只计汇聚边界」的类型语义，但不再向 2000 抬升，
+             * <p>本字段取<b>逐对几何最小值</b>：{@code min(0.5·prox + excess)}（见
+             * {@code sample} 内 gC 块）；纯汇聚边界上与旧加权平均一致，但在
+             * 「本地无同类边界」处不会因幽灵远场对主导而给出虚近距离（2026-12-09）。
+             * 无票时取 {@link #TYPE_DIST_INF}；
              * 供需要<b>按真实空间宽度退场</b>的消费者（V2 构造带/布局）使用。
              * 旧消费者（TectonicTrend / 地壳反馈等）继续读 {@link #distConv}，
              * 产出逐位不变。
              */
             double distConvDirect,
             /** 与 {@link #distConvDirect} 对称：未经弱票上界混合的离散边界距离（wu）。 */
-            double distDivDirect
+            double distDivDirect,
+            /**
+             * ★ 2026-12-09：投票的<b>正部分</b>加权平均（0..1，非负）。
+             *
+             * <p>{@code convRaw} 是<b>带符号净平均</b>：在转换边界 / 三联点附近，
+             * 同一窗口里同时存在汇聚票与离散票，净平均会随两侧权重此消彼长而
+             * <b>穿过 0</b>。把净平均当"造山强度"用，就会沿零线把造山带切成两段
+             * （用户圈图：绿色透镜被中性带切断、两段错开）。</p>
+             *
+             * <p>本字段 = {@code Σ w·max(0,sn) / Σ w}：只统计正票，因此不会因
+             * 邻近离散边界而抵消。在纯汇聚边界上它与 {@code convRaw} 相等
+             * ⇒ 既有标定不变；混合点才与净平均分道。</p>
+             */
+            double convPos,
+            /** 与 {@link #convPos} 对称：投票的<b>负部分</b>加权平均（0..1，非负）。 */
+            double convNeg
     ) {
         /**
          * 便捷构造器（诊断/测试用，2026-11-20 前的 11 参签名）：
@@ -920,7 +937,8 @@ public final class TectonicField {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                  convRaw, plateContinental,
                  TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0, 0.0, 0.0,
-                 TYPE_DIST_INF, TYPE_DIST_INF);
+                 TYPE_DIST_INF, TYPE_DIST_INF,
+                 Math.max(convRaw, 0.0), Math.max(-convRaw, 0.0));
         }
 
         /** 兼容既有完整类型化签名；未提供碰撞场时视为不可达。 */
@@ -930,7 +948,8 @@ public final class TectonicField {
                       double strengthConv, double distDiv, double strengthDiv) {
             this(dist, btype, rate, tangentX, tangentZ, stress, alongCoord, distRaw, conv,
                     convRaw, plateContinental, distConv, strengthConv, distDiv, strengthDiv,
-                    TYPE_DIST_INF, 0.0, 0.0, 0.0, TYPE_DIST_INF, TYPE_DIST_INF);
+                    TYPE_DIST_INF, 0.0, 0.0, 0.0, TYPE_DIST_INF, TYPE_DIST_INF,
+                    Math.max(convRaw, 0.0), Math.max(-convRaw, 0.0));
         }
 
         /**
@@ -1151,6 +1170,9 @@ public final class TectonicField {
         double sumC = 0.0, numC = 0.0, distC = 0.0;
         double sumCollision = 0.0, numCollision = 0.0, distCollisionSum = 0.0;
         double sumD = 0.0, numD = 0.0, distD = 0.0;
+        double convPosSum = 0.0, convNegSum = 0.0;
+        // ★ 2026-12-09：类型化距离改用「逐对几何最小值」，不再用加权平均（见 Sample#distConvDirect）。
+        double distConvMin = TYPE_DIST_INF, distDivMin = TYPE_DIST_INF;
         for (int a = 0; a < wnCount; a++) {
             CellConst ca = cellConst(wnCx[a], wnCz[a]);
             for (int b = a + 1; b < wnCount; b++) {
@@ -1163,6 +1185,31 @@ public final class TectonicField {
                 double dd = wnD[a] - wnD[b];
                 double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
                         - CONV_MIDLINE_R;
+                // ★ 2026-12-09：类型化距离的逐对最小值必须在下面的权重剪枝（w<1e-6）**之前**
+                //   累加。权重剪枝是速度优化，不能改变几何距离场：仅有的汇聚边界对会在
+                //   excess 越过阈值时被整条丢掉 ⇒ 距离 268 → INF 硬跳变（用户圈图）。
+                //   这里只读几何量与逐对 sn，不写任何生产累加器，产出逐位不变。
+                {
+                    CellConst ca0 = cellConst(wnCx[a], wnCz[a]);
+                    CellConst cb0 = cellConst(wnCx[b], wnCz[b]);
+                    double cnx0 = cb0.sx() - ca0.sx(), cnz0 = cb0.sz() - ca0.sz();
+                    double clen0 = Math.sqrt(cnx0 * cnx0 + cnz0 * cnz0);
+                    double magSum0 = ca0.mag() + cb0.mag();
+                    if (clen0 >= 1e-9 && magSum0 >= 1e-9) {
+                        double vax = ca0.cosA() * ca0.mag(), vaz = ca0.sinA() * ca0.mag();
+                        double vbx = cb0.cosA() * cb0.mag(), vbz = cb0.sinA() * cb0.mag();
+                        double sn0 = Math.max(-1.0, Math.min(1.0,
+                                ((vax - vbx) * cnx0 + (vaz - vbz) * cnz0) / (clen0 * magSum0)));
+                        double dGeo = prox * PROX_TO_DISTRAW
+                                + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
+                        if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn0) > 0.0) {
+                            distConvMin = Math.min(distConvMin, dGeo);
+                        }
+                        if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn0) > 0.0) {
+                            distDivMin = Math.min(distDivMin, dGeo);
+                        }
+                    }
+                }
                 double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
                 if (w < 1e-6) continue;
                 // ★★ ② 2026-11-20：<b>这对边是否真的在这里</b>（归属判据，两次迭代）。
@@ -1234,6 +1281,12 @@ public final class TectonicField {
                         ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
                 convSum += w * sn;
                 convW += w;
+                // ★ 2026-12-09：同权重下累加正/负部分（布局带宽用，见 Sample#convPos）。
+                if (sn > 0.0) {
+                    convPosSum += w * sn;
+                } else {
+                    convNegSum += w * -sn;
+                }
                 // ★ 2026-12-03：同一权重下累加两板速度的均值（连续速度场）。
                 //   取两板平均而非某一侧：与 convRaw 的"成对"语义一致。
                 velSumX += w * 0.5 * (vax + vbx);
@@ -1282,6 +1335,9 @@ public final class TectonicField {
             }
         }
         double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
+        // ★ 2026-12-09：正/负部分（非负），供布局带使用 —— 净平均会在转换边界处穿 0。
+        double convPos = convW > 1e-12 ? convPosSum / convW : 0.0;
+        double convNeg = convW > 1e-12 ? convNegSum / convW : 0.0;
         // ★★ 2026-12-03：连续板块速度场（第四版，最终）。
         //
         //   【前几版为什么都失败】
@@ -1353,13 +1409,17 @@ public final class TectonicField {
         // ★ 2026-12-06：同一组权重的「直算平均距离」，不向 SAT_DIST_CAP 混合。
         //   给 V2 构造带/布局的 760 格包络用（见 Sample#distConvDirect 的 javadoc）。
         //   无票时取 TYPE_DIST_INF；该处任何 ≤760 格的包络都已为 0，跳变不可见。
-        double distConvDirect = sumC > 0.0 ? distC / sumC : TYPE_DIST_INF;
-        double distDivDirect = sumD > 0.0 ? distD / sumD : TYPE_DIST_INF;
+        // ★ 2026-12-09：类型化距离取「逐对几何最小值」。
+        //   旧 distC/sumC 是权重平均：当本地没有任何同类边界时，sumC 可低到 1e-13，
+        //   一个 w<1e-5 的远场幽灵对就能主导平均 ⇒ 距离在 1wu 内从 137 跳到 341
+        //   （用户圈图：layout 颜色突变）。min 与权重尺度无关，幽灵由 excess 惩罚。
+        double distConvDirect = distConvMin;
+        double distDivDirect = distDivMin;
         if (dist >= BOUNDARY_REACH) {
             return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
                     convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
                     distCollision, strengthCollision, plateVelX, plateVelZ,
-                    distConvDirect, distDivDirect);
+                    distConvDirect, distDivDirect, convPos, convNeg);
         }
 
         // 分类：dot/cross 分解（用最近两板的速度差，仅定 btype/rate 离散诊断标签）
@@ -1384,7 +1444,7 @@ public final class TectonicField {
         return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
                 distRaw, conv, convRaw, plateContAt(c1x, c1z),
                 distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision,
-                plateVelX, plateVelZ, distConvDirect, distDivDirect);
+                plateVelX, plateVelZ, distConvDirect, distDivDirect, convPos, convNeg);
     }
 
     /**

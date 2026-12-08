@@ -38,6 +38,12 @@ public final class V2InfiniteCrustField {
     private static final double LAND_TARGET = 0.38;
 
     /**
+     * 内海下限：取 {@code shift - 0.02}，让内海落在浅海带而不是深渊带。
+     * 见 {@code V2ContinentLobeFields.setSeaFloor}。
+     */
+    private static final double INLAND_SEA_FLOOR_OFFSET = 0.02;
+
+    /**
      * ★ 2026-12-08：<b>大陆尺度诊断覆盖</b>（默认 9000 格，见
      * {@link #DEFAULT_CONTINENT_GRID}）。
      *
@@ -221,6 +227,10 @@ public final class V2InfiniteCrustField {
         warpZ = new V2ReferencePlanet.Simplex3(worldSeed + 13);
         // ★ 构造期就把分位标定算定，避免在 tile 采样中途懒计算污染缓存（见 shift() javadoc）。
         shift();
+        // 内海下限：先标定一次，再把内海压深钳在浅海带，最后重标一次。
+        lobeField.setSeaFloor(shift() - INLAND_SEA_FLOOR_OFFSET);
+        globalShift = null;
+        shift();
     }
 
     /** 当前使用的陆核格距（诊断用）。 */
@@ -272,6 +282,16 @@ public final class V2InfiniteCrustField {
     TectonicField.Sample sampleWarpedTectonics(double xBlocks, double zBlocks) {
         return sampleTectonics(warped(xBlocks, zBlocks, xBlocks, warpX) / horizontalScale,
                 warped(xBlocks, zBlocks, zBlocks, warpZ) / horizontalScale);
+    }
+
+    /**
+     * 诊断只读：扭曲后的构造坐标（wu），供探针判断 3×3 板格窗口是否切换。
+     * 生产路径不调用，逐位不变。
+     */
+    public double[] debugWarpedWu(double xBlocks, double zBlocks) {
+        return new double[]{
+                warped(xBlocks, zBlocks, xBlocks, warpX) / horizontalScale,
+                warped(xBlocks, zBlocks, zBlocks, warpZ) / horizontalScale};
     }
 
     private static double warped(double x, double z, double coordinate, V2ReferencePlanet.Simplex3 noise) {
@@ -532,6 +552,11 @@ public final class V2InfiniteCrustField {
             globalShift = computed;
             return computed;
         }
+    }
+
+    /** 诊断只读：当前世界的 crust 分位阈值。 */
+    public double debugShift() {
+        return shift();
     }
 
     private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,

@@ -997,7 +997,13 @@ public class PreviewDisplay extends AbstractWidget {
     //       （0.55 超出 v2-512 海侧可用深度，导致深海触底)。仅 v2 产出改变。
     // 206 = 2026-12-08：大陆格距 11500 → 9000（用户裁定：板块保持 3600，
     //       大陆相对板块过大）。主瓣直径约 4320~9900 格。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 206;
+    // 207 = 2026-12-08：新增 V2 群岛场（V2ArchipelagoField）——近岸/远洋岛簇，
+    //       岛体复用 VolcanicShape，受控出水；仅 v2 产出改变，生产 P1 不变。
+    // 208 = 2026-12-09：构造布局两处硬边修复 —— ① 带强度改用投票正/负部分（净平均
+    //       在转换边界穿 0 会把造山带切断）；② 类型化距离改用逐对几何最小值
+    //       min(0.5·prox+excess)（旧权重平均会被远场幽灵对主导、且权重剪枝会让
+    //       距离 268→INF 硬跳）。用户圈图：绿色透镜状错开 + 颜色突变。仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 208;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

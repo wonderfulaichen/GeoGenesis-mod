@@ -62,6 +62,18 @@ public final class V2ContinentLobeFields {
     private final long seed;
     private final double gridBlocks;
     private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
+    /**
+     * 内海下限（rawCrust）：由 {@code V2InfiniteCrustField} 在分位标定后注入，
+     * 取 {@code shift - 0.02}。内海负瓣不得把地壳压到深渊带，否则大陆内部会出现
+     * “深蓝洞”（用户圈图）。
+     */
+    private double seaFloor = Double.NEGATIVE_INFINITY;
+
+    /** 注入内海下限并清缓存（标定后调用一次）。 */
+    public void setSeaFloor(double rawFloor) {
+        this.seaFloor = rawFloor;
+        cache.clear();
+    }
 
     public V2ContinentLobeFields(long seed, double gridBlocks) {
         if (!(gridBlocks > 0.0) || !Double.isFinite(gridBlocks)) {
@@ -82,7 +94,8 @@ public final class V2ContinentLobeFields {
     public double[] diagParts(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
-        double best = Double.NEGATIVE_INFINITY;
+        double best1 = Double.NEGATIVE_INFINITY;
+        double best2 = Double.NEGATIVE_INFINITY;
         double seaCut = 0.0;
         V2ContinentLobe.Lobe winner = null;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
@@ -91,15 +104,22 @@ public final class V2ContinentLobeFields {
                     double v = lobe.valueAt(x, z);
                     if (lobe.sea()) {
                         seaCut = Math.max(seaCut, v);
-                    } else if (v > best) {
-                        best = v;
+                    } else if (v > best1) {
+                        best2 = best1;
+                        best1 = v;
                         winner = lobe;
+                    } else if (v > best2) {
+                        best2 = v;
                     }
                 }
             }
         }
         if (winner == null) return new double[]{-1.0, 0.0, -1.0, -1.0, Double.NaN};
+        double best = smoothMax(best1, best2, LOBE_BLEND);
         double val = best - Math.min(Math.max(0.0, best), seaCut * 0.32);
+        if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
+            val = Math.max(val, seaFloor);
+        }
         double[] wq = winner.diagQ(x, z);
         return new double[]{best, seaCut, val, wq[1], wq[0]};
     }
@@ -113,7 +133,8 @@ public final class V2ContinentLobeFields {
     public double value(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
-        double best = Double.NEGATIVE_INFINITY;
+        double best1 = Double.NEGATIVE_INFINITY;
+        double best2 = Double.NEGATIVE_INFINITY;
         double seaCut = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
@@ -122,14 +143,34 @@ public final class V2ContinentLobeFields {
                     if (lobe.sea()) {
                         // 内海：把该点压低（负瓣），只在陆核内部生效。
                         seaCut = Math.max(seaCut, v);
-                    } else if (v > best) {
-                        best = v;
+                    } else if (v > best1) {
+                        best2 = best1;
+                        best1 = v;
+                    } else if (v > best2) {
+                        best2 = v;
                     }
                 }
             }
         }
-        if (best == Double.NEGATIVE_INFINITY) return -1.0;
-        return best - Math.min(Math.max(0.0, best), seaCut * 0.32);
+        if (best1 == Double.NEGATIVE_INFINITY) return -1.0;
+        // ★ 2026-12-08：硬 Math.max 在两瓣相等的中垂线上只 C⁰，会留下透镜状折痕
+        //   （用户圈图）。取前两大瓣做 smoothMax，只在接近相等处圆化，远处逐位不变。
+        double best = smoothMax(best1, best2, LOBE_BLEND);
+        double val = best - Math.min(Math.max(0.0, best), seaCut * 0.32);
+        if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
+            val = Math.max(val, seaFloor);
+        }
+        return val;
+    }
+
+    /** 瓣合成过渡宽度（rawCrust）：只圆化两瓣相等的折痕，不改变远处取值。 */
+    private static final double LOBE_BLEND = 0.04;
+
+    private static double smoothMax(double a, double b, double k) {
+        if (a - b >= k) return a;
+        if (b - a >= k) return b;
+        double h = (k - Math.abs(a - b)) / k;
+        return Math.max(a, b) + h * h * k * 0.25;
     }
 
     /**
@@ -244,7 +285,64 @@ public final class V2ContinentLobeFields {
             lobes.add(new V2ContinentLobe.Lobe(sx + qd * Math.cos(qa), sz + qd * Math.sin(qa),
                     qr, Math.cos(qang), Math.sin(qang), qel, 0.0, true, r));
         }
+        // ★ 2026-12-08 用户口径：岛屿就是“小号大陆”，沿用同一套陆瓣设计。
+        //   在主瓣外缘沿多个方向各放 1 枚微型陆瓣（卫星岛），而不是只朝一个方向
+        //   拉一条链——后者会让某段海岸完全没有岛、另一段挤成串。
+        //   微瓣的 refR 取自身半径的一半，提高陆核强度，使其能独立过零成岛。
+        if (hash01(id, 120) < 0.65) {
+            int satellites = 5 + (int) (hash01(id, 121) * 4.0);   // 5..8 枚
+            double baseAngle = 2.0 * Math.PI * hash01(id, 122);
+            double mainAng = 2.0 * Math.PI * hash01(id, 4);
+            for (int k = 0; k < satellites; k++) {
+                double posAng = baseAngle + k * (2.0 * Math.PI / satellites)
+                        + (hash01(id, 130 + k) - 0.5) * 0.6;
+                // 岛体长轴与主陆核一致（±0.25rad），像从大陆边缘裂出去的碎块，
+                // 而不是随机朝向的独立圆斑。
+                double shapeAng = mainAng + (hash01(id, 135 + k) - 0.5) * 0.5;
+                double md = (1.08 + 0.22 * hash01(id, 140 + k)) * r;
+                double rr = lerp(0.030, 0.060, hash01(id, 150 + k)) * gridBlocks;
+                double el = lerp(0.70, 1.0, hash01(id, 160 + k));
+                double tk = 0.10 * hash01(id, 170 + k);
+                lobes.add(new V2ContinentLobe.Lobe(
+                        sx + md * Math.cos(posAng), sz + md * Math.sin(posAng), rr,
+                        Math.cos(shapeAng), Math.sin(shapeAng), el, tk, false, rr * 0.5));
+            }
+        }
         return lobes.toArray(new V2ContinentLobe.Lobe[0]);
+    }
+
+    /**
+     * 诊断只读：该点 5×5 搜索范围内有多少枚微型陆瓣（refR 远小于格距）。
+     * 仅用于排查“岛屿为什么没出现”，不参与生产。
+     */
+    public int debugMicroLobes(double x, double z) {
+        long gx0 = (long) Math.floor(x / gridBlocks);
+        long gz0 = (long) Math.floor(z / gridBlocks);
+        int count = 0;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    if (!lobe.sea() && lobe.refR() < 0.12 * gridBlocks) count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** 诊断只读：该点附近微型陆瓣的最大场值（无微瓣时 -1）。 */
+    public double debugMaxMicroValue(double x, double z) {
+        long gx0 = (long) Math.floor(x / gridBlocks);
+        long gz0 = (long) Math.floor(z / gridBlocks);
+        double best = -1.0;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    if (lobe.sea() || lobe.refR() >= 0.12 * gridBlocks) continue;
+                    best = Math.max(best, lobe.valueAt(x, z));
+                }
+            }
+        }
+        return best;
     }
 
     // ===== 随机工具（与 wegener hash01 同构：同一 seed+bucket 恒定） =====

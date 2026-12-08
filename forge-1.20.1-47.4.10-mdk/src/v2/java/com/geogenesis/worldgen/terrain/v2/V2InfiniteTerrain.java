@@ -155,10 +155,14 @@ public final class V2InfiniteTerrain {
     /** 整体层单次采样（含类型布局）。 */
     public LayoutSample sampleLayout(double xBlocks, double zBlocks) {
         double c = crust.crust(xBlocks, zBlocks);
-        double ramp = ramp(c);
+        // ★ 2026-12-08：布局必须与地壳/岛屿使用同一套扭曲坐标，
+        //   否则构造带会在陆地/岛屿边缘被“另一套几何”截断（layout.png 红圈断裂）。
+        TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
+        double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
+        double ramp = ramp(c, passive);
         // ★ 2026-12-06：整体层不再加构造带高度（见上方注释）；构造只走站点份额/高度上下限。
-        double metres = ramp;
-        return new LayoutSample(metres, c, tectonicLayout(c, xBlocks, zBlocks), ramp);
+        return new LayoutSample(ramp, c,
+                V2InfiniteUpliftField.layoutOf(ts, c, horizontalScale, BELT_REACH_BLOCKS), ramp);
     }
 
     /**
@@ -169,7 +173,7 @@ public final class V2InfiniteTerrain {
      */
     public V2InfiniteUpliftField.Layout tectonicLayout(double c, double xBlocks, double zBlocks) {
         return V2InfiniteUpliftField.layoutOf(
-                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
+                crust.sampleWarpedTectonics(xBlocks, zBlocks),
                 c, horizontalScale, BELT_REACH_BLOCKS);
     }
 
@@ -294,33 +298,50 @@ public final class V2InfiniteTerrain {
      * @param c 地壳值
      */
     public BaseComponents baseComponents(double c, double xBlocks, double zBlocks) {
+        TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
+        double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
         // ★ 2026-12-06：belt 恒为 0（整体层不再加构造带高度）。保留字段供探针分解/对拍。
-        return new BaseComponents(ramp(c), 0.0);
+        return new BaseComponents(ramp(c, passive), 0.0);
     }
 
     /**
-     * 基面分段（与构造无关的部分）。
-     *
-     * <p>锚点：深海 −4500 / 陆架 −160 / 海岸 40 / 内陆 560 米。
-     * 抽出来是为了让 {@link #sampleLayout} 与 {@link #baseComponents} 共用同一份，
-     * 避免出现第二套锚点。</p>
+     * 陆架坡折的地壳值：活动陆缘（窄陆架）与被动陆缘（宽陆架）。
+     * 机制来自 Wegener {@code SHELF_CB_ACTIVE/PASSIVE}（MacroTerrain:139-144, 1770-1773）。
      */
-    private static double ramp(double c) {
-        // 锚点与原实现一致（深海 −4500 / 陆架 −160 / 陆地 40 / 内陆 560）
+    private static final double SHELF_BREAK_ACTIVE = 0.52;
+    private static final double SHELF_BREAK_PASSIVE = 0.34;
+    /** 陆坡起点（地壳值）；Wegener {@code SLOPE_C0=0.04}。 */
+    private static final double SLOPE_C0 = 0.04;
+    /** 海岸地壳值；Wegener 用 0.56。 */
+    private static final double COAST_C = 0.56;
+    /** 被动陆缘判定：离最近板块边界的距离（wu）。 */
+    private static final double PASSIVE_LO_WU = 1_500.0;
+    private static final double PASSIVE_HI_WU = 3_800.0;
+
+    /**
+     * 基面分段：深海 → 陆坡 → 陆架 → 海岸 → 内陆。
+     *
+     * <p>锚点：深海 −4500 / 陆架 −900 / 海岸 40 / 内陆 560 米。
+     * 陆架坡折 {@code cb} 按“被动/活动陆缘”连续插值：离板块边界越远越接近被动陆缘，
+     * 陆架越宽（Wegener 的 {@code SHELF_CB_PASSIVE=0.34}）；靠近边界则陆架窄
+     * （{@code SHELF_CB_ACTIVE=0.52}）。陆坡从 {@code c=0.04} 就开始，因此不再出现
+     * “岸边直接掉进深海”的窄条。</p>
+     *
+     * <p>★ 2026-12-08：旧陆架锚点 −160m 经 V2 海深映射只有约 1 格深，等于不存在；
+     * 现压到 −900m（约 5 格），配合被动/活动陆缘坡折，让大陆与岛屿外围都有可辨的
+     * 浅水平台。</p>
+     */
+    private static double ramp(double c, double passive) {
         final double abyss = -4500.0;   // 深海
-        final double shelf = -160.0;    // 陆架/浅海
+        final double shelf = -900.0;    // 陆架/浅海（游戏尺度可辨的 5 格左右）
         final double coast = 40.0;      // 海岸以上陆地起点
         final double inland = 560.0;    // 内陆
-        // ★ 2026-12-03 阶段 2（第二次修）：
-        //   第一次把陆架拓宽到 0.42~0.55 后，浅海只从 5.4% 升到 7.7%，仍远低于参考的 30~45%。
-        //   根因：abyss(−4500) → shelf(−160) 是 4340 米落差，而 shelf → coast 只有 200 米
-        //   ⇒ 海域绝大部分落在"深海"，浅水带自然很窄。
-        //   修：把陆坡段压到 c ∈ [0.30, 0.40]（深海区收窄），陆架占 [0.40, 0.55]，
-        //   让"−300m 以内的浅水"覆盖更宽的 c 区间。
+        double cb = SHELF_BREAK_PASSIVE
+                + (SHELF_BREAK_ACTIVE - SHELF_BREAK_PASSIVE) * passive;
         return abyss
-                + (shelf - abyss) * smooth(0.30, 0.40, c)   // 陆坡（陡且窄）
-                + (coast - shelf) * smooth(0.40, 0.58, c)   // 陆架（宽）
-                + (inland - coast) * smooth(0.58, 1.00, c); // 内陆
+                + (shelf - abyss) * smooth(SLOPE_C0, cb, c)   // 陆坡
+                + (coast - shelf) * smooth(cb, COAST_C, c)    // 陆架
+                + (inland - coast) * smooth(COAST_C, 1.00, c); // 内陆
     }
 
 

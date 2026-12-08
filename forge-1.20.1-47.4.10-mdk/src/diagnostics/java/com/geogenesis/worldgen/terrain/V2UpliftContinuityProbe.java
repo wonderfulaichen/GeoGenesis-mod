@@ -170,9 +170,13 @@ public final class V2UpliftContinuityProbe {
         double worst = 0.0;
         double worstAtCoast = 0.0;
         int tested = 0;
+        // ★ 2026-12-09：窗口东移。大陆格距 11500→9000（2026-12-08 用户裁定）后，
+        //   原窗口 x[-5415,-5215] 已整体落在大陆内部（实测 crust01 全 >0.5），
+        //   tested=0 ⇒ 探针空转误报。此处按新海岸位置（block x≈-4760..-4650,
+        //   z≈-4900..-4700，seed=9139912035078620160）重新覆盖 crust=0.5 过渡带。
         for (int z = -4900; z <= -4700; z++) {
-            var previous = terrain.sample(-5415, z);
-            for (int x = -5414; x <= -5215; x++) {
+            var previous = terrain.sample(-4851, z);
+            for (int x = -4850; x <= -4550; x++) {
                 var current = terrain.sample(x, z);
                 if (Math.min(current.crust(), previous.crust()) <= 0.5
                         && Math.max(current.crust(), previous.crust()) > 0.5) {

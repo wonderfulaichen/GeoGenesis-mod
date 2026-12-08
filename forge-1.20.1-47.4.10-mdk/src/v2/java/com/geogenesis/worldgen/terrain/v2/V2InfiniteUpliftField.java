@@ -65,16 +65,27 @@ public final class V2InfiniteUpliftField {
         double divEnv = beltEnvelope(s.distDivDirect() * horizontalScale, beltReachBlocks);
         if (convEnv <= 0.0 && divEnv <= 0.0) return NONE;
 
-        double convRaw = s.convRaw();
+        // ★ 2026-12-09：布局带强度必须用<b>正/负部分</b>，不能用带符号净平均。
+        //   净平均在转换边界/三联点附近会随两侧票权此消彼长穿过 0，把造山带
+        //   沿零线切成两段（用户圈图：绿色透镜被中性带切断、两段错开）。
+        //   正/负部分只统计各自方向的正票，纯边界上与净平均相等（标定不变），
+        //   混合点不再互相抵消。
+        double convPos = s.convPos();
+        double convNeg = s.convNeg();
+        // 正/负份额：同一处只归一种构造体制，避免两带叠加成第三种颜色。
+        // 纯边界上份额=1（标定不变）；混合点按票权连续分配。
+        double mix = convPos + convNeg + 1e-9;
+        double posShare = convPos / mix;
+        double negShare = convNeg / mix;
         // 汇聚：造山带（orogen）+ 碰撞份额（两侧都是陆）
-        double orogenStrength = saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv;
+        double orogenStrength = saturate(convPos / LAYOUT_CONV_REF) * land * convEnv * posShare;
         double collisionShare = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv;
         double orogen = orogenStrength;
         double collision = collisionShare;
         // 拉张：裂谷（只在大陆内部）。★ 2026-12-05：改用拉张距离（distDiv），
         // 否则离汇聚边界超过 reach 的离散边界根本不产生裂谷布局。
-        double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
-                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01);
+        double rift = saturate(convNeg / LAYOUT_DIV_REF) * land * divEnv
+                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01) * negShare;
         return new Layout(orogen, collision, rift);
     }
 
@@ -95,11 +106,13 @@ public final class V2InfiniteUpliftField {
         double divEnv = siteEnvelope(s.distDivDirect() * horizontalScale, neighborhoodReachBlocks);
         if (convEnv <= 0.0 && divEnv <= 0.0) return NONE;
 
-        double convRaw = s.convRaw();
-        double orogen = saturate(convRaw / LAYOUT_CONV_REF) * land * convEnv;
+        // ★ 2026-12-09：与整体层同口径 —— 用正/负部分并按份额软分配，
+        //   避免净平均在转换边界穿 0 把带切断，也避免两带叠加。
+        double mix = s.convPos() + s.convNeg() + 1e-9;
+        double orogen = saturate(s.convPos() / LAYOUT_CONV_REF) * land * convEnv * (s.convPos() / mix);
         double collision = saturate(s.strengthCollision() / LAYOUT_CONV_REF) * land * convEnv;
-        double rift = saturate(-convRaw / LAYOUT_DIV_REF) * land * divEnv
-                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01);
+        double rift = saturate(s.convNeg() / LAYOUT_DIV_REF) * land * divEnv
+                * V2InfiniteCrustField.smooth(0.60, 0.85, crust01) * (s.convNeg() / mix);
         return new Layout(orogen, collision, rift);
     }
 

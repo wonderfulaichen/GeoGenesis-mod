@@ -35,6 +35,14 @@
 | 名称 | 含义 | 单位 | 范围 | 默认值 | 来源 | 验收项 |
 |---|---|---|---|---|---|---|
 | `DEFAULT_CONTINENT_GRID` | 陆核格距（一格≈一块大陆） | 格 | >0 | 9000 | **用户裁定 2026-12-08**（板块保持 3600，缩小大陆） | 大陆尺寸观感 |
+| `LOBE_BLEND` | 前两大陆瓣 smoothMax 的过渡宽度（rawCrust） | 比值 | ≥0 | 0.04 | 消除 max 中垂线折痕 | 瓣接缝 |
+| `INLAND_SEA_FLOOR_OFFSET` | 内海下限相对海面值的偏移（rawCrust，低于海面） | 比值 | ≥0 | 0.02 | 内海负瓣不得压到深渊带 | 内海深洞 |
+| `SHELF_BREAK_ACTIVE` | 活动陆缘的陆架坡折（地壳值，越大陆架越窄） | 比值 | 0–1 | 0.52 | Wegener `SHELF_CB_ACTIVE` | 陆架宽度 |
+| `SHELF_BREAK_PASSIVE` | 被动陆缘的陆架坡折（越大陆架越窄） | 比值 | 0–1 | 0.34 | Wegener `SHELF_CB_PASSIVE` | 陆架宽度 |
+| `SLOPE_C0` | 陆坡起点（地壳值） | 比值 | 0–1 | 0.04 | Wegener `SLOPE_C0` | 陆坡范围 |
+| `COAST_C` | 海岸对应的地壳值 | 比值 | 0–1 | 0.56 | Wegener 陆架段终点 | 海岸位置 |
+| `PASSIVE_LO_WU` | 被动陆缘判定的近端距离 | wu | ≥0 | 1500 | Wegener `PASSIVE_LO` | 陆架宽度 |
+| `PASSIVE_HI_WU` | 被动陆缘判定的远端距离 | wu | ≥0 | 3800 | Wegener `PASSIVE_HI` | 陆架宽度 |
 | `DEFAULT_DRIFT_BLOCKS` | **古陆场按板块速度漂移的量**（地壳成因链核心） | 格/单位速度 | ≥0 | 1500 | 借鉴 wegener `DRIFT`，待我方 A/B 标定 | 大陆随板块移动（`runV2CrustProvenanceProbe`） |
 | `LAND_TARGET` | 目标陆地占比 | 比例 | 0–1 | 0.45 | 用户指定（35–45%） | 实测陆占比 |
 | `CALIBRATION_SHARE` | 标定余量 | 比例 | 0–1 | 0.97 | 原型标定 | — |
@@ -1006,6 +1014,104 @@ V2 基底身份 `v2-envelope-24`（复合选择器多倍频 RMS 归一 + 水线�
 coast8000 窗口陆地从 52.2% 降至 **43.2%**，海洋特征（洋中脊/海山/丘陵）形态保持。
 
 **缓存**：206 / `v2-envelope-26`。
+
+## 5.19 V2 群岛：按“小号大陆”实现（2026-12-08）
+
+**用户口径**：岛屿本质与大陆相同，只是尺寸不同 ⇒ 直接复用大陆的陆瓣、海岸噪声与
+过零判据，不另造岛体/出水系统。
+
+**实现**：`V2ContinentLobeFields` 增加两层微陆，均使用同一个
+`V2ContinentLobe.Lobe`、同一个 `value()` 最大值合成和同一套海岸噪声：
+
+1. **卫星微瓣**：主陆核外缘 5~8 枚（概率 0.65），分布在多个方向，让近岸有零散小岛；
+2. **独立微陆格点**：`MICRO_GRID=2400` 格、概率 0.45、每格 1~3 枚小瓣，
+   外海群岛由它产生。
+
+微瓣 `refR` 取自身半径的一半，保证小陆核能独立过零成岛；没有单独的岛体高度场，
+`MorphTerrainSampler` 不需要特殊出水通道。先前的独立加性群岛实验
+（`V2ArchipelagoField`）已删除。
+
+**参数（首版）**：
+
+| 参数 | 值 |
+|---|---|
+| `MICRO_GRID` | 2400 格 |
+| `MICRO_PROB` | 0.45 |
+| 微瓣半径 | 0.022~0.050 × 大陆格距（约 200~450 格） |
+| 卫星微瓣 | 主瓣外缘 1.25~1.55r，5~8 枚，概率 0.65 |
+| 微瓣 `refR` | 自身半径 × 0.5 |
+
+**观察**：
+- 4000wu 窗口出现多颗带自然岸线的小岛；
+- 12000wu 窗口呈现成组/成串群岛，不再是点阵或圆环；
+- 岛屿地形继承大陆的平原/丘陵/海滩分类；岛弧与热点链尚未实现。
+
+**缓存**：207 / `v2-envelope-27`。
+
+## 5.20 大陆架/陆坡：按 Wegener 的被动/活动陆缘机制（2026-12-08）
+
+**用户反馈**：岛屿像凭空浮在深蓝上、没有陆基；整体看不到大陆架等应有的地理内容。
+
+**参考核对**：
+- **Wegener**（`MacroTerrain.java:139-144, 1770-1773`）：
+  `SHELF_CB_ACTIVE=0.52 / SHELF_CB_PASSIVE=0.34`，`SLOPE_C0=0.04`，
+  `PASSIVE_LO/HI=1500/3800`（离板界距离）——陆架坡折随被动/活动陆缘连续插值，
+  被动陆缘陆架宽、活动陆缘窄；陆坡从地壳值 0.04 就开始。
+- **worldgen**（`elevation.rs:334-404`）：按“离岸距离”做 chamfer 陆架，
+  近岸浅、向外加深；但其全图 BFS 不能直接用于无限点采样。
+- **planet-simulation**：没有独立陆架段，主要靠 coast 噪声；不作为陆架依据。
+
+**实现**（V2，`V2InfiniteTerrain`）：
+- `sampleLayout` 一次采样构造场，取 `passive = smoothstep(1500, 3800, ts.dist())`；
+- `ramp(c, passive)`：
+  `cb = lerp(0.34, 0.52, passive)`，
+  `abyss → shelf` 用 `smooth(0.04, cb, c)`，`shelf → coast` 用 `smooth(cb, 0.56, c)`；
+- 陆架深度锚点 `-900m`（V2 海深映射后约 5 格；旧的 -160m 只有约 1 格，不可见）。
+
+**效果**：
+- 大陆与岛屿外围出现成片浅色陆架，岛体坐在浅平台上，不再直接贴深蓝；
+- 陆坡从深海到陆架连续过渡，海岸不再是一条“深蓝切绿色”的边；
+- 岛与大陆共用同一套陆瓣/陆架逻辑，没有独立岛基。
+
+**验证**：P1 SHA 不变；`verifyV2` / `verifyBaseCore` PASS。
+
+**缓存**：207 / `v2-envelope-27`。
+
+## 5.21 造山带被"中性带"切断 + 幽灵距离：布局距离/强度改用几何口径（2026-12-09）
+
+**用户反馈**：`layout.png` 红圈处绿色造山带呈**透镜状断开、两段错开**，且"明显颜色突变、不平滑"。
+
+**定位（1wu 步长剖面 + 逐对权重打印）**：
+
+1. **第一层（强度）**：红圈处 `strengthConv≈0.126`、`strengthDiv≈0.798` 恒定，
+   但 `convRaw`（带符号净平均）从 −0.055 连续变到 +0.046 —— 穿过 0。
+   `layoutOf` 旧式 `orogen = saturate(convRaw/REF)·land·convEnv` 把净平均当强度，
+   汇聚票与离散票相互抵消 ⇒ 造山带沿 `convRaw=0` 被切成两段。
+2. **第二层（距离，真正让画面"突变"的）**：`distConvDirect = distC/sumC` 是**权重平均**。
+   当本地没有任何汇聚边界时 `sumC` 可低到 1e-13，一个 `w<1e-5` 的远场"幽灵对"
+   就能主导平均 ⇒ 距离在 1wu 内从 137 跳到 341；亮绿透镜本身就是幽灵距离画出来的。
+3. **第三层（剪枝）**：唯一一条真实汇聚边界对在 `excess` 越过 `w<1e-6` 阈值时被
+   `continue` 整条丢掉 ⇒ `distConvMin` 从 268 变 `TYPE_DIST_INF`，再次硬跳。
+
+**修复**（`TectonicField` + `V2InfiniteUpliftField`）：
+
+- `Sample` 新增 `convPos/convNeg`：`Σw·max(0,sn)/Σw` 与非负对称量（纯边界上等于 `convRaw`）；
+- `distConvDirect/distDivDirect` 改为**逐对几何最小值**：
+  `min(0.5·prox + excess)`，在**权重剪枝之前**累加（只读几何量，不动生产累加器）；
+  `excess` 天然惩罚"非最近两枚种子"的远场对，min 与权重尺度无关；
+- 布局带强度用 `convPos/convNeg`，并按 `convPos/(convPos+convNeg)` **软分配**，
+  避免两带叠加成第三种颜色。
+
+**验证**：
+- 用户红圈椭圆内：`oro` 最大梯度 **0.134 → 0.031**（4.3×），`col` 0.083 → 0.020（4×）；
+  剖面 `orogen` 连续，`dConv` 249→286 无 INF 跳变；
+- `verifyV2` / `verifyV2ParameterRegistry` / `verifyBaseCore` PASS；
+- P1 双 SHA 逐位不变（只改 V2 消费的类型化距离字段，生产累加器零改动）。
+
+**顺带修正**：`V2UpliftContinuityProbe.checkCoastWall` 的采样窗按新海岸位置东移
+（大陆格距 9000 后原窗口全落在大陆内部，`tested=0` 空转误报）。
+
+**缓存**：208 / `v2-envelope-28`。
 
 ---
 
