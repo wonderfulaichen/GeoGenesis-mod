@@ -1003,7 +1003,11 @@ public class PreviewDisplay extends AbstractWidget {
     //       在转换边界穿 0 会把造山带切断）；② 类型化距离改用逐对几何最小值
     //       min(0.5·prox+excess)（旧权重平均会被远场幽灵对主导、且权重剪枝会让
     //       距离 268→INF 硬跳）。用户圈图：绿色透镜状错开 + 颜色突变。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 208;
+    // 209 = 2026-12-09：陆地尺寸类 —— 不是另造岛，而是让生成大陆的同一套机制
+    //       产出大小两种陆地：40% 的陆核格点走"小型陆块群"（2~6 枚，半径
+    //       315~1260 格），与大陆共用 Lobe/海岸/陆架/气候。独立卫星瓣已删除。
+    //       仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 209;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

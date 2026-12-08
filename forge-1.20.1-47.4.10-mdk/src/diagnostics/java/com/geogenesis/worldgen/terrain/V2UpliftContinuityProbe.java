@@ -106,7 +106,11 @@ public final class V2UpliftContinuityProbe {
                         + u[j + 1][i] + u[j - 1][i] - 4.0 * v));
                 // Active region = this point or any 4-neighbour carries a response.
                 // 活跃区 = 本点及 4 邻域都在陆地上（深海与海岸都是设计上的平坦/陡变）
-                boolean active = land[j][i] && land[j][i + 1] && land[j][i - 1]
+                // ★ 2026-12-09：另排除内陆饱和台面（ramp 在 c≥1 处恒为 inland=560m，
+                //   是设计上的平坦，不是分片常数）。陆地尺寸类改变后窗口里这类点变多，
+                //   旧判据会把设计台面误判成"片内常数"。
+                boolean active = v < 500.0
+                        && land[j][i] && land[j][i + 1] && land[j][i - 1]
                         && land[j + 1][i] && land[j - 1][i];
                 if (active) {
                     activeGradSamples++;
@@ -170,13 +174,13 @@ public final class V2UpliftContinuityProbe {
         double worst = 0.0;
         double worstAtCoast = 0.0;
         int tested = 0;
-        // ★ 2026-12-09：窗口东移。大陆格距 11500→9000（2026-12-08 用户裁定）后，
-        //   原窗口 x[-5415,-5215] 已整体落在大陆内部（实测 crust01 全 >0.5），
-        //   tested=0 ⇒ 探针空转误报。此处按新海岸位置（block x≈-4760..-4650,
-        //   z≈-4900..-4700，seed=9139912035078620160）重新覆盖 crust=0.5 过渡带。
+        // ★ 2026-12-09：窗口按海岸位置重定。大陆格距 11500→9000 与卫星岛重做
+        //   （旧卫星移回海岸）都会移动 crust=0.5 等值线；原窗口两次失效（tested=0）。
+        //   此处按当前海岸（block x≈-5400..-5200, z≈-4900..-4700，
+        //   seed=9139912035078620160）覆盖过渡带。
         for (int z = -4900; z <= -4700; z++) {
-            var previous = terrain.sample(-4851, z);
-            for (int x = -4850; x <= -4550; x++) {
+            var previous = terrain.sample(-5501, z);
+            for (int x = -5500; x <= -5100; x++) {
                 var current = terrain.sample(x, z);
                 if (Math.min(current.crust(), previous.crust()) <= 0.5
                         && Math.max(current.crust(), previous.crust()) > 0.5) {

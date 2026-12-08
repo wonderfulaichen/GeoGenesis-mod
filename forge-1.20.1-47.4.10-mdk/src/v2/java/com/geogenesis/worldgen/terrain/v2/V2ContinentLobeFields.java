@@ -55,6 +55,17 @@ public final class V2ContinentLobeFields {
     static final double SEA_R_MAX = 0.42;
     /** 收尖上限（南美/非洲型一端收窄）。 */
     static final double TAPER_MAX = 0.75;
+    // ===== 小型陆块（群岛）尺寸类：同一生成机制，只是更小（2026-12-09）=====
+    /** 小型陆块格点概率（其余为大陆格）。 */
+    static final double ISLAND_SITE_PROB = 0.40;
+    /** 小型陆块群：岛数范围。 */
+    static final int ISLAND_COUNT_MIN = 3;
+    static final int ISLAND_COUNT_MAX = 6;
+    /** 小型陆块半径（× 格距）：0.028~0.110 ⇒ 约 250~1000 格。 */
+    static final double ISLAND_R_MIN = 0.035;
+    static final double ISLAND_R_MAX = 0.140;
+    /** 岛群内部散布半径（× 格距）：约 2000 格。 */
+    static final double ISLAND_SPREAD = 0.26;
     /** 搜索半径（格点数）：需覆盖最远瓣的 reach。 */
     private static final int SEARCH = 2;
     private static final int CACHE_LIMIT = 4096;
@@ -239,10 +250,43 @@ public final class V2ContinentLobeFields {
             sz += ddz;
         }
 
+        // ★ 2026-12-09 用户口径：不是另造岛，而是让「生成大陆」这套机制本身
+        //   产出大小两种陆地 —— 小型陆块格点用同一套 Lobe/海岸/陆架/气候，
+        //   只是半径更小，并在格内散布 2~4 枚，自然形成群岛。
+        if (hash01(id, 7) < ISLAND_SITE_PROB) {
+            int n = ISLAND_COUNT_MIN
+                    + (int) (hash01(id, 10) * (ISLAND_COUNT_MAX - ISLAND_COUNT_MIN + 1));
+            double gr = lerp(ISLAND_R_MIN, ISLAND_R_MAX, hash01(id, 11)) * gridBlocks;
+            List<V2ContinentLobe.Lobe> islands = new ArrayList<>(n * 4);
+            for (int k = 0; k < n; k++) {
+                long kid = mix64(id ^ (0x15AL + k * 17L));
+                double pa = 2.0 * Math.PI * hash01(kid, 1);
+                double pd = ISLAND_SPREAD * gridBlocks * Math.sqrt(hash01(kid, 2));
+                double r = gr * lerp(0.55, 1.15, hash01(kid, 3));
+                // ★ 与大陆<b>同一套复合瓣组装</b>（主瓣+副瓣+半岛），只是半径小：
+                //   单瓣必圆；复合瓣才有岬角/海湾/不规则轮廓，不再是"圆点"。
+                addCompositeLandmass(islands, sx + pd * Math.cos(pa),
+                        sz + pd * Math.sin(pa), r, kid, false);
+            }
+            return islands.toArray(new V2ContinentLobe.Lobe[0]);
+        }
+
         double ur = hash01(id, 3);
         double r = lerp(R_MIN, R_MAX, ur * ur) * gridBlocks;
 
         List<V2ContinentLobe.Lobe> lobes = new ArrayList<>(6);
+        addCompositeLandmass(lobes, sx, sz, r, id, true);
+        return lobes.toArray(new V2ContinentLobe.Lobe[0]);
+    }
+
+    /**
+     * 复合陆块组装：主瓣 + 副瓣 + 半岛（可选内海负瓣）。
+     *
+     * <p>★ 2026-12-09：大陆与小型陆块（群岛）**共用本方法** —— 这是"同一套生成
+     * 机制、只是尺寸不同"的落点。单瓣必圆，复合瓣才有岬角/海湾/不规则轮廓。</p>
+     */
+    private void addCompositeLandmass(List<V2ContinentLobe.Lobe> lobes, double sx, double sz,
+                                      double r, long id, boolean withSea) {
         // 主瓣 + 副瓣
         for (int l = 0; l <= LOBES; l++) {
             double lx = sx;
@@ -276,7 +320,7 @@ public final class V2ContinentLobeFields {
                     pel, 0.55, false, r));
         }
         // 内海负瓣
-        if (hash01(id, 110) < SEA_PROB) {
+        if (withSea && hash01(id, 110) < SEA_PROB) {
             double qa = 2.0 * Math.PI * hash01(id, 111);
             double qd = lerp(0.45, 0.95, hash01(id, 112)) * r;
             double qr = lerp(SEA_R_MIN, SEA_R_MAX, hash01(id, 113)) * r;
@@ -285,30 +329,6 @@ public final class V2ContinentLobeFields {
             lobes.add(new V2ContinentLobe.Lobe(sx + qd * Math.cos(qa), sz + qd * Math.sin(qa),
                     qr, Math.cos(qang), Math.sin(qang), qel, 0.0, true, r));
         }
-        // ★ 2026-12-08 用户口径：岛屿就是“小号大陆”，沿用同一套陆瓣设计。
-        //   在主瓣外缘沿多个方向各放 1 枚微型陆瓣（卫星岛），而不是只朝一个方向
-        //   拉一条链——后者会让某段海岸完全没有岛、另一段挤成串。
-        //   微瓣的 refR 取自身半径的一半，提高陆核强度，使其能独立过零成岛。
-        if (hash01(id, 120) < 0.65) {
-            int satellites = 5 + (int) (hash01(id, 121) * 4.0);   // 5..8 枚
-            double baseAngle = 2.0 * Math.PI * hash01(id, 122);
-            double mainAng = 2.0 * Math.PI * hash01(id, 4);
-            for (int k = 0; k < satellites; k++) {
-                double posAng = baseAngle + k * (2.0 * Math.PI / satellites)
-                        + (hash01(id, 130 + k) - 0.5) * 0.6;
-                // 岛体长轴与主陆核一致（±0.25rad），像从大陆边缘裂出去的碎块，
-                // 而不是随机朝向的独立圆斑。
-                double shapeAng = mainAng + (hash01(id, 135 + k) - 0.5) * 0.5;
-                double md = (1.08 + 0.22 * hash01(id, 140 + k)) * r;
-                double rr = lerp(0.030, 0.060, hash01(id, 150 + k)) * gridBlocks;
-                double el = lerp(0.70, 1.0, hash01(id, 160 + k));
-                double tk = 0.10 * hash01(id, 170 + k);
-                lobes.add(new V2ContinentLobe.Lobe(
-                        sx + md * Math.cos(posAng), sz + md * Math.sin(posAng), rr,
-                        Math.cos(shapeAng), Math.sin(shapeAng), el, tk, false, rr * 0.5));
-            }
-        }
-        return lobes.toArray(new V2ContinentLobe.Lobe[0]);
     }
 
     /**
