@@ -1006,9 +1006,17 @@ public class PreviewDisplay extends AbstractWidget {
     // 209 = 2026-12-09：陆地尺寸类 + 岛架浅滩地板 —— 不是另造岛，而是让生成大陆的
     //       同一套机制产出大小两种陆地：40% 的陆核格点走"小型陆块群"（2~6 枚，
     //       半径 315~1260 格），与大陆共用复合瓣/海岸/陆架/气候。独立卫星瓣已删除。
-    //       另加"岛架浅滩地板"：平台掩膜内把海床抬到 -150m（只改高度、不改地壳），
-    //       给小岛肉眼可辨的宽陆架。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 209;
+    //       另加"岛架浅滩地板"：平台掩膜内把海床抬到 -380m 基准（带 500m 起伏、
+    //       硬限 -80m；只改高度、不改地壳），给小岛肉眼可辨的宽陆架。仅 v2 产出改变。
+    // 210 = 2026-12-09：岛架包围圈修复 —— 旧掩膜是 2~3 个随机偏移瓣取 max，偏移最大
+    //       0.8×瓣半径、单瓣半径最小 0.77×岛半径 ⇒ 部分岛某一侧浅滩直接缺口（用户圈图）。
+    //       改为主瓣按岛体实际几何延伸 extent 完整包围（2.0×extent），扰动瓣只向外扩、
+    //       不缩窄内侧。仅 v2 产出改变。
+    // 211 = 2026-12-09：岛架带宽改为固定尺度 —— 用户指出 2.0×extent 后大岛浅滩带宽
+    //       ≈ 岛半径，对比大陆架过于夸张。现在从岛体真实轮廓（主瓣/副瓣/半岛）向外
+    //       按 180~420 格（0.8×陆核半径夹逼）smoothstep 衰减，与大陆陆架同量级。
+    //       仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 211;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

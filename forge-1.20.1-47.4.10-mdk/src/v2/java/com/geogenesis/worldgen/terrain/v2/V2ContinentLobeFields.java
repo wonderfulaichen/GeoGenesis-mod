@@ -68,8 +68,19 @@ public final class V2ContinentLobeFields {
     static final double ISLAND_SPREAD = 0.26;
     // 岛架平台（游戏性优先）：小岛也要有肉眼可辨的宽阔浅滩。
     //   平台只做「高度层浅滩地板」的掩膜（不进地壳场，避免改全局海陆标定）。
-    static final double ISLAND_BANK_SCALE_MIN = 1.8;
-    static final double ISLAND_BANK_SCALE_MAX = 3.0;
+    /**
+     * 岛架浅滩带宽（格）：从岛体<b>真实轮廓</b>（含副瓣/半岛）向外固定带宽，
+     * 与大陆陆架（数百格）同量级，而不是与岛半径成正比。
+     *
+     * <p>★ 2026-12-09 三次修正：① 随机偏移瓣会缺口；② 改 2×extent 包围后，
+     * 大岛的浅滩带宽 ≈ 岛半径（用户：太宽、对比大陆不自然）；
+     * ③ 现在从岛体瓣边向外 {@code band} 格 smoothstep 衰减，带宽随陆核半径
+     * 小幅缩放（{@link #ISLAND_BANK_BAND_MIN}~{@link #ISLAND_BANK_BAND_MAX} 格），
+     * 小岛仍可辨、大岛不再出现「浅滩比岛还宽」。</p>
+     */
+    static final double ISLAND_BANK_BAND_OF_R = 0.8;
+    static final double ISLAND_BANK_BAND_MIN = 180.0;
+    static final double ISLAND_BANK_BAND_MAX = 420.0;
     /** 搜索半径（格点数）：需覆盖最远瓣的 reach。 */
     private static final int SEARCH = 2;
     private static final int CACHE_LIMIT = 4096;
@@ -79,9 +90,15 @@ public final class V2ContinentLobeFields {
     private static final V2ContinentLobe.Lobe[] NO_LOBES = new V2ContinentLobe.Lobe[0];
 
     private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
-    /** 岛架平台掩膜瓣（只供高度层浅滩地板；不进 value 的地壳合成）。 */
-    private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> bankCache =
-            new ConcurrentHashMap<>();
+
+    /** 一座小型陆块的浅滩：陆核中心/延伸 + 岛体瓣 + 带宽（块）。 */
+    private record BankIsland(double x, double z, double extent,
+                              V2ContinentLobe.Lobe[] lobes, double band) {
+    }
+
+    private static final BankIsland[] NO_BANKS = new BankIsland[0];
+    /** 岛架浅滩掩膜（只供高度层浅滩地板；不进 value 的地壳合成）。 */
+    private final ConcurrentHashMap<Long, BankIsland[]> bankCache = new ConcurrentHashMap<>();
     /**
      * 内海下限（rawCrust）：由 {@code V2InfiniteCrustField} 在分位标定后注入，
      * 取 {@code shift - 0.02}。内海负瓣不得把地壳压到深渊带，否则大陆内部会出现
@@ -185,8 +202,8 @@ public final class V2ContinentLobeFields {
     }
 
     /**
-     * 岛架平台强度（0..峰值）：小型陆块的浅滩瓣（refR ≫ 自身半径）。
-     * 供 {@code rawCrust} 把平台海床钳在海面下固定深度——宽浅滩且不生成陆地。
+     * 岛架浅滩权重（0..1）：从岛体**真实轮廓**（主瓣/副瓣/半岛）向外，
+     * 在各自带宽内 smoothstep 衰减。只供高度层浅滩地板使用，不进地壳合成。
      */
     public double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
@@ -194,22 +211,34 @@ public final class V2ContinentLobeFields {
         double best = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (V2ContinentLobe.Lobe lobe : bankLobesOf(gx, gz)) {
-                    best = Math.max(best, lobe.valueAt(x, z));
+                for (BankIsland island : bankIslandsOf(gx, gz)) {
+                    // 便宜剪枝：到陆核中心的距离超过「延伸+带宽」就整岛跳过。
+                    double reach = island.extent() + island.band();
+                    if (Math.abs(x - island.x()) > reach
+                            || Math.abs(z - island.z()) > reach) {
+                        continue;
+                    }
+                    for (V2ContinentLobe.Lobe lobe : island.lobes()) {
+                        double d = lobe.edgeDistance(x, z);
+                        if (d <= 0.0) return 1.0; // 岛体内：权重满（岛内陆本就不抬）
+                        if (d >= island.band()) continue;
+                        double t = d / island.band();
+                        best = Math.max(best, 1.0 - t * t * (3.0 - 2.0 * t));
+                    }
                 }
             }
         }
         return best;
     }
 
-    /** 平台掩膜瓣：buildLobes 在建岛时填入；未建则先触发一次建格。 */
-    private V2ContinentLobe.Lobe[] bankLobesOf(long gx, long gz) {
+    /** 岛架掩膜：buildLobes 在建岛时填入；未建则先触发一次建格。 */
+    private BankIsland[] bankIslandsOf(long gx, long gz) {
         long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
-        V2ContinentLobe.Lobe[] cached = bankCache.get(key);
+        BankIsland[] cached = bankCache.get(key);
         if (cached != null) return cached;
         lobesOf(gx, gz);
         cached = bankCache.get(key);
-        return cached == null ? NO_LOBES : cached;
+        return cached == null ? NO_BANKS : cached;
     }
 
     /** 瓣合成过渡宽度（rawCrust）：只圆化两瓣相等的折痕，不改变远处取值。 */
@@ -296,7 +325,7 @@ public final class V2ContinentLobeFields {
                     + (int) (hash01(id, 10) * (ISLAND_COUNT_MAX - ISLAND_COUNT_MIN + 1));
             double gr = lerp(ISLAND_R_MIN, ISLAND_R_MAX, hash01(id, 11)) * gridBlocks;
             List<V2ContinentLobe.Lobe> islands = new ArrayList<>(n * 4);
-            List<V2ContinentLobe.Lobe> banks = new ArrayList<>(n);
+            List<BankIsland> banks = new ArrayList<>(n);
             for (int k = 0; k < n; k++) {
                 long kid = mix64(id ^ (0x15AL + k * 17L));
                 double pa = 2.0 * Math.PI * hash01(kid, 1);
@@ -304,27 +333,21 @@ public final class V2ContinentLobeFields {
                 double r = gr * lerp(0.55, 1.15, hash01(kid, 3));
                 double ix = sx + pd * Math.cos(pa);
                 double iz = sz + pd * Math.sin(pa);
-                // 岛架平台掩膜：不是圆盘 —— 2~3 个不规则瓣拼成（随机偏移/扁率/朝向），
-                //   半径比岛体宽 1.4~3.2 倍；refR=自身半径 ⇒ 峰值 1，只当 0..1 权重。
-                double bScale = lerp(1.4, 3.2, hash01(kid, 7));
-                int bn = 2 + (int) (hash01(kid, 10) * 2.0);
-                for (int b = 0; b < bn; b++) {
-                    long bid = mix64(kid ^ (0xB1L + b * 13L));
-                    double ba = 2.0 * Math.PI * hash01(bid, 1);
-                    double bd = (0.2 + 0.6 * hash01(bid, 2)) * r * bScale;
-                    double br = r * bScale * lerp(0.55, 0.95, hash01(bid, 3));
-                    double bel = lerp(0.55, 1.0, hash01(bid, 4));
-                    double bang = 2.0 * Math.PI * hash01(bid, 5);
-                    banks.add(new V2ContinentLobe.Lobe(
-                            ix + bd * Math.cos(ba), iz + bd * Math.sin(ba), br,
-                            Math.cos(bang), Math.sin(bang), bel, 0.0, false, br));
-                }
                 // ★ 与大陆<b>同一套复合瓣组装</b>（主瓣+副瓣+半岛），只是半径小：
                 //   单瓣必圆；复合瓣才有岬角/海湾/不规则轮廓，不再是"圆点"。
-                addCompositeLandmass(islands, ix, iz, r, kid, false);
+                List<V2ContinentLobe.Lobe> one = new ArrayList<>(6);
+                double extent = addCompositeLandmass(one, ix, iz, r, kid, false);
+                islands.addAll(one);
+                // 岛架浅滩：直接用岛体瓣本身作距离基准 —— 从真实轮廓向外
+                //   固定带宽 smoothstep 衰减，带宽随陆核半径 180~420 格，
+                //   与大陆陆架同量级（不再与岛半径成正比 ⇒ 不会「浅滩比岛宽」）。
+                double band = Math.min(ISLAND_BANK_BAND_MAX,
+                        Math.max(ISLAND_BANK_BAND_MIN, ISLAND_BANK_BAND_OF_R * r));
+                banks.add(new BankIsland(ix, iz, extent,
+                        one.toArray(new V2ContinentLobe.Lobe[0]), band));
             }
             long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
-            bankCache.put(key, banks.toArray(new V2ContinentLobe.Lobe[0]));
+            bankCache.put(key, banks.toArray(new BankIsland[0]));
             return islands.toArray(new V2ContinentLobe.Lobe[0]);
         }
 
@@ -341,9 +364,13 @@ public final class V2ContinentLobeFields {
      *
      * <p>★ 2026-12-09：大陆与小型陆块（群岛）**共用本方法** —— 这是"同一套生成
      * 机制、只是尺寸不同"的落点。单瓣必圆，复合瓣才有岬角/海湾/不规则轮廓。</p>
+     *
+     * @return 岛体相对陆核中心的最大几何延伸（块）。瓣沿长轴可达 {@code r/el}
+     *         （{@code el<1} 时更远），故取 {@code 中心距 + r/min(el,1)} 的最大值。
      */
-    private void addCompositeLandmass(List<V2ContinentLobe.Lobe> lobes, double sx, double sz,
-                                      double r, long id, boolean withSea) {
+    private double addCompositeLandmass(List<V2ContinentLobe.Lobe> lobes, double sx, double sz,
+                                        double r, long id, boolean withSea) {
+        double extent = 0.0;
         // 主瓣 + 副瓣
         for (int l = 0; l <= LOBES; l++) {
             double lx = sx;
@@ -361,6 +388,8 @@ public final class V2ContinentLobeFields {
             double tk = TAPER_MAX * hash01(id, 8 + 10 * l);
             lobes.add(new V2ContinentLobe.Lobe(lx, lz, lr, Math.cos(ang), Math.sin(ang),
                     el, tk, false, r));
+            extent = Math.max(extent,
+                    Math.hypot(lx - sx, lz - sz) + lr / Math.min(el, 1.0));
         }
         // 半岛（扁长、向外收尖）
         for (int pn = 0; pn < 2; pn++) {
@@ -375,6 +404,8 @@ public final class V2ContinentLobeFields {
             double ang = pa + 0.6 * (hash01(id, 100 + pn) - 0.5);
             lobes.add(new V2ContinentLobe.Lobe(cx, cz, pr, Math.cos(ang), Math.sin(ang),
                     pel, 0.55, false, r));
+            extent = Math.max(extent,
+                    Math.hypot(cx - sx, cz - sz) + pr / Math.min(pel, 1.0));
         }
         // 内海负瓣
         if (withSea && hash01(id, 110) < SEA_PROB) {
@@ -386,6 +417,7 @@ public final class V2ContinentLobeFields {
             lobes.add(new V2ContinentLobe.Lobe(sx + qd * Math.cos(qa), sz + qd * Math.sin(qa),
                     qr, Math.cos(qang), Math.sin(qang), qel, 0.0, true, r));
         }
+        return extent;
     }
 
     /**

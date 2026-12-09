@@ -325,8 +325,6 @@ public final class V2InfiniteTerrain {
     // ===== 岛架浅滩地板（游戏性，2026-12-09）=====
     /** 平台内海床抬到的深度（米）：约 3~4 格水深的浅蓝。 */
     private static final double ISLAND_SHELF_FLOOR_M = -380.0;
-    /** 掩膜权重过渡（bankValue 0→该值，权重 0→1）。 */
-    private static final double ISLAND_BANK_BLEND = 0.35;
     /** 大陆架起伏（米）：±45m、600 格波长，给陆基加沟槽/浅滩。 */
     private static final double SHELF_RELIEF_M = 420.0;
     /** 岛架浅滩地板自身起伏（米）。 */
@@ -360,7 +358,8 @@ public final class V2InfiniteTerrain {
         // 硬上限 -80m：起伏再大也不得把海床抬出水面（层一致性契约）。
         double floor = Math.min(ISLAND_SHELF_FLOOR_M + ISLAND_SHELF_RELIEF_M * n, -80.0);
         if (rampM >= floor) return rampM;
-        double w = Math.min(1.0, bank / ISLAND_BANK_BLEND);
+        // bankValue 已归一为 0..1 的「从岛体轮廓向外」衰减权重，直接用。
+        double w = Math.min(1.0, bank);
         return rampM + w * (floor - rampM);
     }
 

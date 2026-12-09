@@ -141,4 +141,9 @@ grep -n "v2-envelope-" forge-1.20.1-47.4.10-mdk/src/main/java/com/geogenesis/wor
       抬到 -150m（只改高度、不进地壳场），小岛有肉眼可辨的宽陆架，且不改全局海陆标定。
       缓存 208→209 / `v2-envelope-28`→29；详见 PARAMETERS-V2 §5.22。
       岛弧与热点链仍未实现。
-- [ ] 缓存版本会继续增长：下次改地形产出记得升 209→210 与 `v2-envelope-29`→30。
+- [x] 2026-12-09 第七轮：岛架带宽改为**固定尺度**（`ISLAND_BANK_BAND_OF_R=0.8`，
+      夹在 180~420 格）—— `bankCache` 直接存岛体瓣（主瓣/副瓣/半岛），
+      `bankValue` 用 `edgeDistance=(q−1)·r` 从真实轮廓向外 smoothstep 衰减；
+      不再用 2×extent 包围（大岛浅滩≈岛半径，用户：太宽、对比大陆不自然）。
+      缓存 210→211 / `v2-envelope-30`→31；详见 PARAMETERS-V2 §5.23。
+- [ ] 缓存版本会继续增长：下次改地形产出记得升 211→212 与 `v2-envelope-31`→32。

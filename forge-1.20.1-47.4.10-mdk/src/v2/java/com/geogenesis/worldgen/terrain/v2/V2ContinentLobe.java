@@ -111,6 +111,28 @@ final class V2ContinentLobe {
             return val;
         }
 
+        /**
+         * 到瓣边的近似径向距离（块）：瓣内为负、瓣外为正，仅供「陆架带宽」使用。
+         *
+         * <p>用 {@code (q−1)·r} 代替真实欧氏距离：椭圆/收尖会让它偏大或偏小，
+         * 但浅滩带宽只需要「沿法向一致的有限带宽」，不需要精确几何距离。</p>
+         */
+        double edgeDistance(double px, double pz) {
+            double dx = px - x;
+            double dz = pz - z;
+            double proj = dx * cos + dz * sin;
+            double perp = -dx * sin + dz * cos;
+            double u = proj * el;
+            double wf = 1.0;
+            if (taper > 0.0) {
+                double t = u / r;
+                wf = 1.0 - taper * t / Math.sqrt(1.0 + t * t);
+            }
+            double v = perp / (el * wf);
+            double q = Math.sqrt(u * u + v * v) / r;
+            return (q - 1.0) * r;
+        }
+
         /** 该瓣可能影响的最远距离（用于剪枝：超出即可跳过）。 */
         double reach() {
             double wfMax = 1.0 + taper;
