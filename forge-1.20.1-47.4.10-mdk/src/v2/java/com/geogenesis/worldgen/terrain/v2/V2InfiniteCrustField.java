@@ -261,16 +261,23 @@ public final class V2InfiniteCrustField {
             lz = wz - driftBlocks * t.plateVelZ();
         }
         return Math.max(lobeField.bankValue(lx, lz),
-                Math.max(arcIslands.bankValue(lx, lz), hotspotIslands.bankValue(lx, lz)));
+                Math.max(arcIslands.bankValue(xBlocks, zBlocks),
+                        hotspotIslands.bankValue(xBlocks, zBlocks)));
     }
 
     /**
-     * 陆核场 = 大陆/群岛 ∪ 弧岛 ∪ 热点岛（同一套 Lobe 复合瓣，取较大者）。
-     * 三者因此共享同一条「c → ramp → 海岸/陆架 → 类型」链。
+     * 陆核场 = 大陆/群岛（随板块漂移，用 lx/lz）∪ 弧岛/热点岛（世界固定，用 wx/wz）。
+     * 热点是地幔固定点、弧岛在俯冲带当前位置，都不参与板块漂移 —— 用漂移坐标会
+     * 把它们移到设计位置之外（图上标注圈里什么都没有）。
      */
-    private double lobeValue(double lx, double lz) {
-        return Math.max(lobeField.value(lx, lz),
-                Math.max(arcIslands.value(lx, lz), hotspotIslands.value(lx, lz)));
+    private double lobeValue(double lx, double lz, double wx, double wz) {
+        double land = lobeField.value(lx, lz);
+        // 海洋门控：热点岛/弧岛只长在海洋侧（大陆 lobe 高时平滑淡出），
+        // 避免热点链正好落在陆核带时与大陆重叠（图上完全看不出热点岛）。
+        double t = Math.max(0.0, Math.min(1.0, (land - 0.05) / 0.25));
+        double oceanGate = 1.0 - t * t * (3.0 - 2.0 * t);
+        double isl = Math.max(arcIslands.value(wx, wz), hotspotIslands.value(wx, wz));
+        return Math.max(land, isl * oceanGate);
     }
 
     /** 当前陆核格距（块）。 */
@@ -353,10 +360,10 @@ public final class V2InfiniteCrustField {
             TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
-            dCrust = tectonicFeedback(t, lobeValue(lx, lz));
+            dCrust = tectonicFeedback(t, lobeValue(lx, lz, xBlocks, zBlocks));
         }
 
-        return lobeValue(lx, lz)
+        return lobeValue(lx, lz, xBlocks, zBlocks)
                 + dCrust
                 + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,

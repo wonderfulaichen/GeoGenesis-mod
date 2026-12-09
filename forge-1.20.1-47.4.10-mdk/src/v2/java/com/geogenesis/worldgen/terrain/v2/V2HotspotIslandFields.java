@@ -61,15 +61,23 @@ final class V2HotspotIslandFields {
     double value(double x, double z) {
         long gx0 = (long) Math.floor(x / HS_GRID);
         long gz0 = (long) Math.floor(z / HS_GRID);
-        double best = -1.0e9;
+        double pos = -1.0e9;
+        double seaCut = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
-                    best = Math.max(best, lobe.valueAt(x, z));
+                    double v = lobe.valueAt(x, z);
+                    if (lobe.sea()) {
+                        seaCut = Math.max(seaCut, v);
+                    } else {
+                        pos = Math.max(pos, v);
+                    }
                 }
             }
         }
-        return best;
+        // 内海负瓣压低：环礁中央要真正成潟湖（海），压低系数取 0.62
+        // （大陆内海用 0.32 只压成浅海，环礁外盘峰值 c≈1，压 0.32 仍高于海岸）。
+        return pos - Math.min(Math.max(0.0, pos), seaCut * 0.62);
     }
 
     double bankValue(double x, double z) {
@@ -147,23 +155,61 @@ final class V2HotspotIslandFields {
                     * Math.max(0.45, 1.0 - HS_SHRINK * j);
             // refR 控制峰值：j=0 → r（出水）；越老越大（沉为浅滩/海山）。
             double refR = r * (1.0 + HS_SINK * j);
-            List<V2ContinentLobe.Lobe> one = new ArrayList<>(6);
-            // 复合瓣组装（与群岛/大陆同一个方法）；addCompositeLandmass 内部用 refR=r，
-            // 这里对每座整体缩放：先按 r 组装，再把所有瓣的 refR 替换为 refR。
-            double extent = builder.addCompositeLandmass(one, cx, cz, r, cj, false);
-            for (int i = 0; i < one.size(); i++) {
-                V2ContinentLobe.Lobe l = one.get(i);
-                one.set(i, new V2ContinentLobe.Lobe(l.x(), l.z(), l.r(), l.cos(), l.sin(),
-                        l.el(), l.taper(), l.sea(), refR));
+            List<V2ContinentLobe.Lobe> one = new ArrayList<>(8);
+            double extent;
+            if (j < 2) {
+                // 年轻热点：实心复合瓣（与群岛同一个组装器），refR 控制峰高。
+                extent = builder.addCompositeLandmass(one, cx, cz, r, cj, false);
+                for (int i = 0; i < one.size(); i++) {
+                    V2ContinentLobe.Lobe l = one.get(i);
+                    one.set(i, new V2ContinentLobe.Lobe(l.x(), l.z(), l.r(), l.cos(), l.sin(),
+                            l.el(), l.taper(), l.sea(), refR));
+                }
+            } else {
+                // ★ 2026-12-10 环礁：外盘 − 内海负瓣 = 环状礁盘 + 中央潟湖。
+                //   与大陆内海负瓣同一套机制（sea 瓣由 value() 压低）。
+                //   j≥4 的 refR 放大 ⇒ 环整体沉到水下（海山/沉没环礁）。
+                double ringW = Math.max(200.0, r * 0.22);
+                double inner = Math.max(120.0, r - ringW);
+                double atollRef = j >= 4 ? r * 1.5 : r;
+                one.add(new V2ContinentLobe.Lobe(cx, cz, r, 1.0, 0.0, 1.0, 0.0,
+                        false, atollRef));
+                one.add(new V2ContinentLobe.Lobe(cx, cz, inner, 1.0, 0.0, 1.0, 0.0,
+                        true, atollRef));
+                // 2 个扰动瓣：环缘不规则，不是完美圆环。
+                for (int k = 0; k < 2; k++) {
+                    long ck = mix64(cj ^ (0x77L + k * 37L));
+                    double pa = 2.0 * Math.PI * V2ContinentLobeFields.hash01(seed, ck, 9 + k);
+                    double off = r * (0.55 + 0.25
+                            * V2ContinentLobeFields.hash01(seed, ck, 11 + k));
+                    double pr = r * (0.35 + 0.20
+                            * V2ContinentLobeFields.hash01(seed, ck, 13 + k));
+                    double pel = 0.70 + 0.30
+                            * V2ContinentLobeFields.hash01(seed, ck, 15 + k);
+                    one.add(new V2ContinentLobe.Lobe(cx + off * Math.cos(pa),
+                            cz + off * Math.sin(pa), pr, Math.cos(pa), Math.sin(pa),
+                            pel, 0.0, false, atollRef));
+                }
+                extent = r * 1.15;
             }
             islands.addAll(one);
             double band = Math.min(HS_BANK_BAND_MAX,
                     Math.max(HS_BANK_BAND_MIN, HS_BANK_BAND_OF_R * r));
+            // 浅滩只用非 sea 瓣（潟湖不被填成浅滩）。
+            List<V2ContinentLobe.Lobe> bankLobes = new ArrayList<>(one.size());
+            for (V2ContinentLobe.Lobe l : one) {
+                if (!l.sea()) bankLobes.add(l);
+            }
             banks.add(new BankPoint(cx, cz, extent,
-                    one.toArray(new V2ContinentLobe.Lobe[0]), band));
+                    bankLobes.toArray(new V2ContinentLobe.Lobe[0]), band));
         }
         cache.put(key, islands.toArray(new V2ContinentLobe.Lobe[0]));
         bankCache.put(key, banks.toArray(new BankPoint[0]));
+    }
+
+    /** 诊断只读：该热点格的链瓣（可能为空）。 */
+    V2ContinentLobe.Lobe[] debugLobes(long gx, long gz) {
+        return lobesOf(gx, gz);
     }
 
     private long key(long gx, long gz) {

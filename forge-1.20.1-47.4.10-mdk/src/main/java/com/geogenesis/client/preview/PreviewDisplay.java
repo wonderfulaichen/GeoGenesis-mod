@@ -1025,7 +1025,12 @@ public class PreviewDisplay extends AbstractWidget {
     //       只把选址换成热点格点（沿板速排 6 座、越老 refR 越大沉为浅滩/海山）
     //       与汇聚带格点（conv 门控）。删除 VolcanicShape 热点锥与弧带出水。
     //       仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 213;
+    // 214 = 2026-12-10：热点/弧岛坐标修正 + 海洋门控 + 环礁 ——
+    //       热点/弧岛改用「未扭曲、未漂移」的世界坐标查询（此前被 warp/drift
+    //       移到设计位置之外，图上完全看不到）；大陆 lobe 高处平滑淡出（不与
+    //       大陆重叠）；热点链 j≥2 改为「外盘 − 内海负瓣」环礁（中央潟湖），
+    //       j≥4 refR 放大沉没。仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 214;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

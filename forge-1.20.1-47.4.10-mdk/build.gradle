@@ -1696,6 +1696,14 @@ task runV2ContentOverlayProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// 热点岛链诊断（2026-12-10）：gradlew runHotspotIslandDiagProbe [-PprobeArgs="gx gz"]
+task runHotspotIslandDiagProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.HotspotIslandDiagProbe'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // morph 接缝归因（2026-11-20）：在基础地形断崖两侧逐点打印
 //   weights[18] / regionHeight / coveredHeight / alpha —— 判定断口在哪一层。
 //   gradlew runMorphSeamProbe [-PprobeArgs="seed ax az bx bz steps"]

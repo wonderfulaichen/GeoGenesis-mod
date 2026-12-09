@@ -94,7 +94,7 @@ public final class ProcessContext {
                 //   换成 V2 成因链 ⇒ 同一 identity 下的地形输入不同，缓存必须按模式隔离。
                 //   生产模式不加后缀 —— identity 逐字符不变，生产缓存零失效。
                 //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
-                + (base.usesV2BaseProvider() ? "|base=v2-envelope-33" : "");
+                + (base.usesV2BaseProvider() ? "|base=v2-envelope-34" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         identity = baseIdentity + "|P|" + ALGORITHM + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
