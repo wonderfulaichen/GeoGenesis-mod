@@ -1020,7 +1020,12 @@ public class PreviewDisplay extends AbstractWidget {
     //       两频段链调制 + 弧轴摆动（0.32e 弧高、链峰最多出水 0.18e）；
     //       新增 V2HotspotChainField（热点格 11000/0.40、6 座/链、沿板块速度排布、
     //       最新锥可出水、老锥下沉成 Guyot）。生产路径逐位不变。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 212;
+    // 213 = 2026-12-10：热点岛/弧岛改为与群岛同一套「小型陆块尺寸类」——
+    //       复合瓣（主+副+半岛）+ 岛架浅滩 + 同尺寸量级（r 315~1300），
+    //       只把选址换成热点格点（沿板速排 6 座、越老 refR 越大沉为浅滩/海山）
+    //       与汇聚带格点（conv 门控）。删除 VolcanicShape 热点锥与弧带出水。
+    //       仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 213;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

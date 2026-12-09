@@ -1686,6 +1686,16 @@ task runV2OceanPointProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// 最近新增岛屿内容标注（2026-12-10）：蓝=小型陆块格点 红=热点锥 黄=v2 岛弧带。
+//   gradlew runV2ContentOverlayProbe [-PprobeArgs="size radiusWu cx cz"]
+task runV2ContentOverlayProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2ContentOverlayProbe'
+    systemProperty 'java.awt.headless', 'true'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // morph 接缝归因（2026-11-20）：在基础地形断崖两侧逐点打印
 //   weights[18] / regionHeight / coveredHeight / alpha —— 判定断口在哪一层。
 //   gradlew runMorphSeamProbe [-PprobeArgs="seed ax az bx bz steps"]

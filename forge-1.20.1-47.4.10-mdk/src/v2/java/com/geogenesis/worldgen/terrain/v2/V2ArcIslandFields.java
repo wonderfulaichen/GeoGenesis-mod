@@ -1,5 +1,174 @@
 package com.geogenesis.worldgen.terrain.v2;
 
-// 2026-12-09：岛弧曾在此实现为「Lobe 复合瓣小陆块」，但用户确认 chain-10 的
-//   弧带形态才是想要的，该实现已回退、不参与编译逻辑。
-//   弧仍由 OceanFeatures 的 v2 分支产生（exp 弧带 + 2D 链噪声）。
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.DoubleBinaryOperator;
+
+/**
+ * 岛弧的小尺寸陆块群（2026-12-10，用户口径：与群岛/大陆同一套生成机制与尺寸）。
+ *
+ * <p>与 {@link V2ContinentLobeFields} 的岛尺寸类完全同构：复合瓣（主瓣 + 副瓣 +
+ * 半岛）+ 岛架浅滩（edgeDistance + band），半径 315~900 块（与群岛 315~1260 同量级）。
+ * 唯一区别是<b>选址</b>：格点落在汇聚带（conv 门控），因此沿俯冲带形成岛链。</p>
+ *
+ * <p>构造场只决定「这一格能不能长岛」，岛体是局部复合瓣 —— 配对切换处最多
+ * 少一座岛，不会留下沿等值线的线性硬边。</p>
+ */
+final class V2ArcIslandFields {
+    /** 弧岛格点间距（块）。 */
+    static final double ARC_SITE_GRID = 2_600.0;
+    /** 格点成岛概率（再乘 conv 门控）。 */
+    static final double ARC_SITE_PROB = 0.55;
+    /** 小陆块半径范围（块）：与群岛同量级（315~1260）。 */
+    static final double ARC_R_MIN = 315.0;
+    static final double ARC_R_MAX = 900.0;
+    /** 汇聚度门控窗。 */
+    static final double ARC_CONV_LO = 0.15;
+    static final double ARC_CONV_HI = 0.55;
+    /** 浅滩带宽（与群岛同一套：× 陆核半径，夹逼 180~420）。 */
+    static final double ARC_BANK_BAND_OF_R = 0.8;
+    static final double ARC_BANK_BAND_MIN = 180.0;
+    static final double ARC_BANK_BAND_MAX = 420.0;
+
+    private static final V2ContinentLobe.Lobe[] NO_LOBES = new V2ContinentLobe.Lobe[0];
+    private static final BankPoint[] NO_BANKS = new BankPoint[0];
+    private static final int SEARCH = 1;
+
+    /** 一座弧岛陆块的浅滩：中心/延伸 + 岛体瓣 + 带宽。 */
+    private record BankPoint(double x, double z, double extent,
+                             V2ContinentLobe.Lobe[] lobes, double band) {
+    }
+
+    private final long seed;
+    private final DoubleBinaryOperator convAt;
+    private final V2ContinentLobeFields builder;
+    private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, BankPoint[]> bankCache = new ConcurrentHashMap<>();
+
+    /**
+     * @param convAt 块坐标 → 汇聚度（V2 扭曲坐标下的构造采样）
+     */
+    V2ArcIslandFields(long seed, DoubleBinaryOperator convAt) {
+        this.seed = seed;
+        this.convAt = convAt;
+        // 借用群岛/大陆的复合瓣组装器；gridBlocks 在该路径不参与计算。
+        this.builder = new V2ContinentLobeFields(seed, 1.0);
+    }
+
+    /** 弧岛陆块场值（与大陆 lobe 同量纲；取最大瓣）。无岛时返回极负值。 */
+    double value(double x, double z) {
+        long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
+        long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
+        double best = -1.0e9;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    best = Math.max(best, lobe.valueAt(x, z));
+                }
+            }
+        }
+        return best;
+    }
+
+    /** 弧岛浅滩权重 0..1（与群岛同一个 edgeDistance + band 模型）。 */
+    double bankValue(double x, double z) {
+        long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
+        long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
+        double best = 0.0;
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (BankPoint b : banksOf(gx, gz)) {
+                    double reach = b.extent() + b.band();
+                    if (Math.abs(x - b.x()) > reach || Math.abs(z - b.z()) > reach) continue;
+                    for (V2ContinentLobe.Lobe lobe : b.lobes()) {
+                        double d = lobe.edgeDistance(x, z);
+                        if (d <= 0.0) return 1.0;
+                        if (d >= b.band()) continue;
+                        double t = d / b.band();
+                        best = Math.max(best, 1.0 - t * t * (3.0 - 2.0 * t));
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz) {
+        long key = key(gx, gz);
+        V2ContinentLobe.Lobe[] cached = cache.get(key);
+        if (cached != null) return cached;
+        build(gx, gz);
+        cached = cache.get(key);
+        return cached == null ? NO_LOBES : cached;
+    }
+
+    private BankPoint[] banksOf(long gx, long gz) {
+        long key = key(gx, gz);
+        BankPoint[] cached = bankCache.get(key);
+        if (cached != null) return cached;
+        build(gx, gz);
+        cached = bankCache.get(key);
+        return cached == null ? NO_BANKS : cached;
+    }
+
+    private void build(long gx, long gz) {
+        long key = key(gx, gz);
+        if (cache.containsKey(key)) return;
+        double cx = (gx + 0.5) * ARC_SITE_GRID;
+        double cz = (gz + 0.5) * ARC_SITE_GRID;
+        double gate = smoothstep(ARC_CONV_LO, ARC_CONV_HI, convAt.applyAsDouble(cx, cz));
+        if (gate <= 0.0) {
+            cache.put(key, NO_LOBES);
+            bankCache.put(key, NO_BANKS);
+            return;
+        }
+        long id = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
+        if (V2ContinentLobeFields.hash01(seed, id, 1) >= ARC_SITE_PROB * gate) {
+            cache.put(key, NO_LOBES);
+            bankCache.put(key, NO_BANKS);
+            return;
+        }
+        int n = V2ContinentLobeFields.hash01(seed, id, 2) < 0.5 ? 1 : 2;
+        List<V2ContinentLobe.Lobe> islands = new ArrayList<>(n * 4);
+        List<BankPoint> banks = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            long kid = mix64(id ^ (0x2B1L + k * 23L));
+            double pa = 2.0 * Math.PI * V2ContinentLobeFields.hash01(seed, kid, 3);
+            double pd = 0.32 * ARC_SITE_GRID
+                    * V2ContinentLobeFields.hash01(seed, kid, 4);
+            double r = lerp(ARC_R_MIN, ARC_R_MAX, V2ContinentLobeFields.hash01(seed, kid, 5))
+                    * (0.75 + 0.5 * V2ContinentLobeFields.hash01(seed, kid, 6));
+            double ix = cx + pd * Math.cos(pa);
+            double iz = cz + pd * Math.sin(pa);
+            List<V2ContinentLobe.Lobe> one = new ArrayList<>(6);
+            double extent = builder.addCompositeLandmass(one, ix, iz, r, kid, false);
+            islands.addAll(one);
+            double band = Math.min(ARC_BANK_BAND_MAX,
+                    Math.max(ARC_BANK_BAND_MIN, ARC_BANK_BAND_OF_R * r));
+            banks.add(new BankPoint(ix, iz, extent,
+                    one.toArray(new V2ContinentLobe.Lobe[0]), band));
+        }
+        cache.put(key, islands.toArray(new V2ContinentLobe.Lobe[0]));
+        bankCache.put(key, banks.toArray(new BankPoint[0]));
+    }
+
+    private long key(long gx, long gz) {
+        return mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed ^ 0x5A17L);
+    }
+
+    private static double smoothstep(double e0, double e1, double x) {
+        double t = x <= e0 ? 0.0 : (x >= e1 ? 1.0 : (x - e0) / (e1 - e0));
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
+    }
+
+    private static long mix64(long v) {
+        v = (v ^ (v >>> 30)) * 0xbf58476d1ce4e5b9L;
+        v = (v ^ (v >>> 27)) * 0x94d049bb133111ebL;
+        return v ^ (v >>> 31);
+    }
+}

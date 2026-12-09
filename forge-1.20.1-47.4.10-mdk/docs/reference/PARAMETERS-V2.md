@@ -151,6 +151,13 @@
 | `ISLAND_SPREAD` | 岛群内部散布半径（×格距） | 0.26 | 同左 |
 | `ISLAND_BANK_BAND_OF_R` | 岛架浅滩带宽（×陆核半径） | 0.8 | 与大陆陆架同量级（2026-12-09） |
 | `ISLAND_BANK_BAND_MIN` / `ISLAND_BANK_BAND_MAX` | 岛架浅滩带宽夹逼（格） | 180 / 420 | 小岛仍可辨、大岛不夸张 |
+| `ARC_SITE_GRID` / `ARC_SITE_PROB` | 弧岛格点间距（块）/ 成岛概率 | 2600 / 0.55 | 与群岛同一套复合瓣与尺寸（2026-12-10） |
+| `ARC_R_MIN` / `ARC_R_MAX` | 弧岛陆核半径（块） | 315 / 900 | 同群岛量级 |
+| `ARC_CONV_LO` / `ARC_CONV_HI` | 弧岛汇聚度门控窗 | 0.15 / 0.55 | 只决定有无，不描边 |
+| `ARC_BANK_BAND_OF_R` / `ARC_BANK_BAND_MIN` / `ARC_BANK_BAND_MAX` | 弧岛浅滩带宽（×半径 / 夹逼块） | 0.8 / 180 / 420 | 同群岛模型 |
+| `HS_R_MIN` / `HS_R_MAX` | 热点陆块半径（块） | 900 / 1300 | 同群岛量级 |
+| `HS_SHRINK` / `HS_SINK` | 越老半径收缩 / refR 下沉 | 0.11 / 0.30 | 最新出水、老锥沉没 |
+| `HS_BANK_BAND_OF_R` / `HS_BANK_BAND_MIN` / `HS_BANK_BAND_MAX` | 热点浅滩带宽（×半径 / 夹逼块） | 0.8 / 180 / 420 | 同群岛模型 |
 | `ISLAND_SHELF_FLOOR_M` | 岛架平台把海床抬到的深度（米） | -380.0 | 游戏性可读性 |
 | `SHELF_RELIEF_M` | 大陆架起伏幅度（米，±） | 420.0 | 陆基不要平板 |
 | `ISLAND_SHELF_RELIEF_M` | 岛架浅滩地板自身起伏（米） | 500.0 | 同左 |

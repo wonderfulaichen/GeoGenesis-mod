@@ -92,6 +92,9 @@ public final class V2InfiniteCrustField {
     private static final double CALIBRATION_SHARE = 0.97;
 
     private final V2ContinentLobeFields lobeField;
+    /** 岛弧 / 热点链的小尺寸陆块群（与群岛同一套复合瓣与尺寸，选址不同）。 */
+    private final V2ArcIslandFields arcIslands;
+    private final V2HotspotIslandFields hotspotIslands;
     private final double continentGridBlocks;
     private final V2ReferencePlanet.Simplex3 coastNoise;
     private final V2ReferencePlanet.Simplex3 warpX;
@@ -225,6 +228,11 @@ public final class V2InfiniteCrustField {
         coastNoise = new V2ReferencePlanet.Simplex3(worldSeed + 14);
         warpX = new V2ReferencePlanet.Simplex3(worldSeed + 11);
         warpZ = new V2ReferencePlanet.Simplex3(worldSeed + 13);
+        // 弧岛 / 热点岛：与群岛同一套复合瓣与尺寸，只是选址不同。
+        this.arcIslands = new V2ArcIslandFields(worldSeed,
+                (x, z) -> sampleTectonics(x / horizontalScale, z / horizontalScale).conv());
+        this.hotspotIslands = new V2HotspotIslandFields(worldSeed,
+                (x, z) -> sampleTectonics(x / horizontalScale, z / horizontalScale));
         // ★ 构造期就把分位标定算定，避免在 tile 采样中途懒计算污染缓存（见 shift() javadoc）。
         shift();
         // 内海下限：先标定一次，再把内海压深钳在浅海带，最后重标一次。
@@ -252,15 +260,17 @@ public final class V2InfiniteCrustField {
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
         }
-        return lobeField.bankValue(lx, lz);
+        return Math.max(lobeField.bankValue(lx, lz),
+                Math.max(arcIslands.bankValue(lx, lz), hotspotIslands.bankValue(lx, lz)));
     }
 
     /**
-     * 陆核场 = 大陆/群岛复合瓣 ∪ 弧岛复合瓣（同一套 Lobe 几何，取较大者）。
-     * 弧岛因此与大陆走同一条「c → ramp → 海岸/陆架 → 类型」链。
+     * 陆核场 = 大陆/群岛 ∪ 弧岛 ∪ 热点岛（同一套 Lobe 复合瓣，取较大者）。
+     * 三者因此共享同一条「c → ramp → 海岸/陆架 → 类型」链。
      */
     private double lobeValue(double lx, double lz) {
-        return lobeField.value(lx, lz);
+        return Math.max(lobeField.value(lx, lz),
+                Math.max(arcIslands.value(lx, lz), hotspotIslands.value(lx, lz)));
     }
 
     /** 当前陆核格距（块）。 */
