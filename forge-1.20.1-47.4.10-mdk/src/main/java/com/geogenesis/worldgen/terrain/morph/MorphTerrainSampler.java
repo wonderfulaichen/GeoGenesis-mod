@@ -9,6 +9,7 @@ import com.geogenesis.worldgen.terrain.OceanFeatures;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import com.geogenesis.worldgen.terrain.UnifiedBaseField;
+import com.geogenesis.worldgen.terrain.V2HotspotChainField;
 import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
 
 /**
@@ -107,6 +108,8 @@ public final class MorphTerrainSampler {
      */
     /** ★ 阶段六：海山 / 洋中脊 / 弧沟特征（洋侧）。 */
     private final OceanFeatures oceanFeatures;
+    /** ★ 2026-12-09：V2 热点链（仅 v2 模式非 null；生产路径不创建）。 */
+    private V2HotspotChainField hotspotChains;
     /**
      * ★ 2026-12-08：V2 整体层实现（v2 模式非 null）。
      *
@@ -354,6 +357,10 @@ public final class MorphTerrainSampler {
                             unifiedBase.crustProperties(x, z).age01(),
                             v2Sample.continental01(), v2Sample.baseE(), x, z, seed);
                 });
+                // ★ 2026-12-09：v2 岛弧链峰出水 + 热点链（生产路径不创建/不打开）。
+                this.oceanFeatures.setV2Landmarks(true);
+                this.hotspotChains = new V2HotspotChainField(seed,
+                        (x, z) -> v2.oceanTectonics(x, z));
             } else {
                 this.oceanFeatures.setSeamountDepthChecker((x, z) ->
                         unifiedBase.sample(x, z).eBase()
@@ -559,11 +566,21 @@ public final class MorphTerrainSampler {
             volcanoEdifice = landSample.volcanoEdifice();
         }
         double oceanFeature = features == null ? 0.0 : features.total;
-        double oceanLocal = crustDeltaRelativeBase + oceanFeature;
+        // ★ 2026-12-09：热点链增量 + 岛弧/热点链峰的出水许可（仅 v2；生产恒 0）。
+        double hotspotDelta = 0.0;
+        double emergeAllow = features == null ? 0.0 : features.emerge;
+        if (hotspotChains != null) {
+            double[] hs = hotspotChains.compute(x, z, base.eBase());
+            hotspotDelta = hs[0];
+            emergeAllow += hs[1];
+        }
+        double oceanLocal = crustDeltaRelativeBase + oceanFeature + hotspotDelta;
         // ★ 海床守护：海洋局部抬升最多把「该点最终高度」抬到海平面以下
         //   {@link #SEABED_MARGIN}。用与基底同量纲的差值做上限，而不是拿绝对高度
         //   当基准（后者会把整片深海顶成平板）。只限制正部，负部（海沟/深盆）原样保留。
-        double headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN);
+        //   ★ 2026-12-09：允许岛弧链峰/热点最新锥在 emergeAllow 内越过海平面
+        //   （只有 v2 会给非零；洋中脊/海山仍受原余量约束）。
+        double headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN) + emergeAllow;
         double positive = Math.max(oceanLocal, 0.0);
         if (positive > headroomToSea) {
             positive = headroomToSea + TectonicField.smoothMin(

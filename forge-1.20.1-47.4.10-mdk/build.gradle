@@ -1666,6 +1666,26 @@ task runV2EnvelopeLayoutProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// 海洋大形探针（2026-12-09）：统计 v2 岛弧链峰出水 / 热点链在窗口内的可达性与密度。
+//   gradlew runV2HotspotChainProbe -PprobeArgs="seed size radiusWu cx cz"
+task runV2HotspotChainProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2HotspotChainProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
+// 海洋点剖面（2026-12-09）：定位"变化很快"来自哪个分量。
+//   gradlew runV2OceanPointProbe -PprobeArgs="x z half step"
+task runV2OceanPointProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2OceanPointProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // morph 接缝归因（2026-11-20）：在基础地形断崖两侧逐点打印
 //   weights[18] / regionHeight / coveredHeight / alpha —— 判定断口在哪一层。
 //   gradlew runMorphSeamProbe [-PprobeArgs="seed ax az bx bz steps"]

@@ -1016,7 +1016,11 @@ public class PreviewDisplay extends AbstractWidget {
     //       ≈ 岛半径，对比大陆架过于夸张。现在从岛体真实轮廓（主瓣/副瓣/半岛）向外
     //       按 180~420 格（0.8×陆核半径夹逼）smoothstep 衰减，与大陆陆架同量级。
     //       仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 211;
+    // 212 = 2026-12-09：海洋大形（岛弧链峰出水 + 热点链）—— v2 岛弧改为沿走向
+    //       两频段链调制 + 弧轴摆动（0.32e 弧高、链峰最多出水 0.18e）；
+    //       新增 V2HotspotChainField（热点格 11000/0.40、6 座/链、沿板块速度排布、
+    //       最新锥可出水、老锥下沉成 Guyot）。生产路径逐位不变。仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 212;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

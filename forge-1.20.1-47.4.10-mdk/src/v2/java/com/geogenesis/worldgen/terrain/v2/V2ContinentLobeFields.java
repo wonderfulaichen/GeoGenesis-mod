@@ -368,7 +368,7 @@ public final class V2ContinentLobeFields {
      * @return 岛体相对陆核中心的最大几何延伸（块）。瓣沿长轴可达 {@code r/el}
      *         （{@code el<1} 时更远），故取 {@code 中心距 + r/min(el,1)} 的最大值。
      */
-    private double addCompositeLandmass(List<V2ContinentLobe.Lobe> lobes, double sx, double sz,
+    double addCompositeLandmass(List<V2ContinentLobe.Lobe> lobes, double sx, double sz,
                                         double r, long id, boolean withSea) {
         double extent = 0.0;
         // 主瓣 + 副瓣
@@ -457,6 +457,10 @@ public final class V2ContinentLobeFields {
     // ===== 随机工具（与 wegener hash01 同构：同一 seed+bucket 恒定） =====
 
     private double hash01(long id, int salt) {
+        return hash01(seed, id, salt);
+    }
+
+    static double hash01(long seed, long id, int salt) {
         long h = mix64(id ^ mix64(salt * 0x9E3779B97F4A7C15L + seed));
         return (h >>> 11) * 0x1.0p-53;
     }

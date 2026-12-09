@@ -255,6 +255,14 @@ public final class V2InfiniteCrustField {
         return lobeField.bankValue(lx, lz);
     }
 
+    /**
+     * 陆核场 = 大陆/群岛复合瓣 ∪ 弧岛复合瓣（同一套 Lobe 几何，取较大者）。
+     * 弧岛因此与大陆走同一条「c → ramp → 海岸/陆架 → 类型」链。
+     */
+    private double lobeValue(double lx, double lz) {
+        return lobeField.value(lx, lz);
+    }
+
     /** 当前陆核格距（块）。 */
     public double continentGridBlocks() {
         return continentGridBlocks;
@@ -335,10 +343,10 @@ public final class V2InfiniteCrustField {
             TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
-            dCrust = tectonicFeedback(t, lobeField.value(lx, lz));
+            dCrust = tectonicFeedback(t, lobeValue(lx, lz));
         }
 
-        return lobeField.value(lx, lz)
+        return lobeValue(lx, lz)
                 + dCrust
                 + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,

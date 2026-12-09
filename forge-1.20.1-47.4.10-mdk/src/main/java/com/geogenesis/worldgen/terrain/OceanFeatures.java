@@ -31,6 +31,13 @@ public final class OceanFeatures {
      * 详见 {@code compute} 的脊段注释。</p>
      */
     private final Noise axSegment;
+    /** ★ 2026-12-09 v2 岛弧链调制（620/1500wu 两频段）与弧轴摆动（760wu）。 */
+    private final Noise arcChainA, arcChainB, arcWobble;
+    /** v2 岛弧火山岛的域扭曲噪声与格点种子。 */
+    private final Noise arcShapeNoise;
+    private long arcIslandSeed;
+    /** v2 岛弧出水开关：仅 v2 生产打开；关闭时本类逐行为与旧版一致。 */
+    private boolean v2Landmarks;
     /** 世界种子（轴向分段/海山撒点用）。 */
     private long worldSeed;
     /** 粗格点间距（块）。每个格子约 20% 概率生成一座海山。
@@ -68,6 +75,14 @@ public final class OceanFeatures {
         this.seamountWarpZ = new Frequency(new Simplex(706), 1.0 / 200.0);
         // ★ 阶段七 B：轴向分段（1100wu）——沿轴高度变化（蜿蜒位置偏移已证否）
         this.axSegment = new Frequency(new Simplex(708), 1.0 / 1100.0);
+        // ★ 2026-12-09 v2 岛弧：沿走向的链调制（两频段叠加，避免规则正弦/等距点列）。
+        //   波长回到 chain-10 的 620/1500wu（改用 2D 坐标采样，不再用会跳变的 alongCoord）。
+        this.arcChainA = new Frequency(new Simplex(709), 1.0 / 620.0);
+        this.arcChainB = new Frequency(new Simplex(710), 1.0 / 1500.0);
+        // 弧轴位置/宽度摆动：让出水海岸线破碎，而不是两条平行的等距线。
+        this.arcWobble = new Frequency(new Simplex(711), 1.0 / 760.0);
+        // v2 岛弧：火山岛域扭曲（幅度随岛半径缩放）。
+        this.arcShapeNoise = new Frequency(new Simplex(712), 1.0 / 550.0);
         // 默认：无检查（向后兼容）
         this.seamountCenterDepthCheck = null;
     }
@@ -78,6 +93,16 @@ public final class OceanFeatures {
      */
     public void setSeamountDepthChecker(DoubleBinaryOperator checker) {
         this.seamountCenterDepthCheck = checker;
+    }
+
+    /**
+     * v2 岛弧模式：弧高放大、沿走向链调制、链峰局部出水。
+     *
+     * <p>只由 {@code MorphTerrainSampler} 在 v2 模式打开；默认关闭时
+     * {@link #compute} 完全走旧路径（生产 P1 逐位不变）。</p>
+     */
+    public void setV2Landmarks(boolean enabled) {
+        this.v2Landmarks = enabled;
     }
 
     /** 海洋特征计算结果（分离各分量，供 CellGenerator 分类用） */
@@ -100,6 +125,12 @@ public final class OceanFeatures {
          * 之外——但地堑是洋中脊的一部分。本字段只表达「在不在脊带内」。</p>
          */
         public final double ridgeEnvelope;
+        /**
+         * ★ 2026-12-09 v2：本点允许高出海平面的额外余量（e 单位，≥0）。
+         * 只由岛弧链峰/热点最年轻锥给出；生产（非 v2）恒 0，
+         * 供 {@code MorphTerrainSampler} 的海床守护分账。
+         */
+        public final double emerge;
         public FeatureResult(double total, double ridge, double seamount, double baseE) {
             this(total, ridge, seamount, 0.0, baseE, ridge > 0 ? 1 : 0);
         }
@@ -108,7 +139,12 @@ public final class OceanFeatures {
         }
         public FeatureResult(double total, double ridge, double seamount, double arc,
                              double baseE, double ridgeEnvelope) {
+            this(total, ridge, seamount, arc, baseE, ridgeEnvelope, 0.0);
+        }
+        public FeatureResult(double total, double ridge, double seamount, double arc,
+                             double baseE, double ridgeEnvelope, double emerge) {
             this.ridgeEnvelope = ridgeEnvelope;
+            this.emerge = emerge;
             this.total = total;
             this.ridge = ridge;
             this.seamount = seamount;
@@ -122,6 +158,11 @@ public final class OceanFeatures {
         Noises.seedAll(seamountWarpX, worldSeed, 0);
         Noises.seedAll(seamountWarpZ, worldSeed, 0);
         Noises.seedAll(axSegment, worldSeed, 0);
+        Noises.seedAll(arcChainA, worldSeed, 0);
+        Noises.seedAll(arcChainB, worldSeed, 0);
+        Noises.seedAll(arcWobble, worldSeed, 0);
+        Noises.seedAll(arcShapeNoise, worldSeed, 0);
+        this.arcIslandSeed = worldSeed + 555_121L;
         this.worldSeed = worldSeed;
         this.seamountSeed = worldSeed + 987654321L;
     }
@@ -179,7 +220,13 @@ public final class OceanFeatures {
             //     而设计 SHOULDER_H=0.085e）⇒ 脊"位置对但几乎看不见"。
             //     现门槛 (0.05, 0.30)：P50 处 ≈满权、P25 附近仍明显衰减，
             //     既恢复设计幅度，又保留「弱拉张脊更低」的区分度。
-            double constitution = smoothstep(0.05, 0.30, tect.strengthDiv());
+            // ★ 2026-12-09（v2）：ridge 资格改用 {@code max(0,−convRaw)}（全对加权平均，
+            //   连续），不再用 {@code strengthDiv}（"最近离散边界"的强度——候选
+            //   切换时 1~2 格内可从 0.3 跳到 0，脊带随之被切断）。与 2026-12-06
+            //   地壳"拉薄"改用 convRaw 是同一类修复。生产保留 strengthDiv。
+            double constitution = v2Landmarks
+                    ? smoothstep(0.05, 0.30, Math.max(0.0, -tect.convRaw()))
+                    : smoothstep(0.05, 0.30, tect.strengthDiv());
             // ★ 2026-11-20：判据由「distDiv < TYPE_DIST_INF」改为「constitution > 0」。
             //   原因：类型化距离不再用 1e6 表示"无边界"，而是平滑趋向有界上界 2000wu
             //   （消除硬二分，见 TectonicField 收尾段）。`distDiv < 1e6` 在新口径下恒真，
@@ -190,7 +237,15 @@ public final class OceanFeatures {
                 double along = tect.alongCoord();
                 // distDiv 只作为到最近离散边界的单调距离包络，不作为噪声坐标。
                 // 无离散边界时为 TYPE_DIST_INF，RidgeProfile 与包络自然归零。
-                double d = tect.distDiv();
+                //
+                // ★★ 2026-12-09（v2）：脊带断面距离改用 {@code distRaw}
+                //   （未平滑的原始距离 = max(0,(d2−d1)/2)）。dist/distDiv 在
+                //   「边界影响带边缘」会从有限值直接跳到内部大值，20wu 内可跳
+                //   ~65wu ⇒ 脊带被切断（用户圈图，ridge 0.062→0）。
+                //   distRaw 处处连续，只在配对切换处有 ≤2.2wu 的合法跳变。
+                //   资格仍由 constitution（strengthDiv）门控 ⇒ 汇聚边界处不会长脊。
+                //   生产（非 v2）保持原字段。
+                double d = v2Landmarks ? tect.distRaw() : tect.distDiv();
                     // ★★ 第 4 条（2026-11-19 用户裁定「这个可以修正」）：
                     //   <b>洋中脊改回隆起</b>——schema159 按博客原文
                     //   "divergent boundaries lower terrain" 翻成了"裂谷槽（向下）"，
@@ -270,8 +325,10 @@ public final class OceanFeatures {
         //   ★ 安全性证明（为何仍绝不露头）：满值区 eOcean ≤ −0.16，弧峰 0.10
         //     ⇒ 最高 −0.06 < 0；渐变区 arcFade=k 时 eOcean ∈[−0.16,−0.10]，
         //     叠加 ≤ k×0.10 ⇒ 最高 ≤ −0.16+k×0.16−… 恒 < 0。故**数学上不可能抬出海平面**。
+        double arcEmerge = 0.0;
         double arcFade = eOcean < -0.10 ? 1.0 - smoothstep(-0.16, -0.10, eOcean) : 0.0;
         if (arcFade > 0.0) {
+            {
             double v = Math.max(0.0, arcProf) * arcFade;
             // ★ 软天花板：限制弧相对【基面 eOcean】的抬升量（防浅海露头）
             //     arc ≤ cap = (−eOcean) − MARGIN
@@ -293,6 +350,7 @@ public final class OceanFeatures {
             } else {
                 arcDelta = 0.0;       // 负部海沟由 CrustField 单独负责
             }
+            }
         }
 
         double total = (ridgeDelta + seamountDelta) * fade + arcDelta;
@@ -300,7 +358,112 @@ public final class OceanFeatures {
         //   裂谷翻转后 ridgeDelta 为负 ⇒ 取幅值。生产无直接消费（类型判定走
         //   ridgeEnvelope）；探针门禁以 of.ridge>0.02 统计脊带活跃格。
         return new FeatureResult(total, Math.abs(ridgeDelta) * fade, seamountDelta * fade,
-                                 arcDelta, eOcean, ridgeEnvelope * fade);
+                                 arcDelta, eOcean, ridgeEnvelope * fade, arcEmerge);
+    }
+
+    /**
+     * v2 岛弧的离散火山岛（对象式）：3×3 格点哈希 + conv 门控 + 复合锥。
+     *
+     * <p>构造场只用于「这一格能否长岛」（conv 门控）；岛体是局部锥，
+     * 位置/半径/峰高/朝向/扁率全部由格点哈希抖动，主锥外带 2 个寄生锥。
+     * 因此不依赖任何距离场的连续性 —— 配对切换处最多让某座岛出现/消失，
+     * 不会在地形上留下沿等值线的直边。</p>
+     *
+     * @return {高度增量 e, 出水配额 e}
+     */
+    private double[] arcIsland(double wx, double wz, TectonicField.Sample tect) {
+        double gate = smoothstep(0.15, 0.55, tect.conv());
+        if (gate <= 0.0) return new double[]{0.0, 0.0};
+        long gx = (long) Math.floor(wx / V2_ARC_ISLAND_GRID);
+        long gz = (long) Math.floor(wz / V2_ARC_ISLAND_GRID);
+        double best = 0.0;
+        double emerge = 0.0;
+        for (long dz = -1; dz <= 1; dz++) {
+            for (long dx = -1; dx <= 1; dx++) {
+                long cgx = gx + dx;
+                long cgz = gz + dz;
+                long cell = hashCell64(cgx, cgz, arcIslandSeed);
+                if ((cell & 0xFFFFL)
+                        >= (long) (V2_ARC_ISLAND_PROB * gate * 65536.0)) {
+                    continue;
+                }
+                double cx = (cgx + 0.5 + 0.7 * (f01(cell, 1) - 0.5)) * V2_ARC_ISLAND_GRID;
+                double cz = (cgz + 0.5 + 0.7 * (f01(cell, 2) - 0.5)) * V2_ARC_ISLAND_GRID;
+                double r = lerp(V2_ARC_ISLAND_R_MIN, V2_ARC_ISLAND_R_MAX, f01(cell, 3))
+                        * (0.78 + 0.44 * f01(cell, 4));
+                double peak = V2_ARC_ISLAND_PEAK_E * (0.70 + 0.55 * f01(cell, 5));
+                double ang = 2.0 * Math.PI * f01(cell, 6);
+                double asx = 0.62 + 0.72 * f01(cell, 7);
+                double asz = 0.62 + 0.72 * f01(cell, 8);
+                best = smoothMax(best,
+                        arcCone(wx, wz, cx, cz, r, peak, ang, asx, asz), 0.01);
+                emerge = smoothMax(emerge, V2_ARC_EMERGE_MAX
+                        * coneApex(wx, wz, cx, cz, r, ang, asx, asz), 0.005);
+                // 寄生锥 ×2：让岛形有肩部/侧峰，不是单圆盘。
+                for (int k = 0; k < 2; k++) {
+                    long ck = cell ^ (0x77L + k * 37L);
+                    double pa = 2.0 * Math.PI * f01(ck, 9 + k);
+                    double off = r * (0.25 + 0.55 * f01(ck, 11 + k));
+                    double pr = r * (0.28 + 0.34 * f01(ck, 13 + k));
+                    double pp = peak * (0.28 + 0.45 * f01(ck, 15 + k));
+                    double pang = 2.0 * Math.PI * f01(ck, 17 + k);
+                    double pasx = 0.62 + 0.72 * f01(ck, 19 + k);
+                    double pasz = 0.62 + 0.72 * f01(ck, 21 + k);
+                    double pxx = cx + off * Math.cos(pa);
+                    double pzz = cz + off * Math.sin(pa);
+                    best = smoothMax(best,
+                            arcCone(wx, wz, pxx, pzz, pr, pp, pang, pasx, pasz), 0.01);
+                    emerge = smoothMax(emerge, 0.4 * V2_ARC_EMERGE_MAX
+                            * coneApex(wx, wz, pxx, pzz, pr, pang, pasx, pasz), 0.005);
+                }
+            }
+        }
+        return new double[]{best, emerge};
+    }
+
+    /** 单座火山岛的锥形增量（域扭曲 + 各向异性，边缘平滑归零）。 */
+    private double arcCone(double wx, double wz, double cx, double cz, double r, double peak,
+                           double ang, double asx, double asz) {
+        double wamp = r * 0.35;
+        double x = wx + arcShapeNoise.compute(wx, wz) * wamp;
+        double z = wz + arcShapeNoise.compute(wx + 31.7, wz) * wamp;
+        double[] local = VolcanicShape.anisoRotate(x - cx, z - cz, ang, asx, asz);
+        double d = Math.hypot(local[0], local[1]) / r;
+        return d >= 1.0 ? 0.0 : VolcanicShape.profile(VolcanicShape.CONE, d, peak);
+    }
+
+    /** 岛顶出水权重（只给峰顶，随 d 平滑衰减）。 */
+    private double coneApex(double wx, double wz, double cx, double cz, double r,
+                            double ang, double asx, double asz) {
+        double[] local = VolcanicShape.anisoRotate(wx - cx, wz - cz, ang, asx, asz);
+        double d = Math.hypot(local[0], local[1]) / r;
+        return 1.0 - smoothstep(0.12, 0.55, d);
+    }
+
+    private static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
+    }
+
+    /** 确定性 0..1 哈希（独立 salt）。 */
+    private static double f01(long seed, int salt) {
+        long v = seed + salt * 0x9E3779B97F4A7C15L;
+        v ^= v >>> 27;
+        v *= 0x94D049BB133111EBL;
+        v ^= v >>> 31;
+        return ((v >>> 11) & 0x1FFFFF) / 2097152.0;
+    }
+
+    /** C¹ 平滑 max（多锥叠加处不能硬取最大）。 */
+    private static double smoothMax(double a, double b, double k) {
+        return -TectonicField.smoothMin(-a, -b, k);
+    }
+
+    /** v2 岛弧的链调制 ∈[0.16,1]：世界坐标 2D 噪声，峰谷不规则且处处连续。 */
+    private double arcChain(double x, double z) {
+        double n = 0.65 * arcChainA.compute(x, z)
+                + 0.35 * arcChainB.compute(x + 137.0, z);
+        double gate = smoothstep(0.22, 0.60, n);
+        return V2_ARC_CHAIN_MIN + (1.0 - V2_ARC_CHAIN_MIN) * gate;
     }
 
     /**
@@ -361,6 +524,28 @@ public final class OceanFeatures {
     private static final double ARC_SEA_MARGIN = 0.02;
     /** 软饱和的过渡宽度（e 单位）：在此宽度内平滑逼近天花板（一阶连续，无折痕）。 */
     private static final double ARC_SOFT_SAT = 0.03;
+
+    // ===== ★ 2026-12-09 v2：岛弧链峰出水（仅 v2 模式）=====
+    /** v2 弧高（e）：旧 0.10 只在水下；v2 要 0.62 才能在深海汇聚带抬出链峰。 */
+    private static final double V2_ARC_HEIGHT = 0.62;
+    /** 链调制下限（谷段仍留 16% 弧，保持水下弧脊连续）。 */
+    private static final double V2_ARC_CHAIN_MIN = 0.16;
+    /** 弧轴在 conv 上的位置与半宽：弧带 = conv 的 cos² 窗（连续，不用距离场）。 */
+    private static final double V2_ARC_CONV_CENTER = 0.50;
+    private static final double V2_ARC_CONV_HALF = 0.70;
+
+    // ===== ★ 2026-12-09 v2 岛弧：对象式离散火山岛（不依赖任何距离场）=====
+    /** 岛格点间距（块）与格点成岛概率（再乘 conv 门控）。 */
+    private static final double V2_ARC_ISLAND_GRID = 900.0;
+    private static final double V2_ARC_ISLAND_PROB = 0.55;
+    /** 岛主锥底半径范围（块）与峰高（e）。 */
+    private static final double V2_ARC_ISLAND_R_MIN = 150.0;
+    private static final double V2_ARC_ISLAND_R_MAX = 350.0;
+    private static final double V2_ARC_ISLAND_PEAK_E = 0.62;
+    /** 峰顶短波纹理（±35%），让单个出水段的轮廓也碎。 */
+    private static final double V2_ARC_PEAK_TEX = 0.35;
+    /** 弧峰最大出水高度（e，≈23 格）：只露峰顶，不整条带出水。 */
+    private static final double V2_ARC_EMERGE_MAX = 0.18;
 
     // （smoothMin 已上移到 TectonicField 作为公共工具，供地面护栏等复用，
     //   避免两处各写一份 —— 见 TectonicField.smoothMin 的注释。）
