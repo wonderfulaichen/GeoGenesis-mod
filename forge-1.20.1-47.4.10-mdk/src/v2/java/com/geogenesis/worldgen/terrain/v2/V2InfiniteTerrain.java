@@ -73,6 +73,8 @@ public final class V2InfiniteTerrain {
     private final V2InfiniteCrustField crust;
     private final TectonicField tectonic;
     private final double horizontalScale;
+    /** 陆架/浅滩起伏噪声（游戏性：陆基不要一块平板）。 */
+    private final V2ReferencePlanet.Simplex3 shelfReliefNoise;
 
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
@@ -111,6 +113,7 @@ public final class V2InfiniteTerrain {
                              double continentGridBlocks, double driftBlocks, double feedbackStrength) {
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
+        shelfReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 61);
         this.tectonic = tectonic;
         this.horizontalScale = horizontalScale;
     }
@@ -159,7 +162,8 @@ public final class V2InfiniteTerrain {
         //   否则构造带会在陆地/岛屿边缘被“另一套几何”截断（layout.png 红圈断裂）。
         TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
-        double ramp = ramp(c, passive);
+        double ramp = bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
+                xBlocks, zBlocks);
         // ★ 2026-12-06：整体层不再加构造带高度（见上方注释）；构造只走站点份额/高度上下限。
         return new LayoutSample(ramp, c,
                 V2InfiniteUpliftField.layoutOf(ts, c, horizontalScale, BELT_REACH_BLOCKS), ramp);
@@ -301,7 +305,8 @@ public final class V2InfiniteTerrain {
         TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
         // ★ 2026-12-06：belt 恒为 0（整体层不再加构造带高度）。保留字段供探针分解/对拍。
-        return new BaseComponents(ramp(c, passive), 0.0);
+        return new BaseComponents(bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
+                xBlocks, zBlocks), 0.0);
     }
 
     /**
@@ -317,6 +322,47 @@ public final class V2InfiniteTerrain {
     /** 被动陆缘判定：离最近板块边界的距离（wu）。 */
     private static final double PASSIVE_LO_WU = 1_500.0;
     private static final double PASSIVE_HI_WU = 3_800.0;
+    // ===== 岛架浅滩地板（游戏性，2026-12-09）=====
+    /** 平台内海床抬到的深度（米）：约 3~4 格水深的浅蓝。 */
+    private static final double ISLAND_SHELF_FLOOR_M = -380.0;
+    /** 掩膜权重过渡（bankValue 0→该值，权重 0→1）。 */
+    private static final double ISLAND_BANK_BLEND = 0.35;
+    /** 大陆架起伏（米）：±45m、600 格波长，给陆基加沟槽/浅滩。 */
+    private static final double SHELF_RELIEF_M = 420.0;
+    /** 岛架浅滩地板自身起伏（米）。 */
+    private static final double ISLAND_SHELF_RELIEF_M = 500.0;
+    private static final double SHELF_RELIEF_WAVELENGTH = 450.0;
+    private static final int SHELF_RELIEF_OCTAVES = 4;
+
+    /**
+     * 大陆架起伏（游戏性）：陆架带（约 −900..−40m）内加 ±45m 的多尺度纹理，
+     * 让"陆基"不是一块平滑斜坡；只在陆架生效，内陆/深海不动。
+     */
+    private double shelfRelief(double rampM, double c, double xBlocks, double zBlocks) {
+        // 只作用于陆壳（c≥0.40）：深海壳不允许被起伏抬成陆地（层一致性契约）。
+        double g = smooth(-900.0, -200.0, rampM) * (1.0 - smooth(-60.0, 40.0, rampM))
+                * smooth(0.40, 0.46, c);
+        if (g <= 0.0) return rampM;
+        double n = fbm3(shelfReliefNoise, xBlocks / SHELF_RELIEF_WAVELENGTH,
+                zBlocks / SHELF_RELIEF_WAVELENGTH, 0.0, SHELF_RELIEF_OCTAVES, 2.0, 0.55);
+        return rampM + g * SHELF_RELIEF_M * n;
+    }
+
+    /**
+     * 岛架浅滩地板（游戏性）：平台掩膜内把海床抬到带起伏的浅滩面，
+     * 只改高度、不改地壳场（因此不影响全局海陆标定与岛屿分布）。
+     */
+    private double bankFloor(double rampM, double xBlocks, double zBlocks) {
+        double bank = crust.bankValueAt(xBlocks, zBlocks);
+        if (bank <= 0.0) return rampM;
+        double n = fbm3(shelfReliefNoise, xBlocks / SHELF_RELIEF_WAVELENGTH,
+                zBlocks / SHELF_RELIEF_WAVELENGTH, 0.0, SHELF_RELIEF_OCTAVES, 2.0, 0.55);
+        // 硬上限 -80m：起伏再大也不得把海床抬出水面（层一致性契约）。
+        double floor = Math.min(ISLAND_SHELF_FLOOR_M + ISLAND_SHELF_RELIEF_M * n, -80.0);
+        if (rampM >= floor) return rampM;
+        double w = Math.min(1.0, bank / ISLAND_BANK_BLEND);
+        return rampM + w * (floor - rampM);
+    }
 
     /**
      * 基面分段：深海 → 陆坡 → 陆架 → 海岸 → 内陆。
@@ -348,5 +394,20 @@ public final class V2InfiniteTerrain {
     private static double smooth(double low, double high, double value) {
         double t = Math.max(0.0, Math.min(1.0, (value - low) / (high - low)));
         return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,
+                               int octaves, double lacunarity, double persistence) {
+        double amplitude = 1.0;
+        double frequency = 1.0;
+        double sum = 0.0;
+        double norm = 0.0;
+        for (int o = 0; o < octaves; o++) {
+            sum += amplitude * noise.noise(x * frequency, y * frequency, z * frequency);
+            norm += amplitude;
+            amplitude *= persistence;
+            frequency *= lacunarity;
+        }
+        return norm > 0.0 ? sum / norm : 0.0;
     }
 }

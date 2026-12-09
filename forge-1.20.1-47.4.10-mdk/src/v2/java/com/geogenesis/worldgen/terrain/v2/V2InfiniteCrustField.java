@@ -238,6 +238,23 @@ public final class V2InfiniteCrustField {
         return lobeField;
     }
 
+    /**
+     * 岛架平台掩膜（0..1），按 rawCrust 的同一套扭曲 + 漂移坐标求值，
+     * 使浅滩地板与岛屿在<b>世界坐标</b>对齐。
+     */
+    public double bankValueAt(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        double lx = wx;
+        double lz = wz;
+        if (tectonicField != null && driftBlocks != 0.0) {
+            TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
+            lx = wx - driftBlocks * t.plateVelX();
+            lz = wz - driftBlocks * t.plateVelZ();
+        }
+        return lobeField.bankValue(lx, lz);
+    }
+
     /** 当前陆核格距（块）。 */
     public double continentGridBlocks() {
         return continentGridBlocks;
@@ -321,12 +338,11 @@ public final class V2InfiniteCrustField {
             dCrust = tectonicFeedback(t, lobeField.value(lx, lz));
         }
 
-        double v = lobeField.value(lx, lz)
+        return lobeField.value(lx, lz)
                 + dCrust
                 + COAST_AMPLITUDE
                 * fbm3(coastNoise, xBlocks / COAST_WAVELENGTH, zBlocks / COAST_WAVELENGTH,
                 0.0, COAST_OCTAVES, 2.1, 0.55);
-        return v;
     }
 
     /** 诊断只读：海岸 fBm 项（与 {@link #rawCrust} 内同式，供逐层成像/剖面归因）。 */
