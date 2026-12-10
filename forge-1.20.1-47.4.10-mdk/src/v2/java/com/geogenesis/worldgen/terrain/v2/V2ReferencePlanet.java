@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * The reference planet generator's continental-crust stage, reproduced term by term in Java.
  *
- * <p>Source of truth: <code>参考/sources/planet-simulation/planet.js.txt</code> lines 61–208 and the
+ * <p>Source of truth: <code>参考/terrain/planet-simulation/planet.js.txt</code> lines 61–208 and the
  * noise primitives in <code>_noise.cjs</code>. Nothing here is an approximation of that algorithm:
  * the same random-call order (the plate stage consumes numbers before the cores are placed, so it is
  * replayed even though plates are not used here), the same core sharing, the same group merge with

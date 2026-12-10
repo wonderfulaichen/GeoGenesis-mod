@@ -2,7 +2,7 @@
 
 > 状态：**待用户确认**（尚未动代码）
 > 日期：2026-12-03
-> 参考项目：`参考/sources/wegener`（MIT 协议，Minecraft 1.21.1 NeoForge，99 文件 / 5.6 万行）
+> 参考项目：`参考/terrain/wegener`（MIT 协议，Minecraft 1.21.1 NeoForge，99 文件 / 5.6 万行）
 > 触发动机：V2 出图为"一堆孤立圆岛"，与参考项目"整块大陆 + 半岛 + 内海"差距明显
 
 ---
@@ -130,7 +130,7 @@ double base = ABYSS                                  // -40 深海平原
 ### 3.3 出图对照
 
 - `runV2ChosenScaleTilePreview` 出 500×500 与 900×900 两张
-- 与 `参考/sources/planet-simulation/_ref_preview.png` 并排目视对比
+- 与 `参考/terrain/planet-simulation/_ref_preview.png` 并排目视对比
 
 ---
 

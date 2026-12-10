@@ -1401,7 +1401,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     /**
      * 河岸自然扰动幅度（相对半宽的比例；0 = 关闭）。
      *
-     * <p>参考 {@code 参考/river/dynamicwaters-11.1.2} 的 {@code getRiverCarve}（字节码
+     * <p>参考 {@code 参考/hydrology/dynamicwaters-11.1.2} 的 {@code getRiverCarve}（字节码
      * {@code HydrologyManager.txt:3870-3900}）：河岸扰动是双频正弦叠加，且
      * <b>幅度正比于河宽</b>（{@code jitter *= width/10}），是<b>位置驱动</b>而非随机。</p>
      *

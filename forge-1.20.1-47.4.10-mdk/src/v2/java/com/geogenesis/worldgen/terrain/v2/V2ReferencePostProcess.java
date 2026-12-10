@@ -7,7 +7,7 @@ import java.util.Arrays;
  *
  * <p>This class exists because the reference's mountains and shelves are <b>not</b> produced by its
  * tectonic uplift. They come from two whole-map steps that run after elevation synthesis
- * (<code>参考/sources/planet-simulation/planet.js.txt:345-447</code>):</p>
+ * (<code>参考/terrain/planet-simulation/planet.js.txt:345-447</code>):</p>
  *
  * <ol>
  *   <li><b>Sea-level calibration by area quantile</b> ({@code seaLevelShift}, :346-358). The shift is

@@ -3,7 +3,7 @@ package com.geogenesis.worldgen.terrain.v2;
 /**
  * The reference generator's hydraulic erosion, reproduced term by term.
  *
- * <p>Source: <code>参考/sources/planet-simulation/planet.js.txt:507-545</code>. A droplet walks
+ * <p>Source: <code>参考/terrain/planet-simulation/planet.js.txt:507-545</code>. A droplet walks
  * downhill with inertia, carrying sediment within a capacity set by slope and water, depositing it
  * when it slows and dropping it on the shelf when it reaches the sea. Parameters are copied, not
  * tuned: inertia 0.12, capacity 5, erosion 0.3, deposition 0.3, evaporation 0.02, gravity 4,

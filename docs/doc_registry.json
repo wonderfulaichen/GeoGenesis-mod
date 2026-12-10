@@ -1,0 +1,6 @@
+{
+  "owners": {
+    "_local-legacy": "docs/_local-legacy/INDEX.md"
+  },
+  "stale_days": 90
+}

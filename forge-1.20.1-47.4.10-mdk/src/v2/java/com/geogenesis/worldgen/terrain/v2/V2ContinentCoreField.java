@@ -3,7 +3,7 @@ package com.geogenesis.worldgen.terrain.v2;
 /**
  * Continental mass from clustered core groups, following the reference generator's structure.
  *
- * <p>The reference (<code>参考/sources/planet-simulation/planet.js.txt:96-208</code>) seeds a handful
+ * <p>The reference (<code>参考/terrain/planet-simulation/planet.js.txt:96-208</code>) seeds a handful
  * of continent cores <b>around one common centre</b> (a "group"), gives each a large cap radius
  * derived from the target land share, and lets heavily overlapping caps merge into one dominant
  * landmass; separate micro-continents and polar caps are added on top. Plate boundaries play no part

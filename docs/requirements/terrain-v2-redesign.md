@@ -59,7 +59,7 @@
 
 用户提供了两个参考链接：
 
-- [planet-simulation](https://github.com/yuuranku/planet-simulation)：项目内归档 README 记载其源码许可尚未指定；按保留所有权利处理。只借鉴思想、架构启发、公式量级或观感；不复制代码文本、数据文件或图表。记录见 `参考/README.md`「许可证纪律」及 `参考/sources/planet-simulation/README.md`「项目结构与授权」（本地参考目录不纳入 Git）。
+- [planet-simulation](https://github.com/yuuranku/planet-simulation)：项目内归档 README 记载其源码许可尚未指定；按保留所有权利处理。只借鉴思想、架构启发、公式量级或观感；不复制代码文本、数据文件或图表。记录见 `参考/README.md`「许可证纪律」及 `参考/terrain/planet-simulation/README.md`「项目结构与授权」（本地参考目录不纳入 Git）。
 - [ProcGenesis 博客：《Making the World Go Round (Part 1)》](https://blog.procgenesis.com/index.php/2017/03/15/making-the-world-go-round-part-1/)：你补充确认的来源。文章描述 WorldGen 的板块、边界作用、地形和侵蚀流程；它没有给出可复现的完整实现公式，也未见明确的复用许可。因此仅作为概念和观感参考，不据此主张代码、文章、数据或图片的复用权；所有实现独立编写。项目内已有的博客许可记录见 `audit/GeoGenesis-板块地形沙箱-20261113.md`「许可证纪律」。
 
 引用任何参考项目的具体实现思路时，后续设计记录须给出来源位置（文件及行号；网页则给出页面标题或章节），以便复核许可边界。不得从参考资料搬运实现。
@@ -68,11 +68,11 @@
 
 本项目归档的 `planet.js.txt` 展示了一条从行星板块到地表的有限地图生成流水线。可核对的阶段包括：
 
-- 用球面格网、扭曲后的 Voronoi 板块和每板欧拉极速度建立板块运动（`参考/sources/planet-simulation/planet.js.txt:54-94`）。
-- 独立生成大陆核/地壳场，而不是直接把板块编号当作大陆分布（`参考/sources/planet-simulation/planet.js.txt:96-208`）。
-- 根据相邻板块的相对运动生成边界响应（`参考/sources/planet-simulation/planet.js.txt:216-279`）。
-- 由地壳场得到基础高程，再叠加更细尺度地形（`参考/sources/planet-simulation/planet.js.txt:283-344`）。
-- 后续再处理海平面、侵蚀与海岸/内海等地表细节（`参考/sources/planet-simulation/planet.js.txt:345-450`）。
+- 用球面格网、扭曲后的 Voronoi 板块和每板欧拉极速度建立板块运动（`参考/terrain/planet-simulation/planet.js.txt:54-94`）。
+- 独立生成大陆核/地壳场，而不是直接把板块编号当作大陆分布（`参考/terrain/planet-simulation/planet.js.txt:96-208`）。
+- 根据相邻板块的相对运动生成边界响应（`参考/terrain/planet-simulation/planet.js.txt:216-279`）。
+- 由地壳场得到基础高程，再叠加更细尺度地形（`参考/terrain/planet-simulation/planet.js.txt:283-344`）。
+- 后续再处理海平面、侵蚀与海岸/内海等地表细节（`参考/terrain/planet-simulation/planet.js.txt:345-450`）。
 
 这里值得带入后续讨论的是**职责分开、宏观到细节分层、让不同机制之间的输入输出清楚**这些架构思路；不是照搬它的地形公式、代码、数值或具体阶段实现。项目自己的参考索引也概述了七段结构，并说明该项目是有限球面地图（`参考/README.md:39-43`）。
 
@@ -337,7 +337,7 @@
 
 ##### 2026-11-28：架构重做——大陆核群聚 + 参考档位基底 + 参考幅值响应
 
-用户连续指出"地形效果和参考项目完全不一样"。此前的路线错误：**一直在"板块边界驱动"的架构上打补丁**，而参考项目（planet-simulation）的架构是"**大陆核决定陆地，板块只负责在陆地上叠山脉**"。本轮把参考项目**实际跑了起来**（Node 加噪声桩驱动 `planet.js.txt`，驱动脚本在 `参考/sources/planet-simulation/_run_reference.cjs` 等三份，只读不改参考源码），取得其真实输出图作为对照基准，再逐机制重做：
+用户连续指出"地形效果和参考项目完全不一样"。此前的路线错误：**一直在"板块边界驱动"的架构上打补丁**，而参考项目（planet-simulation）的架构是"**大陆核决定陆地，板块只负责在陆地上叠山脉**"。本轮把参考项目**实际跑了起来**（Node 加噪声桩驱动 `planet.js.txt`，驱动脚本在 `参考/terrain/planet-simulation/_run_reference.cjs` 等三份，只读不改参考源码），取得其真实输出图作为对照基准，再逐机制重做：
 
 - **新层 `V2ContinentCoreField`（大陆核群聚）**：两层抖动网格——群网格（间距 40000 格，每格必有一群）+ 群内 5~7 个大核（散布 8000 格、半径 6800~7800 格，**单核体量即参考的"行星周长 1/6.4"**）。核用平滑最大值融合（普通 `max` 会在等距线留折痕）；参考的**组间海峡**（`chanDepth 0.85`）与**四倍频海岸噪声**（`coastAmp 0.42`）照搬语义。微陆块必须放在本群覆盖之外（参考 `planet.js.txt:147-149` 有距离检查），否则海峡项会在其周围切出圆环伪影（实测出现过，已修）。
 - **★ 海平面阈值 = 面积标定的替代**：参考先算全星再按分位数把阈值移进核群边缘（`shift = vq − 0.008`），这是它碎海岸与 34% 陆地占比的来源。无限世界不能全图统计，改为**钉死的 `seaThreshold` 参数**（当前 −0.55），`V2CoreMarginProbe` 可打印 margin 分布用于标定。实测全局陆地 30.15%（参考 34.2%），窗口值随取景波动属无限世界的固有现象，两个数都如实上报、不再混淆。
@@ -423,7 +423,7 @@
 
 参考在量测"采样点到大陆核的距离"之前，先把单位球采样点用 4 八度 simplex 噪声**扭曲 0.32**，
 核距离在扭曲后的坐标 `q` 上计算；海岸噪声仍用原始坐标 `p`。
-（依据：`参考/sources/planet-simulation/planet.js.txt:214-228, 180-198`）
+（依据：`参考/terrain/planet-simulation/planet.js.txt:214-228, 180-198`）
 
 此前实现漏掉这一步，因此大陆边缘始终是圆块/花瓣状。补上后与参考输出逐像素一致。
 

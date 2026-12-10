@@ -3,7 +3,7 @@
 > **性质**：`src/diagnostics` 下的独立复刻工具（形态基准），**非生产代码、不进 `runWorldgenGate`、
 > 不升 `CACHE_SCHEMA_VERSION`、零 `src/main` 改动**。
 > 上游依据：交接包 `handoff/GeoGenesis-20261112-deadcode-cleanup.md` §7.2（用户原话裁定方向）。
-> 参考项目：`参考/SimpleTectonics/`（MIT，C++/OpenGL，从 `%TEMP%` 抢救入库）。
+> 参考项目：`参考/terrain/SimpleTectonics/`（MIT，C++/OpenGL，从 `%TEMP%` 抢救入库）。
 
 ## 〇、一句话结论
 
@@ -43,7 +43,7 @@ java @<argfile>   # -cp = diagnostics 类目录 + main.runtimeClasspath（全部
 产出 SHA：`stateSha256=f585313de12b8e0c35c4df7aa08ae51e48100d7f93b50666184cd199356f8d73`
 （同口径双跑逐位一致已验证；500 步口径 SHA=`77885618…`，双跑一致已验证）。
 
-## 三、形态基准结论（对拍 `参考/SimpleTectonics/screenshots/`）
+## 三、形态基准结论（对拍 `参考/terrain/SimpleTectonics/screenshots/`）
 
 5000 步（seed 9139912035078620160，`build/tectreplica-final/`）：
 

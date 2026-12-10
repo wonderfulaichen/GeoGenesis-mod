@@ -3,7 +3,7 @@ package com.geogenesis.worldgen.terrain.v2;
 /**
  * The reference planet generator's elevation stage, reproduced term by term in Java.
  *
- * <p>Source: <code>参考/sources/planet-simulation/planet.js.txt</code> lines 214–340 (plate Voronoi,
+ * <p>Source: <code>参考/terrain/planet-simulation/planet.js.txt</code> lines 214–340 (plate Voronoi,
  * boundary detection, nearest-boundary propagation, tectonic uplift, base elevation, full-resolution
  * synthesis). The uplift table is where trenches, mid-ocean ridges, island arcs and orogenic belts
  * come from; it is copied branch by branch rather than approximated.</p>

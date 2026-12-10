@@ -2,7 +2,7 @@
 
 > 日期：2026-12-03
 > 状态：**诊断文档**（不做改动，只做事实对齐）
-> 参考：`参考/sources/wegener`（MIT，MC 1.21.1）、`参考/sources/planet-simulation`
+> 参考：`参考/terrain/wegener`（MIT，MC 1.21.1）、`参考/terrain/planet-simulation`
 > 触发：用户指出「一直在打补丁，不是整体对照借鉴参考项目」
 
 ---

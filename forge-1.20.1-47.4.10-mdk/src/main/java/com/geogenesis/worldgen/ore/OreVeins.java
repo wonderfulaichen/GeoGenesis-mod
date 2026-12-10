@@ -456,7 +456,7 @@ public final class OreVeins {
      *
      * <p>⚠ <b>勘误（2026-09-16，查证源码后更正）</b>：本段初版写"借鉴
      * FreeTerraForged-1.21.1 的 {@code UndergroundFeatureEnclosure}" —— <b>这是错的</b>。
-     * 实际读过源码（{@code 参考/sources/FreeTerraForged-1.21.1}）后确认：该类的真实用途是
+     * 实际读过源码（{@code 参考/survey/FreeTerraForged-1.21.1}）后确认：该类的真实用途是
      * <b>地表保护</b> —— 取 9×9 邻域的<b>最小地表高</b>、再减去
      * {@code HARD_SHELL_BLOCKS + 1}（其 {@code HARD_SHELL_BLOCKS = QuartPos.SIZE = 4}）
      * 作为地下特征的<b>最高可放置高度</b>，防止地下特征顶破地表。<b>与"洞壁露头"毫无关系。</b>

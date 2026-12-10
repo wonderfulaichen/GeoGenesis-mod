@@ -1,0 +1,59 @@
+---
+编号: IDX-ROOT
+状态: 现行
+建立: 2026-12-10
+最后核实: 2026-12-10
+---
+
+# docs 文档库索引（插件登记簿）
+
+> 本文件是根 `docs/` 的唯一登记簿，也是「文档库」插件的扫描入口（它只认 `docs/INDEX.md`）。
+> 子目录（`architecture/`、`decisions/`、`guides/`、`reference/`、`requirements/`）各有一份 INDEX，
+> 根表登记其索引与主要文档；`_local-legacy/` 由 `docs/doc_registry.json` 委托其自己的 INDEX 登记。
+>
+> **日期口径**：`最后核实` = 最后一次对照现实核实内容的日期；未逐篇复核的文档按最后修改日期登记。
+> 插件 stale 阈值 90 天（`doc_registry.json`）。
+>
+> 参考项目库（`参考/`，不进 git，按用途分为 terrain/hydrology/preview/survey/archive/analysis）
+> 的入口是 [`../参考/INDEX.md`](../参考/INDEX.md)，并列在本表。
+
+## 现行文档（官方文档区）
+
+| 编号 | 文档 | 位置 | 最后核实 | 说明 |
+|---|---|---|---|---|
+| D001 | [文档总索引（全仓入口）](README.md) | docs/ | 2026-12-10 | 全仓 13 个含文档位置登记 + 官方文档区宪章 |
+| D002 | [项目完整目录地图](PROJECT-LAYOUT.md) | docs/ | 2026-12-10 | 189k 文件按顶层分布、build 实验目录、各工具缓存说明 |
+| D003 | [文档变更台账](CHANGELOG-DOCS.md) | docs/ | 2026-12-10 | 文档结构/效力变更逐条留痕 |
+| D004 | [水文唯一事实源](reference/HYDROLOGY.md) | docs/reference/ | 2026-12-10 | 水文生产链、正典规格、铁律、用户口径 |
+| D005 | [reference 子索引](reference/INDEX.md) | docs/reference/ | 2026-12-08 | reference 目录分类索引 |
+| D006 | [V2 地形重设计方案稿](requirements/terrain-v2-redesign.md) | docs/requirements/ | 2026-12-10 | 唯一需求口径的配套方案（§十 待执行接入） |
+| D007 | [requirements 子索引](requirements/INDEX.md) | docs/requirements/ | 2026-12-08 | 需求类文档索引 |
+| D008 | [ADR-001 岸线由最终高度过零](decisions/ADR-001-岸线由最终高度过零.md) | docs/decisions/ | 2026-12-08 | 岸线驱动量的架构裁定 |
+| D009 | [decisions 子索引](decisions/INDEX.md) | docs/decisions/ | 2026-12-08 | ADR 索引 |
+| D010 | [guides 子索引](guides/INDEX.md) | docs/guides/ | 2026-12-08 | 使用/操作指南索引 |
+| D011 | [architecture 子索引](architecture/INDEX.md) | docs/architecture/ | 2026-12-08 | 架构文档索引 |
+| D012 | [参考库索引（参考/）](../参考/INDEX.md) | 参考/ | 2026-12-10 | 参考项目唯一登记簿：terrain/hydrology/preview/survey/archive/analysis + 许可证矩阵 + 效力（参考目录不进 git） |
+
+## V2 地形技术文档（forge-1.20.1-47.4.10-mdk/docs/）
+
+| 编号 | 文档 | 位置 | 最后核实 | 说明 |
+|---|---|---|---|---|
+| D013 | [MDK docs 索引](../forge-1.20.1-47.4.10-mdk/docs/INDEX.md) | forge-.../docs/ | 2026-12-08 | MDK 内第二套 docs 的登记簿 |
+| D014 | [PARAMETERS-V2 参数与逐轮修复记录](../forge-1.20.1-47.4.10-mdk/docs/reference/PARAMETERS-V2.md) | forge-.../docs/reference/ | 2026-12-10 | V2 地形常量、§5.x 逐轮修复（含 §5.23~5.28） |
+| D015 | [TERRAIN-PRINCIPLES 地形原则](../forge-1.20.1-47.4.10-mdk/docs/reference/TERRAIN-PRINCIPLES.md) | forge-.../docs/reference/ | 2026-12-10 | 借鉴 wegener 的地形设计原则 |
+| D016 | [V2-ARCHITECTURE V2 架构](../forge-1.20.1-47.4.10-mdk/docs/reference/V2-ARCHITECTURE.md) | forge-.../docs/reference/ | 2026-12-08 | V2 分层与生产链说明 |
+| D017 | [wegener 采纳路线图](../forge-1.20.1-47.4.10-mdk/docs/design/wegener-adoption-roadmap.md) | forge-.../docs/design/ | 2026-12-10 | 参考机制移植顺序 |
+| D018 | [V2 vs 参考分层审计](../forge-1.20.1-47.4.10-mdk/docs/design/v2-vs-reference-layer-audit.md) | forge-.../docs/design/ | 2026-12-10 | 逐层对照与缺口 |
+| D019 | [V2 大陆形态方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-continent-morphology-plan.md) | forge-.../docs/design/ | 2026-12-10 | 大陆/岛弧形态设计 |
+| D020 | [阶段1 地壳成因方案](../forge-1.20.1-47.4.10-mdk/docs/design/stage1-crust-provenance-plan.md) | forge-.../docs/design/ | 2026-12-10 | 地壳成因链阶段方案 |
+| D021 | [阶段2 构造反馈方案](../forge-1.20.1-47.4.10-mdk/docs/design/stage2-tectonic-feedback-plan.md) | forge-.../docs/design/ | 2026-12-08 | 构造反馈闭环方案 |
+| D022 | [V2 接入方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-integration-plan.md) | forge-.../docs/design/ | 2026-12-08 | V2 接入生产的分步计划 |
+| D023 | [V2 定位与完整性审计](../forge-1.20.1-47.4.10-mdk/docs/design/v2-position-and-completeness-audit.md) | forge-.../docs/design/ | 2026-12-08 | V2 在架构中的定位与完整度 |
+| D024 | [V2 源码清理方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-source-cleanup-plan.md) | forge-.../docs/design/ | 2026-12-08 | 死代码/重复实现清理计划 |
+| D025 | [自我纠错清单](../forge-1.20.1-47.4.10-mdk/docs/design/my-mistakes-selfcheck.md) | forge-.../docs/design/ | 2026-12-08 | 过往错误与检查项 |
+
+## 使用纪律
+
+1. 新文档必须在本表登记（或登记到对应子目录 INDEX 并在本表登记该 INDEX），否则插件判为黑户。
+2. `参考/` 由 [`参考/INDEX.md`](../参考/INDEX.md) 独立登记（该目录不进 git）。
+3. 文档路径移动时，同步改本表与 `docs/CHANGELOG-DOCS.md`。

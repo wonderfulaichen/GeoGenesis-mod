@@ -8,7 +8,7 @@ import java.util.function.BiFunction;
 /**
  * V2 热点链（hotspot seamount chain）——板内热点随板块运动留下的火山锥链。
  *
- * <p><b>来源</b>：{@code 参考/sources/wegener} 的 {@code MacroTerrain.hotspots} /
+ * <p><b>来源</b>：{@code 参考/terrain/wegener} 的 {@code MacroTerrain.hotspots} /
  * {@code hotspotSite} / {@code volcanoChain}（MIT）。机制同构：每 {@code HS_GRID}
  * 格以 {@code HS_PROB} 放一个热点，沿板块运动方向按 {@code HS_TRAIL} 排 {@code HS_COUNT}
  * 座锥；最新锥（j=0）最高、可局部出水，越老越沉，{@code j≥3} 变成平顶海山（Guyot）。</p>

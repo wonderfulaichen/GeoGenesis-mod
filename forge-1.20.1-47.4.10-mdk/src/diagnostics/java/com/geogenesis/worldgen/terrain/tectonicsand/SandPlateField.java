@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * 沙箱：<b>板块骨架</b>——Voronoi 板块 + 每板块运动/壳属性（纯 Java、零依赖、无限域）。
  *
- * <p><b>唯一借鉴对象：`参考/sources/planet-simulation/planet.js`</b>
+ * <p><b>唯一借鉴对象：`参考/terrain/planet-simulation/planet.js`</b>
  * （用户 2026-11-14 裁定：其余参考项目全部删除——"只有 planet-simulation 能带来明显改善"）。
  * 对应其第 1 段「板块」：随机点定板块 → 每板块一个速度（欧拉极刚性旋转）
  * → 边界按相对速度分级。⚠ 该文件<b>无许可证</b>，只借鉴结构思想，实现独立编写。</p>

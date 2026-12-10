@@ -51,7 +51,7 @@ import java.util.List;
  *
  * <h2>公式来源（2026-11-14 收敛）</h2>
  * <ul>
- *   <li><b>唯一借鉴对象：{@code 参考/sources/planet-simulation}（planet.js）</b>——
+ *   <li><b>唯一借鉴对象：{@code 参考/terrain/planet-simulation}（planet.js）</b>——
  *       分段地壳映射、四案例 bump、双分辨率网格、火山随机撒点、网格级后处理。
  *       ⚠ 该文件<b>无许可证</b> ⇒ 只借鉴结构思想，实现全部独立编写。</li>
  *   <li><b>已发表算法</b>：Cordonnier et al. (2016)（构造抬升 + 河流侵蚀）、

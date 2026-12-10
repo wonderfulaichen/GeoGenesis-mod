@@ -43,7 +43,7 @@ final class V2PreviewPainting {
 
     /**
      * Terrain colour map reproducing the reference generator's rule
-     * ({@code 参考/sources/worldgen-master/src/render.rs}, {@code render_map}).
+     * ({@code 参考/terrain/worldgen-master/src/render.rs}, {@code render_map}).
      *
      * <p>Three properties of that rule matter and all three differ from a conventional
      * hypsometric hillshade:</p>

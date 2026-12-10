@@ -3,7 +3,7 @@
 > 日期：2026-12-03
 > 状态：**待确认**（尚未动代码）
 > 目标：把 V2 的"纯噪声陆核"换成"**有构造成因的地壳链**"，补 `TERRAIN-PRINCIPLES.md` 的 **P1 / P7**
-> 参考机制：`参考/sources/wegener` 的 `candCrust` / `eval` 第 4 段（**只借机制，不借数值**）
+> 参考机制：`参考/terrain/wegener` 的 `candCrust` / `eval` 第 4 段（**只借机制，不借数值**）
 
 ---
 

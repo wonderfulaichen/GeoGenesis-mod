@@ -90,8 +90,13 @@
 
 ### 4. 外部参考与本地工具数据（不得当规格）
 
-- `参考/`（7,750）：`sources/` 4,785、`archived/` 2,357、`river/` 531、`SimpleTectonics/` 60、
-  `analysis/` 15 + `README.md`（许可证纪律：只借鉴思想不复制代码）
+- `参考/`（约 8,000 文件）：2026-12-10 物理分类为
+  `terrain/`（planet-simulation、wegener、worldgen-master、SimpleTectonics）、
+  `hydrology/`（6 项，原 river/）、`preview/`（yardsite、diorama）、
+  `survey/`（FTF/TF/RTG/MOBIDICpy/novoatlas/骨架侵蚀 + `papers/`）、
+  `archive/`（5 项，原 archived/）、`analysis/`（4 现行 + `archive/` 11 归档）、
+  `_tool-cache/`；★ `参考/INDEX.md` 是唯一登记簿（含许可证矩阵与效力）。
+  （原 11-22 普查的 `sources/` 4,785、`river/` 531 等数字已随重排失效，以 INDEX 为准。）
 - `.prism/`（**2026-11-22 清理后 8 文件**）：6 plan + `adrs.json`（ADR 库）+ 1 索引缓存。
   原 `tmp/`（9 个 `write_*.tmp`）与 `search/`（2 个索引缓存）零引用，
   已移入 `build/_oneoff-archive/prism-{tmp,search}-20261122/`（未直接删除，工具会重建）。

@@ -50,7 +50,7 @@ public final class FlowField {
     //   ⇒ **河流就地以地形高度结束**。用户判据："河流怎么可能突然结束"／
     //   "水流堆积后溢出会继续向下流动的，但你完全不符合物理现象"。
     //
-    //   【参考实现】{@code 参考/sources/worldgen-master/src/hydrology.rs:105-181}：
+    //   【参考实现】{@code 参考/terrain/worldgen-master/src/hydrology.rs:105-181}：
     //   {@code priority_flood → flow_dir → accum}，并给填起区加【递增 epsilon】：
     //     // Add tiny epsilon so filled areas slope toward their outlet —
     //     // without this, D8 can't find a downhill direction on flat filled areas

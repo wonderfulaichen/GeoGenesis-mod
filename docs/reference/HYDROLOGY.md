@@ -836,7 +836,7 @@ gradlew runCanonicalViewProbe -Dhydro.viaProvider=true -Dgeogenesis.inlandResolv
 
 ## 五、参考项目：四家一致的答案（★ 重要）
 
-`参考/river/` 下四个项目**全部不需要跨区水量传递**，做法一致：
+`参考/hydrology/` 下四个项目**全部不需要跨区水量传递**，做法一致：
 
 | 项目 | 单元尺寸 | 保证"任意位置单独查询都连续"的机制 | 跨区传水 |
 | --- | --- | --- | --- |

@@ -3,7 +3,7 @@ package com.geogenesis.worldgen.terrain.v2;
 /**
  * 大陆瓣几何（纯函数，无状态）。
  *
- * <p><b>来源</b>：{@code 参考/sources/wegener}（MIT）的
+ * <p><b>来源</b>：{@code 参考/terrain/wegener}（MIT）的
  * {@code MacroTerrain.lobeVal} 与 {@code contSite} 的瓣构造段。数学原样保留，
  * 只把内部 {@code LOBE_STRIDE} 紧凑数组换成本类的 {@link Lobe} 记录，便于阅读与单测。</p>
  *

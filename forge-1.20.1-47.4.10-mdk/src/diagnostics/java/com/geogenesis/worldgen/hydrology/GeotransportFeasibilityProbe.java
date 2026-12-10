@@ -8,7 +8,7 @@ import java.util.Random;
  *
  * <h2>背景</h2>
  * <p>用户希望水文"整体化"（河流/湖泊/湿地/下渗统一，且与侵蚀联动）。
- * 参考项目 {@code 参考/sources/geotransport-main}（SimpleHydrology 作者后续项目）
+ * 参考项目 {@code 参考/hydrology/geotransport-main}（SimpleHydrology 作者后续项目）
  * 提供了<b>线性守恒律稳态解的随机积分</b>：</p>
  * <pre>
  *   flux[i] = sum_samples  S/(dx*dy) * exp(-integral decay dt)

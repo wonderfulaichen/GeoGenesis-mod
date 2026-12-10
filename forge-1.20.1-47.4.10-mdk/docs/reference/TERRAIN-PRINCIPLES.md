@@ -2,7 +2,7 @@
 
 > 日期：2026-12-03
 > 状态：现行
-> 来源：借鉴 `参考/sources/wegener` 的 `docs/SPEC.md` §1 与 `docs/ENGINEERING_DISCIPLINE.md`
+> 来源：借鉴 `参考/terrain/wegener` 的 `docs/SPEC.md` §1 与 `docs/ENGINEERING_DISCIPLINE.md`
 > （MIT 协议），**改写为本项目版本** —— 保留原则，替换为我们自己的事故与现状。
 >
 > ★ **本项目有自己的设计，不是复刻 Wegener**。本文只借"可检查的工程约束"，
@@ -215,4 +215,4 @@
 - **不借其绝对数值** —— 它有单位口径不一致（1.7km/格 vs 0.83km/格）
 - **只借"可检查的约束"** —— 这些约束是被真实事故验证过的
 
-原文见 `参考/sources/wegener/docs/SPEC.md` 与 `docs/ENGINEERING_DISCIPLINE.md`。
+原文见 `参考/terrain/wegener/docs/SPEC.md` 与 `docs/ENGINEERING_DISCIPLINE.md`。

@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * The reference's coastal clean-up steps, reproduced in Java.
  *
- * <p>Source: <code>参考/sources/planet-simulation/planet.js.txt:380-440</code>. These run on the
+ * <p>Source: <code>参考/terrain/planet-simulation/planet.js.txt:380-440</code>. These run on the
  * full-resolution grid and are the difference between "noise with a coastline" and the reference's
  * clean archipelagos: speck removal, small enclosed seas filled to a shallow basin, and a near-shore
  * shelf so the zero contour never steps along a land cell's edge.</p>
