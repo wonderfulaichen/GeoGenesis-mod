@@ -4,7 +4,7 @@
 > 2026-11-22 首次全盘普查（189,059 文件）；**2026-12-11 执行 A+B 清理**：
 > 删除 356 项（2026-11-09 及更早的构建实验目录、`v2-preview` 旧候选、
 > `.mimosa/hook-state` 缓存、`preview_cache/*.tmp`、`_extracted_edits`），
-> 释放 **26.34 GB**，总量降到 **65,742 文件 / 10.39 GB**（不含 `.git`）。
+> 释放 **26.34 GB**，总量降到 **74,810 文件 / 10.27 GB**（不含 `.git`；saves 归档在 `backups/` 内，删除归档后才真正释放 2.7GB）。
 > 删除明细见 `build/_oneoff-archive/deleted-20261211.txt`。
 >
 > 统计口径：`find` 排除 `.git`，数字是当时快照，**会随开发漂移**。
@@ -14,14 +14,14 @@
 | 顶层 | 文件数 | 大小 | 性质 | 进 git |
 |---|---:|---:|---|---|
 | 根 `build/` | 11,983 | 2.4 GB | 保留：`_oneoff-archive` + V2 输出 + 少量被文档引用的实验目录 | ❌ 忽略 |
-| `forge-1.20.1-47.4.10-mdk/` | 40,883 | 6.5 GB | 模组源码 + Gradle/MC 运行环境（build 3.2G + run 3.2G） | 部分 |
+| `forge-1.20.1-47.4.10-mdk/` | 37,519 | 3.58 GB | 模组源码 + Gradle/MC 环境（build 3.2G + run 0.24G；test 存档已归档） | 部分 |
 | `参考/` | 8,484 | 514 MB | 参考项目源码/调研，已分类为 terrain/hydrology/preview/survey/archive/analysis | ❌ 忽略 |
 | `handoff/` | 2,162 | 976 MB | 交接快照 + 1,524 附件（证据，已入 git） | ✅ 大部分 |
 | `audit/` | 283 | 37.5 MB | 审计台账 + 冻结附件 | ✅ 全 |
 | `_shots/` | 89 | 47 MB | 历史对照截图（证据，非规格） | ❌ 忽略 |
 | `logs/` | 56 | 7.4 MB | 运行日志压缩包 | ❌ 忽略 |
 | `_archive/` | 177 | 4.2 MB | 已删代码/过期文档归档 | ✅ 全 |
-| `backups/` | 42 | 2.7 MB | 3 个清理前代码快照 | ❌ 忽略 |
+| `backups/` | 3,388 | 2.61 GB | 3 个代码快照 + `saves-archive-20261211/`（89 个旧测试存档，未删除） | ❌ 忽略 |
 | `docs/` | 77 | 2.5 MB | 官方文档区（含 `_local-legacy/` 63 份本地笔记） | 部分 |
 | `.codebuddy/` | 152 | 1.9 MB | CodeBuddy 代理记忆/计划 | ❌ 忽略 |
 | `.openbitfun/` | 62 | 0.9 MB | OpenBitFun 计划 | ❌ 部分 |
