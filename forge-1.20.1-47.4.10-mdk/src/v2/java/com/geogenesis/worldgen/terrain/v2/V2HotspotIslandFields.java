@@ -160,34 +160,50 @@ final class V2HotspotIslandFields {
     private void build(long gx, long gz) {
         long key = key(gx, gz);
         if (cache.containsKey(key)) return;
-        double hx = (gx + 0.5) * HS_GRID;
-        double hz = (gz + 0.5) * HS_GRID;
         long id = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed ^ 0x51L);
         if (V2ContinentLobeFields.hash01(seed, id, 1) >= HS_PROB) {
             cache.put(key, NO_LOBES);
             bankCache.put(key, NO_BANKS);
             return;
         }
-        // 链方向 = 热点处板块速度方向（与群岛同一套陆块，只是排布方式不同）。
-        double dir = 0.0;
-        TectonicField.Sample ts = tectonics.apply(hx, hz);
-        if (ts != null && (Math.abs(ts.plateVelX()) + Math.abs(ts.plateVelZ()) > 1e-6)) {
-            dir = Math.atan2(ts.plateVelZ(), ts.plateVelX());
-        }
-        dir += 0.6 * (V2ContinentLobeFields.hash01(seed, id, 2) - 0.5);
-        double ux = Math.cos(dir);
-        double uz = Math.sin(dir);
-        double px = -uz;
-        double pz = ux;
+        // ★ 2026-12-10：热点格中心加 ±0.4 格距抖动（参考 wegener hotspotSite 的
+        //   0.8*(hash−0.5)）。原来所有链都锚在格心 ⇒ 链与链平行、位置可预期，
+        //   图上一条条规则直线（用户圈图）。
+        double hx = (gx + 0.5 + 0.8 * (V2ContinentLobeFields.hash01(seed, id, 40) - 0.5))
+                * HS_GRID;
+        double hz = (gz + 0.5 + 0.8 * (V2ContinentLobeFields.hash01(seed, id, 41) - 0.5))
+                * HS_GRID;
         List<V2ContinentLobe.Lobe> islands = new ArrayList<>(HS_COUNT * 4);
         List<BankPoint> banks = new ArrayList<>(HS_COUNT);
+        // 整链随机偏转（原 0.6→0.35，避免与板块方向一起过度规整）。
+        double chainTwist = 0.35 * (V2ContinentLobeFields.hash01(seed, id, 2) - 0.5);
+        double trail = 0.0;
         for (int j = 0; j < HS_COUNT; j++) {
             long cj = mix64(id ^ (0xB7L + j * 29L));
-            double trail = j * HS_TRAIL * (0.85 + 0.3 * V2ContinentLobeFields.hash01(seed, cj, 3));
-            double side = HS_TRAIL * 0.18
+            if (j > 0) {
+                // ★ 逐段间距抖动（不再 j×TRAIL 线性）：每段 0.82~1.18 倍链距。
+                trail += HS_TRAIL * (0.82 + 0.36 * V2ContinentLobeFields.hash01(seed, cj, 3));
+            }
+            // 横向散布 ±0.15 链距（原 ±0.09），允许轻微并行/重叠火山。
+            double side = HS_TRAIL * 0.30
                     * (V2ContinentLobeFields.hash01(seed, cj, 4) - 0.5);
-            double cx = hx + ux * trail + px * side;
-            double cz = hz + uz * trail + pz * side;
+            // ★ 逐点重采样板块速度（固定点迭代 3 次）：每座岛的方向取<b>它自己
+            //   所在位置</b>的板速方向 ⇒ 链随区域速度场弯曲，而不是一条直线。
+            //   机制参考 wegener MacroTerrain.hotspotSite:2382-2412。
+            double cx = hx;
+            double cz = hz;
+            for (int it = 0; it < 3; it++) {
+                double ang = chainTwist;
+                TectonicField.Sample ts = tectonics.apply(cx, cz);
+                if (ts != null
+                        && (Math.abs(ts.plateVelX()) + Math.abs(ts.plateVelZ()) > 1e-6)) {
+                    ang = Math.atan2(ts.plateVelZ(), ts.plateVelX()) + chainTwist;
+                }
+                double ux = Math.cos(ang);
+                double uz = Math.sin(ang);
+                cx = hx + ux * trail - uz * side;
+                cz = hz + uz * trail + ux * side;
+            }
             double r = lerp(HS_R_MIN, HS_R_MAX, V2ContinentLobeFields.hash01(seed, cj, 5))
                     * Math.max(0.45, 1.0 - HS_SHRINK * j);
             // refR 控制峰值：j=0 → r（出水）；越老越大（沉为浅滩/海山）。

@@ -266,6 +266,22 @@ public final class V2InfiniteCrustField {
     }
 
     /**
+     * 诊断只读（2026-12-10）：热点岛陆块场值（世界固定坐标，与生产一致）。
+     * 仅用于定位图上的岛链属于哪套机制，不参与生产。
+     */
+    public double debugHotspotValue(double xBlocks, double zBlocks) {
+        return hotspotIslands.value(xBlocks, zBlocks);
+    }
+
+    /**
+     * 诊断只读（2026-12-10）：弧岛陆块场值（世界固定坐标，与生产一致）。
+     * 仅用于定位图上的岛链属于哪套机制，不参与生产。
+     */
+    public double debugArcValue(double xBlocks, double zBlocks) {
+        return arcIslands.value(xBlocks, zBlocks);
+    }
+
+    /**
      * 诊断只读（2026-12-10）：三个 bank 场的<b>分解值</b> {@code [lobe, arc, hotspot]}
      * 与 {@link #bankValueAt} 使用完全相同的坐标变换。
      * 用于确认「平台边缘 0.9→0 硬断」由哪一路贡献、以及路内哪个岛盒出了边界。

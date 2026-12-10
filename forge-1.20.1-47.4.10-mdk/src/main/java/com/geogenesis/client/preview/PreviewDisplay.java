@@ -1037,7 +1037,13 @@ public class PreviewDisplay extends AbstractWidget {
     //          轴对齐"机械切线"，用户圈图）；② 三处 bankValue 的 edgeDistance
     //          加低频域扭曲（620+266 格、±0.34 带）让椭圆外缘自然起伏。
     //          只改浅滩高度掩膜，海陆分布/岛屿位置不变。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 215;
+    // 216 = 2026-12-10：热点链排布去规则化 ——
+    //       ① 热点格中心 ±0.4 格距抖动（原锚定格心 ⇒ 链与链平行）；
+    //       ② 每座岛位置用逐点板块速度固定点迭代 3 次（链随速度场弯曲，
+    //          不再"格心采一次方向 → 整链直线"）；③ 间距改逐段积分抖动
+    //          （原 j×TRAIL 线性）；④ 横向散布 ±0.09→±0.15 链距。
+    //          机制参考 wegener MacroTerrain.hotspotSite。仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 216;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

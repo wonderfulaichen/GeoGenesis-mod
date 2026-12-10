@@ -2,28 +2,29 @@ package com.geogenesis.worldgen.terrain;
 
 import com.geogenesis.worldgen.terrain.morph.V2BaseProvider;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
 /**
- * 「最近新增内容」标注图（2026-12-10，用户要求）。
+ * 「岛屿内容」标注图（2026-12-10，更新到当前三类岛）。
  *
- * <p>把三类最近实现的岛屿内容在窗口内画成半透明色块：
+ * <p>把三类岛屿内容在窗口内画成半透明色块：</p>
  * <ul>
  *   <li><b>蓝</b>：小型陆块尺寸类的岛体（微型陆瓣 value &gt; 0 且该点陆地）；</li>
- *   <li><b>红</b>：热点链锥（V2HotspotChainField，含寄生锥）；</li>
- *   <li><b>黄</b>：v2 岛弧的出水段（arcEmerge &gt; 0）。</li>
+ *   <li><b>红</b>：热点岛陆块（{@code V2HotspotIslandFields.value > 0}）；</li>
+ *   <li><b>黄</b>：弧岛陆块（{@code V2ArcIslandFields.value > 0}）。</li>
  * </ul>
- * 只读诊断，不改变地形。输出 {@code build/v2-content/overlay.png}（ARGB）。</p>
+ *
+ * <p>★ 2026-12-10 更新：原版画的是旧 {@code V2HotspotChainField}（锥，已退役）与
+ * {@code OceanFeatures} 弧出水段（已退役），已与生产不符。现在直接调用当前
+ * 生产类的陆块场（只读），保证标注与图一致。</p>
+ *
+ * <p>只读诊断，不改变地形。输出 {@code build/v2-content/overlay.png}（ARGB）。</p>
  */
 public final class V2ContentOverlayProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;
-    private static final double HS_GRID = 11_000.0;
 
     private V2ContentOverlayProbe() {
     }
@@ -40,11 +41,6 @@ public final class V2ContentOverlayProbe {
         V2InfiniteCrustField crust = new V2InfiniteCrustField(SEED,
                 V2InfiniteCrustField.DEFAULT_CONTINENT_GRID, tectonic,
                 params.horizontalScale(), V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS);
-        V2HotspotChainField hotspots = new V2HotspotChainField(SEED,
-                (x, z) -> provider.oceanTectonics(x, z));
-        OceanFeatures arcs = new OceanFeatures();
-        arcs.seed(SEED);
-        arcs.setV2Landmarks(true);
 
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         double wuPerPx = 2.0 * radius / (size - 1);
@@ -52,7 +48,7 @@ public final class V2ContentOverlayProbe {
         double z0 = cz - radius;
         double hs = params.horizontalScale();
 
-        // 蓝（岛体）与黄（弧出水段）逐像素判定；黄每 2px 计算。
+        // 蓝（小型陆块岛体）逐像素；红（热点岛）/黄（弧岛）每 2px 计算。
         for (int j = 0; j < size; j++) {
             double z = z0 + j * wuPerPx;
             for (int i = 0; i < size; i++) {
@@ -65,12 +61,13 @@ public final class V2ContentOverlayProbe {
                     }
                 }
                 if ((i & 1) == 0 && (j & 1) == 0) {
-                    TectonicField.Sample ts = provider.oceanTectonics(x, z);
-                    OceanFeatures.FeatureResult f = arcs.compute(x, z, -0.20, -0.20, ts, 0.10);
-                    if (f.emerge > 0.0) {
+                    boolean hot = crust.debugHotspotValue(x * hs, z * hs) > 0.0;
+                    boolean arc = crust.debugArcValue(x * hs, z * hs) > 0.0;
+                    if (hot || arc) {
+                        int color = hot ? 0x66_FF3020 : 0x66_FFDC00;
                         for (int dj = 0; dj < 2 && j + dj < size; dj++) {
                             for (int di = 0; di < 2 && i + di < size; di++) {
-                                img.setRGB(i + di, j + dj, 0x5A_FFDC00); // 黄：弧出水段
+                                img.setRGB(i + di, j + dj, color);
                             }
                         }
                     }
@@ -78,30 +75,9 @@ public final class V2ContentOverlayProbe {
             }
         }
 
-        // 红：热点链锥（枚举窗口内热点格，画半透明圆）。
-        Graphics2D g2 = img.createGraphics();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setColor(new Color(255, 60, 60, 60));
-        long gx0 = (long) Math.floor((cx - radius) / HS_GRID) - 1;
-        long gx1 = (long) Math.floor((cx + radius) / HS_GRID) + 1;
-        long gz0 = (long) Math.floor((cz - radius) / HS_GRID) - 1;
-        long gz1 = (long) Math.floor((cz + radius) / HS_GRID) + 1;
-        for (long gz = gz0; gz <= gz1; gz++) {
-            for (long gx = gx0; gx <= gx1; gx++) {
-                double[][] chain = hotspots.debugChainAt((gx + 0.5) * HS_GRID, (gz + 0.5) * HS_GRID);
-                for (double[] cone : chain) {
-                    double px = (cone[0] - x0) / wuPerPx;
-                    double pz = (cone[1] - z0) / wuPerPx;
-                    double pr = cone[2] * 1.15 / wuPerPx;
-                    g2.fill(new java.awt.geom.Ellipse2D.Double(px - pr, pz - pr, pr * 2, pr * 2));
-                }
-            }
-        }
-        g2.dispose();
-
         Files.createDirectories(Path.of("build", "v2-content"));
         ImageIO.write(img, "png", Path.of("build", "v2-content", "overlay.png").toFile());
         System.out.println("overlay: build/v2-content/overlay.png");
-        System.out.println("图例：蓝=小型陆块岛体 红=热点链锥 黄=岛弧出水段");
+        System.out.println("图例：蓝=小型陆块岛体 红=热点岛陆块 黄=弧岛陆块");
     }
 }
