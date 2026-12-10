@@ -163,6 +163,7 @@
 | `ISLAND_SHELF_FLOOR_M` | 岛架平台把海床抬到的深度（米） | -380.0 | 游戏性可读性 |
 | `SHELF_RELIEF_M` | 大陆架起伏幅度（米，±） | 420.0 | 陆基不要平板 |
 | `ISLAND_SHELF_RELIEF_M` | 岛架浅滩地板自身起伏（米） | 500.0 | 同左 |
+| `SHELF_BRIDGE_FLOOR_M` / `SHELF_BRIDGE_RELIEF_M` | 陆架桥面深度 / 起伏（米） | −900 / 260 | 岛—陆之间连续浅海（2026-12-10，见 §5.28） |
 | `SHELF_RELIEF_WAVELENGTH` | 陆架起伏波长（格） | 450.0 | 同左 |
 | `SHELF_RELIEF_OCTAVES` | 陆架起伏倍频数 | 4 | 同左 |
 | `LOBE_M_MIN` | 窄瓣光滑下限 | 0.2 | 借鉴 wegener |
@@ -1324,6 +1325,46 @@ coast8000 窗口陆地从 52.2% 降至 **43.2%**，海洋特征（洋中脊/海�
 `runP1CellRenderProbe` PASS。
 
 **缓存**：216 / `v2-envelope-36`。
+
+---
+
+## 5.28 陆块场统一 + 陆架桥（2026-12-10）
+
+**用户纠正**：「做成小号大陆，没说要独立」「要与大陆同理去设计岛屿、群岛等各项内容」。
+「独立场」是实现错误，不是设计取舍。
+
+**病因（架构级）**：
+- 大陆 / 群岛（小陆块）在同一个 `V2ContinentLobeFields`，同一 `value()`（top-two
+  smoothMax）与同一 `c→海岸` 管线；
+- 但热点岛 / 弧岛是**两个独立场类**，由 `V2InfiniteCrustField.lobeValue` 用
+  `max(land, isl×海洋门控)` 拼入，`bankValueAt` 又是三路硬 max。后果：
+  ① 岛—陆之间两套 lobe 尾部都衰减成负 → `c≈0.007`、基面 −4500m 深渊；
+  ② 浅滩是岛专属，岛平台外缘直接接大陆陆坡 → 「两个独立平台」的缝；
+  ③ 岛落在大陆上被门控淡出，而不是自然融合。
+
+**实现（统一）**：
+1. `V2ContinentLobeFields` 新增 `WorldLobeSource` 接口（`evaluate` 输出
+   `[best1,best2,seaCut]` + `bankValue`）与统一 `value(lx,lz,wx,wz)` /
+   `bankValue(lx,lz,wx,wz)`：大陆/群岛瓣在漂移坐标、热点/弧岛瓣在世界坐标，
+   **同一套** `lobe.valueAt`、top-two smoothMax、内海 `SEA_DEPTH=0.32` 与海床下限；
+   bank 跨源用同一 `smoothMax`（不再三路硬 max）。
+2. `V2HotspotIslandFields` / `V2ArcIslandFields` 实现该接口；`lobeValue` 改为
+   直接调用统一 `value`（删除 `max` + 海洋门控）；`bankValueAt` 改为统一 bank。
+3. 环礁内海瓣改用统一内海规则：`SEA_DEPTH=0.32`，内海瓣 `refR×0.5` 补压低量
+   （不再单独用 0.62 系数）。
+4. **陆架桥**（`V2InfiniteTerrain.bankFloor` + `V2InfiniteCrustField.shelfMaskAt`）：
+   按统一陆块场尾部邻近度（raw ∈ [-0.20,-0.02]，约 300 格陆裙）把岛—陆之间
+   抬成连续浅海陆架（`SHELF_BRIDGE_FLOOR_M=-900`、`SHELF_BRIDGE_RELIEF_M=260`），
+   再叠加岛平台（−380±500，上限 −80）。只改高度层，不改 `c`/海陆分布。
+
+**验证**：用户圈的那处（热点岛 vs 大陆）接合剖面：基面从
+−3647/−4465/−4462m（深渊）→ −1517/−1020/−967/−848m 连续海槛；对比图显示岛浅滩环
+与大陆陆架连成一片。`verifyV2` 全 PASS、`runP1CellRenderProbe` PASS。
+
+**缓存**：217 / `v2-envelope-37`。
+
+**风险/可调**：热点落在大陆上会成为自然高地（门控删除后的预期行为）；
+陆架桥宽度由 `shelfMaskAt` 映射区间控制（先 480 格过宽 → 收到 ~300 格）。
 
 ---
 

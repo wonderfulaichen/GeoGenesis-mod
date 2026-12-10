@@ -89,12 +89,18 @@ public final class V2ShelfTransectProbe {
                             i, d, wx, wz, c, bank, baseM, y,
                             ts.plateVelX(), ts.plateVelZ()));
                 }
-                // 每 800 格打一次三路分解（只读诊断），用于确认平台由哪一路 bank 驱动。
-                if (i % 40 == 0) {
+                // 每 100 格打一次合成分解（只读诊断）：确认岛/陆相邻处的门控与各路场值。
+                if (i % 10 == 0) {
                     double[] p = v2.crustField().debugBankParts(bx, bz);
+                    double cont = v2.crustField().debugContinentValue(bx, bz);
+                    double hot = v2.crustField().debugHotspotValue(bx, bz);
+                    double arc = v2.crustField().debugArcValue(bx, bz);
+                    double gt = Math.max(0.0, Math.min(1.0, (cont - 0.05) / 0.25));
+                    double gate = 1.0 - gt * gt * (3.0 - 2.0 * gt);
                     table.append(String.format(Locale.ROOT,
-                            "P@ x=%.0f z=%.0f [lobe=%.3f arc=%.3f hs=%.3f]%n",
-                            wx, wz, p[0], p[1], p[2]));
+                            "P@ x=%.0f z=%.0f cont=%.3f hot=%.3f arc=%.3f gate=%.3f "
+                                    + "[bankL=%.3f bankA=%.3f bankH=%.3f]%n",
+                            wx, wz, cont, hot, arc, gate, p[0], p[1], p[2]));
                 }
                 // 硬断处打印 bank 内部状态（只读诊断）：每边约 10 格掉 >0.15 权重。
                 if (prevBank > 0.2 && prevBank - bank > 0.15 && cuts < 2) {

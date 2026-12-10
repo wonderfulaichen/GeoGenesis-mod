@@ -15,7 +15,7 @@ import java.util.function.DoubleBinaryOperator;
  * <p>构造场只决定「这一格能不能长岛」，岛体是局部复合瓣 —— 配对切换处最多
  * 少一座岛，不会留下沿等值线的线性硬边。</p>
  */
-final class V2ArcIslandFields {
+final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
     /** 弧岛格点间距（块）。 */
     static final double ARC_SITE_GRID = 2_600.0;
     /** 格点成岛概率（再乘 conv 门控）。 */
@@ -56,23 +56,43 @@ final class V2ArcIslandFields {
         this.builder = new V2ContinentLobeFields(seed, 1.0);
     }
 
-    /** 弧岛陆块场值（与大陆 lobe 同量纲；取最大瓣）。无岛时返回极负值。 */
-    double value(double x, double z) {
+    /** 统一合成入口（2026-12-10）：弧岛不再自成一场，输出 [best1, best2, seaCut]。 */
+    @Override
+    public void evaluate(double x, double z, double[] out) {
         long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
         long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
-        double best = -1.0e9;
+        double best1 = Double.NEGATIVE_INFINITY;
+        double best2 = Double.NEGATIVE_INFINITY;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
-                    best = Math.max(best, lobe.valueAt(x, z));
+                    double v = lobe.valueAt(x, z);
+                    if (v > best1) {
+                        best2 = best1;
+                        best1 = v;
+                    } else if (v > best2) {
+                        best2 = v;
+                    }
                 }
             }
         }
-        return best;
+        out[0] = best1;
+        out[1] = best2;
+        out[2] = 0.0;
+    }
+
+    /** 诊断只读：源内单独合成值（与统一规则同一套 top-two / 内海钳制）。 */
+    double value(double x, double z) {
+        double[] buf = new double[3];
+        evaluate(x, z, buf);
+        if (buf[0] == Double.NEGATIVE_INFINITY) return -1.0e9;
+        return V2ContinentLobeFields.smoothMax(buf[0], buf[1],
+                V2ContinentLobeFields.LOBE_BLEND);
     }
 
     /** 弧岛浅滩权重 0..1（与群岛同一个 edgeDistance + band 模型）。 */
-    double bankValue(double x, double z) {
+    @Override
+    public double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
         long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
         double warp = V2ContinentLobeFields.bankEdgeWarp(seed, x, z);

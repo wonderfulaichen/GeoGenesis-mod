@@ -329,6 +329,9 @@ public final class V2InfiniteTerrain {
     private static final double SHELF_RELIEF_M = 420.0;
     /** 岛架浅滩地板自身起伏（米）。 */
     private static final double ISLAND_SHELF_RELIEF_M = 500.0;
+    /** 陆架桥面（岛—陆之间的连续浅海）深度与起伏（米，2026-12-10；与 ramp 陆架锚一致）。 */
+    private static final double SHELF_BRIDGE_FLOOR_M = -900.0;
+    private static final double SHELF_BRIDGE_RELIEF_M = 260.0;
     private static final double SHELF_RELIEF_WAVELENGTH = 450.0;
     private static final int SHELF_RELIEF_OCTAVES = 4;
 
@@ -347,20 +350,36 @@ public final class V2InfiniteTerrain {
     }
 
     /**
-     * 岛架浅滩地板（游戏性）：平台掩膜内把海床抬到带起伏的浅滩面，
-     * 只改高度、不改地壳场（因此不影响全局海陆标定与岛屿分布）。
+     * 岛架/陆架桥地板（游戏性）：把岛平台与「陆地邻近」的海床抬到浅海面，
+     * 只改高度、不改地壳场（不影响全局海陆标定与岛屿分布）。
+     *
+     * <p>★ 2026-12-10：新增<b>陆架桥</b>。旧实现只有岛专属 bank：岛平台外缘直接
+     * 接大陆陆坡，中间是深壳（基面可到 −4500m），视觉上像两个独立物体（用户圈图）。
+     * 现在按统一陆块场的尾部邻近度 {@code shelfMaskAt} 把「岛—陆之间」抬成
+     * 连续浅海陆架（约 −880m），再叠加岛平台（更浅，约 −380m），两层都平滑过渡。</p>
      */
     private double bankFloor(double rampM, double xBlocks, double zBlocks) {
         double bank = crust.bankValueAt(xBlocks, zBlocks);
-        if (bank <= 0.0) return rampM;
+        double shelf = crust.shelfMaskAt(xBlocks, zBlocks);
+        if (bank <= 0.0 && shelf <= 0.0) return rampM;
         double n = fbm3(shelfReliefNoise, xBlocks / SHELF_RELIEF_WAVELENGTH,
                 zBlocks / SHELF_RELIEF_WAVELENGTH, 0.0, SHELF_RELIEF_OCTAVES, 2.0, 0.55);
-        // 硬上限 -80m：起伏再大也不得把海床抬出水面（层一致性契约）。
-        double floor = Math.min(ISLAND_SHELF_FLOOR_M + ISLAND_SHELF_RELIEF_M * n, -80.0);
-        if (rampM >= floor) return rampM;
-        // bankValue 已归一为 0..1 的「从岛体轮廓向外」衰减权重，直接用。
-        double w = Math.min(1.0, bank);
-        return rampM + w * (floor - rampM);
+        double m = rampM;
+        if (shelf > 0.0) {
+            // 陆架桥面：约 −880m（5~7 格水深）。硬上限 −200m 防止抬出水面。
+            double floorS = Math.min(SHELF_BRIDGE_FLOOR_M + SHELF_BRIDGE_RELIEF_M * n, -200.0);
+            if (m < floorS) {
+                m += Math.min(1.0, shelf) * (floorS - m);
+            }
+        }
+        if (bank > 0.0) {
+            // 岛平台更浅：−380±500m，硬上限 −80m（层一致性契约）。
+            double floorB = Math.min(ISLAND_SHELF_FLOOR_M + ISLAND_SHELF_RELIEF_M * n, -80.0);
+            if (m < floorB) {
+                m += Math.min(1.0, bank) * (floorB - m);
+            }
+        }
+        return m;
     }
 
     /**

@@ -318,9 +318,102 @@ public final class V2ContinentLobeFields {
      * 交界处 landW 梯度仍会突变，在浅滩/海岸上画出一条条直线段（用户圈图
      * 「大陆架被机械切线钳制」）。加宽到 0.10 后瓣间接缝更圆。</p>
      */
-    private static final double LOBE_BLEND = 0.10;
+    static final double LOBE_BLEND = 0.10;
 
-    private static double smoothMax(double a, double b, double k) {
+    /** 内海压低系数（统一规则：大陆内海与热点环礁潟湖共用，2026-12-10）。 */
+    static final double SEA_DEPTH = 0.32;
+
+    // ===== 世界固定坐标的陆块源（热点岛/弧岛，2026-12-10 统一）=====
+
+    /**
+     * 世界固定坐标的陆块源：热点岛/弧岛不再各自成场，而是把「该点的前两大
+     * 非内海瓣值 + 内海压制量」交给同一个陆块场合成 —— 与大陆/群岛共用同一套
+     * {@link V2ContinentLobe.Lobe#valueAt}、同一 top-two smoothMax、同一内海钳制。
+     */
+    interface WorldLobeSource {
+        /** 输出 [best1, best2, seaCut]（该世界点，按 lobe.valueAt 规则求值）。 */
+        void evaluate(double wx, double wz, double[] out);
+
+        /** 该世界点的浅滩权重（源内沿用同一带规则与 smoothMax）。 */
+        double bankValue(double wx, double wz);
+    }
+
+    private final java.util.List<WorldLobeSource> worldSources = new java.util.ArrayList<>(3);
+
+    /** 注册一个世界固定坐标的陆块源（构造期调用一次，之后只读）。 */
+    public void addWorldSource(WorldLobeSource source) {
+        worldSources.add(source);
+    }
+
+    /** 线程本地暂存，避免逐列采样时分配。 */
+    private static final ThreadLocal<double[]> EVAL_BUFFER =
+            ThreadLocal.withInitial(() -> new double[3]);
+
+    /**
+     * 统一陆块场值（2026-12-10）：大陆/群岛瓣在漂移坐标 {@code (lx,lz)}，
+     * 热点/弧岛瓣在世界坐标 {@code (wx,wz)}，<b>同一套</b> top-two smoothMax
+     * 与内海钳制/海床下限。岛-陆之间不再各自成场（此前 max + 海洋门控的
+     * 「各自独立」）。
+     */
+    public double value(double lx, double lz, double wx, double wz) {
+        double best1 = Double.NEGATIVE_INFINITY;
+        double best2 = Double.NEGATIVE_INFINITY;
+        double seaCut = 0.0;
+        long gx0 = (long) Math.floor(lx / gridBlocks);
+        long gz0 = (long) Math.floor(lz / gridBlocks);
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                    double v = lobe.valueAt(lx, lz);
+                    if (lobe.sea()) {
+                        seaCut = Math.max(seaCut, v);
+                    } else if (v > best1) {
+                        best2 = best1;
+                        best1 = v;
+                    } else if (v > best2) {
+                        best2 = v;
+                    }
+                }
+            }
+        }
+        double[] buf = EVAL_BUFFER.get();
+        for (int i = 0; i < worldSources.size(); i++) {
+            WorldLobeSource source = worldSources.get(i);
+            source.evaluate(wx, wz, buf);
+            for (int k = 0; k < 2; k++) {
+                double v = buf[k];
+                if (v > best1) {
+                    best2 = best1;
+                    best1 = v;
+                } else if (v > best2) {
+                    best2 = v;
+                }
+            }
+            seaCut = Math.max(seaCut, buf[2]);
+        }
+        if (best1 == Double.NEGATIVE_INFINITY) return -1.0;
+        double best = smoothMax(best1, best2, LOBE_BLEND);
+        double val = best - Math.min(Math.max(0.0, best), seaCut * SEA_DEPTH);
+        if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
+            val = Math.max(val, seaFloor);
+        }
+        return val;
+    }
+
+    /**
+     * 统一浅滩权重：大陆小陆块（漂移坐标）+ 各世界源（世界坐标），
+     * 同一带规则与 smoothMax 跨源合成（不再三路硬 max）。
+     */
+    public double bankValue(double lx, double lz, double wx, double wz) {
+        double best = bankValue(lx, lz);
+        for (int i = 0; i < worldSources.size(); i++) {
+            best = smoothMax(best, worldSources.get(i).bankValue(wx, wz), 0.02);
+        }
+        return best;
+    }
+
+
+    static double smoothMax(double a, double b, double k) {
         if (a - b >= k) return a;
         if (b - a >= k) return b;
         double h = (k - Math.abs(a - b)) / k;

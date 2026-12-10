@@ -1043,7 +1043,13 @@ public class PreviewDisplay extends AbstractWidget {
     //          不再"格心采一次方向 → 整链直线"）；③ 间距改逐段积分抖动
     //          （原 j×TRAIL 线性）；④ 横向散布 ±0.09→±0.15 链距。
     //          机制参考 wegener MacroTerrain.hotspotSite。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 216;
+    // 217 = 2026-12-10：陆块场统一（岛与大陆同源）——
+    //       热点岛/弧岛不再各自成场（原 lobeValue = max(land, isl×海洋门控)），
+    //       改为注册为同一个 V2ContinentLobeFields 的 WorldLobeSource，与大陆/
+    //       群岛共用同一套 lobe.valueAt / top-two smoothMax / 内海钳制；
+    //       bankValueAt 也统一为同一浅滩合成（跨源 smoothMax，不再三路硬 max）。
+    //       环礁内海瓣改用统一内海规则（SEA_DEPTH=0.32，瓣 refR×0.5 补深度）。
+    static final int CACHE_SCHEMA_VERSION = 217;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

@@ -233,6 +233,11 @@ public final class V2InfiniteCrustField {
                 (x, z) -> sampleTectonics(x / horizontalScale, z / horizontalScale).conv());
         this.hotspotIslands = new V2HotspotIslandFields(worldSeed,
                 (x, z) -> sampleTectonics(x / horizontalScale, z / horizontalScale));
+        // ★ 2026-12-10 统一：热点/弧岛作为「世界固定坐标的陆块源」注册进同一个
+        //   陆块场 —— 与大陆/群岛共用同一套 top-two smoothMax 与内海钳制，
+        //   不再由 lobeValue 的 max + 海洋门控拼成"各自独立"的场。
+        this.lobeField.addWorldSource(arcIslands);
+        this.lobeField.addWorldSource(hotspotIslands);
         // ★ 构造期就把分位标定算定，避免在 tile 采样中途懒计算污染缓存（见 shift() javadoc）。
         shift();
         // 内海下限：先标定一次，再把内海压深钳在浅海带，最后重标一次。
@@ -260,9 +265,52 @@ public final class V2InfiniteCrustField {
             lx = wx - driftBlocks * t.plateVelX();
             lz = wz - driftBlocks * t.plateVelZ();
         }
-        return Math.max(lobeField.bankValue(lx, lz),
-                Math.max(arcIslands.bankValue(xBlocks, zBlocks),
-                        hotspotIslands.bankValue(xBlocks, zBlocks)));
+        return lobeField.bankValue(lx, lz, wx, wz);
+    }
+
+    /**
+     * 诊断只读（2026-12-10）：大陆/小陆块 lobe 值（漂移后坐标，与生产同源）。
+     * 仅用于分析「岛-陆相邻不融合」的合成机制，不参与生产。
+     */
+    public double debugContinentValue(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        double lx = wx;
+        double lz = wz;
+        if (tectonicField != null && driftBlocks != 0.0) {
+            TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
+            lx = wx - driftBlocks * t.plateVelX();
+            lz = wz - driftBlocks * t.plateVelZ();
+        }
+        return lobeField.value(lx, lz);
+    }
+
+    /**
+     * 陆架邻近度（0..1，2026-12-10）：统一陆块场的<b>尾部</b>映射。
+     *
+     * <p>用途：高度层 `bankFloor` 用它把「岛—陆之间」抬成连续浅海陆架（海底
+     * 高度层，只改深度、不改 c/海陆分布）。旧实现只有岛专属 bank，岛平台外缘
+     * 直接接大陆陆坡 ⇒ 两套独立地形；现在按同一陆块场的尾部给出连续邻近度，
+     * 岛与大陆之间是「浅海陆架 + 缓坡」，而不是深渊+靠 morph 抬。</p>
+     *
+     * <p>映射：raw ∈ [-0.20, -0.02] → 0..1（约 300 格陆裙）。raw 越接近 0（越靠近
+     * 陆地）权重越高；深海（raw &lt; -0.20）为 0，不受影响。</p>
+     */
+    public double shelfMaskAt(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        double lx = wx;
+        double lz = wz;
+        if (tectonicField != null && driftBlocks != 0.0) {
+            TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
+            lx = wx - driftBlocks * t.plateVelX();
+            lz = wz - driftBlocks * t.plateVelZ();
+        }
+        double raw = lobeValue(lx, lz, xBlocks, zBlocks);
+        double t = (raw + 0.20) / 0.18;
+        if (t <= 0.0) return 0.0;
+        if (t >= 1.0) return 1.0;
+        return t * t * (3.0 - 2.0 * t);
     }
 
     /**
@@ -332,18 +380,16 @@ public final class V2InfiniteCrustField {
     }
 
     /**
-     * 陆核场 = 大陆/群岛（随板块漂移，用 lx/lz）∪ 弧岛/热点岛（世界固定，用 wx/wz）。
-     * 热点是地幔固定点、弧岛在俯冲带当前位置，都不参与板块漂移 —— 用漂移坐标会
-     * 把它们移到设计位置之外（图上标注圈里什么都没有）。
+     * 陆核场（2026-12-10 统一）：大陆/群岛（漂移坐标 lx/lz）与热点岛/弧岛
+     * （世界固定 wx/wz）在<b>同一个</b> {@link V2ContinentLobeFields#value(double,
+     * double, double, double)} 里用同一套 top-two smoothMax / 内海钳制合成。
+     *
+     * <p>旧实现的 {@code max(land, isl × 海洋门控)} 是"两套独立场"：岛与大陆之间
+     * c 会塌成深渊壳、浅滩/岸线各自一套（用户圈图「相邻不融合」）。现在岛是同一
+     * 陆块场里的瓣源 —— 相邻处 c/岸线/浅滩连续，岛落在大陆上会自然融为高地。</p>
      */
     private double lobeValue(double lx, double lz, double wx, double wz) {
-        double land = lobeField.value(lx, lz);
-        // 海洋门控：热点岛/弧岛只长在海洋侧（大陆 lobe 高时平滑淡出），
-        // 避免热点链正好落在陆核带时与大陆重叠（图上完全看不出热点岛）。
-        double t = Math.max(0.0, Math.min(1.0, (land - 0.05) / 0.25));
-        double oceanGate = 1.0 - t * t * (3.0 - 2.0 * t);
-        double isl = Math.max(arcIslands.value(wx, wz), hotspotIslands.value(wx, wz));
-        return Math.max(land, isl * oceanGate);
+        return lobeField.value(lx, lz, wx, wz);
     }
 
     /** 当前陆核格距（块）。 */

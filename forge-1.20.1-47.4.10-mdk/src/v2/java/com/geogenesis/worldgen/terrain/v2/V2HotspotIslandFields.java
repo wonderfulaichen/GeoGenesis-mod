@@ -17,7 +17,7 @@ import java.util.function.BiFunction;
  * 越老 refR 越大（峰值 &lt;1，地壳抬不到海岸高度），自然沉为浅滩/海山 —— 不依赖
  * 任何额外的锥形对象。</p>
  */
-final class V2HotspotIslandFields {
+final class V2HotspotIslandFields implements V2ContinentLobeFields.WorldLobeSource {
     /** 热点格距（块）与概率。 */
     static final double HS_GRID = 11_000.0;
     static final double HS_PROB = 0.55;
@@ -58,10 +58,16 @@ final class V2HotspotIslandFields {
         this.builder = new V2ContinentLobeFields(seed, 1.0);
     }
 
-    double value(double x, double z) {
+    /**
+     * 统一合成入口（2026-12-10）：输出该世界点的 [best1, best2, seaCut]。
+     * 与大陆/群岛共用同一套 {@code lobe.valueAt} 与内海规则——热点岛不再自成一场。
+     */
+    @Override
+    public void evaluate(double x, double z, double[] out) {
         long gx0 = (long) Math.floor(x / HS_GRID);
         long gz0 = (long) Math.floor(z / HS_GRID);
-        double pos = -1.0e9;
+        double best1 = Double.NEGATIVE_INFINITY;
+        double best2 = Double.NEGATIVE_INFINITY;
         double seaCut = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
@@ -69,18 +75,33 @@ final class V2HotspotIslandFields {
                     double v = lobe.valueAt(x, z);
                     if (lobe.sea()) {
                         seaCut = Math.max(seaCut, v);
-                    } else {
-                        pos = Math.max(pos, v);
+                    } else if (v > best1) {
+                        best2 = best1;
+                        best1 = v;
+                    } else if (v > best2) {
+                        best2 = v;
                     }
                 }
             }
         }
-        // 内海负瓣压低：环礁中央要真正成潟湖（海），压低系数取 0.62
-        // （大陆内海用 0.32 只压成浅海，环礁外盘峰值 c≈1，压 0.32 仍高于海岸）。
-        return pos - Math.min(Math.max(0.0, pos), seaCut * 0.62);
+        out[0] = best1;
+        out[1] = best2;
+        out[2] = seaCut;
     }
 
-    double bankValue(double x, double z) {
+    /** 诊断只读：源内单独合成值（与统一规则同一套 top-two / 内海钳制）。 */
+    double value(double x, double z) {
+        double[] buf = new double[3];
+        evaluate(x, z, buf);
+        if (buf[0] == Double.NEGATIVE_INFINITY) return -1.0e9;
+        double best = V2ContinentLobeFields.smoothMax(buf[0], buf[1],
+                V2ContinentLobeFields.LOBE_BLEND);
+        return best - Math.min(Math.max(0.0, best),
+                buf[2] * V2ContinentLobeFields.SEA_DEPTH);
+    }
+
+    @Override
+    public double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / HS_GRID);
         long gz0 = (long) Math.floor(z / HS_GRID);
         double warp = V2ContinentLobeFields.bankEdgeWarp(seed, x, z);
@@ -226,8 +247,11 @@ final class V2HotspotIslandFields {
                 double atollRef = j >= 4 ? r * 1.5 : r;
                 one.add(new V2ContinentLobe.Lobe(cx, cz, r, 1.0, 0.0, 1.0, 0.0,
                         false, atollRef));
+                // 内海负瓣：统一内海规则（SEA_DEPTH=0.32）下，用更小的 refR 提高
+                //   该瓣的 m0 ⇒ 压低量足够把中央挖成潟湖（与大陆内海同一套规则，
+                //   只是瓣参数的差别，不再单独用另一套 0.62 系数）。
                 one.add(new V2ContinentLobe.Lobe(cx, cz, inner, 1.0, 0.0, 1.0, 0.0,
-                        true, atollRef));
+                        true, atollRef * 0.5));
                 // 2 个扰动瓣：环缘不规则，不是完美圆环。
                 for (int k = 0; k < 2; k++) {
                     long ck = mix64(cj ^ (0x77L + k * 37L));
