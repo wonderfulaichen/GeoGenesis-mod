@@ -266,6 +266,56 @@ public final class V2InfiniteCrustField {
     }
 
     /**
+     * 诊断只读（2026-12-10）：三个 bank 场的<b>分解值</b> {@code [lobe, arc, hotspot]}
+     * 与 {@link #bankValueAt} 使用完全相同的坐标变换。
+     * 用于确认「平台边缘 0.9→0 硬断」由哪一路贡献、以及路内哪个岛盒出了边界。
+     */
+    public double[] debugBankParts(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        double lx = wx;
+        double lz = wz;
+        if (tectonicField != null && driftBlocks != 0.0) {
+            TectonicField.Sample t = sampleTectonics(wx / horizontalScale, wz / horizontalScale);
+            lx = wx - driftBlocks * t.plateVelX();
+            lz = wz - driftBlocks * t.plateVelZ();
+        }
+        return new double[]{
+                lobeField.bankValue(lx, lz),
+                arcIslands.bankValue(xBlocks, zBlocks),
+                hotspotIslands.bankValue(xBlocks, zBlocks)};
+    }
+
+    /**
+     * 诊断只读（2026-12-10）：三个 bank 场在<b>同一坐标变换</b>下的岛盒状态。
+     *
+     * <p>用途：定位「浅滩平台 bank 0.9 → 0 的 10 格硬断」是否由轴对齐剪枝盒
+     * 切穿浅滩带造成，并区分是大陆小陆块 / 弧岛 / 热点岛哪一路。
+     * 仅诊断，不参与生产（{@code bankValueAt} 仍逐位不变）。</p>
+     */
+    public String debugBankTrace(double xBlocks, double zBlocks) {
+        double wx = warped(xBlocks, zBlocks, xBlocks, warpX);
+        double wz = warped(xBlocks, zBlocks, zBlocks, warpZ);
+        TectonicField.Sample ts = tectonicField != null
+                ? sampleTectonics(wx / horizontalScale, wz / horizontalScale) : null;
+        double lx = wx;
+        double lz = wz;
+        if (ts != null && driftBlocks != 0.0) {
+            lx = wx - driftBlocks * ts.plateVelX();
+            lz = wz - driftBlocks * ts.plateVelZ();
+        }
+        return String.format(java.util.Locale.ROOT,
+                "[lobe lx=%.1f lz=%.1f drift=%.0f pvx=%.4f pvz=%.4f]%n%s"
+                        + "[arc]%n%s[hotspot]%n%s",
+                lx, lz, driftBlocks,
+                ts == null ? Double.NaN : ts.plateVelX(),
+                ts == null ? Double.NaN : ts.plateVelZ(),
+                lobeField.debugBankTrace(lx, lz),
+                arcIslands.debugBankTrace(xBlocks, zBlocks),
+                hotspotIslands.debugBankTrace(xBlocks, zBlocks));
+    }
+
+    /**
      * 陆核场 = 大陆/群岛（随板块漂移，用 lx/lz）∪ 弧岛/热点岛（世界固定，用 wx/wz）。
      * 热点是地幔固定点、弧岛在俯冲带当前位置，都不参与板块漂移 —— 用漂移坐标会
      * 把它们移到设计位置之外（图上标注圈里什么都没有）。

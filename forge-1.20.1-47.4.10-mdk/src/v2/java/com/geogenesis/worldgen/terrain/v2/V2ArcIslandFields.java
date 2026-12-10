@@ -35,8 +35,8 @@ final class V2ArcIslandFields {
     private static final BankPoint[] NO_BANKS = new BankPoint[0];
     private static final int SEARCH = 1;
 
-    /** 一座弧岛陆块的浅滩：中心/延伸 + 岛体瓣 + 带宽。 */
-    private record BankPoint(double x, double z, double extent,
+    /** 一座弧岛陆块的浅滩：中心/剪枝半径（含带）/岛体瓣/带宽。 */
+    private record BankPoint(double x, double z, double pruneReach,
                              V2ContinentLobe.Lobe[] lobes, double band) {
     }
 
@@ -75,18 +75,21 @@ final class V2ArcIslandFields {
     double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
         long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
+        double warp = V2ContinentLobeFields.bankEdgeWarp(seed, x, z);
         double best = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (BankPoint b : banksOf(gx, gz)) {
-                    double reach = b.extent() + b.band();
+                    // pruneReach 已含带 + 外缘扰动余量（盒边必在 weight=0 之外）。
+                    double reach = b.pruneReach();
                     if (Math.abs(x - b.x()) > reach || Math.abs(z - b.z()) > reach) continue;
                     for (V2ContinentLobe.Lobe lobe : b.lobes()) {
-                        double d = lobe.edgeDistance(x, z);
+                        double d = lobe.edgeDistance(x, z)
+                                + warp * V2ContinentLobeFields.BANK_EDGE_AMPL * b.band();
                         if (d <= 0.0) return 1.0;
                         if (d >= b.band()) continue;
                         double t = d / b.band();
-                        best = Math.max(best, 1.0 - t * t * (3.0 - 2.0 * t));
+                        best = smoothMax(best, 1.0 - t * t * (3.0 - 2.0 * t), 0.02);
                     }
                 }
             }
@@ -110,6 +113,40 @@ final class V2ArcIslandFields {
         build(gx, gz);
         cached = bankCache.get(key);
         return cached == null ? NO_BANKS : cached;
+    }
+
+    /**
+     * 诊断只读（2026-12-10）：列出该点 3×3 窗口内每座弧岛浅滩的剪枝/衰减状态。
+     * 格式见 {@link V2ContinentLobeFields#debugBankTrace(double, double)}。
+     */
+    public String debugBankTrace(double x, double z) {
+        long gx0 = (long) Math.floor(x / ARC_SITE_GRID);
+        long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
+        StringBuilder sb = new StringBuilder();
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (BankPoint b : banksOf(gx, gz)) {
+                    double reach = b.pruneReach();
+                    double dx = x - b.x();
+                    double dz = z - b.z();
+                    boolean pruned = Math.abs(dx) > reach || Math.abs(dz) > reach;
+                    double minD = Double.POSITIVE_INFINITY;
+                    for (V2ContinentLobe.Lobe lobe : b.lobes()) {
+                        minD = Math.min(minD, lobe.edgeDistance(x, z));
+                    }
+                    double t = minD / b.band();
+                    double w = 0.0;
+                    if (minD <= 0.0) w = 1.0;
+                    else if (t < 1.0) w = 1.0 - t * t * (3.0 - 2.0 * t);
+                    sb.append(String.format(java.util.Locale.ROOT,
+                            "cx=%.0f cz=%.0f prn=%.0f band=%.0f dx=%.0f dz=%.0f "
+                                    + "pruned=%d minD=%.0f t=%.3f w=%.3f%n",
+                            b.x(), b.z(), b.pruneReach(), b.band(),
+                            dx, dz, pruned ? 1 : 0, minD, t, w));
+                }
+            }
+        }
+        return sb.toString();
     }
 
     private void build(long gx, long gz) {
@@ -142,11 +179,13 @@ final class V2ArcIslandFields {
             double ix = cx + pd * Math.cos(pa);
             double iz = cz + pd * Math.sin(pa);
             List<V2ContinentLobe.Lobe> one = new ArrayList<>(6);
-            double extent = builder.addCompositeLandmass(one, ix, iz, r, kid, false);
+            builder.addCompositeLandmass(one, ix, iz, r, kid, false);
             islands.addAll(one);
             double band = Math.min(ARC_BANK_BAND_MAX,
                     Math.max(ARC_BANK_BAND_MIN, ARC_BANK_BAND_OF_R * r));
-            banks.add(new BankPoint(ix, iz, extent,
+            double pruneReach = V2ContinentLobeFields.bankPruneReach(ix, iz, one,
+                    band * (1.0 + V2ContinentLobeFields.BANK_EDGE_AMPL));
+            banks.add(new BankPoint(ix, iz, pruneReach,
                     one.toArray(new V2ContinentLobe.Lobe[0]), band));
         }
         cache.put(key, islands.toArray(new V2ContinentLobe.Lobe[0]));
@@ -160,6 +199,11 @@ final class V2ArcIslandFields {
     private static double smoothstep(double e0, double e1, double x) {
         double t = x <= e0 ? 0.0 : (x >= e1 ? 1.0 : (x - e0) / (e1 - e0));
         return t * t * (3.0 - 2.0 * t);
+    }
+
+    /** C¹ 平滑 max（浅滩多瓣交界不能硬取最大）。 */
+    private static double smoothMax(double a, double b, double k) {
+        return -com.geogenesis.worldgen.terrain.TectonicField.smoothMin(-a, -b, k);
     }
 
     private static double lerp(double a, double b, double t) {

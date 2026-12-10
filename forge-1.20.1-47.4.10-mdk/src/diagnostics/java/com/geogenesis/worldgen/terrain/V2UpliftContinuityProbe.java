@@ -176,11 +176,13 @@ public final class V2UpliftContinuityProbe {
         int tested = 0;
         // ★ 2026-12-09：窗口按海岸位置重定。大陆格距 11500→9000 与卫星岛重做
         //   （旧卫星移回海岸）都会移动 crust=0.5 等值线；原窗口两次失效（tested=0）。
-        //   此处按当前海岸（block x≈-5400..-5200, z≈-4900..-4700，
-        //   seed=9139912035078620160）覆盖过渡带。
+        //   ★ 2026-12-10：半岛改 3 瓣弯曲后海岸再西移，原窗口（x -5500..-5100）
+        //   又把过渡带切在窗口外（实测 crossing 在 block x≈-5546, z≈-4800）。
+        //   现窗口按当前海岸（block x≈-5700..-5250, z≈-4900..-4700，
+        //   seed=9139912035078620160）重锚，判据不变。
         for (int z = -4900; z <= -4700; z++) {
-            var previous = terrain.sample(-5501, z);
-            for (int x = -5500; x <= -5100; x++) {
+            var previous = terrain.sample(-5701, z);
+            for (int x = -5700; x <= -5250; x++) {
                 var current = terrain.sample(x, z);
                 if (Math.min(current.crust(), previous.crust()) <= 0.5
                         && Math.max(current.crust(), previous.crust()) > 0.5) {

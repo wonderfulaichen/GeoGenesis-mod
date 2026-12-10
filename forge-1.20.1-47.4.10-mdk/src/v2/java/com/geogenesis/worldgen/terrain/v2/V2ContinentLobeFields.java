@@ -43,12 +43,19 @@ public final class V2ContinentLobeFields {
     static final double LOBE_DIST_MAX = 1.1;
     static final double LOBE_R_MIN = 0.35;
     static final double LOBE_R_MAX = 0.70;
-    /** 半岛：每核 2 个槽位，出现概率 0.55；扁率 0.45~0.60；半径 0.35~0.55×主瓣。 */
+    /**
+     * 半岛：每核 2 个槽位，出现概率 0.55；半径 0.42~0.62×主瓣。
+     *
+     * <p>★ 2026-12-10 修「直刺」：旧值 {@code el 0.45~0.60 / r 0.35~0.55} 使半岛
+     * 长宽比最高到 1:7.6（宽 0.25r、长 1.9r），再加 taper 0.55 收尖 ⇒ 图上就是
+     * 一根根针。现把扁率收到 0.60~0.72、半径提到 0.42~0.62，长宽比约 1:2.3
+     * （与真实半岛一致），并与主瓣更贴近。</p>
+     */
     static final double PEN_PROB = 0.55;
-    static final double PEN_R_MIN = 0.35;
-    static final double PEN_R_MAX = 0.55;
-    static final double PEN_EL_MIN = 0.45;
-    static final double PEN_EL_MAX = 0.60;
+    static final double PEN_R_MIN = 0.42;
+    static final double PEN_R_MAX = 0.62;
+    static final double PEN_EL_MIN = 0.60;
+    static final double PEN_EL_MAX = 0.72;
     /** 内海：概率 0.45；半径 0.24~0.42×主瓣；偏陆缘 0.45~0.95×主瓣。 */
     static final double SEA_PROB = 0.45;
     static final double SEA_R_MIN = 0.24;
@@ -81,6 +88,14 @@ public final class V2ContinentLobeFields {
     static final double ISLAND_BANK_BAND_OF_R = 0.8;
     static final double ISLAND_BANK_BAND_MIN = 180.0;
     static final double ISLAND_BANK_BAND_MAX = 420.0;
+    // ★ 2026-12-10：浅滩外缘的自然扰动（用户圈图「岛架机械切线」之二）。
+    //   ①（硬断）已由 bankPruneReach 修掉；本组常量负责把仍然光滑的椭圆外缘
+    //   做成不规则起伏：给带宽做低频域扭曲（620 格主级 + 266 格次极）。
+    //   只进 bank 高度掩膜（V2InfiniteTerrain.bankFloor），不进地壳/海陆判定。
+    /** 浅滩外缘扰动主波长（格）。 */
+    static final double BANK_EDGE_WL = 620.0;
+    /** 浅滩外缘扰动幅度（占带宽比例；两级噪声合计峰值约 1）。 */
+    static final double BANK_EDGE_AMPL = 0.34;
     /** 搜索半径（格点数）：需覆盖最远瓣的 reach。 */
     private static final int SEARCH = 2;
     private static final int CACHE_LIMIT = 4096;
@@ -91,8 +106,17 @@ public final class V2ContinentLobeFields {
 
     private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
 
-    /** 一座小型陆块的浅滩：陆核中心/延伸 + 岛体瓣 + 带宽（块）。 */
-    private record BankIsland(double x, double z, double extent,
+    /**
+     * 一座小型陆块的浅滩：陆核中心/瓣 + 剪枝半径 + 带宽（块）。
+     *
+     * <p>★ 2026-12-10：{@code extent}（瓣体延伸）改为 {@code pruneReach}（<b>含带</b>的
+     * 剪枝半径）：原剪枝盒用 {@code extent+band}，但 {@code edgeDistance=(q−1)r}
+     * 的等高线在长轴方向可到 {@code (r+band)/el}，比欧氏 {@code extent+band} 更远
+     * ⇒ 盒边会切进仍有正权重的浅滩带，形成 10 格内 bank 0.9→0 的轴对齐硬断崖
+     * （热点环礁扰动瓣外缘实测，用户圈图）。{@link #bankPruneReach} 按每瓣的真实
+     * 带外扩做保守上界，盒边保证落在 weight=0 之外。</p>
+     */
+    private record BankIsland(double x, double z, double pruneReach,
                               V2ContinentLobe.Lobe[] lobes, double band) {
     }
 
@@ -208,22 +232,28 @@ public final class V2ContinentLobeFields {
     public double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
+        // 外缘扰动只与采样点有关：整次调用算一次，所有瓣共用（见 BANK_EDGE_WL）。
+        double warp = bankEdgeWarp(seed, x, z);
         double best = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (BankIsland island : bankIslandsOf(gx, gz)) {
-                    // 便宜剪枝：到陆核中心的距离超过「延伸+带宽」就整岛跳过。
-                    double reach = island.extent() + island.band();
+                    // 便宜剪枝：pruneReach 已含带（并预留了外缘扰动的最大外扩），
+                    // 盒边必在 weight=0 之外 —— 不允许再切进浅滩带（硬断崖）。
+                    double reach = island.pruneReach();
                     if (Math.abs(x - island.x()) > reach
                             || Math.abs(z - island.z()) > reach) {
                         continue;
                     }
                     for (V2ContinentLobe.Lobe lobe : island.lobes()) {
-                        double d = lobe.edgeDistance(x, z);
+                        double d = lobe.edgeDistance(x, z)
+                                + warp * BANK_EDGE_AMPL * island.band();
                         if (d <= 0.0) return 1.0; // 岛体内：权重满（岛内陆本就不抬）
                         if (d >= island.band()) continue;
                         double t = d / island.band();
-                        best = Math.max(best, 1.0 - t * t * (3.0 - 2.0 * t));
+                        // ★ 2026-12-10：浅滩多瓣合成用 smoothMax（硬 max 在瓣交界
+                        //   留折线，浅滩外缘就是一条条机械切线，用户圈图）。
+                        best = smoothMax(best, 1.0 - t * t * (3.0 - 2.0 * t), 0.02);
                     }
                 }
             }
@@ -241,8 +271,54 @@ public final class V2ContinentLobeFields {
         return cached == null ? NO_BANKS : cached;
     }
 
+    /**
+     * 诊断只读（2026-12-10）：列出该点 5×5 窗口内每座浅滩岛的剪枝/衰减状态。
+     *
+     * <p>用途：「平台上 bank 0.9 → 0 的 10 格硬断」是否由轴对齐剪枝盒
+     * （{@code |dx|>reach || |dz|>reach}）切穿浅滩带造成。每行：</p>
+     * <pre>cx cz extent band reach dx dz pruned minD t w</pre>
+     * <p>{@code pruned=1} 表示该岛已被剪枝跳过；{@code minD/t/w} 是若<b>不剪枝</b>
+     * 时会参与合成的最近瓣距离/归一距离/权重。仅诊断，不参与生产。</p>
+     */
+    public String debugBankTrace(double x, double z) {
+        long gx0 = (long) Math.floor(x / gridBlocks);
+        long gz0 = (long) Math.floor(z / gridBlocks);
+        StringBuilder sb = new StringBuilder();
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (BankIsland island : bankIslandsOf(gx, gz)) {
+                    double reach = island.pruneReach();
+                    double dx = x - island.x();
+                    double dz = z - island.z();
+                    boolean pruned = Math.abs(dx) > reach || Math.abs(dz) > reach;
+                    double minD = Double.POSITIVE_INFINITY;
+                    for (V2ContinentLobe.Lobe lobe : island.lobes()) {
+                        minD = Math.min(minD, lobe.edgeDistance(x, z));
+                    }
+                    double t = minD / island.band();
+                    double w = 0.0;
+                    if (minD <= 0.0) w = 1.0;
+                    else if (t < 1.0) w = 1.0 - t * t * (3.0 - 2.0 * t);
+                    sb.append(String.format(java.util.Locale.ROOT,
+                            "cx=%.0f cz=%.0f prn=%.0f band=%.0f dx=%.0f dz=%.0f "
+                                    + "pruned=%d minD=%.0f t=%.3f w=%.3f\n",
+                            island.x(), island.z(), island.pruneReach(), island.band(),
+                            dx, dz, pruned ? 1 : 0, minD, t, w));
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     /** 瓣合成过渡宽度（rawCrust）：只圆化两瓣相等的折痕，不改变远处取值。 */
-    private static final double LOBE_BLEND = 0.04;
+    /**
+     * 瓣合成过渡宽度（rawCrust）：只圆化两瓣相等的折痕，不改变远处取值。
+     *
+     * <p>★ 2026-12-10：0.04 → 0.10。0.04 的软化只覆盖极窄的等值线，复合瓣的
+     * 交界处 landW 梯度仍会突变，在浅滩/海岸上画出一条条直线段（用户圈图
+     * 「大陆架被机械切线钳制」）。加宽到 0.10 后瓣间接缝更圆。</p>
+     */
+    private static final double LOBE_BLEND = 0.10;
 
     private static double smoothMax(double a, double b, double k) {
         if (a - b >= k) return a;
@@ -336,14 +412,17 @@ public final class V2ContinentLobeFields {
                 // ★ 与大陆<b>同一套复合瓣组装</b>（主瓣+副瓣+半岛），只是半径小：
                 //   单瓣必圆；复合瓣才有岬角/海湾/不规则轮廓，不再是"圆点"。
                 List<V2ContinentLobe.Lobe> one = new ArrayList<>(6);
-                double extent = addCompositeLandmass(one, ix, iz, r, kid, false);
+                addCompositeLandmass(one, ix, iz, r, kid, false);
                 islands.addAll(one);
                 // 岛架浅滩：直接用岛体瓣本身作距离基准 —— 从真实轮廓向外
                 //   固定带宽 smoothstep 衰减，带宽随陆核半径 180~420 格，
                 //   与大陆陆架同量级（不再与岛半径成正比 ⇒ 不会「浅滩比岛宽」）。
                 double band = Math.min(ISLAND_BANK_BAND_MAX,
                         Math.max(ISLAND_BANK_BAND_MIN, ISLAND_BANK_BAND_OF_R * r));
-                banks.add(new BankIsland(ix, iz, extent,
+                // 剪枝半径 = 含带 + 外缘扰动余量的保守上界（见 bankPruneReach）。
+                double pruneReach = bankPruneReach(ix, iz, one,
+                        band * (1.0 + BANK_EDGE_AMPL));
+                banks.add(new BankIsland(ix, iz, pruneReach,
                         one.toArray(new V2ContinentLobe.Lobe[0]), band));
             }
             long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
@@ -391,21 +470,35 @@ public final class V2ContinentLobeFields {
             extent = Math.max(extent,
                     Math.hypot(lx - sx, lz - sz) + lr / Math.min(el, 1.0));
         }
-        // 半岛（扁长、向外收尖）
+        // 半岛（弯曲渐细：3 个瓣沿弧线排布，不再是单根直椭圆）
+        //
+        // ★ 2026-12-10：用户指出半岛「还有点直」。单椭圆的长轴是直线，无论怎么
+        //   收窄都是一根直的纺锤。改成 3 个逐级变小的瓣沿弧线排布（每步方向偏转
+        //   bend/3），半岛自然弯曲、渐细，像真实海角。
         for (int pn = 0; pn < 2; pn++) {
             if (hash01(id, 90 + pn) >= PEN_PROB) continue;
             double pa = 2.0 * Math.PI * hash01(id, 92 + pn);
             double pr = lerp(PEN_R_MIN, PEN_R_MAX, hash01(id, 94 + pn)) * r;
             double pel = lerp(PEN_EL_MIN, PEN_EL_MAX, hash01(id, 96 + pn));
             double len = pr / pel;
-            double off = lerp(0.70, 0.95, hash01(id, 98 + pn)) * r;
-            double cx = sx + (off + 0.55 * len) * Math.cos(pa);
-            double cz = sz + (off + 0.55 * len) * Math.sin(pa);
-            double ang = pa + 0.6 * (hash01(id, 100 + pn) - 0.5);
-            lobes.add(new V2ContinentLobe.Lobe(cx, cz, pr, Math.cos(ang), Math.sin(ang),
-                    pel, 0.55, false, r));
-            extent = Math.max(extent,
-                    Math.hypot(cx - sx, cz - sz) + pr / Math.min(pel, 1.0));
+            double off = lerp(0.60, 0.80, hash01(id, 98 + pn)) * r;
+            double bend = lerp(-0.7, 0.7, hash01(id, 106 + pn));
+            int steps = 3;
+            double px = sx + off * Math.cos(pa);
+            double pz = sz + off * Math.sin(pa);
+            double dir = pa;
+            double stepLen = len / steps;
+            for (int s = 0; s < steps; s++) {
+                double sr = pr * (0.92 - 0.42 * s / steps);
+                double ang = dir + 0.5 * (hash01(id, 100 + pn) - 0.5);
+                lobes.add(new V2ContinentLobe.Lobe(px, pz, sr, Math.cos(ang), Math.sin(ang),
+                        pel, 0.30, false, r));
+                extent = Math.max(extent,
+                        Math.hypot(px - sx, pz - sz) + sr / Math.min(pel, 1.0));
+                px += stepLen * Math.cos(dir);
+                pz += stepLen * Math.sin(dir);
+                dir += bend / steps;
+            }
         }
         // 内海负瓣
         if (withSea && hash01(id, 110) < SEA_PROB) {
@@ -473,5 +566,64 @@ public final class V2ContinentLobeFields {
 
     private static double lerp(double a, double b, double t) {
         return a + (b - a) * t;
+    }
+
+    // ===== 浅滩剪枝上界 + 外缘自然扰动（2026-12-10）=====
+
+    /**
+     * 浅滩剪枝半径的<b>保守上界</b>：任一瓣的 {@code d<band} 区域都不会超出它。
+     *
+     * <p>为什么不能直接用 {@code extent+band}：{@code edgeDistance=(q−1)r} 在长轴方向
+     * 的等高线到 {@code (r+band)/el}，而欧氏 {@code extent+band} 只给 {@code r/el+band}
+     * ⇒ 盒边会切进仍有正权重的浅滩带（10 格内 bank 0.9→0 的轴对齐硬断崖，用户圈图）。
+     * 这里对每个瓣取 {@code 中心距 + (r+band)·max(1/el, el·(1+taper))}：前项覆盖长轴带，
+     * 后项覆盖宽端 taper 的横向带。{@code band} 传入时已含外缘扰动的最大外扩。</p>
+     */
+    static double bankPruneReach(double cx, double cz,
+                                 java.util.List<V2ContinentLobe.Lobe> lobes, double band) {
+        double best = 0.0;
+        for (V2ContinentLobe.Lobe lobe : lobes) {
+            double centerDist = Math.hypot(lobe.x() - cx, lobe.z() - cz);
+            double el = Math.max(1.0e-6, lobe.el());
+            double factor = Math.max(1.0 / Math.min(el, 1.0), el * (1.0 + lobe.taper()));
+            best = Math.max(best, centerDist + (lobe.r() + band) * factor);
+        }
+        return best;
+    }
+
+    /**
+     * 浅滩外缘的确定性扰动（约 −1..1）：两级 value noise 叠加。
+     *
+     * <p>为什么要它：bank 权重的外缘等值线是瓣椭圆的等距线，细长瓣外缘会形成
+     * 一条条笔直切线（用户圈图「机械规律化」）。把「到瓣边的距离」做低频域
+     * 扭曲，外缘就在 ~600 格尺度上自然起伏。只被三处 {@code bankValue} 读取，
+     * <b>不参与地壳合成</b>：海陆分布、岛屿位置逐位不变。</p>
+     */
+    static double bankEdgeWarp(long seed, double x, double z) {
+        double a = valueNoise(seed, x / BANK_EDGE_WL, z / BANK_EDGE_WL, 0x51CE1L);
+        double b = valueNoise(seed, x / (BANK_EDGE_WL * 0.43), z / (BANK_EDGE_WL * 0.43), 0x51CE2L);
+        return 0.62 * a + 0.38 * b;
+    }
+
+    /** 双线性 smoothstep 插值的格点 value noise，返回 −1..1。 */
+    private static double valueNoise(long seed, double x, double z, long salt) {
+        long xi = (long) Math.floor(x);
+        long zi = (long) Math.floor(z);
+        double tx = x - xi;
+        double tz = z - zi;
+        tx = tx * tx * (3.0 - 2.0 * tx);
+        tz = tz * tz * (3.0 - 2.0 * tz);
+        double v00 = latticeValue(seed, xi, zi, salt);
+        double v10 = latticeValue(seed, xi + 1, zi, salt);
+        double v01 = latticeValue(seed, xi, zi + 1, salt);
+        double v11 = latticeValue(seed, xi + 1, zi + 1, salt);
+        double a = v00 + (v10 - v00) * tx;
+        double b = v01 + (v11 - v01) * tx;
+        return a + (b - a) * tz;
+    }
+
+    private static double latticeValue(long seed, long xi, long zi, long salt) {
+        long h = mix64(xi * 0x9E3779B97F4A7C15L ^ zi * 0xC2B2AE3D27D4EB4FL ^ seed ^ salt);
+        return ((h >>> 11) * 0x1.0p-53) * 2.0 - 1.0;
     }
 }

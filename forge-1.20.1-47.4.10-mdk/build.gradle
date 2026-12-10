@@ -1686,6 +1686,18 @@ task runV2OceanPointProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// 浅滩外缘剖面（2026-12-10，只读）：沿线打印 c / bank 掩膜 / 基面(米) / Y，
+// 用来判定浅色平台外缘的切线来自 bank 掩膜还是 c 陆架坡折（先定位、后修复）。
+//   gradlew runV2ShelfTransectProbe -PprobeArgs="x0 z0 x1 z1 steps [seed] [profileId]"
+task runV2ShelfTransectProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.V2ShelfTransectProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // 最近新增岛屿内容标注（2026-12-10）：蓝=小型陆块格点 红=热点锥 黄=v2 岛弧带。
 //   gradlew runV2ContentOverlayProbe [-PprobeArgs="size radiusWu cx cz"]
 task runV2ContentOverlayProbe(type: JavaExec) {

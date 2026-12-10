@@ -1030,7 +1030,14 @@ public class PreviewDisplay extends AbstractWidget {
     //       移到设计位置之外，图上完全看不到）；大陆 lobe 高处平滑淡出（不与
     //       大陆重叠）；热点链 j≥2 改为「外盘 − 内海负瓣」环礁（中央潟湖），
     //       j≥4 refR 放大沉没。仅 v2 产出改变。
-    static final int CACHE_SCHEMA_VERSION = 214;
+    // 215 = 2026-12-10：浅滩剪枝盒硬断崖修复 + 外缘自然化 ——
+    //       ① 剪枝半径改为含带保守上界 bankPruneReach（覆盖长轴 band/el 与
+    //          taper 宽端），热点环礁不再用写死的 extent=r*1.15（扰动瓣可到
+    //          1.35r，原盒边在权重 0.91 处切 0 → 10 格内海床掉 2800m 的
+    //          轴对齐"机械切线"，用户圈图）；② 三处 bankValue 的 edgeDistance
+    //          加低频域扭曲（620+266 格、±0.34 带）让椭圆外缘自然起伏。
+    //          只改浅滩高度掩膜，海陆分布/岛屿位置不变。仅 v2 产出改变。
+    static final int CACHE_SCHEMA_VERSION = 215;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();

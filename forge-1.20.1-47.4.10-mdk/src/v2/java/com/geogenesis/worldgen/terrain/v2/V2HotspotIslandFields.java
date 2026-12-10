@@ -41,7 +41,7 @@ final class V2HotspotIslandFields {
     private static final BankPoint[] NO_BANKS = new BankPoint[0];
     private static final int SEARCH = 2;
 
-    private record BankPoint(double x, double z, double extent,
+    private record BankPoint(double x, double z, double pruneReach,
                              V2ContinentLobe.Lobe[] lobes, double band) {
     }
 
@@ -83,18 +83,21 @@ final class V2HotspotIslandFields {
     double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / HS_GRID);
         long gz0 = (long) Math.floor(z / HS_GRID);
+        double warp = V2ContinentLobeFields.bankEdgeWarp(seed, x, z);
         double best = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
                 for (BankPoint b : banksOf(gx, gz)) {
-                    double reach = b.extent() + b.band();
+                    // pruneReach 已含带 + 外缘扰动余量（盒边必在 weight=0 之外）。
+                    double reach = b.pruneReach();
                     if (Math.abs(x - b.x()) > reach || Math.abs(z - b.z()) > reach) continue;
                     for (V2ContinentLobe.Lobe lobe : b.lobes()) {
-                        double d = lobe.edgeDistance(x, z);
+                        double d = lobe.edgeDistance(x, z)
+                                + warp * V2ContinentLobeFields.BANK_EDGE_AMPL * b.band();
                         if (d <= 0.0) return 1.0;
                         if (d >= b.band()) continue;
                         double t = d / b.band();
-                        best = Math.max(best, 1.0 - t * t * (3.0 - 2.0 * t));
+                        best = smoothMax(best, 1.0 - t * t * (3.0 - 2.0 * t), 0.02);
                     }
                 }
             }
@@ -118,6 +121,40 @@ final class V2HotspotIslandFields {
         build(gx, gz);
         cached = bankCache.get(key);
         return cached == null ? NO_BANKS : cached;
+    }
+
+    /**
+     * 诊断只读（2026-12-10）：列出该点 5×5 窗口内每座热点岛浅滩的剪枝/衰减状态。
+     * 格式见 {@link V2ContinentLobeFields#debugBankTrace(double, double)}。
+     */
+    public String debugBankTrace(double x, double z) {
+        long gx0 = (long) Math.floor(x / HS_GRID);
+        long gz0 = (long) Math.floor(z / HS_GRID);
+        StringBuilder sb = new StringBuilder();
+        for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
+            for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
+                for (BankPoint b : banksOf(gx, gz)) {
+                    double reach = b.pruneReach();
+                    double dx = x - b.x();
+                    double dz = z - b.z();
+                    boolean pruned = Math.abs(dx) > reach || Math.abs(dz) > reach;
+                    double minD = Double.POSITIVE_INFINITY;
+                    for (V2ContinentLobe.Lobe lobe : b.lobes()) {
+                        minD = Math.min(minD, lobe.edgeDistance(x, z));
+                    }
+                    double t = minD / b.band();
+                    double w = 0.0;
+                    if (minD <= 0.0) w = 1.0;
+                    else if (t < 1.0) w = 1.0 - t * t * (3.0 - 2.0 * t);
+                    sb.append(String.format(java.util.Locale.ROOT,
+                            "cx=%.0f cz=%.0f prn=%.0f band=%.0f dx=%.0f dz=%.0f "
+                                    + "pruned=%d minD=%.0f t=%.3f w=%.3f%n",
+                            b.x(), b.z(), b.pruneReach(), b.band(),
+                            dx, dz, pruned ? 1 : 0, minD, t, w));
+                }
+            }
+        }
+        return sb.toString();
     }
 
     private void build(long gx, long gz) {
@@ -156,10 +193,9 @@ final class V2HotspotIslandFields {
             // refR 控制峰值：j=0 → r（出水）；越老越大（沉为浅滩/海山）。
             double refR = r * (1.0 + HS_SINK * j);
             List<V2ContinentLobe.Lobe> one = new ArrayList<>(8);
-            double extent;
             if (j < 2) {
                 // 年轻热点：实心复合瓣（与群岛同一个组装器），refR 控制峰高。
-                extent = builder.addCompositeLandmass(one, cx, cz, r, cj, false);
+                builder.addCompositeLandmass(one, cx, cz, r, cj, false);
                 for (int i = 0; i < one.size(); i++) {
                     V2ContinentLobe.Lobe l = one.get(i);
                     one.set(i, new V2ContinentLobe.Lobe(l.x(), l.z(), l.r(), l.cos(), l.sin(),
@@ -190,7 +226,8 @@ final class V2HotspotIslandFields {
                             cz + off * Math.sin(pa), pr, Math.cos(pa), Math.sin(pa),
                             pel, 0.0, false, atollRef));
                 }
-                extent = r * 1.15;
+                // ★ 2026-12-10：不再写死 extent=r*1.15 —— 扰动瓣可到 0.8r+0.55r=1.35r，
+                //   写死的 extent 会让剪枝盒切进浅滩带（10 格 bank 0.9→0 的硬断崖）。
             }
             islands.addAll(one);
             double band = Math.min(HS_BANK_BAND_MAX,
@@ -200,7 +237,10 @@ final class V2HotspotIslandFields {
             for (V2ContinentLobe.Lobe l : one) {
                 if (!l.sea()) bankLobes.add(l);
             }
-            banks.add(new BankPoint(cx, cz, extent,
+            // 剪枝半径 = 含带 + 外缘扰动余量的保守上界（按实际瓣几何，不再写死）。
+            double pruneReach = V2ContinentLobeFields.bankPruneReach(cx, cz, bankLobes,
+                    band * (1.0 + V2ContinentLobeFields.BANK_EDGE_AMPL));
+            banks.add(new BankPoint(cx, cz, pruneReach,
                     bankLobes.toArray(new V2ContinentLobe.Lobe[0]), band));
         }
         cache.put(key, islands.toArray(new V2ContinentLobe.Lobe[0]));
@@ -214,6 +254,11 @@ final class V2HotspotIslandFields {
 
     private long key(long gx, long gz) {
         return mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed ^ 0x7C31L);
+    }
+
+    /** C¹ 平滑 max（浅滩多瓣交界不能硬取最大）。 */
+    private static double smoothMax(double a, double b, double k) {
+        return -com.geogenesis.worldgen.terrain.TectonicField.smoothMin(-a, -b, k);
     }
 
     private static double lerp(double a, double b, double t) {
