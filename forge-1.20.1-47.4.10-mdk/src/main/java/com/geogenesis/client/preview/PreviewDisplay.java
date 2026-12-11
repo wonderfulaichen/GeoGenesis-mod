@@ -1049,7 +1049,13 @@ public class PreviewDisplay extends AbstractWidget {
     //       群岛共用同一套 lobe.valueAt / top-two smoothMax / 内海钳制；
     //       bankValueAt 也统一为同一浅滩合成（跨源 smoothMax，不再三路硬 max）。
     //       环礁内海瓣改用统一内海规则（SEA_DEPTH=0.32，瓣 refR×0.5 补深度）。
-    static final int CACHE_SCHEMA_VERSION = 217;
+    // 218 = 2026-12-11：W0.5 终止余沙结算实验（默认仍是丢弃，产出一致；218 用于隔离实验臂）——
+    //       实验臂 -Dgeogenesis.erosionTerminalDeposit=true 把内部终止余沙沿笔刷铺回最后有效格，
+    //       边界退出只记 outflux；用户判定效果一般，默认未采用。
+    // 219 = 2026-12-11：S2.2 regolith 侵蚀默认开启 —— 风化层先耗、耗尽回退基岩硬度；
+    //       实测毛侵蚀 +5.3%、平均高度 -0.06 格（V2 144wu 窗口）。
+    //       回退：-Dgeogenesis.regolithErosion=false。
+    static final int CACHE_SCHEMA_VERSION = 219;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
@@ -1058,8 +1064,10 @@ public class PreviewDisplay extends AbstractWidget {
                 ? (terrain.generator().baseProfileUsesV2Provider() ? 2L : 1L)
                 : 0L;
         long height = terrain.heightCurve().profile().hashCode();
-        return ((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
-                + height) * 31L + CACHE_SCHEMA_VERSION;
+        long terminal = com.geogenesis.worldgen.process.ProcessContext.terminalDepositDefault() ? 1L : 0L;
+        long regolith = com.geogenesis.worldgen.process.ProcessContext.regolithErosionDefault() ? 1L : 0L;
+        return ((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
+                + height) * 31L + terminal) * 31L + regolith) * 31L + CACHE_SCHEMA_VERSION;
     }
 
     /** 从磁盘加载历史数据到 CellCache 历史层（滑回/缩放需要时自动回填渲染层，不重新采样）。

@@ -61,8 +61,11 @@ public final class ProcessRuntimeCheck {
         }
         same(ParticleTile.input(-.7), (float) -.05, "floor explicit");
         same(ParticleTile.input(.123456789), (float) .123456789, "float conversion");
-        same(ParticleTile.limitedDelta(.9f, .2f), (.2f + .22f) - .2f, "positive cap order");
-        same(ParticleTile.limitedDelta(-.9f, .2f), (.2f - .22f) - .2f, "negative cap order");
+        // 2026-11-21 起限幅是 0.22·tanh(v/0.22) 软饱和，不再是硬钳制（旧断言已过期）。
+        float hi = ParticleTile.limitedDelta(.9f, .2f);
+        require(hi > .2f && hi < .22f, "positive soft cap");
+        float lo = ParticleTile.limitedDelta(-.9f, .2f);
+        require(lo < -.2f && lo > -.22f, "negative soft cap");
         var on = context(ProcessContext.Mode.PARTICLE);
         for (double e : new double[]{-2, -.2, 0, .2, .9215, .95, 2}) {
             same(on.height(e), new com.geogenesis.worldgen.terrain.HeightCurve(TerrainParams.defaults(), -64, 320)

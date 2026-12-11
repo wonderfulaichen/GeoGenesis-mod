@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.terrain;
 
 import com.geogenesis.worldgen.climate.Climate;
 import com.geogenesis.worldgen.climate.WhittakerType;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
 
 /**
  * 单格地形数据容器。
@@ -147,6 +148,12 @@ public class Cell {
      * 用 {@link StratumField#seqAt(int, int)} 取值，勿手工拆位。</p>
      */
     public int rockSeqPacked;
+
+    /**
+     * S2.1 材料状态（风化层厚度/粒度/溶质潜力）。只读材料，不参与高度；
+     * 由 {@code MorphCellAdapter} 从 {@code BaseColumn.material} 拷贝。
+     */
+    public SurfaceMaterial material;
 
     /**
      * ★ 2026-09-14 Phase T10：该点地层的<b>垂直偏移</b>（块，区域倾斜/褶皱）。

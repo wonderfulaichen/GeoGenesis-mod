@@ -33,17 +33,19 @@ public final class CanonicalViewProbe {
     private static final int SPILL_MARK_COLOR = 0xFFFF00;
 
     public static void main(String[] args) throws Exception {
-        long seed = args.length > 0 ? Long.parseLong(args[0]) : ViewSpec.SEED;
-        int cx = args.length > 1 ? Integer.parseInt(args[1]) : ViewSpec.CENTER_X;
-        int cz = args.length > 2 ? Integer.parseInt(args[2]) : ViewSpec.CENTER_Z;
-        int radius = args.length > 3 ? Integer.parseInt(args[3]) : ViewSpec.RADIUS;
-        double precip = args.length > 4 ? Double.parseDouble(args[4]) : 0.004;
+        // 兼容单参数逗号形式（Windows gradlew.bat 对带空格的 -PprobeArgs 会拆坏命令）。
+        String[] par = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;
+        long seed = par.length > 0 ? Long.parseLong(par[0]) : ViewSpec.SEED;
+        int cx = par.length > 1 ? Integer.parseInt(par[1]) : ViewSpec.CENTER_X;
+        int cz = par.length > 2 ? Integer.parseInt(par[2]) : ViewSpec.CENTER_Z;
+        int radius = par.length > 3 ? Integer.parseInt(par[3]) : ViewSpec.RADIUS;
+        double precip = par.length > 4 ? Double.parseDouble(par[4]) : 0.004;
         // 第 6 参：河网模型 d8 | continuous（默认 d8 作对照基线）
-        var model = args.length > 5 && args[5].toLowerCase().startsWith("c")
+        var model = par.length > 5 && par[5].toLowerCase().startsWith("c")
                 ? HydrologyPipeline.RiverModel.CONTINUOUS
                 : HydrologyPipeline.RiverModel.D8;
         // 第 7 参：流线采样数（仅 continuous 用）
-        int streamSamples = args.length > 6 ? Integer.parseInt(args[6]) : 600_000;
+        int streamSamples = par.length > 6 ? Integer.parseInt(par[6]) : 600_000;
 
         // ★★★ R1（2026-10-09）：`-Dhydro.viaProvider=true` ⇒ 正典图走【生产 provider】★★★
         //

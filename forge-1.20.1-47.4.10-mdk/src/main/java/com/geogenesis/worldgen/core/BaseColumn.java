@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.core;
 
 import com.geogenesis.worldgen.climate.WhittakerType;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.terrain.OceanFeatures;
 import com.geogenesis.worldgen.terrain.TerrainClass;
 
@@ -21,4 +22,10 @@ public final class BaseColumn {
      * 供 {@code CellGenerator.classifyTerrain} 的火山/海洋亚型分支使用。</p>
      */
     public OceanFeatures.FeatureResult oceanFeat;
+
+    /**
+     * S2.1 材料状态：风化层厚度/粒度/溶质潜力。只写材料，不参与高度；
+     * {@code sampleTerrain()} 不填（它不计算气候），完整 {@code sample()} 才填。
+     */
+    public SurfaceMaterial material;
 }

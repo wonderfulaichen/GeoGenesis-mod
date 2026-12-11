@@ -1366,6 +1366,73 @@ coast8000 窗口陆地从 52.2% 降至 **43.2%**，海洋特征（洋中脊/海�
 **风险/可调**：热点落在大陆上会成为自然高地（门控删除后的预期行为）；
 陆架桥宽度由 `shelfMaskAt` 映射区间控制（先 480 格过宽 → 收到 ~300 格）。
 
+## 5.29 第二阶段 W0/W0.5：侵蚀过程账本 + 终止余沙结算（2026-12-11）
+
+**W0（诊断，不改产出）**：`ErosionLedger` 旁路记录笔刷毛取料/回填、cascade 毛输送、
+液滴终止悬浮沙（按 BOUNDARY/DIRECTION/SPEED/END）、两段平滑前后缓冲区和、发布前
+tanh 限幅差额。生产调用传 `null`；`runErosionLedgerProbe` 验证开关账本前后 delta
+逐位相同，`runErosionDeltaHashProbe` 与 HEAD 对拍。
+
+**W0.5（实验，默认已撤回）**：
+
+- 实验臂 `-Dgeogenesis.erosionTerminalDeposit=true`：内部终止把余沙沿当前笔刷
+  footprint 均匀铺回最后有效格；缓冲边界退出不沉积，记 `boundaryOut`。
+- 默认**关**（与既有产出一致）；2026-12-11 用户判定“效果一般”，仅保留为实验/反例。
+  默认值唯一读取点在 `ProcessContext.TERMINAL_DEPOSIT_DEFAULT`。
+- 依据：SimpleHydrology `source/water.h:74-82`（终止回填）/`:139-141`（越界丢弃）；
+  planet-simulation `planet.js.txt:540-543`（只在入海沉 50%）。点式沉积单格峰值 11.4 格，
+  已改为笔刷铺展。
+- 身份：`ProcessContext.identity` 增加 `terminal=discard`（默认）或
+  `terminal=interiorDeposit+boundaryOutflux`（实验臂）；缓存 **218**
+  （`PreviewDisplay.CACHE_SCHEMA_VERSION` + `cacheSchemaHash` 的策略项）。
+
+**首轮实测**：
+
+| 窗口 | 内部沉积 | 边界 outflux | 非边界丢弃 | 毛侵蚀变化 | 平均地面 |
+|---|---:|---:|---:|---:|---:|
+| V2 3×3（144wu） | 881.04e | 109.70e | 3.10e | −9.1% | +1.0 格 |
+| V2 6×6（288wu） | 2321.96e | 246.51e | 7.30e | −10.0% | +0.7 格 |
+
+- 单格最大沉积 0.003294e ≈ 0.51 格（e=0.2）；臂内闭合 ≤ 0.001。
+- 默认（丢弃）哈希 `5d70c8ca…`；实验臂（沉积）`c7c5ce03…`
+  （9 owner，seed 9139912035078620160）。默认产出与 W0 前一致。
+- 探针 `runErosionTerminalSettlementProbe` 输出固定目录 `build/erosion-terminal/`
+  （`terrain-off/on.png`、`settlement-diff.png`、`per-tile.csv`、`summary.txt`；
+  tag 只写入 `run.txt`，不拼进路径）。
+
+**注意**：沉积反馈会改后续液滴轨迹（谷底垫高 → 坡度变缓），因此 `mapDelta` 是
+「沉积 + 侵蚀反馈」的合计，不是纯沉积量；边界 outflux 目前只记账，尚未移交给邻 tile。
+
+## 5.30 第二阶段 S2.2：regolith 侵蚀（2026-12-11，默认开启）
+
+**模型**：
+
+- regolith 厚度来自 S2.1 `SurfaceMaterial.regolithBlocks`；`ProcessContext.sampleRegolith`
+  用 `HeightCurve.eFromHeightF` 换成 e，按 16wu 网格双线性（与硬度网格同域）。
+- 风化层抗蚀性 = `0.05·sand + 0.10·silt + 0.15·clay + 0.05·gravel`；
+  中心格仍有 regolith 时用该值，耗尽后回退 `RockType.resistance()` 基岩硬度。
+- 笔刷取料逐格扣减 regolith；`ErosionLedger.regolithEroded` 按 C/M/F/XS 记账。
+
+**开关/身份/缓存**：
+
+- 默认开；`-Dgeogenesis.regolithErosion=false` 回退纯基岩硬度。
+- `ProcessContext.identity`：`regolith=on|off`；`cacheSchemaHash` 同步隔离。
+- `CACHE_SCHEMA_VERSION = 219`。
+- 哈希（9 owner，seed 9139912035078620160）：关闭 `5d70c8ca…`；默认 `a9f11665…`。
+
+**实测（V2，off/on 同窗口）**：
+
+| 窗口 | 毛侵蚀变化 | regolith 供给 | 高度差 | 最大单格 |
+|---|---:|---:|---:|---:|
+| 144wu | +5.30% | 319.80e（24.76%） | −55.37e ≈ −0.06 格平均 | 1.52 格 |
+| 288wu | +5.69% | 931.46e（27.49%） | −151.00e ≈ −0.04 格平均 | 1.84 格 |
+
+- 供给按尺度：288wu C/M/F/XS = 515.73/269.50/146.23/0（XS 默认关）。
+- **供给是 tile 重叠缓冲区累加，不是全局预算**；S2.4 需按控制体重算。
+- 水文 601² 同窗对拍（radius 300，非正典）：湖 0→0、河道 64→108（+44 格），
+  两图几乎一致；正典 1401² 因耗时中止，未作为结论。
+- 探针 `runRegolithErosionProbe`（固定输出 `build/regolith-erosion/`）。
+
 ---
 
 ## 六、待办（P2 未完成部分）

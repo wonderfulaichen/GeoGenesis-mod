@@ -1,8 +1,10 @@
 package com.geogenesis.worldgen.process;
 
+import com.geogenesis.worldgen.core.BaseColumn;
 import com.geogenesis.worldgen.core.BaseWorldSampler;
 import com.geogenesis.worldgen.core.BaseWorldSettings;
 import com.geogenesis.worldgen.erosion.ParticleErosionParams;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.terrain.HeightCurve;
 import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.RockType;
@@ -12,6 +14,26 @@ import java.util.Objects;
 /** Frozen, isolated B/P definition. No application/global configuration is read here. */
 public final class ProcessContext {
     public enum Mode { OFF, PARTICLE }
+
+    /**
+     * W0.5 实验开关：内部终止时把余沙沉积，缓冲边界退出记 outflux。
+     * 2026-12-11 用户判定“效果一般”，默认撤回为丢弃（与既有产出一致）；
+     * 需要实验时用 {@code -Dgeogenesis.erosionTerminalDeposit=true} 打开。
+     */
+    static final boolean TERMINAL_DEPOSIT_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.erosionTerminalDeposit"));
+
+    /** 预览磁盘缓存隔离用：策略不同不得共用缓存。 */
+    public static boolean terminalDepositDefault() { return TERMINAL_DEPOSIT_DEFAULT; }
+
+    /**
+     * S2.2 默认：水蚀按 regolith 厚度先耗风化层、耗尽后用基岩硬度。
+     * 默认开；{@code -Dgeogenesis.regolithErosion=false} 退回纯基岩硬度。
+     */
+    static final boolean REGOLITH_EROSION_DEFAULT =
+            !"false".equals(System.getProperty("geogenesis.regolithErosion"));
+
+    public static boolean regolithErosionDefault() { return REGOLITH_EROSION_DEFAULT; }
 
     /**
      * 配置开关 → 运行模式。<b>唯一的映射点</b>，不许在调用方各写一份反过来的三元表达式
@@ -96,7 +118,10 @@ public final class ProcessContext {
                 //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
                 + (base.usesV2BaseProvider() ? "|base=v2-envelope-37" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
-        identity = baseIdentity + "|P|" + ALGORITHM + "|" + definition.mode() + "|"
+        identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
+                + (TERMINAL_DEPOSIT_DEFAULT ? "interiorDeposit+boundaryOutflux" : "discard")
+                + "|regolith=" + (REGOLITH_EROSION_DEFAULT ? "on" : "off")
+                + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()
                 + "|seaE=" + Float.toHexString((float) curve.seaE())
@@ -140,6 +165,30 @@ public final class ProcessContext {
         // Value extraction only: never publish the mutable BaseColumn or its arrays.
         int rock = base.sampleTerrain(sx, sz).rockTypeId;
         return RockType.values()[rock].resistance();
+    }
+
+    /**
+     * S2.2：regolith 厚度（e 单位）+ 风化层抗蚀性。out[0]=thicknessE, out[1]=resistance。
+     * 只在 regolith 侵蚀实验臂调用；不改变基础高度采样。
+     */
+    void sampleRegolith(double x, double z, float[] out) {
+        BaseColumn c = base.sample(x, z);
+        SurfaceMaterial m = c.material;
+        if (m == null || c.e <= 0.0 || m.regolithBlocks() <= 0.0) {
+            out[0] = 0f;
+            out[1] = 0.10f;
+            return;
+        }
+        double y0 = c.height;
+        double y1 = y0 + m.regolithBlocks();
+        double thick = curve.eFromHeightF(y1) - curve.eFromHeightF(y0);
+        out[0] = (float) Math.max(0.0, thick);
+        out[1] = (float) regolithResistance(m);
+    }
+
+    /** 粒度 → 风化层抗蚀性；黏土/粉砂略高于砂砾，但整体远软于基岩。 */
+    static double regolithResistance(SurfaceMaterial m) {
+        return 0.05 * m.sand() + 0.10 * m.silt() + 0.15 * m.clay() + 0.05 * m.gravel();
     }
     double assemble(double eB, double delta) {
         if (definition.mode() == Mode.OFF) return eB;

@@ -2949,6 +2949,9 @@ task runCanonicalViewProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.hydrology.model.CanonicalViewProbe'
     maxHeapSize = '8g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('hydro.') || it.key.startsWith('geogenesis.')
+    }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
@@ -3499,6 +3502,64 @@ tasks.register('runProcessRuntimeCheck', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.ProcessRuntimeCheck'
     maxHeapSize = '2g'
+}
+
+// W0 erosion ledger (2026-12-11): per-tile dig/fill/cascade/terminal/smoothing/limit accounting.
+//   gradlew runErosionLedgerProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runErosionLedgerProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ErosionLedgerProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// W0.5 terminal sediment settlement A/B (2026-12-11).
+//   gradlew runErosionTerminalSettlementProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runErosionTerminalSettlementProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ErosionTerminalSettlementProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// S2.1 weathering material field probe (2026-12-11): material only, no height write.
+//   gradlew runWeatheringFieldProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runWeatheringFieldProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.surface.WeatheringFieldProbe'
+    maxHeapSize = '4g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// S2.2 regolith erosion A/B (2026-12-11): off vs on, same tile.
+//   gradlew runRegolithErosionProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runRegolithErosionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.RegolithErosionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// A/B helper: bitwise SHA of ParticleTile delta for fixed owners (no W0 ledger API).
+tasks.register('runErosionDeltaHashProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ErosionDeltaHashProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
 }
 
 tasks.register('runProcessLifecycleCheck', JavaExec) {

@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.core;
 
 import com.geogenesis.worldgen.climate.*;
 import com.geogenesis.worldgen.noise.*;
+import com.geogenesis.worldgen.surface.WeatheringField;
 import com.geogenesis.worldgen.terrain.*;
 import com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler;
 
@@ -175,6 +176,9 @@ public final class BaseWorldSampler {
                 - params.snowHumidityInfluence() * c.humidity;
         c.snow = c.e > 0.0 && (c.e > c.snowLineE || c.temperature < -0.52);
         c.oasisNoise = oasisNoise.compute(x, z);
+        // S2.1：只写材料，不参与高度。气候/岩性/积雪已在本方法就绪。
+        c.material = WeatheringField.sample(c.e, c.temperature, c.humidity,
+                c.precipitation, c.rockTypeId, c.snow);
         return c;
     }
 

@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.process;
 
 import com.geogenesis.worldgen.erosion.ErosionEngine;
+import com.geogenesis.worldgen.erosion.ErosionLedger;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -8,12 +9,15 @@ import java.util.function.BooleanSupplier;
 final class ParticleTile {
     private final TileGeometry.Owner owner;
     private final float[] delta;
+    /** W0 diagnostic ledger; null in production. Never read by terrain math. */
+    private final ErosionLedger ledger;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
-    private ParticleTile(TileGeometry.Owner owner, float[] delta) {
+    private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger) {
         this.owner = owner;
         this.delta = delta;
+        this.ledger = ledger;
     }
     static void check(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
@@ -29,6 +33,29 @@ final class ParticleTile {
     }
     static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
                               String attribution, BInputBlockCache cache) {
+        return build(ctx, owner, cancelled, attribution, cache, null,
+                ProcessContext.TERMINAL_DEPOSIT_DEFAULT, ProcessContext.REGOLITH_EROSION_DEFAULT);
+    }
+
+    /** W0：带诊断账本的构建入口；账本只旁路累加，不参与产出。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger) {
+        return build(ctx, owner, cancelled, attribution, cache, ledger,
+                ProcessContext.TERMINAL_DEPOSIT_DEFAULT, ProcessContext.REGOLITH_EROSION_DEFAULT);
+    }
+
+    /** W0.5：显式指定终止余沙结算策略（诊断 A/B 用）。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit) {
+        return build(ctx, owner, cancelled, attribution, cache, ledger, terminalDeposit,
+                ProcessContext.REGOLITH_EROSION_DEFAULT);
+    }
+
+    /** S2.2：显式指定 regolith 侵蚀策略（诊断 A/B 用）。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit, boolean regolithErosion) {
         boolean timed = com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled();
         long start = now(timed);
         check(cancelled);
@@ -37,27 +64,39 @@ final class ParticleTile {
         float[] flat = pre.clone();
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);
+        kernel.setTerminalDeposit(terminalDeposit);
         if (d.material()) kernel.setHardnessProvider((x, z) -> {
             check(cancelled);
             return ctx.resistance(x, z);
         });
+        if (regolithErosion) kernel.setRegolithProvider((x, z, out2) -> {
+            check(cancelled);
+            ctx.sampleRegolith(x, z, out2);
+        });
         check(cancelled);
         long kernelStart = now(timed);
         kernel.runErosionOnFlat(flat, pre, 146, 128, owner.originX(), owner.originZ(),
-                ctx.seaE(), d.strength(), null, (float) d.terrain().horizontalScale());
+                ctx.seaE(), d.strength(), null, (float) d.terrain().horizontalScale(), ledger);
         long kernelEnd = now(timed);
         // The historical kernel can return/throw on interruption: never publish that buffer.
         check(cancelled);
         float[] delta = new float[128 * 128];
+        double ledRaw = 0.0, ledApplied = 0.0;
         for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++) {
             int i = (z + 9) * 146 + x + 9;
             if (!Float.isFinite(flat[i]) || !Float.isFinite(pre[i])) {
                 throw new IllegalStateException("nonfinite P tile");
             }
-            delta[z * 128 + x] = limitedDelta(flat[i], pre[i]);
+            float dPost = limitedDelta(flat[i], pre[i]);
+            delta[z * 128 + x] = dPost;
+            if (ledger != null) {
+                ledRaw += flat[i] - pre[i];
+                ledApplied += dPost;
+            }
         }
+        if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
-        ParticleTile tile = new ParticleTile(owner, delta);
+        ParticleTile tile = new ParticleTile(owner, delta, ledger);
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
@@ -127,6 +166,8 @@ final class ParticleTile {
         float v = post - pre;
         return 0.22f * (float) Math.tanh(v / 0.22);
     }
+    /** W0 诊断账本；生产 tile 为 null。 */
+    ErosionLedger ledger() { return ledger; }
     float at(double x, double z) {
         double lx = x - owner.originX(), lz = z - owner.originZ();
         int ix = (int) Math.floor(lx), iz = (int) Math.floor(lz);
