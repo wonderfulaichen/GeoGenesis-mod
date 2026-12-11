@@ -3551,6 +3551,18 @@ tasks.register('runRegolithErosionProbe', JavaExec) {
     }
 }
 
+// S2.4a supply map (2026-12-11): per-cell gross erosion supply + slope + candidate sinks.
+//   gradlew runSupplyMapProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runSupplyMapProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SupplyMapProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // A/B helper: bitwise SHA of ParticleTile delta for fixed owners (no W0 ledger API).
 tasks.register('runErosionDeltaHashProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath

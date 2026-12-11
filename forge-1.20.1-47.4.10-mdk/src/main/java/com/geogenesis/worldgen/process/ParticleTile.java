@@ -11,13 +11,17 @@ final class ParticleTile {
     private final float[] delta;
     /** W0 diagnostic ledger; null in production. Never read by terrain math. */
     private final ErosionLedger ledger;
+    /** S2.4a diagnostic per-cell gross erosion supply; null unless explicitly collected. */
+    private final float[] supply;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
-    private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger) {
+    private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
+                         float[] supply) {
         this.owner = owner;
         this.delta = delta;
         this.ledger = ledger;
+        this.supply = supply;
     }
     static void check(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
@@ -56,12 +60,21 @@ final class ParticleTile {
     static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
                               String attribution, BInputBlockCache cache, ErosionLedger ledger,
                               boolean terminalDeposit, boolean regolithErosion) {
+        return build(ctx, owner, cancelled, attribution, cache, ledger, terminalDeposit,
+                regolithErosion, false);
+    }
+
+    /** S2.4a：额外收集逐格毛侵蚀 supply（诊断用，不改高度）。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply) {
         boolean timed = com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled();
         long start = now(timed);
         check(cancelled);
         float[] pre = buildInput(ctx, owner, cancelled, attribution, cache);
         long inputEnd = now(timed);
         float[] flat = pre.clone();
+        float[] supplyBuf = collectSupply ? new float[146 * 146] : null;
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);
         kernel.setTerminalDeposit(terminalDeposit);
@@ -76,11 +89,13 @@ final class ParticleTile {
         check(cancelled);
         long kernelStart = now(timed);
         kernel.runErosionOnFlat(flat, pre, 146, 128, owner.originX(), owner.originZ(),
-                ctx.seaE(), d.strength(), null, (float) d.terrain().horizontalScale(), ledger);
+                ctx.seaE(), d.strength(), null, (float) d.terrain().horizontalScale(),
+                ledger, supplyBuf);
         long kernelEnd = now(timed);
         // The historical kernel can return/throw on interruption: never publish that buffer.
         check(cancelled);
         float[] delta = new float[128 * 128];
+        float[] supply = supplyBuf == null ? null : new float[128 * 128];
         double ledRaw = 0.0, ledApplied = 0.0;
         for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++) {
             int i = (z + 9) * 146 + x + 9;
@@ -89,6 +104,7 @@ final class ParticleTile {
             }
             float dPost = limitedDelta(flat[i], pre[i]);
             delta[z * 128 + x] = dPost;
+            if (supply != null) supply[z * 128 + x] = supplyBuf[i];
             if (ledger != null) {
                 ledRaw += flat[i] - pre[i];
                 ledApplied += dPost;
@@ -96,7 +112,7 @@ final class ParticleTile {
         }
         if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
-        ParticleTile tile = new ParticleTile(owner, delta, ledger);
+        ParticleTile tile = new ParticleTile(owner, delta, ledger, supply);
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
@@ -179,6 +195,20 @@ final class ParticleTile {
         int i = iz * 128 + ix;
         float top = delta[i] + (delta[i + 1] - delta[i]) * fx;
         float bot = delta[i + 128] + (delta[i + 129] - delta[i + 128]) * fx;
+        return top + (bot - top) * fz;
+    }
+
+    /** S2.4a 诊断：逐格毛侵蚀供给（未收集时恒 0）。 */
+    float supplyAt(double x, double z) {
+        if (supply == null) return 0;
+        double lx = x - owner.originX(), lz = z - owner.originZ();
+        int ix = (int) Math.floor(lx), iz = (int) Math.floor(lz);
+        if (ix < 0 || iz < 0 || ix >= 128 || iz >= 128) return 0;
+        float fx = (float) (lx - ix), fz = (float) (lz - iz);
+        int i = iz * 128 + ix;
+        if (ix >= 127 || iz >= 127) return supply[i];
+        float top = supply[i] + (supply[i + 1] - supply[i]) * fx;
+        float bot = supply[i + 128] + (supply[i + 129] - supply[i + 128]) * fx;
         return top + (bot - top) * fz;
     }
 }

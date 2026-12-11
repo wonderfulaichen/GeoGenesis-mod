@@ -315,14 +315,14 @@ public class ErosionEngine {
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, null, 1f, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, null, 1f, null, null);
     }
 
     /** 带稳态放电量场输出的入口（河网层复用 discharge 场做 riverMask，取代 D8 流量累积）。 */
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, 1f, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, 1f, null, null);
     }
 
     /** ★ 2026-08-13：hs 从 TerrainParams 显式传入（治本）——引擎不再读 GeoGenesisConfig 全局配置。
@@ -331,7 +331,7 @@ public class ErosionEngine {
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, null, null);
     }
 
     /**
@@ -342,19 +342,28 @@ public class ErosionEngine {
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs,
                                   ErosionLedger ledger) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, null);
+    }
+
+    /** S2.4a：额外输出逐格毛侵蚀供给（e），供沉积规划诊断；不改高度。 */
+    public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
+                                  int sz, int ox, int oz,
+                                  float seaNorm, float str, float[] dischargeOut, float hs,
+                                  ErosionLedger ledger, float[] supplyOut) {
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, supplyOut);
     }
 
     private void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                    int sz, int ox, int oz,
                                    float seaNorm, float str, boolean[][] locked) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, locked, null, 1f, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, locked, null, 1f, null, null);
     }
 
     private void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                    int sz, int ox, int oz,
                                    float seaNorm, float str, boolean[][] locked,
-                                   float[] dischargeOut, float hs, ErosionLedger ledger) {
+                                   float[] dischargeOut, float hs, ErosionLedger ledger,
+                                   float[] supplyOut) {
         if (sz < 16 || str <= 0) return;
         if (ledger != null) ledger.sumPre = sum(flatPre);
 
@@ -483,7 +492,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffC, bWgtC, bnC, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_C * strE, DEPOSIT_C, LIFE_C, SEG_LEN_C, DIS_EXTRA_C, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 0, reg, regolith);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 0, reg, regolith, supplyOut);
                     }
                     long hM = hash(gx * 131 + 7, gz * 131 + 11) * 31L + 17L;
                     if (((hM >>> 16) & 0xFFFF) / 65536f < densM) {
@@ -493,7 +502,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffM, bWgtM, bnM, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_M * strE, DEPOSIT_M, LIFE_M, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 1, reg, regolith);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 1, reg, regolith, supplyOut);
                     }
                     long hF = hash(gx * 131 + 7, gz * 131 + 11) * 97L + 23L;
                     if (((hF >>> 16) & 0xFFFF) / 65536f < densF) {
@@ -503,7 +512,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffF, bWgtF, bnF, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_F * strE, DEPOSIT_F, LIFE_F, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith, supplyOut);
                     }
                     if (xsEnabled) {
                         long hXS = hash(gx * 131 + 7, gz * 131 + 11) * 131L + 41L;
@@ -514,7 +523,7 @@ public class ErosionEngine {
                                     pad, gx, gz, bOffXS, bWgtXS, bnXS, locked, sz, dis, disT,
                                     momX, momY, momXT, momYT, momTransfer,
                                     ERODE_XS * strE, DEPOSIT_XS, LIFE_XS, 0, 0, ox, oz, hard, cas,
-                                    (float) casStr, seaNorm, hs, SPDCAP_XS, STALL_SPEED_XS, STALL_DELTA_XS, ledger, 3, reg, regolith);
+                                    (float) casStr, seaNorm, hs, SPDCAP_XS, STALL_SPEED_XS, STALL_DELTA_XS, ledger, 3, reg, regolith, supplyOut);
                         }
                     }
                 }
@@ -639,7 +648,7 @@ public class ErosionEngine {
                          float cascadeStrength, float seaNorm, float hs,
                          float spdCap, float stallSpeed, float stallDelta,
                          ErosionLedger ledger, int scale,
-                         RegolithGrid reg, float[] regolith) {
+                         RegolithGrid reg, float[] regolith, float[] supplyOut) {
         if (ledger != null) ledger.spawnAttempt();
         if (px < 1 || px >= bufSize - 1 || py < 1 || py >= bufSize - 1) return;
         if (locked != null) {
@@ -687,7 +696,7 @@ public class ErosionEngine {
                      dis, disT, momX, momY, momXT, momYT, momTransfer,
                      erodeSpeed, depositSpeed, lifetime, segLen, disExtra, ox, oz, hard, cas,
                      cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
-                     reg, regolith, scale, ledger);
+                     reg, regolith, scale, ledger, supplyOut);
     }
 
     /** SH 对齐液滴下落。关键改进：动量场正反馈 + erf 放电反馈 + 局部 cascade + 片流 + 水下 */
@@ -702,7 +711,7 @@ public class ErosionEngine {
                              float cascadeStrength, float hs,
                              float spdCap, float stallSpeed, float stallDelta,
                              RegolithGrid reg, float[] regolith, int scale,
-                             ErosionLedger ledger) {
+                             ErosionLedger ledger, float[] supplyOut) {
         float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
 
         int spawnIx = (int) posX, spawnIy = (int) posY;
@@ -886,6 +895,7 @@ public class ErosionEngine {
                     if (weigh == 0f) continue;
                     flat[bi] -= weigh;
                     sed += weigh;
+                    if (supplyOut != null && weigh > 0f) supplyOut[bi] += weigh;
                     // S2.2：把取料优先记到 regolith；耗尽后剩余才算基岩。
                     if (regolith != null && weigh > 0f) {
                         float fromRegolith = Math.min(weigh, regolith[bi]);
