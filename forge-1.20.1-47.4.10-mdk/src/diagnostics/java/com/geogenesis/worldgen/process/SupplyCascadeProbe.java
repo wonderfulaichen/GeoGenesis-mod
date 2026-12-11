@@ -89,6 +89,8 @@ public final class SupplyCascadeProbe {
         double[][] h = new double[px][px];
         double[][] supply = new double[px][px];
         double[][] dis = new double[px][px];
+        double[][] eB = new double[px][px];
+        double[][] delta = new double[px][px];
 
         for (int oz = 0; oz < n; oz++) for (int ox = 0; ox < n; ox++) {
             TileGeometry.Owner owner = new TileGeometry.Owner(ax0 + ox * 48, az0 + oz * 48);
@@ -97,8 +99,11 @@ public final class SupplyCascadeProbe {
             for (int j = 0; j < 48; j++) for (int i = 0; i < 48; i++) {
                 int wx = owner.x() + i, wz = owner.z() + j;
                 int py = oz * 48 + j, pxx = ox * 48 + i;
-                double eB = ctx.baseE(wx, wz);
-                h[py][pxx] = ctx.height(eB + tile.at(wx, wz));
+                double baseE = ctx.baseE(wx, wz);
+                double d = tile.at(wx, wz);
+                eB[py][pxx] = baseE;
+                delta[py][pxx] = d;
+                h[py][pxx] = ctx.height(baseE + d);
                 supply[py][pxx] = tile.supplyAt(wx, wz);
                 dis[py][pxx] = tile.dischargeAt(wx, wz);
             }
@@ -178,8 +183,24 @@ public final class SupplyCascadeProbe {
         }
         Arrays.sort(disVals, 0, disCount);
 
+        double[][] hAfter = new double[px][px];
+        double maxHeightDelta = 0, sumHeightDelta = 0;
+        int heightChanged = 0;
+        for (int y = 0; y < px; y++) for (int x = 0; x < px; x++) {
+            hAfter[y][x] = ctx.height(eB[y][x] + delta[y][x] + deposit[y][x]);
+            double dh = hAfter[y][x] - h[y][x];
+            if (Math.abs(dh) > 1e-9) {
+                heightChanged++;
+                maxHeightDelta = Math.max(maxHeightDelta, Math.abs(dh));
+                sumHeightDelta += dh;
+            }
+        }
+
         ImageIO.write(depositImage(deposit, h, px, false), "png", new File(out, "deposit.png"));
         ImageIO.write(depositImage(deposit, h, px, true), "png", new File(out, "overlay.png"));
+        ImageIO.write(terrainImage(h, px), "png", new File(out, "terrain-before.png"));
+        ImageIO.write(terrainImage(hAfter, px), "png", new File(out, "terrain-after.png"));
+        ImageIO.write(heightDiffImage(h, hAfter, px), "png", new File(out, "height-diff.png"));
         ImageIO.write(disImage(dis, h, px), "png", new File(out, "dis.png"));
         StringBuilder sb = new StringBuilder();
         sb.append("=== S2.4b bounded supply cascade (diagnostic) ===\n")
@@ -200,7 +221,11 @@ public final class SupplyCascadeProbe {
                         "dis on supply p50/p90/p95 = %.3f / %.3f / %.3f  gate=%.2f%n",
                         disVals[Math.max(0, disCount / 2)], disVals[Math.max(0, (int) (disCount * 0.9))],
                         disVals[Math.max(0, (int) (disCount * 0.95))], DIS_MIN))
-                .append("images: deposit.png / overlay.png / dis.png\n");
+                .append(String.format(Locale.ROOT,
+                        "heightChanged=%d maxHeightDelta=%.3f blocks meanDelta=%.3f%n",
+                        heightChanged, maxHeightDelta,
+                        sumHeightDelta / Math.max(1, heightChanged)))
+                .append("images: deposit.png / overlay.png / dis.png / terrain-before.png / terrain-after.png / height-diff.png\n");
         Files.writeString(out.toPath().resolve("summary.txt"), sb.toString());
         System.out.print(sb);
     }
@@ -247,6 +272,41 @@ public final class SupplyCascadeProbe {
             if (dh > 1e-9) higher = true;
         }
         return higher;
+    }
+
+    private static BufferedImage terrainImage(double[][] h, int n) {
+        BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            double z = h[y][x];
+            if (z <= 63.0) {
+                double t = Math.min(1.0, (63.0 - z) / 80.0);
+                img.setRGB(x, y, (((int) (30 * (1 - t) + 8 * t)) << 16)
+                        | (((int) (70 * (1 - t) + 24 * t)) << 8)
+                        | ((int) (120 * (1 - t) + 60 * t)));
+                continue;
+            }
+            double dx = (h[y][Math.min(n - 1, x + 1)] - h[y][Math.max(0, x - 1)]) * 0.5;
+            double dz = (h[Math.min(n - 1, y + 1)][x] - h[Math.max(0, y - 1)][x]) * 0.5;
+            double nx = -dx, ny = -dz, nz = 1.0;
+            double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+            double dot = (nx * -0.55 + ny * -0.55 + nz * 0.63) / len;
+            int v = (int) (255 * (0.35 + 0.65 * Math.max(0, dot)));
+            img.setRGB(x, y, (v << 16) | (v << 8) | v);
+        }
+        return img;
+    }
+
+    private static BufferedImage heightDiffImage(double[][] before, double[][] after, int n) {
+        BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            double dh = after[y][x] - before[y][x];
+            if (Math.abs(dh) < 1e-9) { img.setRGB(x, y, (128 << 16) | (128 << 8) | 128); continue; }
+            double t = Math.min(1.0, Math.abs(dh) / 2.0);
+            int v = (int) (255 * t);
+            img.setRGB(x, y, dh > 0 ? ((v << 16) | (20 << 8) | 20)
+                    : ((20 << 16) | (20 << 8) | v));
+        }
+        return img;
     }
 
     private static BufferedImage disImage(double[][] dis, double[][] h, int n) {
