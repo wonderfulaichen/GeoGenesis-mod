@@ -3563,6 +3563,18 @@ tasks.register('runSupplyMapProbe', JavaExec) {
     }
 }
 
+// S2.4b bounded supply cascade diagnostic (2026-12-11): proposed deposition, no height write.
+//   gradlew runSupplyCascadeProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runSupplyCascadeProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SupplyCascadeProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // A/B helper: bitwise SHA of ParticleTile delta for fixed owners (no W0 ledger API).
 tasks.register('runErosionDeltaHashProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
