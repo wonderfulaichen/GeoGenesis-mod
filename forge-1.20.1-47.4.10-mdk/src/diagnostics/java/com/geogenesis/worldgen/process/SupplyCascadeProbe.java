@@ -27,7 +27,9 @@ import java.util.Locale;
  */
 public final class SupplyCascadeProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;
-    private static final int STEPS = 12;
+    private static final int STEPS = 24;
+    /** 源到沉积点的累计下降门槛（格）；强制供给先下山，避免平台边缘堆沙。 */
+    private static final double DROP_MIN = 12.0;
     /** 坡折阈值（块/wu）；0.35 ≈ 10°。 */
     private static final double SLOPE_BREAK = 0.35;
     /** 来向“陡”阈值：只有从陡坡进入缓坡才算坡折扇，平顶不算。 */
@@ -40,6 +42,8 @@ public final class SupplyCascadeProbe {
     /** 坡折处每次沉积比例 / 洼地处一次沉积比例（游戏观感参数，非现实产沙率）。 */
     private static final double DEPOSIT_AT_BREAK = 0.35;
     private static final double DEPOSIT_AT_SINK = 0.70;
+    /** 下山后沿高汇聚路径的逐步薄沉积比例（观感参数）。 */
+    private static final double DEPOSIT_PER_STEP = 0.12;
     /** 沉积铺开半径（格）；避免单格尖塔，观感优先。 */
     private static final int DEPOSIT_RADIUS = 6;
 
@@ -107,6 +111,7 @@ public final class SupplyCascadeProbe {
             double rem = supply[y][x];
             if (rem <= 1e-9) continue;
             totalSupply += rem;
+            double sourceH = h[y][x];
             int cx0 = x, cy0 = y;
             double prevSlope = slope(h, px, cx0, cy0);
             int steps = 0;
@@ -121,9 +126,11 @@ public final class SupplyCascadeProbe {
                     if (h[ny][nx] < best - 1e-9) { best = h[ny][nx]; bx = nx; by = ny; }
                 }
                 boolean convergent = dis[cy0][cx0] >= DIS_MIN;
+                boolean dropped = sourceH - h[cy0][cx0] >= DROP_MIN;
                 if (bx < 0) {
-                    // 只有真洼地且高汇聚才沉积；平台/低汇聚一律 outflux，避免红顶堆沙。
-                    if (isEdge(cx0, cy0, px) || !isBowl(h, px, cx0, cy0) || !convergent) {
+                    // 只有真洼地、高汇聚且已下降足够高度才沉积；否则 outflux。
+                    if (isEdge(cx0, cy0, px) || !isBowl(h, px, cx0, cy0)
+                            || !convergent || !dropped) {
                         outflux += rem; rem = 0; break;
                     }
                     double take = rem * DEPOSIT_AT_SINK;
@@ -132,7 +139,12 @@ public final class SupplyCascadeProbe {
                     sinkCells++;
                     break;
                 }
-                if (convergent && prevSlope > SLOPE_STEEP && slope <= SLOPE_BREAK) {
+                if (convergent && dropped) {
+                    double take = rem * DEPOSIT_PER_STEP;
+                    depositSpread(deposit, px, cx0, cy0, take);
+                    rem -= take;
+                }
+                if (convergent && dropped && prevSlope > SLOPE_STEEP && slope <= SLOPE_BREAK) {
                     double take = rem * DEPOSIT_AT_BREAK;
                     depositSpread(deposit, px, cx0, cy0, take);
                     rem -= take;
@@ -147,7 +159,8 @@ public final class SupplyCascadeProbe {
                 boolean fan = !isEdge(cx0, cy0, px)
                         && prevSlope > SLOPE_STEEP && lastSlope <= SLOPE_BREAK;
                 boolean convergent = dis[cy0][cx0] >= DIS_MIN;
-                if ((sink || fan) && convergent) {
+                boolean dropped = sourceH - h[cy0][cx0] >= DROP_MIN;
+                if ((sink || fan) && convergent && dropped) {
                     depositSpread(deposit, px, cx0, cy0, rem);
                     sinkCells++;
                 } else {
