@@ -442,20 +442,37 @@ B ──→ 气候（风/温/湿）──→ 降水/风化潜力
 实现形态：`SurfaceTile` 用 SoA 数组（owner 48wu + halo 40wu），
 应用层负责 `SurfaceColumn → Cell/方块`；核心不引用 MC/Forge。
 
+##### 5.2.1 统一环境（用户 2026-12-11 补充，硬约束）
+
+> 后处理内容不能各自独立计算；山海河川、气候等都是同一个环境里的复杂作用。
+
+- 每个 tile 只维护**一份 `SurfaceTile` 环境**：`groundE/Y`、`waterSurfaceY/kind`、
+  `material/grain`、`temperature/humidity/precip/wind`、`masks`、`supply` 全在同一状态里。
+- 风化、水蚀、水文、沉积、风沙/海岸都是这份环境上的**过程**；禁止各自复制一份
+  影子地形/水面/气候/材料，禁止各模块自己重新生成 B/P。
+- 模块之间只通过共享字段与**冻结顺序**耦合；每个过程读到的上游是同一环境里
+  已经写好的状态，不是私有副本。
+- `SurfaceTile` 的 halo 只是同一环境的邻域视图；不是第二个世界。
+- **一体化目标（用户 2026-12-11 补充）**：优先让侵蚀与水文在同一环境里共享
+  water volume/water surface/流向/泥沙；显式分离只作回退。详见 §5.8d。
+- 海底 M0/M1/M2 也必须在同一环境上读写海底高度/水深/材料/掩膜，不能另建海洋小世界。
+
 ##### 5.3 过程顺序（每阶段只读冻结上游）
 
 ```
-B + 岩性 + 气候（冻结）
-  → 风化供料（S2.1，只写材料）
-  → 水蚀（S2.2，写 P + supply）
-  → 水文（S2.3，吃 P，发布水面/水道/湖掩膜）
-  → 沉积（S2.4，读 supply + 掩膜，写 P2/材料）
-  → 风沙/海岸（S2.5）
+B（只读基底，一次性装入共享环境）
+  → 统一 SurfaceTile 环境
+  → 风化供料（S2.1，写材料）
+  → 水蚀（S2.2，写 groundE + supply）
+  → 水文（S2.3，读 groundE，写 waterSurface/kind + masks）
+  → 沉积（S2.4，读 supply + masks，写 groundE/material）
+  → 风沙/海岸（S2.5，读气候/材料/masks，写 groundE/material）
   → 落块/群系
 ```
 
 硬不变量：
 
+0. **单一环境**：同一 tile 的所有后处理共享一份 `SurfaceTile`；禁止模块私有地形/水面/气候副本。
 1. 每阶段只读冻结上游；禁止读本阶段下游的输出。
 2. 沉积不得写 `channel/lake/sea` 格，不得把地面抬到相邻水面以上；
    被拒绝的候选必须记账（不是静默丢弃）。
@@ -607,6 +624,327 @@ B + 岩性 + 气候（冻结）
   ① 生产级 tile-local 用 ≤8 步（支持域 8 < pad 9），接受较短输送；
   ② 新建 208² 沉积缓冲（owner 128 + 40 halo），才配得上 24 步，但需另做邻 tile
   高度/供给采样与边界协议。两者都符合流式，①先行更稳。
+
+> ⚠ **上面 ①/② 已被 §5.8a 纠正**：FTG 式沉积落点只有 2×2 格，
+> 24 步 + 1 格 = 25 < 128² extraction 的 40 格 halo，不需要 208²；
+> 该段保留为“圆核假设下”的历史判断，不得当作当前方案。
+
+#### 5.8a 参考系纠正：S2.4 后处理沉积的正确基座（2026-12-11）
+
+> 本节纠正上一轮把 Wegener 冲积扇 `fanU` 当作沉积足迹来源的错误。
+> **本项目的侵蚀/沉积基座是 SimpleHydrology + FreeTerraForged-1.21.1 + SoilMachine，
+> 不是 Wegener。** 现有 `ErosionEngine` 是既定设计资产，后处理阶段只做整合补全，
+> 不重写侵蚀核。
+
+**三个参考各自提供什么（只借机制，不复制实现）**：
+
+| 参考 | 实际代码事实 | 对本项目的用法 |
+|---|---|---|
+| **SimpleHydrology** | `source/water.h:74-82`：液滴到 `maxAge` 或 `volume<minVol` 时把 `sediment` 加到当前格高度；`:119-142`：出界直接丢弃 `volume`，不做边界回填。 | 终端/边界**记账口径**：终端余沙默认不写高度；边界 outflux。已有 `settleTerminal`/`ErosionLedger` 继续用。 |
+| **FreeTerraForged-1.21.1** | `densityfunction/tile/filter/Erosion.java:106-116`：沉积按液滴连续位置的 **4 邻域双线性权重** 写入四个角；`:177-190`：`erosionMask` 保护格；`:43-74`：侵蚀是后处理 filter 链的一环。 | 沉积原语：**4 邻域双线性局部落点**，不是半径核/扇；掩膜保护河湖海岸；后处理顺序按 filter 链思想。 |
+| **SoilMachine** | `source/particle/water.h:75-121`：`map.add(ipos, ...)` 在当前格增减，随后 `Particle::cascade` 做热坡松弛；`source/particle/particle.h:24-99`：8 邻域按高差/休止角转移。 | 局部沉积后的**热坡/滑塌松弛**；与现有 `cascadeLocal` 同源，不另造 talus。 |
+
+**关键结论（纠正此前判断）**：
+
+1. **6 格高斯/圆形核是诊断误入**：它只存在于 `SupplyCascadeProbe`，不是生产路径。
+   S2.4b/c 的圆包与“单格 11 格峰值”不能作为设计依据；该核应废弃，**不得进入生产**。
+2. **不需要 208² 缓冲**：FTG 式双线性沉积足迹只有 **2×2 格**；24 步级联 + 1 格落点
+   = 25 < `ParticleTile` 128² extraction 自带的 **40 格 halo**。
+   此前“9 格 pad 不够 / 需要 208²”是把 brush pad 当成了级联支持域，结论撤回。
+3. **后处理不是重写侵蚀**：现有 `ErosionEngine` 已有 SimpleHydrology 型
+   `c_eq/sed` + 笔刷双向增减（`ErosionEngine.java:840-910`）和 SoilMachine 型
+   `cascadeLocal`（`:955 起`）；S2.4 只在此基础上补“沉积选址 + 掩膜 + 落点方式”。
+
+**重做后的 S2.4 沉积设计（待实现）**：
+
+```
+现有水蚀 ErosionEngine（不改）
+  → supply（C/M/F 分尺度账本，已有旁路）
+  → 沉积规划器（新后处理层）
+       选址：坡折/谷底/湖口/河口/海岸（supply + dis + 坡度 + 掩膜）
+       落点：FTG 4 邻域双线性（连续位置）或复用现有笔刷权重
+       保护：channel/lake/sea/locked 不写；不得抬到相邻水面以上
+       预算：只能花 supply；被拒绝/边界记 outflux；终端余沙默认不写高度
+  → SoilMachine 型 cascadeLocal 松弛（已有，不新增）
+  → 落块/群系
+```
+
+**实施顺序（按既定计划，不跳步）**：
+
+1. ~~先把 `SupplyCascadeProbe` 的圆核替换为 FTG 4 邻域双线性~~ **已试（2026-12-11，诊断）**：
+   - 静态高度 + 2×2 双线性：圆包消失，但 1,333 个沉积格、单格峰值 **1.204e / 183.2 格**；
+   - 加动态 `hWork`（FTG/SoilMachine 式边沉积边改高度）：沉积降到 8.1%，
+     1,696 格，单格峰值仍 **0.572e / 88.3 格**。
+   - **病因不在落点，在“整格 supply 当一颗液滴”**：S2.4b/c 把一格的全部 supply
+     当 sediment，在静态洼地一次倒 70%（最终分支再倒剩余 100%）；FTG 的 `sed` 是
+     单颗液滴沿路径累积的小量，SoilMachine 也是逐粒子 `map.add` 后立刻 cascade。
+     2×2 双线性只适合**小量、连续位置**的落点，不能直接接“聚合 supply 一次倾倒”。
+   - **结论**：FTG 落点原语本身正确，但不能独立做“供应级联沉积器”；它必须放在
+     现有液滴路径内（每次 `sed` 很小），或由沉积规划器按小预算分批落点。
+     本诊断已回退到 HEAD，只保留 `build/supply-cascade/` 的失败证据与上述数字。
+2. **真正的机制缺口是泥沙寿命，不是段间 `sed`（2026-12-11，已定位）**：
+   - `SEG_LEN_C/M/F` 全为 **0**，`seg>0` 的“段间 `sed=0`”分支在生产里**不会执行**；
+     之前“段间连续性”A/B 两臂逐位相同，正是这个原因。91% 损失在 **20/30/20 步
+     寿命结束时的终止丢弃**，不是段末清零。
+   - 新增实验开关 `settleSteps`（`ErosionEngine`）：主侵蚀结束后继续沿流路走，
+     **只允许沉积、不再取料**；默认 **0**，且总步数 ≤40 以留在 128² extraction halo 内。
+   - A/B（V2 144wu，中心 45000,-4100；settle 0 vs 20，M 尺度自动截到 10）：
+
+     | 量 | settle=0 | settle=20 |
+     |---|---:|---:|
+     | 侵蚀（e） | 188.54 | 157.03 |
+     | 沉积（e） | 3.81 | **23.64** |
+     | 净变化（e） | −184.73 | −133.39 |
+     | 沉积格 | 3,030 | 4,814 |
+     | 单格最大沉积 | 0.0103e | 0.0262e |
+
+     变化格 19,830、平均 |Δ| 0.00265e、最大 |Δ| 0.0513e；`height-diff-continuity`
+     的红色沉积沿谷地/海岸展开，无圆核。侵蚀总量下降是**沉积改地形 → 后续液滴
+     路径变化**的反馈，和 SimpleHydrology/SoilMachine 的“边改地形边输运”同向。
+   - **结论**：参考项目的扇/三角洲不是显式设计，而是“泥沙活到低能区”的涌现；
+     我们缺的正是这段寿命。settle 尾段是目前最贴近参考的机制候选，但仍是实验，
+     默认产出 `a9f11665…` 不变。
+   - **无缝/重复性检查（`SedimentContinuityProbe`）**：同一 owner 重复构建
+     `repeatMismatch=0`（两臂都逐位相同）。相邻 owner 的 **raw extraction**
+     重叠带本来就有差：settle=0 为 3,668 格 / max 0.0372e，settle=20 为
+     3,779 格 / max 0.0266e；settle 没有引入更大的边界差。该 raw 差不是生产
+     判据——生产还要经 `extractFromTile` 的 10wu blend；进默认前需用混合后的
+     接缝探针复核，而不是拿 raw delta 直接判 FAIL。
+   - **水文 A/B（V2 601²，radius 300，D8；非正典 1401²）**：
+     | 量 | settle=0 | settle=20 |
+     |---|---:|---:|
+     | 海 | 0 | 0 |
+     | 湖 | 52,556（14.55%） | **56,039（15.51%，+3,483）** |
+     | 河道 | 4,606（1.28%） | **4,754（1.32%，+148）** |
+     | 盆地 / 溢出点 | 8 / 8 | 7 / 7 |
+     `canonical.png` 并排几乎一致，差异集中在湖缘/河道边缘；**没有堵湖、断河或
+     海陆翻转**。`CanonicalViewProbe` 增加可选 profile 参数（默认 legacy，
+     V2 世界显式传 `v2-512`），只改诊断。
+   - **C-only 水文（同 601²）**：湖 52,556→55,067（+2,511，15.25%）、
+     河道 4,606→4,594（−12，1.27%）、盆地 8→8、海 0→0；
+     比全开（湖 +3,483、河道 +148、盆地 7）更保守，仍无堵湖/断河。
+   - **identity/缓存**：默认 `a9f11665…`；`-Dgeogenesis.settleSteps=20` 全开时
+     `bfcedee2…`，identity 追加 `|settle=20;mask=f`（C-only 为 `mask=1`），
+     `PreviewDisplay.cacheSchemaHash` 仅在 >0 时追加 settle+mask；默认 identity/缓存不变。
+   - **尺度掩码隔离（2026-12-11）**：`settleMask` bit0=C/bit1=M/bit2=F/bit3=XS，
+     settle=20，V2 144wu 同窗口：
+     | 臂 | 侵蚀（e） | 沉积（e） | Δ沉积 | 沉积格 | maxPos |
+     |---|---:|---:|---:|---:|---:|
+     | settle=0 | 188.54 | 3.81 | — | 3,030 | 0.0103 |
+     | C only | 171.66 | 15.20 | +11.38 | 4,224 | 0.0193 |
+     | M only | 180.54 | 7.83 | +4.02 | 3,674 | 0.0129 |
+     | F only | 178.07 | 7.85 | +4.04 | 3,566 | 0.0166 |
+     | 全开 | 157.03 | 23.64 | +19.83 | 4,814 | 0.0262 |
+     ⇒ **C 尺度贡献约 57%**，M/F 各约 20%，尺度间有叠加/反馈。
+     若后续要启用，C-only 是最保守的候选；全开是最大沉积候选。
+     当前仍默认 0，不升缓存。
+3. 不做显式沉积规划器，也不另建“供应级联器”。若 settle 机制确认，再把它作为
+   现有 `ErosionEngine` 的尾段状态转换接入；先 C/M/F 分别 A/B，再谈默认。
+4. 湖口/河口/海岸仍按 S2.4 优先级逐步验证，但每步只调尾段/掩膜，不改侵蚀核。
+5. 终端余沙按 SimpleHydrology 记账；settle 段本身已提供“沿路沉积”，
+   不再用终端一次性回填替代。
+
+#### 5.8b 侵蚀系统完整分析（2026-12-11，用户纠正后重做）
+
+> 用户纠正：**改进侵蚀不能只看沉积，必须做完整分析。**
+> 前面把问题缩成 settle/沉积是跑偏；本节覆盖侵蚀全链，不新增实验。
+
+**范围**：播种 → 轨迹/方向 → 容量与侵蚀/沉积 → 笔刷 → cascade → 平滑 → 限幅 →
+边界/终止 → 材料/岩性/regolith → 气候/水文接口 → 运行层/无缝/性能。
+
+**代码与账本事实**：
+
+- W0 V2 窗口：毛侵蚀 **1226.74**、回填 **108.62（8.9%）**、终止丢弃 **1118.12（91.1%）**；
+  `cascade` 仅 0.05、平滑 −0.16、tanh 限幅 +3.99（0.3%）。
+  ⇒ 当前主要形态是“取料后丢弃”，不是“侵蚀/沉积平衡”。
+- `SEG_LEN_C/M/F=0` ⇒ `segCount=1`，段间接力分支不执行；
+  `SEG_LEN` 注释里的“20 步接力”在默认配置下是**死语义**。
+- `erodeSpeed/depositSpeed` 只声明/传参，`simulateDrop` 方法体未读取；
+  实际双向都用 `effD=0.1`。`ERODE_C/M/F`、`DEPOSIT_C/M/F` 的“分尺度速率”目前
+  **不影响产出**。
+- 类 javadoc 仍写 `localCharge` 正反馈；代码自 2026-11-07 已删除该键，
+  当前容量只有 `flowGate + depthBoost`。这是“注释说谎”。
+- `tracking` 段跳过笔刷与 cascade：液滴在洼地只续流、不沉积；余沙仍走终止丢弃。
+- 播种有**陆地门控**：`startH < seaNorm` 直接 return；海底只由陆地液滴流入，
+  不是独立海底侵蚀系统。
+- `disExtra=0`：dis 只由 20/30/20 步蚀刻段累积，没有延长流线；
+  水文是下游独立阶段，不在这里补河网。
+- 边界/终止：`settleTerminal` 默认 `terminalDeposit=false`；边界走 outflux。
+- 无缝：1wu 世界坐标 hash 播种 + 3×3 Sobel 方向；raw extraction 重叠带本来就有差
+  （settle=0 已 3,668 格/max 0.0372e），生产靠 `extractFromTile` 的 10wu blend。
+- 运行层：每 tile 146² 输入 / 128² 提取；两份 `BaseWorldSampler`；侵蚀是 per-tile
+  纯函数，但 B 输入有两份实例的覆盖风险。
+
+**完整矩阵（按侵蚀链顺序）**：
+
+| 子系统 | 现状 / 证据 | 缺口 / 风险 | 改进候选 | 验收 |
+|---|---|---|---|---|
+| **多尺度参数** | C/M/F/XS 半径 7/4/2/1，寿命 20/30/20/14，密度 120/60/40/40；但速率参数未读取，实际 `effD=0.1` 双向 | “三尺度”目前只靠几何/寿命/密度分化；C/M/F 速率语义是假的 | ① 先把注释/常量改成事实；② 若要真分化，逐尺度 A/B `erode/deposit`，不直接改默认 | 产出 SHA + 分尺度账本 |
+| **寿命/段接力** | `SEG_LEN=0`，单段 20/30/20；终止丢弃 91.1% | 泥沙没有跨段时间；`SEG_LEN` 接力是死代码；“长程搬运”不存在 | ① 删除死段注释/分支；② 若要长寿命，用有界 settle 尾段（已实验，默认0）或按尺度延长，严格 ≤40 halo | 账本闭合 + 边界 outflux |
+| **轨迹/方向** | 3×3 Sobel + 惯性 0.005 + 重力 2.5；平坦区确定性噪声；速度上限 | 方向/速度参数未系统 A/B；平地/浅洼轨迹可能随机化 | 参数敏感性探针；不改默认，先量 | 同 seed 重复/逆序；seam |
+| **容量/沉积** | `c_eq=(1+10·flowGate)·heightDrop+depthBoost`；`effD=0.1`；`tracking` 跳过笔刷 | 容量只依赖 flowGate/落差/水深；无气候、无材料粒度、无输运级配；tracking 不沉积 | 先保留；若接气候/材料，必须单独 A/B；tracking 沉积需有界 | 沉积图 + 账本 |
+| **笔刷** | C/M/F/XS 径向权重；侵蚀/沉积共用 `delta`；岩性只调侵蚀；regolith 先耗 | 笔刷各向同性；沉积与侵蚀共用 footprint；粒度不参与 | 保持；若做各向异性/粒度，先出诊断，不进默认 | 单格峰值/纹理图 |
+| **cascade** | 每步 8 邻按高度排序 + 距离加权 settling；`tracking` 跳过 | 实测 cascade 仅 0.05e（几乎不动）；参数 `strength` 语义待核 | 先确认是否被 STALL/tracking 绕过；若要热坡，单独探针 | cascade 账本 |
+| **平滑/限幅** | 双平滑：侵蚀场 land 平滑；沉积区只削孤峰（>0.003e，blend≤0.6）；tanh 0.22 在 ParticleTile | 平滑会改侵蚀/沉积幅度；tanh 在 tile 输出端，非引擎内；限幅 +3.99e | 保持；限幅/平滑差额已记账；不要用提高强度掩盖 | 限幅/平滑账本 |
+| **边界/终止** | 出界 `settleTerminal`，默认丢弃；边界 outflux | 91% 终止丢弃是设计/数值截止，不是已证实 bug | 默认保持；settle/terminal 只作实验臂 | 边界账本 |
+| **材料/岩性** | `RockType.resistance` 调侵蚀；regolith 先耗、耗尽回退基岩；S2.2 默认开 +5.3% | 材料只影响抗蚀，不参与沉积级配/供沙预算；无土壤水 | 先保持；材料→沉积/风沙是后续 | P1/P2 SHA + 材料统计 |
+| **气候** | `PrecipField` 有风/地形雨/雨影；但液滴不读温湿降水 | 气候只到群系/材料，不进侵蚀；无干旱/暴雨差异 | 气候→侵蚀要单独 A/B（先固定 P，避免同时改水文） | 气候 A/B 图 |
+| **水文接口** | 水文独立阶段吃 P；侵蚀不知道水道/湖/海掩膜 | 沉积可能改河床/湖口；不能用水文指标反推侵蚀 | 保持阶段分离；水文只做下游验收，不混入侵蚀验收 | 水文单独对拍 |
+| **运行/无缝/性能** | 1wu 播种、owner48/halo40、每 tile 纯函数；两份 BaseWorldSampler | raw seam 基线存在；两份 sampler 可能覆盖不一致；性能未按尺度归因 | 先做 blended seam + 两份 sampler 一致性；profiler 分尺度 | seam/重复/性能账本 |
+| **验证/事实** | `ProcessRuntimeCheck` 有 HEAD 即失败项；无单元测试；探针多 | 部分断言/注释已过期，门禁可能名存实亡 | 先修 `localCharge` 注释、死参数/死段注释、过期断言 | 门禁 PASS |
+
+**结论（不是“沉积坏了”）**：
+
+1. **生产侵蚀核心是完整的**：多尺度液滴、笔刷、cascade、平滑、岩性/regolith、确定性播种都在；
+   没有证据表明需要重写侵蚀核。
+2. **真正的问题是“语义/接线”和“生命周期”**：
+   - 分尺度速率是死参数，三尺度实际只靠几何/寿命分化；
+   - `SEG_LEN` 接力是死代码，泥沙在寿命结束被丢弃；
+   - `localCharge` 注释与代码不符；
+   - tracking 跳过笔刷，洼地余沙没有沉积出口；
+   - dis 只覆盖蚀刻段，河网语义偏弱。
+3. **优先级**（先事实、后行为）：
+   - **P0（不改产出）**：修 `localCharge` 注释、死段/死参数注释、`ProcessRuntimeCheck` 过期断言；
+     明确“分尺度速率当前未接线”，不再让文档说谎。
+   - **P1（有界行为实验）**：泥沙生命周期（settle 尾段，默认0/C-only 候选）、
+     tracking 沉积、dis 延长；每项单独 A/B，不混在一起。
+   - **P2（耦合）**：气候→侵蚀、材料→沉积/风沙、粒度级配；必须与水文分开验收。
+   - **P3（运行层）**：blended seam、两份 BaseWorldSampler 一致性、分尺度性能归因。
+4. **不再用水文湖/河数反推侵蚀**；水文是下游显式生成阶段，只做独立对拍。
+
+#### 5.8c 海底侵蚀/沉积：开放设计项（2026-12-11，未实现）
+
+> 用户口径：海底还没想好，海洋侵蚀知识不足；参考项目是给开发方借鉴思路并设计。
+> 因此海底**不塞进 P0 事实修复**，单独做设计候选，先不动已验收的海洋地形。
+
+**参考项目实际能提供什么**：
+
+| 参考 | 可借 | 不能借 / 风险 |
+|---|---|---|
+| **SimpleHydrology** | 终端/边界泥沙口径（`water.h:74-82,119-142`）；液滴陆地出生门控（海平面以下不独立撒点） | 没有海底侵蚀系统；不能直接给海底撒液滴 |
+| **FreeTerraForged** | 海洋 floor/shelf/beach 的形状与掩膜（`ArchipelagoPopulator.java:46-58,224-243`、`BeachDetect.java:20`）；侵蚀 filter 是整张高度图 | 没有海洋专属侵蚀参数；不能把陆地 `Erosion` 原样搬下海 |
+| **SoilMachine** | 水粒子 `map.add/remove` + 材料层 + `cascade`（`water.h:75-121`、`particle.h:24-99`） | 没有海底流场/波浪/浊流；粒子是通用重力水 |
+| **geotransport** | 沿流线积分的通量输运（`path.cu:104-137`）；最适合“给定流场后的海底沉积物羽流/扇” | 只是输运求解器；需要我们自己提供海底流场，且它不是侵蚀模型 |
+| **Meandering / MicroClimate / planet-simulation** | 河道/气候/整图参考 | 不是海底侵蚀依据，不混用 |
+
+**设计候选（按风险从低到高）**：
+
+- **M0 海底只做“接收沉积”**：陆地液滴带来的泥沙到海后，在**陆架/上坡**按现有 `settle`/边界口径沉积；
+  不独立侵蚀海底、不改深海。优点：不动已验收海洋地形；缺点：深海基本静态。
+- **M1 海底输运诊断图**：用海底坡度 + 深度 + 到岸距离构造一个有界“底流代理场”，
+  只输出**输运通量/候选沉积图**，不改高度；用来找海底峡谷/扇的位置。
+- **M2 有界海底侵蚀/沉积**：在 M1 的流场上做局部液滴/通量输运；
+  只在陆架坡折、海底峡谷、弧前/海山等**高坡度/高输运**格开启；
+  低速率、边界 outflux、`sea/locked` 掩膜；默认关，单独 A/B。
+- **M3 海底材料/类型**：钙质/硅质软泥、火山碎屑、浊积扇等只映射原版表层材料；
+  不新建方块，不先做。
+
+**设计约束**：
+
+1. 海底优先**沉积**而不是侵蚀：深海底侵蚀在游戏尺度难解释，先做陆源泥沙入海与陆架/坡折沉积。
+2. 任何海底改动必须避开已验收的海洋地形；先掩膜/锁定，再动高度。
+3. 流场必须**有界、确定、可解释**：海底坡度、深度、到岸距离、`dis` 或低频底流代理；
+   不做全球洋流/连通域。
+4. 不显式设计峡谷/扇形状；它们应由“坡度 + 流场 + 沉积”自然涌现，像 SimpleHydrology/SoilMachine 的扇一样。
+5. 海底侵蚀与陆地侵蚀**分开验收**：陆地看 delta/账本/接缝；海底看海底坡度、沉积厚度、海陆掩膜。
+
+**建议顺序**：先 M0 + M1（只诊断、不改高度），确认陆源泥沙是否已经在陆架沉积、海底输运图是否合理；
+再决定是否做 M2。当前不实现，不升缓存。
+
+#### 5.8d 侵蚀—水文一体化：历史、可行性与分阶段（2026-12-11）
+
+> 用户补充：**水文与侵蚀显式分离，是之前无法实现 SimpleHydrology 完整
+> 侵蚀+水文一体的退而求其次；如果能一体化，最好。**
+> SoilMachine 是 SimpleHydrology 的后续衍生；geotransport 是同作者衍生；
+> Meandering-rivers 是另一套水文参考。
+
+**参考事实**：
+
+- **SimpleHydrology** 的 `Drop` 同时携带 `volume`、`sediment`、`speed`、`discharge/momentum`
+  并直接改高度；没有独立的“先侵蚀、再另跑水文”阶段。它的水文是液滴/水量场的一部分。
+- **SoilMachine** 是同一脉络的衍生：水粒子有 `volume/sediment`，`map.add/remove` 同时改
+  水层/土层，`cascade` 做松弛；也是侵蚀+水/材料一体。
+- **geotransport** 是同一作者的概率通量输运：给定流场后解水量/泥沙通量；
+  可作为一体化后的流量/输运求解器。
+- **Meandering-rivers** 是独立的河道迁移/曲率模型，不是 SH 的衍生；只能供水文形态参考。
+
+**当前代码的断点**：
+
+- `ErosionEngine` 已有 `wat`、`dis`、`momX/momY`，但它们是**液滴副产物**：
+  `dis` 是流量代理，不是权威水量/水面；`wat` 是单滴蒸发量，没有全局水量场。
+- 水文阶段是独立的 `HydrologyPipeline`（D8/湖/水位/端口），不读 `ErosionEngine` 的水量场。
+- `SurfaceTile` 目前只有设计，没有实现；所以两条链没有共享环境，正是分离架构的根因。
+
+**一体化需要补的状态（不是小改）**：
+
+1. **水量/水面**：每格 water volume / water surface Y（河/湖/海统一），不能只有 `dis` 代理。
+2. **流向/通量**：由水量场/坡度/动量产生，而不是另起一套 D8；geotransport 可作通量求解器。
+3. **湖/溢流**：一体化后湖面必须由水量场闭合/溢流得到；不能再由独立湖求解器“补”。
+4. **材料/泥沙**：水、沙、粒径、regolith 同环境；SoilMachine 的层栈/粒径可参考。
+5. **流式**：水量场/湖面必须局部有界；跨 tile 端口/边界协议必须确定。
+
+**分阶段路线（先证明，再替换）**：
+
+- **I0 共享环境骨架**：`SurfaceTile` SoA（已有设计）+ water volume/surface 字段；
+  先做只读适配，不改生产。
+- **I1 水量场原型**：把 `ErosionEngine` 的 `wat/dis/mom` 与水文水面写进同一 `SurfaceTile`；
+  只打印统计对照，不改默认；量化“液滴水量场能否解释现有河/湖”。
+- **I2 单向耦合**：让水文读取侵蚀的水量/流向（或让侵蚀读取水文水面掩膜），
+  A/B 对拍现有河/湖骨架；只允许一个方向，避免反馈环。
+- **I3 一体化替换**：若 I1/I2 能重建现有河/湖且更自然，再把独立水文降为回退；
+  否则保留分离，但共享环境与掩膜。
+
+**I0 已落地（2026-12-11）**：
+
+- 新增 `worldgen/surface/SurfaceTile.java`：纯 Java SoA，字段含
+  `groundE/Y`、`waterVolume/waterSurfaceY/waterKind`、岩性/层位、regolith/粒度、
+  温度/湿度/降水/风、channel/lake/sea/locked 掩膜、C/M/F/weathering supply。
+- 新增 `SurfaceTileProbe`：只读适配 `ParticleTile + BaseWorldSampler`，
+  V2 48² 窗口输出 sea=90、land=2214、material=2283、supply=34.29e、
+  regolithMean=0.497；无生产写入。
+- `verifyBaseCore` PASS（核心 137 文件独立编译，白名单 62）；默认侵蚀 SHA 仍
+  `a9f11665…`，生产默认/缓存不变。
+- 当前 waterVolume=0、channel/lake masks=false；这是 I1 要补的内容。
+
+**I1/I2-lite 已试（2026-12-11，修正后结果）**：
+
+- **先纠正一个假阴性**：旧探针把 wu 坐标直接当 block 传给水文
+  （`horizontalScale=2.0` 时错位半个世界），得到“dis 与河道几乎不重叠”的假结果。
+  已改为 `centerBlock=wu·hs`、`radiusBlocks=wu·hs`、`k=i*nx+j`，并统一
+  `ProcessContext.assemble` 高度映射。
+- 修正后同一 48² V2 窗口：hydrology **sea=90、lake=0、channel=38**；
+  `SurfaceTile` bed 与 hydrology bed 仅 1,141 格有差，**mean 0.039、max 0.859 格**
+  ⇒ I2-lite 的共享地形输入已对齐。
+- `dis` 在 channel 上均值 **16.11**，channel 外 **2.36**；
+  top10% 覆盖 channel 的 **97.4%**（recall 0.974），precision **0.160**。
+- **结论**：`dis` 不是权威 water surface，但它是**高召回率的河道代理**；
+  precision 低是“高 dis 的非河道格”多，需要后续筛选/掩膜。I2-lite 可以共享
+  `SurfaceTile` + 现有水文输出；不能把 dis 直接当水面，也不能宣称已完全一体化。
+- 下一步（若继续）：在 I2-lite 上用 `dis` + 掩膜/坡度做**候选筛选**，或 I1b 补真正
+  water volume/surface；先不替换水文链。
+
+**I2-lite 生产路径核查（2026-12-12）**：
+
+- `CellGenerator` 生产路径：`HydrologyPipeline.run(gen, tp, request)` 内部走
+  `ProcessModelTerrainInput.borrow(gen)`，**与侵蚀共用同一个 `ProcessRuntime`**。
+- 48² V2 实测：2,304/2,304 格 `hydrology bed == Cell.height`，
+  `bedVsCellHeight mean/max = 0.000000` ⇒ 生产输入本来就是同一份 P，不是独立地形。
+- 采样时 `Cell` 尚未有水（lakeMask=0、riverNetDischarge=0）；水文结果由
+  `GeoGenesisTerrain.applyHydrologyValley` 写回同一批 `Cell` 的
+  `riverSurfaceY/lakeMask` ⇒ 生产输出也落在同一环境。
+- **结论**：生产已有的共享环境是 **`Cell`**；`SurfaceTile` 是第二套表示。
+  不能再把 `SurfaceTile` 做成平行权威状态。下一步应做 `SurfaceTile ↔ Cell`
+  适配/往返校验，明确“核心 `SurfaceTile` 权威、应用 `Cell` 投影”或反向；
+  在职责确定前，不把 SurfaceTile 强接生产，也不复制水文求解器。
+
+**硬约束**：
+
+- 不直接删除现有 `HydrologyPipeline`；先做 A/B 回退。
+- 不把 `dis` 当权威水面；必须补 water volume/surface。
+- 一体化不能破坏无限世界/流式/无接缝；湖面/溢流必须有界闭合。
+- 先证明“水量场能解释现有河/湖”，再谈“用一体化替代”。
+
+当前状态：**只记录方向，不实现**；生产默认与水文链不变。
 
 #### 5.7a S2.4a 供给图记录（2026-12-11，诊断，不改高度）
 
@@ -830,15 +1168,68 @@ B + 岩性 + 气候（冻结）
   ⇒ 沉积不能只找本地低坡，S2.4b 必须做有界沿流路输送。
 - **S2.4b/S2.4c 有界级联诊断已完成（不改高度）**：S2.4b 12 步/坡折+洼地+dis≥5
   沉积 32.6%、仍偏脊缘；S2.4c 加下降 12 格门槛、24 步、沿程 12% 薄沉积，
-  沉积 26.9%、outflux 73.1%、单格峰值 0.074e；红色已移到低坡/海岸边缘。
-  诊断高度 A/B：8,219 格变化、最大 10.7 格、平均 1.0 格；差异克制。
-  ⇒ 生产阻塞：24 步超出 tile pad 9；下一步先做 ≤8 步的 tile-local 版（支持域 8）。
+  沉积 26.9%、outflux 73.1%、单格峰值 0.074e。
+  **但两者用的 6 格圆核是诊断误入，圆包/峰值不可作为设计依据；已按 §5.8a 废弃。**
+- **S2.4 后处理基座已纠正（2026-12-11，设计重做）**：回到 SimpleHydrology +
+  FreeTerraForged-1.21.1 + SoilMachine；现有 `ErosionEngine` 的侵蚀/笔刷/`sed` 算法
+  不改，只加默认 0 的实验尾段。沉积落点仍按 FTG `Erosion.java:106-116` 的
+  **4 邻域双线性**作为参考原语，加 `erosionMask` 式河/湖/海保护；
+  终端余沙按 SimpleHydrology `water.h:74-82,119-142` 记账、默认不写高度；
+  松弛复用现有 SoilMachine 型 `cascadeLocal`。2×2 落点 + 24 步 = 25 < 40 halo，
+  **不需要 208² 缓冲**；此前的 pad 9/208² 结论撤回。
+- **FTG 2×2 诊断试跑结论（2026-12-11）**：圆核消失，但聚合 supply 一次倾倒
+  造成尖峰——静态高度 1.204e/183.2 格，加动态 `hWork` 仍 0.572e/88.3 格。
+  说明 FTG 双线性只能用于**小量、逐液滴**的落点，不能独立做“供应级联沉积器”。
+- **真正缺口是泥沙寿命，不是段间 sed（2026-12-11）**：`SEG_LEN_C/M/F=0`，
+  段间接力分支不执行；continuity A/B 两臂逐位相同。91% 损失是 20/30/20 步
+  寿命结束的终止丢弃。新增默认 0 的 `settleSteps` 实验尾段（只沉积不侵蚀，
+  总步数≤40）：V2 144wu settle 0→20，沉积 **3.81e→23.64e**（约 6.2 倍），
+  侵蚀 188.54→157.03（沉积改地形后的反馈），变化格 19,830、最大 |Δ| 0.0513e；
+  `height-diff-continuity` 红色沉积沿谷地/海岸展开，无圆核。
+  默认产出仍 `a9f11665…`。重复构建逐位一致（`repeatMismatch=0`）；
+  相邻 owner 的 raw extraction 重叠带差异在 settle=0 已是 3,668 格/max 0.0372e，
+  settle=20 为 3,779 格/max 0.0266e，**没有引入更大的接缝**；生产判据仍需
+  经 10wu blend 后复核，不能拿 raw delta 直接判 FAIL。
+  V2 601² 水文（radius 300）：settle 0→20，海 0→0、湖 52,556→56,039（+3,483）、
+  河道 4,606→4,754（+148）、盆地 8→7；无堵湖/断河/海陆翻转。C-only 更保守：
+  湖 55,067（+2,511）、河道 4,594（−12）、盆地 8→8。开启臂哈希
+  `bfcedee2…`，identity 追加 `|settle=20;mask=…`；默认 identity/缓存不变。
+  尺度隔离：C-only 沉积 15.20e（Δ+11.38，约 57%）、M-only 7.83e（+4.02）、
+  F-only 7.85e（+4.04）、全开 23.64e（+19.83）；C 为主，M/F 各约 20%。
+  当前默认 0；若启用，C-only 是最保守候选。
+- **P0 事实修复已完成（2026-12-11，零产出变化）**：`ErosionEngine` 类 javadoc 删除
+  不存在的 `localCharge` 正反馈；明确 `SEG_LEN_C/M/F=0`/`DIS_EXTRA_C=0` 是当前
+  禁用语义；标注 `erodeSpeed/depositSpeed` 与 `ERODE_*/DEPOSIT_*` 当前未读取、
+  实际 `effD=RELAX_RATE=0.1`。`ProcessRuntimeCheck` 对齐 S2.2 regolith 策略并改用
+  V2 活跃陆地窗口，**PROCESS RUNTIME ALL PASS**；默认 delta SHA 仍 `a9f11665…`。
+- **统一环境硬约束已记录**：§5.2.1/§5.3 明确同一 tile 只有一份 `SurfaceTile`；
+  风化/水蚀/水文/沉积/风沙/海底都在同一环境上按冻结顺序作用，禁止模块私有
+  地形/水面/气候副本或另建海洋小世界。
+- **侵蚀-水文一体化目标已记录（§5.8d）**：显式分离是过去无法做 SimpleHydrology
+  完整一体的退路，不是理想架构；SoilMachine/geotransport 同源衍生，Meandering
+  是独立水文参考。当前缺 water volume/surface/闭合湖面；分 I0 共享骨架 →
+  I1 水量场原型 → I2 单向耦合 → I3 一体化替换，现有独立水文先保留为回退。
+- **I0 共享环境骨架已落地（2026-12-11）**：新增 `SurfaceTile`（地形/水面/材料/气候/
+  掩膜/supply 同状态）与只读适配 `SurfaceTileProbe`；V2 48² 输出 sea=90/land=2214/
+  material=2283/supply=34.29e/regolithMean=0.497；`verifyBaseCore` PASS；
+  默认侵蚀 SHA 仍 `a9f11665…`，生产默认未接。
+- **I1/I2-lite 共享环境对照（2026-12-11，已纠正假阴性）**：旧探针把 wu 当 block、
+  索引转置，误得“dis 与河道不重叠”。修正 `wu·hs → block` 与 `k=i*nx+j` 后，
+  48² V2 窗口 hydrology sea=90/channel=38；SurfaceTile bed 与 hydrology bed
+  mean 0.039、max 0.859 格（共享地形输入对齐）；`dis` 在 channel 均值 16.11
+  vs 外部 2.36，top10% recall **0.974**、precision 0.160。`dis` 不是水面，
+  但是高召回河道代理；I2-lite 可共享环境，不能宣称完全一体化。
+- **I2-lite 生产路径核查（2026-12-12）**：`HydrologyPipeline.run(gen)` 借用
+  `gen` 的同一 `ProcessRuntime`；48² V2 的 2,304/2,304 格
+  `bed == Cell.height`（mean/max 0）；水文结果由 `applyHydrologyValley`
+  写回同一批 `Cell`。生产共享环境本来就是 `Cell`，`SurfaceTile` 是第二套表示；
+  下一步先做 `SurfaceTile ↔ Cell` 适配/职责划分，不建平行权威状态。
 
 **未完成（有意）**：
 
 - W1 气候/风沙、W2 河段形态、W3 水体细类、W4 海岸/牛轭湖待逐项确认后实施。
-- `ProcessRuntimeCheck` 的「real nonzero P negative control」在 HEAD 即失败（默认参数漂移），
-  留作独立修复项，不混入 W0。
+- `GeoGenesisTerrain.java:326-331` 的 `riverDistance` 仍硬置 ∞；两份
+  `BaseWorldSampler` 的覆盖一致性仍是运行层待办。
 
 ### 8.1 二次复核修正（2026-12-11）
 

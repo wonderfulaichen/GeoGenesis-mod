@@ -1066,8 +1066,15 @@ public class PreviewDisplay extends AbstractWidget {
         long height = terrain.heightCurve().profile().hashCode();
         long terminal = com.geogenesis.worldgen.process.ProcessContext.terminalDepositDefault() ? 1L : 0L;
         long regolith = com.geogenesis.worldgen.process.ProcessContext.regolithErosionDefault() ? 1L : 0L;
-        return ((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
-                + height) * 31L + terminal) * 31L + regolith) * 31L + CACHE_SCHEMA_VERSION;
+        long settle = com.geogenesis.worldgen.process.ProcessContext.settleStepsDefault();
+        long settleMask = com.geogenesis.worldgen.process.ProcessContext.settleMaskDefault();
+        long h = ((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
+                + height) * 31L + terminal) * 31L + regolith);
+        if (settle > 0) {
+            h = h * 31L + settle;
+            h = h * 31L + settleMask;
+        }
+        return h * 31L + CACHE_SCHEMA_VERSION;
     }
 
     /** 从磁盘加载历史数据到 CellCache 历史层（滑回/缩放需要时自动回填渲染层，不重新采样）。

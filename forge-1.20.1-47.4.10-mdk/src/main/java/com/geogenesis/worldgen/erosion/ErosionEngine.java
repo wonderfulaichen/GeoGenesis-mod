@@ -7,16 +7,15 @@ import java.util.List;
 import java.util.concurrent.CancellationException;
 
 /**
- * 本地确定性液滴侵蚀引擎 —— 三尺度层叠 + localCharge 正反馈 + 局部 cascade 级联。
+ * 本地确定性液滴侵蚀引擎 —— 多尺度层叠 + 容量侵蚀/沉积 + 局部 cascade 级联。
  *
  * <p><b>升级概要（相对备份基线）</b>：
  * <ul>
- *   <li><b>三尺度层叠</b>（R=8/4/2，取代旧 R=6/4）：宏观山谷→中脊→微冲沟，覆盖更广特征尺度。</li>
- *   <li><b>localCharge 正反馈</b>：每粒子携带自起点累计高差 localCharge，容量公式乘以
- *       {@code (1 + α·localCharge)}，使长程深流粒子雕得深、短程浅流雕得浅 → 主流深支流浅，
- *       几何涌现尺度多样性，不依赖全局统计（完全本地确定 → 天然无缝）。</li>
- *   <li><b>局部 cascade 级联</b>：侵蚀后对 8 邻居按高度差做 settling，平滑河床底部。
- *       SH 真实感的第二个来源。</li>
+ *   <li><b>多尺度层叠</b>（C/M/F/XS，半径/寿命/密度不同）：宏观山谷→中脊→微冲沟→微纹理。</li>
+ *   <li><b>容量公式</b>：当前实际为 {@code c_eq=(1+ENTRAINMENT·flowGate)·heightDrop+depthBoost}，
+ *       其中 {@code flowGate=ld/(ld+4)}；<b>不存在 localCharge 正反馈</b>
+ *       （该键 2026-11-07 已删除，旧注释不得再引用）。</li>
+ *   <li><b>局部 cascade 级联</b>：侵蚀后对 8 邻居按高度差做 settling，平滑河床底部。</li>
  *   <li><b>2026-08-14 河流系统整体清除</b>：StreamTracer/河流雕刻/水面棘轮/河道填水/河流配置
  *       全部移除。侵蚀液滴自身 = 地形刻画（含沟谷），discharge 场（res.discharge）保留为
  *       侵蚀副产品，待河流系统重构时作为单一流量数据源。</li>
@@ -43,6 +42,7 @@ public class ErosionEngine {
     private static final float FLOW_SCALE = 4f;
     /** 放电量偏置系数（旧动量偏置 a = MOMENTUM·ld/(ld+10)，沿梯度加速，保留） */
     private static final float MOMENTUM = 1.0f;
+    /** 旧沉积速度常量；当前方法体未读取，实际沉积率由 RELAX_RATE=0.1 统一控制。 */
     private static final float DEPOSIT_SPEED = 0.02f;
     /** SimpleHydrology 型统一松弛率（原 depositionRate=0.1），高度差驱动的平衡浓度 → 侵蚀/沉积双向 */
     private static final float RELAX_RATE = 0.1f;
@@ -63,7 +63,15 @@ public class ErosionEngine {
     // ★ 2026-08-14 定案：DIS_EXTRA_C=0（纯 20 步）。流量图断裂（tile 边界出生范围不同 →
     //   dis 单读但 48 网格线处跳变）实测被否，20/60 均未解决河流问题 → 回退纯 20，
     //   河流系统待基于 Farseek 参考重新设计。disExtra 机制保留（=0 禁用）。
+    /**
+     * ★ 当前实际配置：SEG_LEN_C=0（段接力禁用）、DIS_EXTRA_C=0（dis 延长禁用）。
+     * 下面注释里的“20 步接力/60 步 dis”是历史方案，不是当前产出语义。
+     */
     private static final int R_C = 7, DROPS_C = 120, LIFE_C = 20, SEG_LEN_C = 0, DIS_EXTRA_C = 0;
+    /**
+     * 历史分尺度速率常量。当前只作为参数传入 {@code simulateDrop}，方法体未读取；
+     * 实际侵蚀/沉积统一用 {@code effD=RELAX_RATE=0.1}。不要把这些常量当成活参数。
+     */
     private static final float ERODE_C = 0.100f, DEPOSIT_C = 0.010f;
 
     // M 尺度 (中脊/冲沟)：半径 4，(2*4+1)²=81 邻域，寿命 30 步
@@ -139,6 +147,23 @@ public class ErosionEngine {
     private boolean terminalDeposit;
     public ErosionEngine setTerminalDeposit(boolean enabled) {
         this.terminalDeposit = enabled;
+        return this;
+    }
+
+    /**
+     * S2.4 实验：主侵蚀结束后追加的 settle 步数（默认 0 = 现状）。
+     * settle 段只沿流路沉降，不再侵蚀；用于检验参考项目的“泥沙继续活着”机制。
+     */
+    private int settleSteps;
+    public ErosionEngine setSettleSteps(int steps) {
+        this.settleSteps = Math.max(0, steps);
+        return this;
+    }
+
+    /** settle 生效尺度位：bit0=C, bit1=M, bit2=F, bit3=XS；默认全开。 */
+    private int settleMask = 0xF;
+    public ErosionEngine setSettleMask(int mask) {
+        this.settleMask = mask & 0xF;
         return this;
     }
 
@@ -727,11 +752,8 @@ public class ErosionEngine {
         //   侵蚀液滴自身 = 河道（用户定案），dis 场 = 流量图，不另设硬编码河道。
         int stall = 0;
         boolean tracking = false;
-        // ★ 2026-08-14 20 步接力（用户方案）：总寿命拆成若干安全段（segLen≤20 不出界→无缝），
-        //   段末转世——位置延续、方向/速度/泥沙/水量重置（"在当前落点重新 spawn 一滴"）。
-        //   接力点 = 世界坐标确定性（地形梯度函数）→ 任何 tile 算出同一接力点 → 无缝保持。
-        //   提取区（中心 48）内出生的液滴，3 段接力后仍在缓冲内 → 提取区完全无缝，
-        //   且整体覆盖 60 步 → discharge 场连续性显著改善（对比 20 步单段）。
+        // ★ 历史方案“20 步接力”：当前 SEG_LEN_C/M/F=0 ⇒ segCount=1，段间接力分支不执行。
+        //   段末转世的位置/方向语义保留在代码里，但默认产出不走它；不要把它当成现状。
         int segCount = (segLen > 0) ? Math.max(1, lifetime / segLen) : 1;
         int stepLen = (segLen > 0) ? segLen : lifetime;
         for (int seg = 0; seg < segCount; seg++) {
@@ -745,8 +767,12 @@ public class ErosionEngine {
             }
             // ★ 2026-08-14 蚀刻/dis 解耦：st ≥ stepLen 进入 disOnly 段（只累积 dis、不蚀刻）。
             //   disOnly 段可安全走出缓冲（dis 各 tile 提取区独立读、无双写断裂）。
-            for (int st = 0; st < stepLen + disExtra; st++) {
-            boolean disOnly = st >= stepLen;
+            // settle 尾段必须留在 128² extraction 的 40 格 halo 内，否则跨 tile 分区会丢沉积。
+            int settle = ((settleMask & (1 << scale)) != 0)
+                    ? Math.min(settleSteps, Math.max(0, 40 - stepLen - disExtra)) : 0;
+            for (int st = 0; st < stepLen + disExtra + settle; st++) {
+            boolean disOnly = st >= stepLen && st < stepLen + disExtra;
+            boolean settleOnly = st >= stepLen + disExtra;
             int ix = (int) posX, iy = (int) posY;
             // ★ 2026-08-14 出界 return（蚀刻段≤20 < 缓冲余量 47 → 覆盖提取区的液滴不出界 → 无缝；
             //   disOnly 段出界对提取区 dis 无影响——出界前的足迹已累积，直接 return）。
@@ -882,7 +908,7 @@ public class ErosionEngine {
             // delta<0: 向邻域加材料（沉积）→ flat[bi] 增大, sed 减小
             // ★ 2026-08-14 tracking（洼地溢出追踪）或 disOnly（dis 延长段）跳过侵蚀笔刷
             float sedBefore = sed;
-            if (!tracking && !disOnly) {
+            if (!tracking && !disOnly && !settleOnly) {
                 for (int b = 0; b < bn; b++) {
                     int bi = idx + bOff[b];
                     if (bi < 0 || bi >= flat.length) continue;
@@ -905,18 +931,36 @@ public class ErosionEngine {
                         }
                     }
                 }
+            } else if (settleOnly && delta < 0f) {
+                // settle 尾段：只向笔刷邻域放料，不再取料；delta 已由 c_eq/sed 决定。
+                for (int b = 0; b < bn; b++) {
+                    int bi = idx + bOff[b];
+                    if (bi < 0 || bi >= flat.length) continue;
+                    int bz = bi / bufSize, bx = bi % bufSize;
+                    if (locked != null) {
+                        int bzL = bz - pad, bxL = bx - pad;
+                        if (bzL >= 0 && bzL < baseSize && bxL >= 0 && bxL < baseSize && locked[bzL][bxL]) continue;
+                    }
+                    float weigh = delta * bWgt[b];
+                    if (weigh == 0f) continue;
+                    flat[bi] -= weigh;
+                    sed += weigh;
+                }
             }
             // W0：笔刷实际施加量 = sed 的变化（锁定/越界/零权重已被排除）。
             if (ledger != null) ledger.brush(sed - sedBefore);
 
             // ---- track 累积（SH water.h:113-117：本轮 discharge + 动量 volume·speed） ----
             // ★ 2026-08-14 disOnly 段只写 disT（不写 mom——动量场影响蚀刻轨迹，保持蚀刻行为零变化）
-            if (disOnly) {
-                disT[idx] += wat;
-            } else {
-                disT[idx] += wat;
-                momXT[idx] += wat * dirX * Math.min(spd, spdCap);
-                momYT[idx] += wat * dirY * Math.min(spd, spdCap);
+            // settle 尾段不再改 dis/mom，保持诊断场只反映侵蚀段。
+            if (!settleOnly) {
+                if (disOnly) {
+                    disT[idx] += wat;
+                } else {
+                    disT[idx] += wat;
+                    momXT[idx] += wat * dirX * Math.min(spd, spdCap);
+                    momYT[idx] += wat * dirY * Math.min(spd, spdCap);
+                }
             }
 
             // ---- 局部 cascade（每 CASCADE_INTERVAL 步执行，对齐 SH 每步语义） ----
@@ -937,7 +981,7 @@ public class ErosionEngine {
             // ★ 2026-08-14 湖泊溢出续流：STALL 达阈值 → 转 tracking（不 return，液滴不死在洼地）；
             //   走出洼地梯度恢复（brushDelta 回升）→ else 分支 tracking=false 恢复侵蚀。
             //   disOnly 段跳过 STALL（保证 dis 走满 60 步覆盖）。
-            if (!disOnly) {
+            if (!disOnly && !settleOnly) {
                 if (spd < stallSpeed && Math.abs(brushDelta) < stallDelta) {
                     if (++stall >= STALL_MAX) tracking = true;
                 } else {

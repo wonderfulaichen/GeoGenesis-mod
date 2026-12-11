@@ -80,6 +80,25 @@ final class ParticleTile {
                               String attribution, BInputBlockCache cache, ErosionLedger ledger,
                               boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
                               boolean collectDischarge) {
+        return build(ctx, owner, cancelled, attribution, cache, ledger,
+                terminalDeposit, regolithErosion, collectSupply, collectDischarge,
+                ProcessContext.SETTLE_STEPS_DEFAULT, ProcessContext.SETTLE_MASK_DEFAULT);
+    }
+
+    /** S2.4 连续性实验：显式指定主侵蚀后的 settle 步数（默认 0）。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
+                              boolean collectDischarge, int settleSteps) {
+        return build(ctx, owner, cancelled, attribution, cache, ledger, terminalDeposit,
+                regolithErosion, collectSupply, collectDischarge, settleSteps, 0xF);
+    }
+
+    /** S2.4 连续性实验：settle 步数 + 生效尺度位（bit0=C, bit1=M, bit2=F, bit3=XS）。 */
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
+                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
+                              boolean collectDischarge, int settleSteps, int settleMask) {
         boolean timed = com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled();
         long start = now(timed);
         check(cancelled);
@@ -91,6 +110,8 @@ final class ParticleTile {
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);
         kernel.setTerminalDeposit(terminalDeposit);
+        kernel.setSettleSteps(settleSteps);
+        kernel.setSettleMask(settleMask);
         if (d.material()) kernel.setHardnessProvider((x, z) -> {
             check(cancelled);
             return ctx.resistance(x, z);

@@ -14,6 +14,18 @@ public final class ProcessRuntimeCheck {
                 "P1-frozen-20261105", TerrainParams.defaults(), BaseWorldSettings.defaults(), -64, 320,
                 mode, new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true, "spec-loaded=.5"));
     }
+
+    /** V2 活跃陆地窗口（45000,-4100 附近）；用于 real/nonzero negative control。 */
+    static ProcessContext contextV2(ProcessContext.Mode mode) {
+        var profile = com.geogenesis.worldgen.terrain.HeightProfile.fromId(
+                com.geogenesis.worldgen.terrain.HeightProfile.V2_ID);
+        return new ProcessContext(new ProcessContext.Definition(9139912035078620160L,
+                "P1-frozen-v2-20261211", TerrainParams.defaults(),
+                com.geogenesis.config.BaseWorldConfigAdapter.snapshot(),
+                profile.worldMinY(), profile.worldMaxY(), mode,
+                new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true,
+                "spec-loaded=.5", profile));
+    }
     static void require(boolean b, String message) { if (!b) throw new AssertionError(message); }
     static void same(double a, double b, String message) {
         require(Double.doubleToLongBits(a) == Double.doubleToLongBits(b), message + " " + a + " != " + b);
@@ -77,10 +89,11 @@ public final class ProcessRuntimeCheck {
         System.out.println("PASS geometry/OFF/B/floor/cap/units");
     }
     static void realAndOrder() throws Exception {
-        var ctx = context(ProcessContext.Mode.PARTICLE);
-        double[][] points = {{1657.5, 2289.5}, {1632, 2304}, {1631.9999, 2304.0001},
-                {1632.0001, 2303.9999}, {1640.25, 2310.5}, {-48.0001, -.0001},
-                {-48, 0}, {-47.9999, .0001}};
+        var ctx = contextV2(ProcessContext.Mode.PARTICLE);
+        double[][] points = {{45024.5, -4100.5}, {45024, -4100},
+                {45023.9999, -4100.0001}, {45024.0001, -4099.9999},
+                {45000.25, -4104.5}, {44976.0001, -4128.0001},
+                {44976, -4128}, {44976.0001, -4127.9999}};
         double[] values = new double[points.length];
         try (var r = new ProcessRuntime(ctx, new ProcessRuntime.Budget(2, 16, 32))) {
             require(r.peek(points[0][0], points[0][1]) instanceof ProcessRuntime.Unavailable, "cold peek");
@@ -95,7 +108,7 @@ public final class ProcessRuntimeCheck {
                 same(p.eP(), values[i], "warm reverse"); nonzero |= Math.abs(p.deltaE()) > 1e-8;
             }
             require(nonzero, "real nonzero P negative control");
-            require(r.peek(1632, 2304) instanceof ProcessRuntime.Ready, "whole-footprint peek");
+            require(r.peek(45024, -4100) instanceof ProcessRuntime.Ready, "whole-footprint peek");
             require(Math.abs(values[2] - values[3]) < 1e-4, "corner two-sided limit");
             System.out.println("real " + r.metrics());
         }
@@ -124,6 +137,9 @@ public final class ProcessRuntimeCheck {
         }
         AtomicInteger hardReads = new AtomicInteger();
         var kernel = new com.geogenesis.worldgen.erosion.ErosionEngine(false, () -> ctx.definition().particle(), 8);
+        // S2.2 起 regolith 侵蚀默认开启；独立 kernel 必须与 ParticleTile 同策略，
+        // 否则“kernel tile assembly”比较的是两条不同侵蚀路径（2026-12-11 修正）。
+        kernel.setRegolithProvider((x, z, out2) -> ctx.sampleRegolith(x, z, out2));
         kernel.setHardnessProvider((x,z) -> {
             require(x >= owner.inputX() && x <= owner.hardnessLastX(), "hard x beyond input");
             require(z >= owner.inputZ() && z <= owner.hardnessLastZ(), "hard z beyond input");

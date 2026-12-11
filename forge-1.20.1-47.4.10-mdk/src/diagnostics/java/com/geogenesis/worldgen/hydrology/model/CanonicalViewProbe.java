@@ -46,6 +46,10 @@ public final class CanonicalViewProbe {
                 : HydrologyPipeline.RiverModel.D8;
         // 第 7 参：流线采样数（仅 continuous 用）
         int streamSamples = par.length > 6 ? Integer.parseInt(par[6]) : 600_000;
+        // 第 8 参：高度 profile（默认 legacy；V2 世界用 v2-512）。
+        String profileId = par.length > 7
+                ? par[7] : com.geogenesis.worldgen.terrain.HeightProfile.LEGACY_ID;
+        var heightProfile = com.geogenesis.worldgen.terrain.HeightProfile.fromId(profileId);
 
         // ★★★ R1（2026-10-09）：`-Dhydro.viaProvider=true` ⇒ 正典图走【生产 provider】★★★
         //
@@ -61,12 +65,12 @@ public final class CanonicalViewProbe {
         //   ⚠ 因此本模式下 `radius`/`model`/`streamSamples` 参数【不适用】
         //     （窗口由 REGION 决定）—— 会打印实际值以避免误解。
         if (Boolean.getBoolean("hydro.viaProvider")) {
-            runViaProvider(seed, cx, cz, radius);
+            runViaProvider(seed, cx, cz, radius, heightProfile);
             return;
         }
 
         TerrainParams tp = TerrainParams.defaults();
-        CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
+        CellGenerator gen = new CellGenerator(tp, heightProfile, true);
         gen.seed(seed);
         var climate = new LakeWaterBalance.Climate(precip, 0.002, 0.3);
 
@@ -565,13 +569,14 @@ public final class CanonicalViewProbe {
         }
     }
 
-    private static void runViaProvider(long seed, int cx, int cz, int radius) throws Exception {
+    private static void runViaProvider(long seed, int cx, int cz, int radius,
+                                       com.geogenesis.worldgen.terrain.HeightProfile profile) throws Exception {
         ViewSpec.assertCanonicalRadius(radius, false);
         loadUserConfig();
         com.geogenesis.worldgen.terrain.TerrainParams tp =
                 com.geogenesis.worldgen.terrain.TerrainParams.defaults();
         com.geogenesis.worldgen.terrain.CellGenerator gen =
-                new com.geogenesis.worldgen.terrain.CellGenerator(tp, tp.minY(), tp.maxY(), true);
+                new com.geogenesis.worldgen.terrain.CellGenerator(tp, profile, true);
         gen.seed(seed);
         double hs = Math.max(0.01, tp.horizontalScale());
         ModelHydrologyProvider provider = new ModelHydrologyProvider(gen, seed);

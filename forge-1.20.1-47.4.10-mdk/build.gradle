@@ -3586,6 +3586,58 @@ tasks.register('runErosionDeltaHashProbe', JavaExec) {
     }
 }
 
+// S2.4 sediment continuity A/B (2026-12-11): segment relay keeps/loses sed; no default change.
+//   gradlew runSedimentContinuityProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
+tasks.register('runSedimentContinuityProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SedimentContinuityProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// I0 SurfaceTile read-only adapter (2026-12-11): existing ParticleTile + BaseWorldSampler -> one shared state.
+//   gradlew runSurfaceTileProbe -PprobeArgs="cx cz [profile] [tag]"
+tasks.register('runSurfaceTileProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SurfaceTileProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// I1 water field prototype (2026-12-11): erosion dis vs explicit hydrology masks, same 48x48.
+//   gradlew runWaterFieldProbe -PprobeArgs="cx cz [profile] [tag]"
+tasks.register('runWaterFieldProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.WaterFieldProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// I2-lite production check: CellGenerator's own ProcessRuntime + HydrologyPipeline.run(gen).
+//   gradlew runI2LiteProductionProbe -PprobeArgs="cx cz [profile]"
+tasks.register('runI2LiteProductionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.I2LiteProductionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 tasks.register('runProcessLifecycleCheck', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.ProcessLifecycleCheck'

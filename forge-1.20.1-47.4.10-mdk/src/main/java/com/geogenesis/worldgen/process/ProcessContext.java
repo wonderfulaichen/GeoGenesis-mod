@@ -36,6 +36,20 @@ public final class ProcessContext {
     public static boolean regolithErosionDefault() { return REGOLITH_EROSION_DEFAULT; }
 
     /**
+     * S2.4 实验：主侵蚀后的 settle 步数（只沉积不侵蚀）。
+     * 默认 0；{@code -Dgeogenesis.settleSteps=20} 打开。默认 identity/缓存逐字符不变。
+     */
+    public static final int SETTLE_STEPS_DEFAULT =
+            Math.max(0, Integer.getInteger("geogenesis.settleSteps", 0));
+
+    /** settle 生效尺度位：bit0=C, bit1=M, bit2=F, bit3=XS；默认全开。 */
+    public static final int SETTLE_MASK_DEFAULT =
+            Integer.getInteger("geogenesis.settleScales", 0xF) & 0xF;
+
+    public static int settleStepsDefault() { return SETTLE_STEPS_DEFAULT; }
+    public static int settleMaskDefault() { return SETTLE_MASK_DEFAULT; }
+
+    /**
      * 配置开关 → 运行模式。<b>唯一的映射点</b>，不许在调用方各写一份反过来的三元表达式
      * （{@code erosionEnabled=false} 却跑粒子，是静默且昂贵的错误）。
      *
@@ -121,6 +135,9 @@ public final class ProcessContext {
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
                 + (TERMINAL_DEPOSIT_DEFAULT ? "interiorDeposit+boundaryOutflux" : "discard")
                 + "|regolith=" + (REGOLITH_EROSION_DEFAULT ? "on" : "off")
+                + (SETTLE_STEPS_DEFAULT > 0
+                        ? "|settle=" + SETTLE_STEPS_DEFAULT + ";mask=" + Integer.toHexString(SETTLE_MASK_DEFAULT)
+                        : "")
                 + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()
