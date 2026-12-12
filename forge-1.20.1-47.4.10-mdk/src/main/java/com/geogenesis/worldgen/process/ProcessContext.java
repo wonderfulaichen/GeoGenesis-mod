@@ -269,6 +269,25 @@ public final class ProcessContext {
         BaseColumn c = base.sample(x, z);
         return new double[]{c.precipitation, c.temperature};
     }
+
+    /** W3b：构造块中心缓存（16wu 块，与共享环境的岩性口径一致；块内共用）。 */
+    private final java.util.concurrent.ConcurrentHashMap<Long, TectonicField.Sample> tectonicBlocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * W3b：单个世界点的岩性 id（{@code RockType.ordinal()}）。
+     * 层号逐格（细尺度岩层条带）+ 构造取 16wu 块中心 + 陆/海按该点基础海拔判定 ——
+     * 与 {@link ParticleTile} 共享环境同一函数，避免"水文看到的岩性"和"落块看到的"不一致。
+     */
+    public int rockTypeAt(double x, double z) {
+        int bx = (int) Math.floor(x / 16), bz = (int) Math.floor(z / 16);
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        TectonicField.Sample s = tectonicBlocks.computeIfAbsent(key,
+                k -> base.tectonicSample((bx + .5) * 16, (bz + .5) * 16));
+        int layer = base.rockLayerAt(x, z);
+        boolean land = base.sampleE(x, z) >= 0;
+        return StratumField.rockTypeId(s, land, layer);
+    }
     double height(double e) {
         double y = curve.heightFromE(e);
         return definition.heightProfile().naturalSurfaceBounds()

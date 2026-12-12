@@ -381,6 +381,15 @@ public final class HydrologyPipeline {
      */
     static Result run(ModelTerrainInput input, TerrainParams tp, Request request, Layer layer,
                       double[] runoffWeight) {
+        return run(input, tp, request, layer, runoffWeight, null);
+    }
+
+    /**
+     * W3b：额外带<b>逐格碳酸盐标记</b>的运行（{@code carbonate == null} = 旧行为逐位一致）。
+     * 标记只进入湖盆水量平衡（喀斯特溶潭判据），不改径流/河网。
+     */
+    static Result run(ModelTerrainInput input, TerrainParams tp, Request request, Layer layer,
+                      double[] runoffWeight, double[] carbonate) {
         double sea = input.seaLevel(), hs = tp.horizontalScale();
         int step = request.step(), radius = request.radiusBlocks();
         int n = 2 * radius / step + 1;
@@ -391,6 +400,9 @@ public final class HydrologyPipeline {
             if (request.riverModel() == RiverModel.CONTINUOUS) {
                 throw new IllegalArgumentException("spatial runoff requires the D8 river model");
             }
+        }
+        if (carbonate != null && carbonate.length != n * n) {
+            throw new IllegalArgumentException("carbonate length must be n*n");
         }
         // ★ 2026-10-05 收敛单一代码线：原用 worktree 独有的 `erodedHeightForRouting`
         //   （一条"廉价捷径"，声称与 sampleWu().height 等价）。
@@ -605,7 +617,7 @@ public final class HydrologyPipeline {
         //   ⇒ 把"水位源"当"湖生成器"用属概念错位，实测只出零散水坑。
         //   类与 LAKE_FIELD_MODE 开关保留（默认 false，无调用点）供将来参考。
         LakeWaterBalance.Result lakeResult = lakeSolveFirst(balance, request, built, borderMask,
-                metricsCx, metricsCz, metricsTask, runoffWeight);
+                metricsCx, metricsCz, metricsTask, runoffWeight, carbonate);
         if (STAGE_TIMER) {
             System.out.printf("  [stage] lakeSolve=%.0fms%n", (System.nanoTime() - __t2) / 1e6);
         }
@@ -757,7 +769,7 @@ public final class HydrologyPipeline {
                     metricsCx, metricsCz, it, metricsTask);
             try {
                 lakeResult = balance.solve(request.climate(), built.drains(), borderMask,
-                        ledgerOn ? capture : flow, null, runoffWeight);
+                        ledgerOn ? capture : flow, null, runoffWeight, carbonate);
             } finally {
                 HydrologyMetrics.end(mBalance);
             }
@@ -885,12 +897,13 @@ public final class HydrologyPipeline {
                                                           WindowOutlets.Result built,
                                                           boolean[] borderMask,
                                                           int cx, int cz, long taskId,
-                                                          double[] runoffWeight) {
+                                                          double[] runoffWeight,
+                                                          double[] carbonate) {
         HydrologyMetrics.Scope scope = HydrologyMetrics.begin("hydro.lake.first",
                 cx, cz, -1, taskId);
         try {
             return balance.solve(request.climate(), built.drains(),
-                    borderMask, null, request.extraSource(), runoffWeight);
+                    borderMask, null, request.extraSource(), runoffWeight, carbonate);
         } finally {
             HydrologyMetrics.end(scope);
         }

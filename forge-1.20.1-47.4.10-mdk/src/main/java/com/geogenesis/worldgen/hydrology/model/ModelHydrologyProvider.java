@@ -6,6 +6,7 @@ import com.geogenesis.diagnostics.HydrologyMetrics.Outcome;
 import com.geogenesis.worldgen.hydrology.HydrologyBlockCarvedColumn;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
+import com.geogenesis.worldgen.terrain.RockType;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -269,8 +270,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 本区窗口的逐格产流倍率；{@code null} = 均匀（旧行为逐位一致）。
      * 索引口径与 {@link WindowOutlets} 相同：{@code k = i*n + j}（i = x，j = z）。
      */
-    private double[] runoffWeight(int centerX, int centerZ, int radius, int step) {
-        if (!SPATIAL_RUNOFF) return null;
+    private double[] runoffWeight(int centerX, int centerZ, int radius, int step) {        if (!SPATIAL_RUNOFF) return null;
         int n = 2 * radius / step + 1;
         int m = Math.max(2, 2 * radius / RUNOFF_LATTICE + 1);
         double[] node = new double[m * m];
@@ -295,6 +295,29 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             }
         }
         return w;
+    }
+
+    /** W3b：喀斯特溶潭开关（provider 侧负责采样岩性；判据在 LakeWaterBalance）。 */
+    private static final boolean KARST_TARNS =
+            "true".equals(System.getProperty("geogenesis.karstTarn"));
+
+    /**
+     * 本区窗口的逐格碳酸盐岩标记（1 = 石灰岩）；未开 = null。
+     * 索引口径与 {@link WindowOutlets} 相同（{@code k = i*n + j}）。
+     * 只按 flag 采样；每格一次 {@code rockTypeAtBlock}（层号噪声 + 构造块缓存）。
+     */
+    private double[] carbonateGrid(int centerX, int centerZ, int radius, int step) {
+        if (!KARST_TARNS) return null;
+        int n = 2 * radius / step + 1;
+        double[] carb = new double[n * n];
+        int limestone = RockType.LIMESTONE.ordinal();
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                int bx = centerX - radius + i * step, bz = centerZ - radius + j * step;
+                carb[i * n + j] = input.rockTypeAtBlock(bx, bz) == limestone ? 1.0 : 0.0;
+            }
+        }
+        return carb;
     }
 
     private static final org.apache.logging.log4j.Logger LOGGER =
@@ -3729,7 +3752,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         var pipeScope = HydrologyMetrics.begin("hydro.pass1.pipeline", rx, rz);
         try {
             p = HydrologyPipeline.run(input, input.params(), req, null,
-                    runoffWeight(centerX, centerZ, RADIUS, STEP));
+                    runoffWeight(centerX, centerZ, RADIUS, STEP),
+                    carbonateGrid(centerX, centerZ, RADIUS, STEP));
         } finally {
             HydrologyMetrics.end(pipeScope);
         }
@@ -4294,7 +4318,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 climateFor(centerX, centerZ), 0, riverModel(), SAMPLES, null);
         HydrologyPipeline.Result p = HydrologyPipeline.run(input, input.params(), req,
                 new HydrologyPipeline.Layer(null, bnd, true, "fine"),
-                runoffWeight(centerX, centerZ, RADIUS, STEP));
+                runoffWeight(centerX, centerZ, RADIUS, STEP),
+                carbonateGrid(centerX, centerZ, RADIUS, STEP));
         HierarchicalHydrology.Diag.FINE_SOLVES.incrementAndGet();
         // ★ 盆地【形态对比】：粗层只是候选、细层真实侵蚀盆地为最终形态 ⇒
         //   候选消失/分裂/合并/出口移动/水位变动一律【不判失败】，只如实记录。

@@ -79,6 +79,14 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
         checkOpen();
         return c;
     }
+
+    /** W3b：逐块岩性 id（层号逐格 + 构造块中心缓存，与共享环境同一口径）。 */
+    @Override public int rockTypeAtBlock(double bx, double bz) {
+        checkOpen();
+        int id = context.rockTypeAt(bx / hs, bz / hs);
+        checkOpen();
+        return id;
+    }
     @Override public double coarseBaseHeightAtBlock(double bx, double bz) {
         return baseHeightAtBlock(bx, bz);
     }

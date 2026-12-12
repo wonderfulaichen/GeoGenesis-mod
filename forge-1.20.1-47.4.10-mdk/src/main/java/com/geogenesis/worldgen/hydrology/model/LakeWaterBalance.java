@@ -40,10 +40,21 @@ public final class LakeWaterBalance {
         }
     }
 
+    /** 盆地水体类型（W3a/W3b 分类；LAKE = 普通湖）。 */
+    public enum Kind { LAKE, PLAYA, TARN }
+
     /** 单个湖盆的结果。{@code outflow} 为溢流出流量（未溢流者为 0）。 */
     public record Basin(int seedCell, double bedAtSeed, double sillLevel, double level,
                         double areaCells, double catchmentCells, double inflow, double evaporationOut,
-                        double outflow, boolean overflow, boolean catchmentTruncated) { }
+                        double outflow, boolean overflow, boolean catchmentTruncated, Kind kind) {
+        /** 兼容旧 11 参构造（未分类 = LAKE）。 */
+        public Basin(int seedCell, double bedAtSeed, double sillLevel, double level,
+                     double areaCells, double catchmentCells, double inflow, double evaporationOut,
+                     double outflow, boolean overflow, boolean catchmentTruncated) {
+            this(seedCell, bedAtSeed, sillLevel, level, areaCells, catchmentCells, inflow,
+                    evaporationOut, outflow, overflow, catchmentTruncated, Kind.LAKE);
+        }
+    }
 
     /**
      * @param runoffPerCell 每格的径流贡献（降水×径流系数×面积）——河网用它做源项
@@ -274,6 +285,19 @@ public final class LakeWaterBalance {
      */
     public Result solve(Climate climate, boolean[] sea, boolean[] borderMask,
                         double[] upstreamFlow, double[] extraInflow, double[] runoffWeight) {
+        return solve(climate, sea, borderMask, upstreamFlow, extraInflow, runoffWeight, null);
+    }
+
+    /**
+     * W3b：带<b>逐格碳酸盐岩标记</b>的求解（1 = 石灰岩）。{@code carbonate == null} = 旧行为。
+     *
+     * <p>碳酸盐岩 + 湿润的封闭盆判为<b>喀斯特溶潭</b>：水位按“落水洞泄流”封顶
+     * （{@code min(水位, 盆底 + TARN_DEPTH)}）、不产生地表溢流（surplus 走地下），
+     * 于是表现为小深潭而不是满盆湖，且不会造出假溢流注入下游。</p>
+     */
+    public Result solve(Climate climate, boolean[] sea, boolean[] borderMask,
+                        double[] upstreamFlow, double[] extraInflow, double[] runoffWeight,
+                        double[] carbonate) {
         int cells = nx * nz;
         // ★★★ 2026-10-09【闭式水位场（WaterField）接线 —— 已实测否决，勿重走】★★★
         //
@@ -534,6 +558,13 @@ public final class LakeWaterBalance {
                         : sill - 1e-9;                        // 无来水信息 ⇒ 回落 sill（满湖）
             }
             boolean overflow = lakeLevel >= sill - 1e-9;
+            // W3b：喀斯特溶潭 —— 碳酸盐岩 + 湿润 + 够大的封闭盆：按落水洞封顶（不地表溢流）。
+            boolean tarn = KARST_TARNS && carbonate != null && group.size() >= TARN_MIN_CELLS
+                    && carbonateFraction(group, carbonate) >= TARN_CARB && wetEnough(group, runoffWeight);
+            if (tarn) {
+                lakeLevel = Math.min(lakeLevel, bed[seed] + TARN_DEPTH);
+                overflow = false;
+            }
             // W3a：极旱内流盆 → 干盐滩。判据 = 无上游来水（fed=false，即满湖兜底的作用域）、
             // 干燥度够低（空间产流倍率）、面积够大。盐滩不发布水面，但仍登记为盆地
             // ⇒ 湖即汇照旧截流。有上游的盆仍由加权水量平衡决定（干了会自然 liquidate）。
@@ -562,8 +593,10 @@ public final class LakeWaterBalance {
                 overflowAt.merge(outletKey, outflow, Double::sum);
             }
             if (playa) { dry++; playas++; }
+            if (tarn) tarns++;
             basins.add(new Basin(seed, bed[seed], sill, playa ? bed[seed] : lakeLevel, areaCells,
-                    catchment, inflow, evapOut, outflow, playa ? false : overflow, truncated));
+                    catchment, inflow, evapOut, outflow, playa ? false : overflow, truncated,
+                    playa ? Kind.PLAYA : tarn ? Kind.TARN : Kind.LAKE));
             int basinIndex = basins.size() - 1;
             // ★ 记录盆地身份：逐格 basinId（供下游精确定位，取代"最近出口"猜测）
             //   与逐盆地 outlet（-1 = 内流/无出口）。
@@ -606,6 +639,48 @@ public final class LakeWaterBalance {
         double sum = 0;
         for (int k : group) sum += Math.max(0.0, weight[k]);
         return sum / Math.max(1, group.size()) < PLAYAS_WEIGHT;
+    }
+
+    /**
+     * W3b：喀斯特溶潭 —— 碳酸盐岩 + 湿润的封闭盆，按落水洞泄流封顶。
+     *
+     * <p>借 wegener {@code KarstTarns} 的判据思想（碳酸盐 + 温湿 + 圈闭洼地）与
+     * 喀斯特含水层渗漏（{@code MacroHydro.cellChannelLoss} 的 {@code karstLeak}）；
+     * 闭合仍由本项目的优先洪泛盆地机制证明。</p>
+     *
+     * <p>水位 = {@code min(水量平衡水位, 盆底 + TARN_DEPTH)}（<b>只降不升</b>，
+     * 天然干盆不会被抬成水），并且<b>不产生地表溢流</b>（surplus 走地下 ⇒ 不注入下游，
+     * 不造假溢流）。默认关；{@code -Dgeogenesis.karstTarn=true} 打开。需要 provider
+     * 传入碳酸盐标记（{@code -Dgeogenesis.hydrologyRunoff} 无关）。</p>
+     */
+    private static final boolean KARST_TARNS =
+            "true".equals(System.getProperty("geogenesis.karstTarn"));
+    /** 溶潭判据：组内碳酸盐格占比阈值。 */
+    private static final double TARN_CARB = 0.5;
+    /** 溶潭封顶深度（块）：盆底以上最多蓄这么多。 */
+    private static final double TARN_DEPTH = 4.5;
+    /** 溶潭最小面积（格）。 */
+    private static final int TARN_MIN_CELLS = 8;
+    /** 溶潭湿度阈值（平均产流倍率；0.35 ≈ 降水 0.35 的参考气候）。 */
+    private static final double TARN_WET = 0.35;
+    private int tarns;
+
+    /** 本窗口判为喀斯特溶潭的盆地数（诊断）。 */
+    public int tarns() { return tarns; }
+
+    /** 组内碳酸盐格占比。 */
+    private static double carbonateFraction(List<Integer> group, double[] carbonate) {
+        double sum = 0;
+        for (int k : group) sum += carbonate[k] > 0 ? 1 : 0;
+        return sum / Math.max(1, group.size());
+    }
+
+    /** 组内平均产流倍率是否够湿（{@code weight == null} = 不判湿，视为不够）。 */
+    private static boolean wetEnough(List<Integer> group, double[] weight) {
+        if (weight == null) return false;
+        double sum = 0;
+        for (int k : group) sum += Math.max(0.0, weight[k]);
+        return sum / Math.max(1, group.size()) >= TARN_WET;
     }
 
     /** 本窗口判为干盐滩的盆地数（诊断）。 */

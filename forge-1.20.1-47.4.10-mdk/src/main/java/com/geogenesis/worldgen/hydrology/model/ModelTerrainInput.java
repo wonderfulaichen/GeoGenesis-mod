@@ -36,6 +36,12 @@ public interface ModelTerrainInput {
         return new double[]{precipitationAtBlock(bx, bz), 0.0};
     }
 
+    /**
+     * W3b：世界点的岩性 id（{@code RockType.ordinal()}）；{@code -1} = 未提供。
+     * 默认 -1，只有能访问冻结地质链的适配器覆盖（喀斯特溶潭判据用）。
+     */
+    default int rockTypeAtBlock(double bx, double bz) { return -1; }
+
     /** P with the old provider's reciprocal-multiply coordinate mapping. */
     double processHeightAtBlock(double bx, double bz);
 
