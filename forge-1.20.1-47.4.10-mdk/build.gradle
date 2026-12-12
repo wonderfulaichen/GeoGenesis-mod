@@ -3734,6 +3734,18 @@ tasks.register('runPlayaProbe', JavaExec) {
     }
 }
 
+// W2 后半 中心线侧移 A/B：生产骨架折线逐点导出，两臂（开关）对比端点/位移/弯曲度。
+//   gradlew runRiverMeanderProbe [-Dgeogenesis.riverMeander=true] -PprobeArgs="cx,cz,tag"
+tasks.register('runRiverMeanderProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverMeanderProbe'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // P1 region render: production ProcessRuntime.exactP -> hillshade PNG (no hydrology).
 //   gradlew runP1RegionRenderProbe -PprobeArgs="cx cz [size] [tag]"
 tasks.register('runP1RegionRenderProbe', JavaExec) {

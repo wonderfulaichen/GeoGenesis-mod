@@ -2140,6 +2140,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         try {
             shaped = DeterministicSkeleton.shape(sk.traces, p.level(),
                     originX, originZ, STEP, n, n, skParams, p.bed(), sk.anchorPins);
+            // W2 后半：低坡宽谷段的中心线侧移（有界蛇曲）。默认关；端点/汇口/河口渐隐为零，
+            // 走廊与自交守卫失败即整段回退。必须在出湖前缀拼接之前做（前缀要贴湖岸）。
+            shaped = RiverMeanderMigration.apply(shaped, p.bed(), originX, originZ, STEP,
+                    n, n, RiverMeanderMigration.ENABLED);
             shaped = OutletLakePrefix.attach(sk.traces, shaped, p, originX, originZ, STEP);
         } finally {
             HydrologyMetrics.end(shapeScope);
