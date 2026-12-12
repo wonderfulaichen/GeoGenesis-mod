@@ -670,10 +670,11 @@ public final class WindErosionProbe {
     private static Map<String, WindErosion.Params> sets() {
         Map<String, WindErosion.Params> m = new LinkedHashMap<>();
         m.put("default", WindErosion.Params.defaults());
-        // 深时档：单粒容量与强度都放大，让风一遍能搬动米级沙层（与水蚀 delta 的时间尺度对齐）。
-        m.put("geo", WindErosion.Params.builder()
-                .particlesPerCell(48).capacity(0.10).strength(0.30).build());
-        m.put("geo2", WindErosion.Params.builder()
+        // 微风档（旧标定）：高度只有 ~0.03 块，方块量化下几乎不可见；留作对照。
+        m.put("light", WindErosion.Params.builder()
+                .particlesPerCell(24).capacity(0.05).strength(0.05).build());
+        // 更重的深时档：供沙开时高度 max ~0.73、方块台阶 ~12%，风道刮到基岩更多。
+        m.put("heavy", WindErosion.Params.builder()
                 .particlesPerCell(64).capacity(0.15).strength(0.30).build());
         return m;
     }

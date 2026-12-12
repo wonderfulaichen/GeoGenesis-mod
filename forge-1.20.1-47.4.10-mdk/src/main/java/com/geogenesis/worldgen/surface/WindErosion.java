@@ -59,7 +59,11 @@ public final class WindErosion {
 
     private WindErosion() { }
 
-    /** 风蚀参数；数值是首版标定值，不是参考项目数值（参考用常风速与另一套高度单位）。 */
+    /**
+     * 风蚀参数。默认＝深时档（48 粒/格、容量 0.10、强度 0.30）：水蚀 delta 是深时量级
+     * （±0.22 e），风蚀按 0.03 块的“微风档”在方块量化下不可见、时间尺度也对不上；
+     * 深时档仍保守（供沙开时高度均值 ~0.12 块、max ~0.7、方块台阶 ~11%）。
+     */
     public record Params(
             int particlesPerCell,
             int reach,
@@ -84,7 +88,7 @@ public final class WindErosion {
         public static Builder builder() { return new Builder(); }
 
         public static final class Builder {
-            private int particlesPerCell = 24;
+            private int particlesPerCell = 48;
             private int reach = 20;
             private int maxSteps = 96;
             private int halo = 40;
@@ -97,8 +101,8 @@ public final class WindErosion {
             private double dryPrecip = 0.25;
             private double wetPrecip = 0.60;
             private double roughness = 0.04;
-            private double capacity = 0.05;
-            private double strength = 0.05;
+            private double capacity = 0.10;
+            private double strength = 0.30;
             private double capture = 0.35;
 
             public Builder particlesPerCell(int v) { particlesPerCell = v; return this; }
