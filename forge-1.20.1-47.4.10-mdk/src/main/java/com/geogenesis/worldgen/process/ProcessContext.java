@@ -60,59 +60,37 @@ public final class ProcessContext {
     public static boolean erosionClimateDefault() { return EROSION_CLIMATE_DEFAULT; }
 
     /**
-     * S2.5a：在生产 tile 上构建 SurfaceTile（地形/气候/材料/海面；水/河湖由水文写回）。
-     * 默认关；{@code -Dgeogenesis.surfaceTile=true} 打开。风蚀、粒度账本开启时自动打开
-     * （它们必须读写这份共享状态）。只增加共享状态，不改变地形/水文产出。
+     * S2.5a：在生产 tile 上构建共享环境 SurfaceTile（地形/气候/材料/海面；水/河湖由水文写回）。
+     * <b>后处理阶段需要它，默认开</b>；{@code -Dgeogenesis.surfaceTile=false} 只在 A/B 时关闭。
      */
-    static final boolean SURFACE_TILE_DEFAULT =
-            "true".equals(System.getProperty("geogenesis.surfaceTile"));
+    static final boolean SURFACE_TILE_DEFAULT = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile");
 
-    public static boolean surfaceTileDefault() {
-        return SURFACE_TILE_DEFAULT || WIND_EROSION_DEFAULT || GRAIN_TRANSPORT_DEFAULT;
-    }
+    public static boolean surfaceTileDefault() { return SURFACE_TILE_DEFAULT; }
 
     /**
      * S2.5c：SurfaceTile 构建后跑一次风蚀（SoilMachine 型粒子）。风蚀同时改材料与高度：
-     * 净质量变化回灌同一条 delta 管线，高度是必然结果。
-     * 默认关；{@code -Dgeogenesis.windErosion=true} 打开（会自动启用 surfaceTile）。
-     * identity 追加 {@code |wind=on}，不与未开风蚀的缓存共用。
+     * 净质量变化回灌同一条 delta 管线，高度是必然结果（不是开关）。
+     * <b>默认随后处理阶段开</b>；{@code -Dgeogenesis.windErosion=false} 仅 A/B。
      */
-    static final boolean WIND_EROSION_DEFAULT =
-            "true".equals(System.getProperty("geogenesis.windErosion"));
+    static final boolean WIND_EROSION_DEFAULT = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.windErosion");
 
     public static boolean windErosionDefault() { return WIND_EROSION_DEFAULT; }
 
     /**
      * W1-B：液滴载荷与每格松散层按粒度记账（{@code erosion/GrainTracker}）。
      * 只改表层材料的配比，<b>不改高度</b> —— 搬走多少、放下多少仍由原液滴公式决定。
-     * 默认关；{@code -Dgeogenesis.grainTransport=true} 打开（会自动启用 surfaceTile）。
-     * identity 追加 {@code |grain=on}，不与未开的缓存共用。
+     * <b>默认随后处理阶段开</b>；{@code -Dgeogenesis.grainTransport=false} 仅 A/B。
      */
-    static final boolean GRAIN_TRANSPORT_DEFAULT =
-            "true".equals(System.getProperty("geogenesis.grainTransport"));
+    static final boolean GRAIN_TRANSPORT_DEFAULT = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.grainTransport");
 
     public static boolean grainTransportDefault() { return GRAIN_TRANSPORT_DEFAULT; }
 
     /**
-     * W1-A：风蚀按共享环境的汇流场做<b>湿岸阻尼</b>（谷底/河岸更湿、起沙更少）。
-     *
-     * <p>风蚀在 tile 构建时执行，早于水文写回，拿不到河湖掩膜；侵蚀核自己的
-     * {@code dis} 是高召回河道代理（top10% recall 0.974）。只降可蚀度、不做水面捕获
-     * （水面捕获仍只认海面）。默认关；{@code -Dgeogenesis.windWetBank=true} 打开
-     * （需要风蚀同时开启）。identity 追加 {@code |wetbank=on}。</p>
+     * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。
+     * <b>默认随后处理阶段开</b>；{@code -Dgeogenesis.basinSediment=false} 仅 A/B。
+     * 只在水文雕刻后逐列处理，加积量按水深比例、上限保证仍有一格水柱。
      */
-    static final boolean WIND_WET_BANK_DEFAULT =
-            "true".equals(System.getProperty("geogenesis.windWetBank"));
-
-    public static boolean windWetBankDefault() { return WIND_WET_BANK_DEFAULT; }
-
-    /**
-     * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。默认关；
-     * {@code -Dgeogenesis.basinSediment=true} 打开。只在水文雕刻后逐列处理，
-     * 加积量按水深比例、上限保证仍有一格水柱；identity 追加 {@code |basinSed=on}。
-     */
-    static final boolean BASIN_SEDIMENT_DEFAULT =
-            "true".equals(System.getProperty("geogenesis.basinSediment"));
+    static final boolean BASIN_SEDIMENT_DEFAULT = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.basinSediment");
 
     public static boolean basinSedimentDefault() { return BASIN_SEDIMENT_DEFAULT; }
 
@@ -213,17 +191,18 @@ public final class ProcessContext {
                 //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
                 + (base.usesV2BaseProvider() ? "|base=v2-envelope-37" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
+        // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
                 + (TERMINAL_DEPOSIT_DEFAULT ? "interiorDeposit+boundaryOutflux" : "discard")
                 + "|regolith=" + (REGOLITH_EROSION_DEFAULT ? "on" : "off")
                 + "|flatCoverage=" + (FLAT_COVERAGE_DEFAULT ? "on" : "off")
                 + "|climate=" + (EROSION_CLIMATE_DEFAULT ? "on" : "off")
-                + (SURFACE_TILE_DEFAULT ? "|surfaceTile=on" : "")
-                + (WIND_EROSION_DEFAULT ? "|wind=on" : "")
-                + (WIND_WET_BANK_DEFAULT ? "|wetbank=on" : "")
-                + (GRAIN_TRANSPORT_DEFAULT ? "|grain=on" : "")
-                + (BASIN_SEDIMENT_DEFAULT ? "|basinSed=on" : "")
-                + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "|drySand=on" : "")
+                + "|post=" + (com.geogenesis.worldgen.surface.PostProcess.ON ? "on" : "off")
+                + "|surfaceTile=" + (SURFACE_TILE_DEFAULT ? "on" : "off")
+                + "|wind=" + (WIND_EROSION_DEFAULT ? "on" : "off")
+                + "|grain=" + (GRAIN_TRANSPORT_DEFAULT ? "on" : "off")
+                + "|basinSed=" + (BASIN_SEDIMENT_DEFAULT ? "on" : "off")
+                + "|drySand=" + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "on" : "off")
                 + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()

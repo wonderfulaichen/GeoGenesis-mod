@@ -28,11 +28,10 @@ public final class WeatheringField {
      *
      * <p>把“荒漠的沙从哪来”做成<b>岩性驱动的数据规则</b>：干区由砂质基岩（
      * {@link RockType#sandYield()}）补一层风选砂席；湿区不受影响。
-     * 关掉时产出与旧口径逐位一致。打开会改变侵蚀可用的风化层厚度 ⇒ 地形基线变化，
-     * 需单独 A/B（identity 另加 {@code |drySand=on}，不共用缓存）。</p>
+     * <b>默认随后处理阶段开</b>（供沙是变化计算的一部分）；{@code -Dgeogenesis.drySandSupply=false}
+     * 仅用于 A/B（identity 区分 on/off，不共用缓存）。</p>
      */
-    public static final boolean DRY_SAND_SUPPLY =
-            "true".equals(System.getProperty("geogenesis.drySandSupply"));
+    public static final boolean DRY_SAND_SUPPLY = PostProcess.on("geogenesis.drySandSupply");
 
     /** 干区最大风成砂席厚度＝maxRegolith × 强度（砂岩约 1.1 块，花岗 0.7，页岩 0.3）。 */
     private static final double DRY_EOLIAN_STRENGTH = 0.25;

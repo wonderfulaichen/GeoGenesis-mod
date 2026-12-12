@@ -1059,7 +1059,11 @@ public class PreviewDisplay extends AbstractWidget {
     //       旧默认（坡度闸门 + 终止丢弃）改由 -Dgeogenesis.erosionFlatCoverage=false 复现。
     // 221 = 2026-12-12：W1 降水调制撒点设为默认（用户目检接受）——
     //       旧臂 -Dgeogenesis.erosionClimate=false 复现；只改撒点概率，不改单滴公式。
-    static final int CACHE_SCHEMA_VERSION = 221;
+    // 222 = 2026-12-13：后处理阶段整体默认开启（粒度分选/风蚀/湿岸/空间产流/蛇曲/
+    //       凹凸岸/盆地分类/盆地沉积/供沙/材料落地）—— 这些是同一阶段的变化计算，
+    //       默认整体作用；整段或单过程只在 A/B 时用 -Dgeogenesis.postProcess=false
+    //       或 -Dgeogenesis.<name>=false 关闭。
+    static final int CACHE_SCHEMA_VERSION = 222;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
@@ -1075,6 +1079,15 @@ public class PreviewDisplay extends AbstractWidget {
         long hash = (((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
                 + height) * 31L + terminal) * 31L + regolith) * 31L + flatCoverage) * 31L
                 + CACHE_SCHEMA_VERSION;
+        // 后处理阶段：整体状态 + 各过程的实际生效状态都隔离预览缓存（任何 A/B 组合不互相污染）。
+        long post = (com.geogenesis.worldgen.surface.PostProcess.ON ? 1L : 0L)
+                + (com.geogenesis.worldgen.process.ProcessContext.surfaceTileDefault() ? 2L : 0L)
+                + (com.geogenesis.worldgen.process.ProcessContext.windErosionDefault() ? 4L : 0L)
+                + (com.geogenesis.worldgen.process.ProcessContext.grainTransportDefault() ? 8L : 0L)
+                + (com.geogenesis.worldgen.process.ProcessContext.basinSedimentDefault() ? 16L : 0L)
+                + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? 32L : 0L)
+                + (com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L);
+        hash = hash * 31L + post;
         // 默认关时保持旧 hash 逐位不变；打开实验臂时单独隔离预览缓存。
         return climate != 0L ? hash * 31L + 1L : hash;
     }

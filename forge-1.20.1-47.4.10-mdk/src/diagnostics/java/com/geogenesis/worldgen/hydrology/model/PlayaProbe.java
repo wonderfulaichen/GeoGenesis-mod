@@ -26,8 +26,8 @@ public final class PlayaProbe {
             new LakeWaterBalance.Climate(0.004, 0.002, 0.3);
 
     public static void main(String[] args) {
-        boolean playas = "true".equals(System.getProperty("geogenesis.dryPlayas"));
-        boolean tarns = "true".equals(System.getProperty("geogenesis.karstTarn"));
+        boolean playas = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.dryPlayas");
+        boolean tarns = com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.karstTarn");
         int cells = N * N;
         double[] bed = new double[cells];
         int[] parent = new int[cells];

@@ -627,7 +627,7 @@ public final class LakeWaterBalance {
      * 没有空间干燥度就没有盐滩。</p>
      */
     private static final boolean PLAYAS =
-            "true".equals(System.getProperty("geogenesis.dryPlayas"));
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.dryPlayas");
     /** 盐滩判据：组内平均产流倍率低于它（0.08 ≈ 降水 0.16、参考值 1.0）。 */
     private static final double PLAYAS_WEIGHT = 0.08;
     /** 盐滩最小面积（格）：更小的洼地算散点坑（display 下限），不单独成盐滩。 */
@@ -654,7 +654,7 @@ public final class LakeWaterBalance {
      * 传入碳酸盐标记（{@code -Dgeogenesis.hydrologyRunoff} 无关）。</p>
      */
     private static final boolean KARST_TARNS =
-            "true".equals(System.getProperty("geogenesis.karstTarn"));
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.karstTarn");
     /** 溶潭判据：组内碳酸盐格占比阈值。 */
     private static final double TARN_CARB = 0.5;
     /** 溶潭封顶深度（块）：盆底以上最多蓄这么多。 */

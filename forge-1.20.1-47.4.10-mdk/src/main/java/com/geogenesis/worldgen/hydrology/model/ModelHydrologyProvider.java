@@ -249,7 +249,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 粗采误差远小于它；逐格采样会让每个 region 多付 12 万次气候链（不可接受）。</p>
      */
     private static final boolean SPATIAL_RUNOFF =
-            "true".equals(System.getProperty("geogenesis.hydrologyRunoff"));
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.hydrologyRunoff");
     /** 产流倍率的气候粗采间距（块）。 */
     private static final int RUNOFF_LATTICE = 32;
     /** 气候点缓存（多 region 并行求解共享；点坐标对齐块整数）。 */
@@ -299,7 +299,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
     /** W3b：喀斯特溶潭开关（provider 侧负责采样岩性；判据在 LakeWaterBalance）。 */
     private static final boolean KARST_TARNS =
-            "true".equals(System.getProperty("geogenesis.karstTarn"));
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.karstTarn");
 
     /**
      * 本区窗口的逐格碳酸盐岩标记（1 = 石灰岩）；未开 = null。
@@ -519,6 +519,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             "hydro.dropTinyBasins", "hydro.minVisibleArea", "hydro.channelUseRawFlux",
             "hydro.deadOnGeoWet", "hydro.momentum", "hydro.recoverKeepChainInk",
             "hydro.relaxFloorGate", "hydro.ledgerOff",
+            // ---- 后处理阶段（默认开；override 只用于 A/B）----
+            "geogenesis.postProcess", "geogenesis.hydrologyRunoff", "geogenesis.karstTarn",
+            "geogenesis.riverBend", "geogenesis.riverMeander",
     };
 
     /**
@@ -574,7 +577,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * （内弯只是少挖，不会把床面抬到侵蚀后地形之上）。默认关；
      * {@code -Dgeogenesis.riverBend=true} 打开（W2 单独 A/B，见 R003）。</p>
      */
-    static final boolean RIVER_BEND = "true".equals(System.getProperty("geogenesis.riverBend"));
+    static final boolean RIVER_BEND =
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.riverBend");
     /** 弯道强度：{@code κ·半宽·GAIN} 夹到 ±1，再乘最大位移 {@code DEPTH}（块）与断面形状。 */
     static final double BEND_GAIN = 2.5, BEND_DEPTH = 0.9;
     /** 内弯最小水深（块）：再浅就断水，边滩不能把河道挖没。 */

@@ -33,8 +33,9 @@ import java.util.List;
  * 显式不做“区域性大曲流”，那是另一项（中心线迁移需要更长的窗口与输运耦合）。</p>
  */
 public final class RiverMeanderMigration {
-    /** 默认关；{@code -Dgeogenesis.riverMeander=true} 打开（W2 单独 A/B）。 */
-    static final boolean ENABLED = "true".equals(System.getProperty("geogenesis.riverMeander"));
+    /** 默认随后处理阶段开；{@code -Dgeogenesis.riverMeander=false} 仅 A/B。 */
+    static final boolean ENABLED =
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.riverMeander");
     /** 侧移波长（block）与最大侧移（block）。 */
     static final double WAVE = 36.0, AMP = 3.2;
     /** 端部渐隐长度（block）：源/汇口/河口附近不动。 */

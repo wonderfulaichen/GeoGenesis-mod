@@ -151,8 +151,9 @@ final class ParticleTile {
         long inputEnd = now(timed);
         float[] flat = pre.clone();
         float[] supplyBuf = collectSupply ? new float[146 * 146] : null;
-        // W1-A：湿岸阻尼需要汇流场（蒸发核的 dis）；诊断收集也要它。
-        boolean needDis = collectDischarge || ProcessContext.windWetBankDefault();
+        // W1-A：湿岸阻尼需要汇流场（侵蚀核的 dis）；诊断收集也要它。
+        // 湿岸是风蚀的一部分（不是独立开关）⇒ 风蚀开启时总收集。
+        boolean needDis = collectDischarge || ProcessContext.windErosionDefault();
         float[] disBuf = needDis ? new float[146 * 146] : null;
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);

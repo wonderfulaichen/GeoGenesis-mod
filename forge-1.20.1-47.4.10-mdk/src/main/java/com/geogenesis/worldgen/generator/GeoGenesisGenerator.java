@@ -118,14 +118,15 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     static final float ROCK_GRADIENT = 0.40f;
 
     /**
-     * S2.5d 实验开关：露土群系（沙/岩/恶地）的表层方块按【材料粒度】出
-     * （沙/粉土/黏土/砾石裸岩）。默认关；{@code -Dgeogenesis.surfaceCover=true} 打开。
+     * S2.5d 材料落地：露土群系（沙/岩/恶地）的表层方块按【材料粒度】出
+     * （沙/粉土/黏土/砾石裸岩）。
      *
-     * <p>只改表层方块选择，不改高度/水文/侵蚀产出；开启后沙漠会出现沙席、砾石滞留面、
-     * 黏土坪、裸岩的分异（配合 {@code -Dgeogenesis.windErosion=true} 可见风蚀条带）。</p>
+     * <p><b>这是应用落地层</b>：把运行层算出的材料状态映射成原版方块，不是独立现象。
+     * <b>默认随后处理阶段开</b>；{@code -Dgeogenesis.surfaceCover=false} 仅用于 A/B。
+     * 只改表层方块选择，不改高度/水文/侵蚀产出。</p>
      */
     static final boolean SURFACE_COVER =
-            "true".equals(System.getProperty("geogenesis.surfaceCover"));
+            com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceCover");
 
     // 方块状态缓存
     private static final BlockState AIR       = Blocks.AIR.defaultBlockState();
