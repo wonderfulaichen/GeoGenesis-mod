@@ -51,7 +51,7 @@
 | D023 | [V2 定位与完整性审计](../forge-1.20.1-47.4.10-mdk/docs/design/v2-position-and-completeness-audit.md) | forge-.../docs/design/ | 2026-12-08 | V2 在架构中的定位与完整度 |
 | D024 | [V2 源码清理方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-source-cleanup-plan.md) | forge-.../docs/design/ | 2026-12-08 | 死代码/重复实现清理计划 |
 | D025 | [自我纠错清单](../forge-1.20.1-47.4.10-mdk/docs/design/my-mistakes-selfcheck.md) | forge-.../docs/design/ | 2026-12-08 | 过往错误与检查项 |
-| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-11 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、S2.0~S2.5 路线；W0 账本/S2.1 材料风化/S2.2 regolith 已实施，W0.5 终止结算为实验（默认关） |
+| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-13 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
 
 ## 使用纪律
 

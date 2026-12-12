@@ -1,8 +1,8 @@
 # 水文系统 —— 历史基线 / 待重核（2026-10-09 重建，2026-11-22 效力降级）
 
-> ⚠ **效力声明（2026-11-22）**：本文成文于 2026-10 月，当时
-> `CACHE_SCHEMA_VERSION` 为 106~108；**当前已是 176**，期间地形统一基底重构
-> （`56a2970`/`d6a7706`）与水文多轮推进，本文的**具体数值/基准图/SHA 多为历史快照**。
+> ⚠ **效力声明（2026-11-22；数值口径 2026-12-13 更新）**：本文成文于 2026-10 月，当时
+> `CACHE_SCHEMA_VERSION` 为 106~108（2026-11-22 为 176；**现值以代码常量为准，2026-12-13 为 222**）。
+> 期间地形统一基底重构（`56a2970`/`d6a7706`）与水文多轮推进，本文的**具体数值/基准图/SHA 多为历史快照**。
 > 以下仍可采信：**§〇 用户口径**（用户裁定，不随代码过期）、§二"生产唯一链"的
 > 方向性结论、§三铁律。**其余数值一律以当前代码 + 现跑探针为准**：
 > 生产链看 `forge-1.20.1-47.4.10-mdk/src/main/java/com/geogenesis/worldgen/hydrology/model/`，
@@ -775,11 +775,11 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 | 入口 | `HydrologyBlockCarver.carveChunk` | `ModelHydrologyProvider.columnsFor` |
 | 河网 | `riverline/RiverLineNetwork`（region 640wu，D8 追踪 + 跨区续流 `OutletSeed`） | `model/HydrologyPipeline`（窗口 + 多 region 拼接） |
 | 湖 | `RiverLineRegion.LakeNode` + `spill` 溢出高程 | `EquilibriumWater`（priority-flood）+ `LakeWaterBalance`（水量平衡） |
-| 定位 | **被 model 链取代的旧版** | ★ **升级版（目标）** —— 见 §〇③ |
-| 默认 | ✅（现状，**但这是待改的**） | ❌ |
+| 定位 | **被 model 链取代的旧版**（已删除） | ★ **唯一实现（默认）** —— 见 §〇③ |
+| 默认 | ❌（已删除，不再存在） | ✅（model 是唯一链） |
 
-⚠ **不要把"当前默认是 legacy"误读为"legacy 是正确目标"** ——
-用户的定位是 **model 取代 legacy**（§〇③），legacy 仅为现网跑着的旧版。
+⚠ **legacy 链已删除**（见上表），现网唯一生产实现是 model 链（§〇③ 的取代关系已完成）；
+"legacy 是旧版、model 是目标"是历史背景，不是待办。
 
 **model 链内部还有两个模型**（`HydrologyPipeline.RiverModel`）：
 

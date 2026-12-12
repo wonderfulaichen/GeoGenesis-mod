@@ -1,8 +1,8 @@
 ---
 编号: R004
-状态: 方案稿（方向记录；仅用原版方块；关键取舍待确认，未编码）
+状态: 方案稿（方向记录；仅用原版方块；地表露土方块映射已由 R003 S2.5d 落地；植被/树木未编码）
 建立: 2026-12-12
-最后核实: 2026-12-12
+最后核实: 2026-12-13
 ---
 
 # 地表方块与植被形态系统设计
@@ -92,12 +92,12 @@
 | `temperature/humidity/precipitation` | `SurfaceTile` | 土壤/植被/雪线/干旱 |
 | `waterKind/channel/lake/sea` | `SurfaceTile` | 水床、河岸、湖岸 |
 | `delta / depositionMask` | `ParticleTile`（P1） | 冲刷/沉积区 |
-| `material transport` | **P4 待接** | 砂/粉砂/黏土真实搬运 |
+| `material transport` | 已接：W1-B 粒度沿程分选（`grainTransport`，随后处理阶段默认开） | 砂/粉砂/黏土真实搬运 |
 
-> ⚠ **依赖**：P1 的 `delta` 只能给“冲刷/沉积”近似；要做到“物质被物理迁移”
-> 的真实材料变化，必须等 P4（SoilMachine 粒度携带/写回）把
-> `SurfaceTile` 的粒度字段更新。V1 可以先用 `slope + water + delta` 近似，
-> 但必须标注 provisional，不能当最终材料模拟。
+> **依赖（2026-12-13 更新）**：物质物理迁移已由 W1-B 粒度账本（ SoilMachine 型携带/分选/
+> 写回，`ErosionEngine`/`GrainTracker`）落地，材料落地由 S2.5d `SurfaceCover` +
+> `GeoGenesisGenerator.coverBlock` 映射到原版表层方块，二者均随后处理阶段默认开。
+> R003 S2.5d 的方块层实测见该文档；本文下面的分类/形态方案仍需按此真实材料输入复核。
 
 ### 2.2 地表分类与现有方块映射（建议）
 
