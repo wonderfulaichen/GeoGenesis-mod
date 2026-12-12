@@ -534,28 +534,36 @@ public final class LakeWaterBalance {
                         : sill - 1e-9;                        // 无来水信息 ⇒ 回落 sill（满湖）
             }
             boolean overflow = lakeLevel >= sill - 1e-9;
+            // W3a：极旱内流盆 → 干盐滩。判据 = 无上游来水（fed=false，即满湖兜底的作用域）、
+            // 干燥度够低（空间产流倍率）、面积够大。盐滩不发布水面，但仍登记为盆地
+            // ⇒ 湖即汇照旧截流。有上游的盆仍由加权水量平衡决定（干了会自然 liquidate）。
+            boolean playa = PLAYAS && runoffWeight != null && !fed
+                    && group.size() >= PLAYAS_MIN_CELLS && dryEnough(group, runoffWeight);
             double areaCells = 0;
             // ★ 淹没判据必须【含等号】：平坦湖底时所有格床面相同，
             //   用 `bed < level` 会一格都判不湿 ⇒ 整个湖盆凭空消失。
             //   （本轮实测：极湿工况湖面积 41 而几何上限 105，正是此因。）
-            for (int k : group) {
-                if (bed[k] <= lakeLevel) {
-                    depth[k] = Math.max(0, lakeLevel - bed[k]);
-                    lake[k] = true;
-                    areaCells += 1;
+            if (!playa) {
+                for (int k : group) {
+                    if (bed[k] <= lakeLevel) {
+                        depth[k] = Math.max(0, lakeLevel - bed[k]);
+                        lake[k] = true;
+                        areaCells += 1;
+                    }
                 }
             }
-            double evapOut = climate.evaporation() * areaCells * cellArea;
-            if (areaCells <= 0) { dry++; liquidate(depth, lake, group); continue; }
+            double evapOut = playa ? 0.0 : climate.evaporation() * areaCells * cellArea;
+            if (!playa && areaCells <= 0) { dry++; liquidate(depth, lake, group); continue; }
             // ★ 溢流量 = 来水 − 蒸发。只有【蓄满】的湖才有净出流：
             //   未蓄满 ⇒ 水面低于鞍口 ⇒ 全部来水被蒸发消耗 ⇒ 下游无径流。
             //   这正是"沙漠无河"的物理来源，不需要额外开关。
-            double outflow = overflow ? Math.max(0, inflow - evapOut) : 0;
+            double outflow = (!playa && overflow) ? Math.max(0, inflow - evapOut) : 0;
             if (outflow > 0 && outletKey >= 0) {
                 overflowAt.merge(outletKey, outflow, Double::sum);
             }
-            basins.add(new Basin(seed, bed[seed], sill, lakeLevel, areaCells, catchment,
-                    inflow, evapOut, outflow, overflow, truncated));
+            if (playa) { dry++; playas++; }
+            basins.add(new Basin(seed, bed[seed], sill, playa ? bed[seed] : lakeLevel, areaCells,
+                    catchment, inflow, evapOut, outflow, playa ? false : overflow, truncated));
             int basinIndex = basins.size() - 1;
             // ★ 记录盆地身份：逐格 basinId（供下游精确定位，取代"最近出口"猜测）
             //   与逐盆地 outlet（-1 = 内流/无出口）。
@@ -568,6 +576,40 @@ public final class LakeWaterBalance {
         return new Result(depth, lake, basins, dry, runoffPerCell, overflowAt, basinLevelAt,
                 basinId, basinOutlet);
     }
+
+    /**
+     * W3a：干盐滩（极旱内流盆不发布水面）。
+     *
+     * <p>借 wegener {@code SaltPlayas} / {@code MacroHydro.nearDryLakeInfo} 的判据思想
+     * （极旱 + 封闭洼地 ⇒ 盐滩而不是湖），但闭合证明仍用本项目的盆地机制
+     * （{@code equilibrium}/{@code resolved} 的优先洪泛）。</p>
+     *
+     * <p><b>为何需要它</b>：{@code assumeFullWhenUnfed} 的兜底让"没有来水信息"的
+     * 内流盆也按满湖发布 ⇒ 干燥区出现湖。这里有空间产流倍率（干燥度的代理）后，
+     * 极旱 + 不溢流的盆可以直接判成干盐滩。</p>
+     *
+     * <p><b>组合臂</b>：盐滩需要 {@code -Dgeogenesis.hydrologyRunoff=true}
+     * （否则 {@code runoffWeight==null}，判据不成立、盆地按旧口径发布）。
+     * {@code -Dgeogenesis.dryPlayas=true} 单独打开不产生效果是<b>有意的</b>：
+     * 没有空间干燥度就没有盐滩。</p>
+     */
+    private static final boolean PLAYAS =
+            "true".equals(System.getProperty("geogenesis.dryPlayas"));
+    /** 盐滩判据：组内平均产流倍率低于它（0.08 ≈ 降水 0.16、参考值 1.0）。 */
+    private static final double PLAYAS_WEIGHT = 0.08;
+    /** 盐滩最小面积（格）：更小的洼地算散点坑（display 下限），不单独成盐滩。 */
+    private static final int PLAYAS_MIN_CELLS = 4;
+    private int playas;
+
+    /** 组内平均产流倍率（<=0 的倍率按 0 计）。 */
+    private static boolean dryEnough(List<Integer> group, double[] weight) {
+        double sum = 0;
+        for (int k : group) sum += Math.max(0.0, weight[k]);
+        return sum / Math.max(1, group.size()) < PLAYAS_WEIGHT;
+    }
+
+    /** 本窗口判为干盐滩的盆地数（诊断）。 */
+    public int playas() { return playas; }
 
     /**
      * 解 {@code inflow = E · A(η)}：A(η) 是床面低于 η 的格数×格面积。

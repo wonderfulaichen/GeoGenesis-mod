@@ -63,6 +63,8 @@ public final class WindErosionProbe {
     private static final class Region {
         final int k, n, startX, startZ, scale;
         final double[] y, precip, windX, windZ, fineBefore, fineAfter;
+        /** W1-A：共享环境的汇流场（格单位；未收集时全 0）。 */
+        final double[] dis;
         /** 风蚀净高度变化（块，与风蚀净质量同量纲）；每跑一组前清零。 */
         final double[] heightDelta;
         final boolean[] sea;
@@ -84,6 +86,7 @@ public final class WindErosionProbe {
             windZ = new double[cells];
             fineBefore = new double[cells];
             fineAfter = new double[cells];
+            dis = new double[cells];
             heightDelta = new double[cells];
             sea = new boolean[cells];
             clsAfter = new byte[cells];
@@ -111,6 +114,7 @@ public final class WindErosionProbe {
                     windX[k0] = s.windX(wx, wz);
                     windZ[k0] = s.windZ(wx, wz);
                     sea[k0] = s.seaMask(wx, wz);
+                    dis[k0] = s.discharge(wx, wz);
                 }
                 (after ? fineAfter : fineBefore)[k0] = fine(s, wx, wz);
                 if (after) clsAfter[k0] = cls(s, wx, wz);
@@ -310,6 +314,7 @@ public final class WindErosionProbe {
             virtual.setWind(wx, wz, c.windX(), c.windZ());
             virtual.setPrecipitation(wx, wz, c.precipitation());
             virtual.setMaterial(wx, wz, c.material());
+            virtual.setDischarge(wx, wz, c.discharge());
             if (c.water()) {
                 virtual.setSeaMask(wx, wz, true);
                 virtual.setWaterKind(wx, wz, SurfaceTile.WATER_SEA);
@@ -373,7 +378,8 @@ public final class WindErosionProbe {
                     (double) r.steps() / particles);
         }
         double border = 0, inner = 0, landAbs = 0;
-        int nb = 0, ni = 0, land = 0;
+        int nb = 0, ni = 0, land = 0, valley = 0;
+        double valleyAbs = 0;
         double hAbs = 0, hMax = 0;
         int hSteps = 0;
         for (int z = 0; z < g.n; z++) for (int x = 0; x < g.n; x++) {
@@ -382,6 +388,7 @@ public final class WindErosionProbe {
             double d = Math.abs(g.fineAfter[i] - g.fineBefore[i]);
             landAbs += d;
             land++;
+            if (g.dis[i] >= 4.0) { valley += d > 0 ? 1 : 0; valleyAbs += d; }
             double dh = g.heightDelta[i];
             hAbs += Math.abs(dh);
             hMax = Math.max(hMax, Math.abs(dh));
@@ -392,11 +399,14 @@ public final class WindErosionProbe {
         }
         return head + String.format(Locale.ROOT,
                 "  meanAbs(land)=%.5f  height mean|dh|=%.4f max=%.4f blockStep=%d (%.1f%%)%n"
-                        + "  band mean|delta|: owner-edge=%.5f interior=%.5f edge/interior=%.2f%n",
+                        + "  band mean|delta|: owner-edge=%.5f interior=%.5f edge/interior=%.2f%n"
+                        + "  wetbank: valley(dis>=4) cells=%d meanAbs=%.5f  rest meanAbs=%.5f%n",
                 landAbs / Math.max(1, land), hAbs / Math.max(1, land), hMax,
                 hSteps, 100.0 * hSteps / Math.max(1, land),
                 border / Math.max(1, nb), inner / Math.max(1, ni),
-                (border / Math.max(1, nb)) / Math.max(1e-12, inner / Math.max(1, ni)));
+                (border / Math.max(1, nb)) / Math.max(1e-12, inner / Math.max(1, ni)),
+                valley, valleyAbs / Math.max(1, valley),
+                (landAbs - valleyAbs) / Math.max(1, land - valley));
     }
 
     private static void describe(Region g, List<Work> works, ProcessContext ctx, StringBuilder text) {

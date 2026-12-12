@@ -57,6 +57,25 @@ public final class WindErosion {
     /** 起沙后的垂直初速（格/步）：细粒更容易被掀到高处。 */
     private static final double[] REBOUND = {0.25, 0.32, 0.40};
 
+    /**
+     * W1-A 湿岸阻尼：按共享环境的汇流场（{@code dis}）识别谷底/河岸，阻尼起沙。
+     *
+     * <p>风蚀在 tile 构建时跑，早于水文写回，拿不到河湖掩膜；但侵蚀核自己的汇流场
+     * 就是高召回的河道代理（实测 top10% recall 0.974、precision 0.16）。这里只用它
+     * <b>降低可蚀度</b>（谷底更湿），<b>不做水面捕获</b> —— 水面捕获仍只认海面，
+     * 避免把大量非河道格误当水体吞沙。</p>
+     *
+     * <p>{@code dis} 在格单位（相对流量）；{@code WET_DIS0/WET_DIS1} 之间 smoothstep 渐变，
+     * 不做硬阈值。数值来自 W0.6 实测：河道均 16.1 vs 外部 2.36。</p>
+     */
+    public static final double WET_DIS0 = 4.0, WET_DIS1 = 10.0;
+
+    /** 汇流场 → 湿岸权重（0 = 干，1 = 湿）；非有限值按干处理。 */
+    public static double wetness(double discharge) {
+        if (!(discharge > WET_DIS0)) return 0.0;
+        return smoothstep(WET_DIS0, WET_DIS1, discharge);
+    }
+
     private WindErosion() { }
 
     /**
@@ -248,9 +267,11 @@ public final class WindErosion {
                             ? tile.seaMask(wx, wz) || tile.lakeMask(wx, wz)
                                     || tile.channelMask(wx, wz)
                             : c.water();
+                    // W1-A：湿岸阻尼（汇流场代理）—— 只降低可蚀度，不做水面捕获。
+                    double wet = wetness(inOwner ? tile.discharge(wx, wz) : c.discharge());
                     erodible[i] = water[i] ? 0
                             : climateFactor(inOwner ? tile.precipitation(wx, wz) : c.precipitation(),
-                                    Math.hypot(windX[i], windZ[i]));
+                                    Math.hypot(windX[i], windZ[i])) * (1.0 - wet);
                     mass[SAND][i] = reg * (inOwner ? tile.sand(wx, wz) : c.material().sand());
                     mass[SILT][i] = reg * (inOwner ? tile.silt(wx, wz) : c.material().silt());
                     mass[CLAY][i] = reg * (inOwner ? tile.clay(wx, wz) : c.material().clay());

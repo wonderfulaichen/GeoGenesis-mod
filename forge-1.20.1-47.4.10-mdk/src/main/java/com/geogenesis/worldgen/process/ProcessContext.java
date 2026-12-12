@@ -94,6 +94,19 @@ public final class ProcessContext {
     public static boolean grainTransportDefault() { return GRAIN_TRANSPORT_DEFAULT; }
 
     /**
+     * W1-A：风蚀按共享环境的汇流场做<b>湿岸阻尼</b>（谷底/河岸更湿、起沙更少）。
+     *
+     * <p>风蚀在 tile 构建时执行，早于水文写回，拿不到河湖掩膜；侵蚀核自己的
+     * {@code dis} 是高召回河道代理（top10% recall 0.974）。只降可蚀度、不做水面捕获
+     * （水面捕获仍只认海面）。默认关；{@code -Dgeogenesis.windWetBank=true} 打开
+     * （需要风蚀同时开启）。identity 追加 {@code |wetbank=on}。</p>
+     */
+    static final boolean WIND_WET_BANK_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.windWetBank"));
+
+    public static boolean windWetBankDefault() { return WIND_WET_BANK_DEFAULT; }
+
+    /**
      * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。默认关；
      * {@code -Dgeogenesis.basinSediment=true} 打开。只在水文雕刻后逐列处理，
      * 加积量按水深比例、上限保证仍有一格水柱；identity 追加 {@code |basinSed=on}。
@@ -207,6 +220,7 @@ public final class ProcessContext {
                 + "|climate=" + (EROSION_CLIMATE_DEFAULT ? "on" : "off")
                 + (SURFACE_TILE_DEFAULT ? "|surfaceTile=on" : "")
                 + (WIND_EROSION_DEFAULT ? "|wind=on" : "")
+                + (WIND_WET_BANK_DEFAULT ? "|wetbank=on" : "")
                 + (GRAIN_TRANSPORT_DEFAULT ? "|grain=on" : "")
                 + (BASIN_SEDIMENT_DEFAULT ? "|basinSed=on" : "")
                 + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "|drySand=on" : "")

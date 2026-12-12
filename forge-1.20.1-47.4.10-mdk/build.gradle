@@ -3722,6 +3722,18 @@ tasks.register('runRiverBendProbe', JavaExec) {
     }
 }
 
+// W3a 干盐滩夹具：同一个真实窗口 + 合成干燥度场（参考 1.00 / 极旱 0.05），验证盐滩触发与不误伤。
+//   gradlew runPlayaProbe [-Dgeogenesis.dryPlayas=true] -PprobeArgs="cx,cz,size,tag"
+tasks.register('runPlayaProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.PlayaProbe'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // P1 region render: production ProcessRuntime.exactP -> hillshade PNG (no hydrology).
 //   gradlew runP1RegionRenderProbe -PprobeArgs="cx cz [size] [tag]"
 tasks.register('runP1RegionRenderProbe', JavaExec) {

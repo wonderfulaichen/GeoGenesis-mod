@@ -11,7 +11,8 @@ public interface SurfaceHalo {
 
     /** halo 单格的全部输入；一次采样给齐，避免同一格重复跑气候链。 */
     record Column(double groundY, double precipitation,
-                  double windX, double windZ, SurfaceMaterial material, boolean water) { }
+                  double windX, double windZ, SurfaceMaterial material, boolean water,
+                  double discharge) { }
 
     Column column(int x, int z);
 }

@@ -151,7 +151,9 @@ final class ParticleTile {
         long inputEnd = now(timed);
         float[] flat = pre.clone();
         float[] supplyBuf = collectSupply ? new float[146 * 146] : null;
-        float[] disBuf = collectDischarge ? new float[146 * 146] : null;
+        // W1-A：湿岸阻尼需要汇流场（蒸发核的 dis）；诊断收集也要它。
+        boolean needDis = collectDischarge || ProcessContext.windWetBankDefault();
+        float[] disBuf = needDis ? new float[146 * 146] : null;
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);
         kernel.setTerminalDeposit(terminalDeposit);
@@ -184,7 +186,7 @@ final class ParticleTile {
         GrainTracker grain = null;
         boolean shared = ProcessContext.surfaceTileDefault();
         if (shared) {
-            input = new SurfaceInput(ctx, owner, pre, delta, cancelled);
+            input = new SurfaceInput(ctx, owner, pre, delta, disBuf, cancelled);
             // W1-B：液滴载荷按粒度记账（只记账，不改高度）。需要 regolith 侵蚀同时启用。
             if (ProcessContext.grainTransportDefault() && regolithErosion) {
                 grain = new GrainTracker(SurfaceInput.SIDE * SurfaceInput.SIDE,
@@ -288,6 +290,8 @@ final class ParticleTile {
                 tile.setChannelMask(wx, wz, false);
                 tile.setLakeMask(wx, wz, false);
                 tile.setLockedMask(wx, wz, false);
+                // W1-A：共享环境里发布汇流场（湿岸阻尼的唯一来源；0 = 未收集）。
+                tile.setDischarge(wx, wz, input.dischargeAt(EXTRACT_HALO + i, EXTRACT_HALO + j));
             }
         }
         return tile;
@@ -332,6 +336,8 @@ final class ParticleTile {
         /** 气候节点格点相对 {@code ox} 的偏移（≤0）。 */
         private final int nodeLx0, nodeLz0, blockX0, blockZ0;
         private final float[] pre, delta;
+        /** W1-A：146² 汇流场（引擎的 dis，格单位）；null = 未收集（湿岸权重恒 0）。 */
+        private final float[] dis;
         private final double seaE;
         private final BooleanSupplier cancelled;
         /** 节点气候 {temperature, humidity, precipitation, snowLineE}。 */
@@ -342,10 +348,11 @@ final class ParticleTile {
         private GrainTracker grain;
 
         SurfaceInput(ProcessContext ctx, TileGeometry.Owner owner, float[] pre, float[] delta,
-                     BooleanSupplier cancelled) {
+                     float[] dis, BooleanSupplier cancelled) {
             this.ctx = ctx;
             this.pre = pre;
             this.delta = delta;
+            this.dis = dis;
             this.cancelled = cancelled;
             ox = owner.inputX();
             oz = owner.inputZ();
@@ -371,10 +378,15 @@ final class ParticleTile {
         }
 
         @Override public Column column(int x, int z) {
-            if (!inRange(x, z)) return new Column(Double.NaN, 0, 0, 0, null, false);
+            if (!inRange(x, z)) return new Column(Double.NaN, 0, 0, 0, null, false, 0);
             Sample s = sample(x, z);
             return new Column(s.groundY(), s.precipitation(), s.windX(), s.windZ(),
-                    s.material(), s.water());
+                    s.material(), s.water(), dischargeAt(x - ox, z - oz));
+        }
+
+        /** 汇流场（格单位）；未收集时恒 0。 */
+        double dischargeAt(int lx, int lz) {
+            return dis == null ? 0.0 : dis[lz * SIDE + lx];
         }
 
         /** 提取区内的 delta（e）；pad 圈没有 delta，取 0。 */
@@ -472,9 +484,9 @@ final class ParticleTile {
         private static double mix(double a, double b, double t) { return a + (b - a) * t; }
     }
 
-    /** 诊断手动跑风蚀时用的 halo：与生产钩子同一份输入（含粒度账本终态）。 */
+    /** 诊断手动跑风蚀时用的 halo：与生产钩子同一份输入（含粒度账本终态与汇流场）。 */
     SurfaceHalo surfaceHalo(ProcessContext ctx, float[] pre) {
-        return halo != null ? halo : new SurfaceInput(ctx, owner, pre, delta, () -> false);
+        return halo != null ? halo : new SurfaceInput(ctx, owner, pre, delta, null, () -> false);
     }
 
     /**

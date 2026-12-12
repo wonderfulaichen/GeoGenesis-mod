@@ -72,6 +72,13 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
         checkOpen();
         return context.samplePrecip(bx / hs, bz / hs);
     }
+    /** W1-C：降水 + 温度一次采样（水文空间产流用；不逐块跑两遍气候链）。 */
+    @Override public double[] climateAtBlock(double bx, double bz) {
+        checkOpen();
+        double[] c = context.sampleClimate(bx / hs, bz / hs);
+        checkOpen();
+        return c;
+    }
     @Override public double coarseBaseHeightAtBlock(double bx, double bz) {
         return baseHeightAtBlock(bx, bz);
     }
