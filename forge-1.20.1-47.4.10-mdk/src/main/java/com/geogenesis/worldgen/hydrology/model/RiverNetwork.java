@@ -155,11 +155,28 @@ public final class RiverNetwork {
                                double runoffPerCell, Map<Integer, Double> overflowAt,
                                boolean[] resolved, Params params, int borderBufferCells,
                                int[] basinId, double[] extraSource, boolean[] lakeMask) {
+        return build(nx, nz, level, parent, runoffPerCell, overflowAt, resolved, params,
+                borderBufferCells, basinId, extraSource, lakeMask, null);
+    }
+
+    /**
+     * W1-C：带<b>逐格产流倍率</b>的构建（{@code runoffWeight == null} = 旧行为逐位一致）。
+     *
+     * <p>源项 = {@code runoffPerCell × 倍率}；成河门槛 {@code params.channelThreshold}
+     * 不变（它按参考气候标定）⇒ 干区要更大集水面积才成河、湿区更小。
+     * 倍率来自 {@link RunoffField}（参考气候恒为 1）。</p>
+     */
+    public static Result build(int nx, int nz, double[] level, int[] parent,
+                               double runoffPerCell, Map<Integer, Double> overflowAt,
+                               boolean[] resolved, Params params, int borderBufferCells,
+                               int[] basinId, double[] extraSource, boolean[] lakeMask,
+                               double[] runoffWeight) {
         int cells = nx * nz;
         double[] discharge = new double[cells];
         // 源项：每格坡面径流 + 该格的湖泊溢流 + 窗外边界入流。
         for (int k = 0; k < cells; k++) {
-            discharge[k] = runoffPerCell;
+            discharge[k] = runoffWeight == null ? runoffPerCell
+                    : runoffPerCell * Math.max(0.0, runoffWeight[k]);
             Double extra = overflowAt.get(k);
             if (extra != null) discharge[k] += extra;
             if (extraSource != null && extraSource[k] > 0) discharge[k] += extraSource[k];

@@ -28,6 +28,14 @@ public interface ModelTerrainInput {
      */
     default double precipitationAtBlock(double bx, double bz) { return 0.5; }
 
+    /**
+     * W1-C：世界点的降水与温度（{@code [precipitation, temperature]}），一次采样给齐。
+     * 默认由 {@link #precipitationAtBlock} 退化（温度 0 = 参考值）；能访问气候链的适配器覆盖。
+     */
+    default double[] climateAtBlock(double bx, double bz) {
+        return new double[]{precipitationAtBlock(bx, bz), 0.0};
+    }
+
     /** P with the old provider's reciprocal-multiply coordinate mapping. */
     double processHeightAtBlock(double bx, double bz);
 

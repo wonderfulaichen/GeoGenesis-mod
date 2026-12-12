@@ -61,18 +61,19 @@ public final class ProcessContext {
 
     /**
      * S2.5a：在生产 tile 上构建 SurfaceTile（地形/气候/材料/海面；水/河湖由水文写回）。
-     * 默认关；{@code -Dgeogenesis.surfaceTile=true} 打开。风蚀开启时自动打开
-     * （风蚀必须读写这份共享状态）。只增加共享状态，不改变地形/水文产出。
+     * 默认关；{@code -Dgeogenesis.surfaceTile=true} 打开。风蚀、粒度账本开启时自动打开
+     * （它们必须读写这份共享状态）。只增加共享状态，不改变地形/水文产出。
      */
     static final boolean SURFACE_TILE_DEFAULT =
             "true".equals(System.getProperty("geogenesis.surfaceTile"));
 
     public static boolean surfaceTileDefault() {
-        return SURFACE_TILE_DEFAULT || WIND_EROSION_DEFAULT;
+        return SURFACE_TILE_DEFAULT || WIND_EROSION_DEFAULT || GRAIN_TRANSPORT_DEFAULT;
     }
 
     /**
-     * S2.5c：SurfaceTile 构建后跑一次风蚀（SoilMachine 型粒子，材料 only，不改地形高度）。
+     * S2.5c：SurfaceTile 构建后跑一次风蚀（SoilMachine 型粒子）。风蚀同时改材料与高度：
+     * 净质量变化回灌同一条 delta 管线，高度是必然结果。
      * 默认关；{@code -Dgeogenesis.windErosion=true} 打开（会自动启用 surfaceTile）。
      * identity 追加 {@code |wind=on}，不与未开风蚀的缓存共用。
      */
@@ -80,6 +81,17 @@ public final class ProcessContext {
             "true".equals(System.getProperty("geogenesis.windErosion"));
 
     public static boolean windErosionDefault() { return WIND_EROSION_DEFAULT; }
+
+    /**
+     * W1-B：液滴载荷与每格松散层按粒度记账（{@code erosion/GrainTracker}）。
+     * 只改表层材料的配比，<b>不改高度</b> —— 搬走多少、放下多少仍由原液滴公式决定。
+     * 默认关；{@code -Dgeogenesis.grainTransport=true} 打开（会自动启用 surfaceTile）。
+     * identity 追加 {@code |grain=on}，不与未开的缓存共用。
+     */
+    static final boolean GRAIN_TRANSPORT_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.grainTransport"));
+
+    public static boolean grainTransportDefault() { return GRAIN_TRANSPORT_DEFAULT; }
 
     /**
      * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。默认关；
@@ -195,6 +207,7 @@ public final class ProcessContext {
                 + "|climate=" + (EROSION_CLIMATE_DEFAULT ? "on" : "off")
                 + (SURFACE_TILE_DEFAULT ? "|surfaceTile=on" : "")
                 + (WIND_EROSION_DEFAULT ? "|wind=on" : "")
+                + (GRAIN_TRANSPORT_DEFAULT ? "|grain=on" : "")
                 + (BASIN_SEDIMENT_DEFAULT ? "|basinSed=on" : "")
                 + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "|drySand=on" : "")
                 + "|" + definition.mode() + "|"
@@ -232,6 +245,15 @@ public final class ProcessContext {
     /** W1：单个世界点的降水（0..1）；只在 tile 级粗网格调用，不逐液滴采样。 */
     public float samplePrecip(double x, double z) {
         return (float) base.sample(x, z).precipitation;
+    }
+
+    /**
+     * W1-C：单个世界点的降水与温度（一次采样）。水文的空间产流只按粗格调用它，
+     * 不逐液滴/逐块跑气候链。
+     */
+    public double[] sampleClimate(double x, double z) {
+        BaseColumn c = base.sample(x, z);
+        return new double[]{c.precipitation, c.temperature};
     }
     double height(double e) {
         double y = curve.heightFromE(e);

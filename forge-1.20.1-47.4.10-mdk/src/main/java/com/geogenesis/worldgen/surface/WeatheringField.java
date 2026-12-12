@@ -67,16 +67,8 @@ public final class WeatheringField {
                 + (MAX_REGOLITH_BLOCKS - BASE_REGOLITH_BLOCKS) * (1.0 - rock.resistance());
         double regolith = e > 0.0 ? maxRegolith * potential : 0.0;
 
-        double gravel, sand, silt, clay;
-        switch (rock) {
-            case GNEISS, GRANITE -> { gravel = 0.30; sand = 0.40; silt = 0.20; clay = 0.10; }
-            case SCHIST -> { gravel = 0.20; sand = 0.30; silt = 0.30; clay = 0.20; }
-            case SANDSTONE -> { gravel = 0.05; sand = 0.65; silt = 0.20; clay = 0.10; }
-            case SHALE -> { gravel = 0.00; sand = 0.10; silt = 0.45; clay = 0.45; }
-            case LIMESTONE -> { gravel = 0.05; sand = 0.15; silt = 0.25; clay = 0.55; }
-            case BASALT, ANDESITE -> { gravel = 0.15; sand = 0.25; silt = 0.30; clay = 0.30; }
-            default -> { gravel = 0.10; sand = 0.30; silt = 0.30; clay = 0.30; }
-        }
+        double[] fresh = freshGrains(rock);
+        double gravel = fresh[0], sand = fresh[1], silt = fresh[2], clay = fresh[3];
         // 化学溶蚀把粗粒残余转向细粒：溶得越多，黏土/粉砂份额越高。
         double shift = chemical * 0.5;
         double removed = (gravel + sand) * shift;
@@ -107,6 +99,36 @@ public final class WeatheringField {
         return (1.0 - smoothstep(DRY_P0, DRY_P1, precipitation))
                 * rock.sandYield() * DRY_EOLIAN_STRENGTH;
     }
+
+    /**
+     * 基岩破碎后的粒度表：下标 = {@link RockType#ordinal()}，返回 {砾, 砂, 粉砂, 黏土} 份额。
+     * 化学风化的细粒偏移之前的「新鲜碎屑」；W1-B 粒度账本在基岩被蚀穿时按它取料。
+     */
+    private static final double[][] FRESH = buildFreshTable();
+
+    private static double[][] buildFreshTable() {
+        RockType[] all = RockType.values();
+        double[][] table = new double[all.length][];
+        for (RockType rock : all) {
+            table[rock.ordinal()] = switch (rock) {
+                case GNEISS, GRANITE -> new double[]{0.30, 0.40, 0.20, 0.10};
+                case SCHIST -> new double[]{0.20, 0.30, 0.30, 0.20};
+                case SANDSTONE -> new double[]{0.05, 0.65, 0.20, 0.10};
+                case SHALE -> new double[]{0.00, 0.10, 0.45, 0.45};
+                case LIMESTONE -> new double[]{0.05, 0.15, 0.25, 0.55};
+                case BASALT, ANDESITE -> new double[]{0.15, 0.25, 0.30, 0.30};
+            };
+        }
+        return table;
+    }
+
+    /** 基岩新鲜碎屑的粒度份额 {砾, 砂, 粉砂, 黏土}；越界的岩性号按 0 号处理。只读，不要改。 */
+    public static double[] freshGrains(RockType rock) {
+        return FRESH[Math.max(0, Math.min(FRESH.length - 1, rock.ordinal()))];
+    }
+
+    /** 整张新鲜碎屑粒度表（下标 = 岩性 ordinal）。给粒度账本按格取料用；只读，不要改。 */
+    public static double[][] freshTable() { return FRESH; }
 
     private static RockType rock(int id) {
         RockType[] all = RockType.values();

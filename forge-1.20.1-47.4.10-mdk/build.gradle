@@ -3685,6 +3685,43 @@ tasks.register('runClimateScanProbe', JavaExec) {
     }
 }
 
+// W1-B 粒度沿程分选：生产 ParticleTile 的粒度账本（只看材料，高度不变）。
+//   gradlew runGrainTransportProbe -Dgeogenesis.grainTransport=true -PprobeArgs="cx,cz,k,tag"
+//   deltaSha 必须与 runErosionDeltaHashProbe 同 owner 的值逐位相同。
+tasks.register('runGrainTransportProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.GrainTransportProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// W1-C 空间降水→产流 A/B：同一窗口跑 uniform 与 Budyko 逐格倍率两遍生产管线。
+//   gradlew runHydrologyRunoffProbe -PprobeArgs="cx,cz,size,tag"
+tasks.register('runHydrologyRunoffProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.HydrologyRunoffProbe'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// W2 弯道断面不对称：合成弯道的断面试件（同/外弯深度剖面 + 平面深度图）。
+//   gradlew runRiverBendProbe [-Dgeogenesis.riverBend=true] -PprobeArgs="tag"
+tasks.register('runRiverBendProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverBendProbe'
+    maxHeapSize = '1g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // P1 region render: production ProcessRuntime.exactP -> hillshade PNG (no hydrology).
 //   gradlew runP1RegionRenderProbe -PprobeArgs="cx cz [size] [tag]"
 tasks.register('runP1RegionRenderProbe', JavaExec) {

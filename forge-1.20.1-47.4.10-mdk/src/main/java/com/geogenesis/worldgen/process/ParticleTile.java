@@ -4,6 +4,7 @@ import com.geogenesis.worldgen.climate.WindField;
 import com.geogenesis.worldgen.core.BaseWorldSampler;
 import com.geogenesis.worldgen.erosion.ErosionEngine;
 import com.geogenesis.worldgen.erosion.ErosionLedger;
+import com.geogenesis.worldgen.erosion.GrainTracker;
 import com.geogenesis.worldgen.surface.SurfaceHalo;
 import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.surface.SurfaceTile;
@@ -27,12 +28,16 @@ final class ParticleTile {
     private final float[] water;
     /** S2.5a 共享状态（48wu owner；仅 -Dgeogenesis.surfaceTile=true 时构建）。 */
     private final SurfaceTile surface;
+    /** 生产用的共享环境输入（146² 缓冲）；未启用共享状态时为 null。 */
+    private final SurfaceHalo halo;
+    /** W1-B 粒度账本（仅 -Dgeogenesis.grainTransport=true）；构建完成后只读。 */
+    private final GrainTracker grain;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
     private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
                          float[] supply, float[] discharge, float[] water,
-                         SurfaceTile surface) {
+                         SurfaceTile surface, SurfaceHalo halo, GrainTracker grain) {
         this.owner = owner;
         this.delta = delta;
         this.ledger = ledger;
@@ -40,9 +45,15 @@ final class ParticleTile {
         this.discharge = discharge;
         this.water = water;
         this.surface = surface;
+        this.halo = halo;
+        this.grain = grain;
     }
 
     SurfaceTile surface() { return surface; }
+    /** W1-B 诊断：粒度账本总账（e）；未启用返回 null。 */
+    double[] grainTotals() { return grain == null ? null : grain.totals(); }
+    /** W1-B 诊断：沿程沉积按液滴步数分箱的粒度配比；未启用返回 null。 */
+    double[][] grainDepositByStep() { return grain == null ? null : grain.depositByStep(); }
     static void check(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
             throw new CancellationException("P flight cancelled");
@@ -166,6 +177,22 @@ final class ParticleTile {
             check(cancelled);
             ctx.sampleRegolith(x, z, out2);
         });
+        // 共享环境输入先于引擎构建：粒度账本要在引擎跑之前拿到每格的来源配比。
+        // delta 只在引擎跑完之后才被读（地形取 pre+delta），这里先占好数组引用。
+        float[] delta = new float[128 * 128];
+        SurfaceInput input = null;
+        GrainTracker grain = null;
+        boolean shared = ProcessContext.surfaceTileDefault();
+        if (shared) {
+            input = new SurfaceInput(ctx, owner, pre, delta, cancelled);
+            // W1-B：液滴载荷按粒度记账（只记账，不改高度）。需要 regolith 侵蚀同时启用。
+            if (ProcessContext.grainTransportDefault() && regolithErosion) {
+                grain = new GrainTracker(SurfaceInput.SIDE * SurfaceInput.SIDE,
+                        WeatheringField.freshTable());
+                input.seedGrain(grain, cancelled);
+                kernel.setGrainTracker(grain);
+            }
+        }
         check(cancelled);
         long kernelStart = now(timed);
         kernel.runErosionOnFlat(flat, pre, 146, 128, owner.originX(), owner.originZ(),
@@ -174,7 +201,6 @@ final class ParticleTile {
         long kernelEnd = now(timed);
         // The historical kernel can return/throw on interruption: never publish that buffer.
         check(cancelled);
-        float[] delta = new float[128 * 128];
         float[] supply = supplyBuf == null ? null : new float[128 * 128];
         float[] discharge = disBuf == null ? null : new float[128 * 128];
         float[] waterOut = null;
@@ -203,8 +229,7 @@ final class ParticleTile {
         if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
         SurfaceTile surface = null;
-        if (ProcessContext.surfaceTileDefault()) {
-            SurfaceInput input = new SurfaceInput(ctx, owner, pre, delta, cancelled);
+        if (shared) {
             surface = buildSurface(ctx, owner, input, supply, cancelled);
             if (ProcessContext.windErosionDefault()) {
                 // 粒子身份 = （世界种子, 世界格, 序号），与 tile 无关；本 tile 只写回自己的 owner。
@@ -216,7 +241,7 @@ final class ParticleTile {
             }
         }
         ParticleTile tile = new ParticleTile(owner, delta, ledger, supply, discharge, waterOut,
-                surface);
+                surface, input, grain);
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
@@ -270,26 +295,42 @@ final class ParticleTile {
 
     /**
      * S2.5 共享环境的格子化输入（每个 tile 构建一次；owner 与 halo 共用同一份函数）。
-     * 它本身就是 {@link SurfaceHalo}：128² 提取区内有效，超出返回 NaN。
+     * 它本身就是 {@link SurfaceHalo}：覆盖引擎的整个 146² 缓冲（提取区 128² + 两侧各 9 圈 pad），
+     * 超出返回 NaN。
      *
      * <p><b>为什么格子化</b>：实测冷态下 {@code base.sample} / {@code sampleTerrain} 都是
      * 0.8~1.0 ms/点，128² 仿真域逐格采样要 12 秒。这里只做便宜的事：地形取本 tile 的
-     * pre+delta（逐格）；气候在 9×9 节点采样后双线性；岩性取 16wu 块中心（陆、海两种
+     * pre+delta（逐格）；气候在节点采样后双线性；岩性取 16wu 块中心（陆、海两种
      * 口径都缓存，按格子自己的海拔选）；风逐格（纯函数）。节点与块中心都按世界坐标对齐
      * （owner 是 48 的倍数），所以同一世界点在任何 tile 里取值相同，owner 边界两侧连续。</p>
+     *
+     * <p><b>材料</b>：默认取风化潜力（{@link WeatheringField}）。启用粒度账本
+     * （{@code -Dgeogenesis.grainTransport=true}）后改读账本终态 —— 水蚀搬走了什么、
+     * 沉下了什么，表层材料跟着变；剥穿风化层的格子给 {@link SurfaceMaterial#EMPTY}（露基岩）。</p>
      *
      * <p>水面只认海面：河湖掩膜在水文写回之后才可知，风蚀早于它。</p>
      */
     private static final class SurfaceInput implements SurfaceHalo {
-        private static final int NODES = 9, STEP = 16, BLOCKS = 9, SIDE = 128;
+        /** 引擎缓冲边长、提取区在缓冲里的起点（pad）、提取区边长。 */
+        static final int SIDE = 146, PAD = 9, EXTRACT = 128;
+        /**
+         * 气候节点数。节点沿用旧口径：世界坐标 = 提取区起点 + 16·i（i = −1..9）。
+         * 多出的首尾两个节点只为覆盖 pad 圈；提取区内的格仍用原来的 9×9 节点，取值逐位不变。
+         */
+        private static final int NODES = 11, STEP = 16, BLOCKS = 12;
 
         /** 单格全部输入。 */
         record Sample(double groundE, double groundY, double temperature, double humidity,
                       double precipitation, double windX, double windZ,
                       SurfaceMaterial material, boolean water, int rockTypeId, int rockLayer) { }
 
+        /** 风化潜力与岩性（逐格；与地形 post 值无关）。 */
+        record Potential(SurfaceMaterial material, int rockId, int layer) { }
+
         private final ProcessContext ctx;
-        private final int ox, oz, blockX0, blockZ0;
+        private final int ox, oz;
+        /** 气候节点格点相对 {@code ox} 的偏移（≤0）。 */
+        private final int nodeLx0, nodeLz0, blockX0, blockZ0;
         private final float[] pre, delta;
         private final double seaE;
         private final BooleanSupplier cancelled;
@@ -297,6 +338,8 @@ final class ParticleTile {
         private final double[][] climate = new double[NODES * NODES][];
         /** 16wu 块中心的构造采样（粗尺度）；未采样为 null。 */
         private final TectonicField.Sample[] tectonic = new TectonicField.Sample[BLOCKS * BLOCKS];
+        /** W1-B 粒度账本；非 null 时材料读账本终态。 */
+        private GrainTracker grain;
 
         SurfaceInput(ProcessContext ctx, TileGeometry.Owner owner, float[] pre, float[] delta,
                      BooleanSupplier cancelled) {
@@ -304,15 +347,18 @@ final class ParticleTile {
             this.pre = pre;
             this.delta = delta;
             this.cancelled = cancelled;
-            ox = owner.originX();
-            oz = owner.originZ();
+            ox = owner.inputX();
+            oz = owner.inputZ();
+            nodeLx0 = owner.originX() - STEP - ox;
+            nodeLz0 = owner.originZ() - STEP - oz;
             blockX0 = Math.floorDiv(ox, 16);
             blockZ0 = Math.floorDiv(oz, 16);
             seaE = ctx.seaE();
             for (int j = 0; j < NODES; j++) {
                 for (int i = 0; i < NODES; i++) {
                     check(cancelled);
-                    ProcessContext.SurfaceColumn c = ctx.sampleSurfaceColumn(ox + i * STEP, oz + j * STEP);
+                    ProcessContext.SurfaceColumn c = ctx.sampleSurfaceColumn(ox + nodeLx0 + i * STEP,
+                            oz + nodeLz0 + j * STEP);
                     climate[j * NODES + i] = new double[]{c.temperature(), c.humidity(),
                             c.precipitation(), ctx.snowLineE(c.temperature(), c.humidity())};
                 }
@@ -331,6 +377,13 @@ final class ParticleTile {
                     s.material(), s.water());
         }
 
+        /** 提取区内的 delta（e）；pad 圈没有 delta，取 0。 */
+        private float deltaAt(int lx, int lz) {
+            int ex = lx - PAD, ez = lz - PAD;
+            return ex >= 0 && ez >= 0 && ex < EXTRACT && ez < EXTRACT
+                    ? delta[ez * EXTRACT + ex] : 0f;
+        }
+
         /** 16wu 块中心的构造采样（块内共用）；层号逐格另取。 */
         private TectonicField.Sample tectonicAt(int x, int z) {
             int bx = Math.floorDiv(x, 16) - blockX0, bz = Math.floorDiv(z, 16) - blockZ0;
@@ -346,33 +399,82 @@ final class ParticleTile {
 
         Sample sample(int x, int z) {
             int lx = x - ox, lz = z - oz;
-            double eB = pre[(lz + 9) * 146 + lx + 9];
-            double e = ctx.assemble(eB, delta[lz * 128 + lx]);
-            int i0 = Math.min(NODES - 1, lx / STEP), j0 = Math.min(NODES - 1, lz / STEP);
-            double tx = (lx - i0 * STEP) / (double) STEP, tz = (lz - j0 * STEP) / (double) STEP;
+            int i = lz * SIDE + lx;
+            double eB = pre[i];
+            double e = ctx.assemble(eB, deltaAt(lx, lz));
+            int kx = lx - nodeLx0, kz = lz - nodeLz0;
+            int i0 = Math.min(NODES - 2, kx / STEP), j0 = Math.min(NODES - 2, kz / STEP);
+            double tx = (kx - i0 * STEP) / (double) STEP, tz = (kz - j0 * STEP) / (double) STEP;
             double[] a = climate[j0 * NODES + i0], b = climate[j0 * NODES + i0 + 1];
             double[] c = climate[(j0 + 1) * NODES + i0], d = climate[(j0 + 1) * NODES + i0 + 1];
             double t = mix(mix(a[0], b[0], tx), mix(c[0], d[0], tx), tz);
             double h = mix(mix(a[1], b[1], tx), mix(c[1], d[1], tx), tz);
             double p = mix(mix(a[2], b[2], tx), mix(c[2], d[2], tx), tz);
             double snowLine = mix(mix(a[3], b[3], tx), mix(c[3], d[3], tx), tz);
-            boolean land = eB >= 0;
-            boolean snow = BaseWorldSampler.isSnow(eB, snowLine, t);
-            // 岩性：层号逐格（细尺度岩层条带），构造取 16wu 块中心，陆/海按格子自己的海拔
-            int layer = ctx.rockLayerAt(x, z);
-            int rockId = ProcessContext.rockTypeId(tectonicAt(x, z), layer, land);
-            SurfaceMaterial material = WeatheringField.sample(eB, t, h, p, rockId, snow);
+            Potential q = potential(x, z, eB, t, h, p, snowLine);
+            SurfaceMaterial material = grain == null ? q.material() : tracked(i, e, q.material());
             WindField.Wind wind = ctx.sampleWind(x, z);
             return new Sample(e, ctx.height(e), t, h, p, wind.vx(), wind.vz(), material,
-                    e < seaE, rockId, layer);
+                    e < seaE, q.rockId(), q.layer());
+        }
+
+        /** 风化潜力（逐格）：气候插值 + 层号逐格 + 构造取 16wu 块中心 + 陆/海按格子自己的海拔。 */
+        private Potential potential(int x, int z, double eB, double t, double h, double p,
+                                    double snowLine) {
+            boolean land = eB >= 0;
+            boolean snow = BaseWorldSampler.isSnow(eB, snowLine, t);
+            int layer = ctx.rockLayerAt(x, z);
+            int rockId = ProcessContext.rockTypeId(tectonicAt(x, z), layer, land);
+            return new Potential(WeatheringField.sample(eB, t, h, p, rockId, snow), rockId, layer);
+        }
+
+        /**
+         * W1-B：给账本铺每格的来源配比（基岩岩性、溶质潜力、风化层粒度份额）。
+         * 必须在引擎跑之前调用；之后本输入的材料改读账本终态。
+         */
+        void seedGrain(GrainTracker tracker, BooleanSupplier cancelled) {
+            for (int lz = 0; lz < SIDE; lz++) {
+                for (int lx = 0; lx < SIDE; lx++) {
+                    check(cancelled);
+                    int i = lz * SIDE + lx;
+                    int kx = lx - nodeLx0, kz = lz - nodeLz0;
+                    int i0 = Math.min(NODES - 2, kx / STEP), j0 = Math.min(NODES - 2, kz / STEP);
+                    double tx = (kx - i0 * STEP) / (double) STEP, tz = (kz - j0 * STEP) / (double) STEP;
+                    double[] a = climate[j0 * NODES + i0], b = climate[j0 * NODES + i0 + 1];
+                    double[] c = climate[(j0 + 1) * NODES + i0], d = climate[(j0 + 1) * NODES + i0 + 1];
+                    double t = mix(mix(a[0], b[0], tx), mix(c[0], d[0], tx), tz);
+                    double h = mix(mix(a[1], b[1], tx), mix(c[1], d[1], tx), tz);
+                    double p = mix(mix(a[2], b[2], tx), mix(c[2], d[2], tx), tz);
+                    double snowLine = mix(mix(a[3], b[3], tx), mix(c[3], d[3], tx), tz);
+                    Potential q = potential(ox + lx, oz + lz, pre[i], t, h, p, snowLine);
+                    SurfaceMaterial m = q.material();
+                    tracker.setCell(i, q.rockId(), m.solutePotential(),
+                            m.gravel(), m.sand(), m.silt(), m.clay());
+                }
+            }
+            this.grain = tracker;
+        }
+
+        /**
+         * 账本终态 → 材料。松散层厚度是 e，材料的厚度是块：按这一格的地面高度换算。
+         * 剥穿了（没有松散层）就是裸基岩。
+         */
+        private SurfaceMaterial tracked(int i, double e, SurfaceMaterial potentialMaterial) {
+            float t = grain.looseTotal(i);
+            if (t <= 1e-9f) return SurfaceMaterial.EMPTY;
+            double blocks = ctx.height(e + t) - ctx.height(e);
+            if (!(blocks > 0.0)) return SurfaceMaterial.EMPTY;
+            return new SurfaceMaterial(blocks, grain.loose(i, GrainTracker.SAND) / t,
+                    grain.loose(i, GrainTracker.SILT) / t, grain.loose(i, GrainTracker.CLAY) / t,
+                    grain.loose(i, GrainTracker.GRAVEL) / t, potentialMaterial.solutePotential());
         }
 
         private static double mix(double a, double b, double t) { return a + (b - a) * t; }
     }
 
-    /** 仅诊断：生产 SurfaceTile 上手动跑风蚀时用的 halo（与生产钩子同一份实现）。 */
+    /** 诊断手动跑风蚀时用的 halo：与生产钩子同一份输入（含粒度账本终态）。 */
     SurfaceHalo surfaceHalo(ProcessContext ctx, float[] pre) {
-        return new SurfaceInput(ctx, owner, pre, delta, () -> false);
+        return halo != null ? halo : new SurfaceInput(ctx, owner, pre, delta, () -> false);
     }
 
     /**

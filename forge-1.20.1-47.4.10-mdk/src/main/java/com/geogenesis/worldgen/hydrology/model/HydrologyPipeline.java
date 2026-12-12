@@ -227,7 +227,7 @@ public final class HydrologyPipeline {
                                            WindowOutlets.Result built,
                                            EquilibriumWater.Surface surface,
                                            LakeWaterBalance.Result lakeResult,
-                                           double[] captureOut) {
+                                           double[] captureOut, double[] runoffWeight) {
         int cells = n * n;
         if (request.riverModel() == RiverModel.CONTINUOUS) {
             ContinuousRiverNetwork.Ledger ledger = null;
@@ -271,13 +271,17 @@ public final class HydrologyPipeline {
         var res = RiverNetwork.build(n, n, surface.level(), surface.parent(),
                 lakeResult.runoffPerCell(), lakeResult.overflowAt(), surface.resolved(),
                 rp, request.borderBufferCells(), basinId, request.extraSource(),
-                lakeResult.lake());
+                lakeResult.lake(), runoffWeight);
         if (captureOut != null && basinId != null) {
             java.util.Arrays.fill(captureOut, 0);
             int[] parent = surface.parent();
             double localRunoff = lakeResult.runoffPerCell();
             for (int k = 0; k < cells; k++) {
-                if (basinId[k] >= 0) captureOut[k] = localRunoff;      // 本地径流（留在盆内）
+                if (basinId[k] >= 0) {
+                    // W1-C：本地径流按逐格倍率折算（与 LakeWaterBalance 的加权来水同口径）。
+                    captureOut[k] = runoffWeight == null ? localRunoff
+                            : localRunoff * Math.max(0.0, runoffWeight[k]);
+                }
             }
             // ★★ 自环回灌扣除（2026-10-08 实测根因）：
             //   出口格 o 在组外而 parent[o] 在组内（自环 selfLoop）⇒ 注入 o 的本家
@@ -365,9 +369,29 @@ public final class HydrologyPipeline {
 
     /** Same kernel for legacy and explicit inputs; layer semantics are unchanged. */
     static Result run(ModelTerrainInput input, TerrainParams tp, Request request, Layer layer) {
+        return run(input, tp, request, layer, null);
+    }
+
+    /**
+     * W1-C：带<b>逐格产流倍率</b>的运行（{@code runoffWeight == null} = 旧行为逐位一致）。
+     *
+     * <p>倍率只乘在「每格径流」上（湖盆来水与河网源项），不改成河门槛本身；
+     * 门槛按参考气候标定 ⇒ 干区要更大集水面积才成河。倍率长度必须 = n²，
+     * 索引口径与 {@code WindowOutlets} 相同（{@code k = i*nz + j}，x 主序）。</p>
+     */
+    static Result run(ModelTerrainInput input, TerrainParams tp, Request request, Layer layer,
+                      double[] runoffWeight) {
         double sea = input.seaLevel(), hs = tp.horizontalScale();
         int step = request.step(), radius = request.radiusBlocks();
         int n = 2 * radius / step + 1;
+        if (runoffWeight != null) {
+            if (runoffWeight.length != n * n) {
+                throw new IllegalArgumentException("runoff weight length must be n*n");
+            }
+            if (request.riverModel() == RiverModel.CONTINUOUS) {
+                throw new IllegalArgumentException("spatial runoff requires the D8 river model");
+            }
+        }
         // ★ 2026-10-05 收敛单一代码线：原用 worktree 独有的 `erodedHeightForRouting`
         //   （一条"廉价捷径"，声称与 sampleWu().height 等价）。
         //   实测（RoutingHeightEquivalenceProbe）：**不等价** ——
@@ -581,7 +605,7 @@ public final class HydrologyPipeline {
         //   ⇒ 把"水位源"当"湖生成器"用属概念错位，实测只出零散水坑。
         //   类与 LAKE_FIELD_MODE 开关保留（默认 false，无调用点）供将来参考。
         LakeWaterBalance.Result lakeResult = lakeSolveFirst(balance, request, built, borderMask,
-                metricsCx, metricsCz, metricsTask);
+                metricsCx, metricsCz, metricsTask, runoffWeight);
         if (STAGE_TIMER) {
             System.out.printf("  [stage] lakeSolve=%.0fms%n", (System.nanoTime() - __t2) / 1e6);
         }
@@ -606,7 +630,7 @@ public final class HydrologyPipeline {
             double[] next;
             try {
                 next = buildDischarge(request, n, step, built, surface, lakeResult,
-                        ledgerOn ? capture : null);
+                        ledgerOn ? capture : null, runoffWeight);
             } finally {
                 HydrologyMetrics.end(mDischarge);
             }
@@ -733,7 +757,7 @@ public final class HydrologyPipeline {
                     metricsCx, metricsCz, it, metricsTask);
             try {
                 lakeResult = balance.solve(request.climate(), built.drains(), borderMask,
-                        ledgerOn ? capture : flow);
+                        ledgerOn ? capture : flow, null, runoffWeight);
             } finally {
                 HydrologyMetrics.end(mBalance);
             }
@@ -762,7 +786,8 @@ public final class HydrologyPipeline {
                 river = RiverNetwork.build(n, n, surface.level(), surface.parent(),
                         lakeResult.runoffPerCell(), lakeResult.overflowAt(), surface.resolved(),
                         rpF, request.borderBufferCells(),
-                        lakeResult.basinId(), request.extraSource(), lakeResult.lake());
+                        lakeResult.basinId(), request.extraSource(), lakeResult.lake(),
+                        runoffWeight);
             }
         } finally {
             HydrologyMetrics.end(mRiver);
@@ -859,12 +884,13 @@ public final class HydrologyPipeline {
     private static LakeWaterBalance.Result lakeSolveFirst(LakeWaterBalance balance, Request request,
                                                           WindowOutlets.Result built,
                                                           boolean[] borderMask,
-                                                          int cx, int cz, long taskId) {
+                                                          int cx, int cz, long taskId,
+                                                          double[] runoffWeight) {
         HydrologyMetrics.Scope scope = HydrologyMetrics.begin("hydro.lake.first",
                 cx, cz, -1, taskId);
         try {
             return balance.solve(request.climate(), built.drains(),
-                    borderMask, null, request.extraSource());
+                    borderMask, null, request.extraSource(), runoffWeight);
         } finally {
             HydrologyMetrics.end(scope);
         }

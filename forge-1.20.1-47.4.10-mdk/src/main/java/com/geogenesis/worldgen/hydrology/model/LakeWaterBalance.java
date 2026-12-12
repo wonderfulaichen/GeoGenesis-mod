@@ -262,6 +262,18 @@ public final class LakeWaterBalance {
      */
     public Result solve(Climate climate, boolean[] sea, boolean[] borderMask,
                         double[] upstreamFlow, double[] extraInflow) {
+        return solve(climate, sea, borderMask, upstreamFlow, extraInflow, null);
+    }
+
+    /**
+     * W1-C：带<b>逐格产流倍率</b>的求解（{@code runoffWeight == null} = 旧行为逐位一致）。
+     *
+     * <p>倍率乘在 {@code runoffPerCell} 上：汇水面积仍按格数累计（{@code fed} 判据、
+     * 盆地规模判据都不变），但换算成水量时按 {@code Σ 倍率} 计 —— 干区同样面积的集水
+     * 来得水少、湿区多。倍率的来源是 {@link RunoffField}（Budyko 归一化，参考气候恒为 1）。</p>
+     */
+    public Result solve(Climate climate, boolean[] sea, boolean[] borderMask,
+                        double[] upstreamFlow, double[] extraInflow, double[] runoffWeight) {
         int cells = nx * nz;
         // ★★★ 2026-10-09【闭式水位场（WaterField）接线 —— 已实测否决，勿重走】★★★
         //
@@ -354,11 +366,16 @@ public final class LakeWaterBalance {
             for (int t = 0; t < len; t++) terminal[chain[t]] = result;   // 路径压缩
         }
         // 2) 汇水面积：每个非海格计入其终端（= 该湖盆的出口 / 链端）。
+        //    W1-C：另记一份【加权面积】（Σ 产流倍率），换算水量时用它；格数口径保持不变。
         double[] inflowCells = new double[cells];
+        double[] inflowWeight = runoffWeight == null ? null : new double[cells];
         for (int k = 0; k < cells; k++) {
             if (sea[k] || !resolved[k]) continue;
             int t = terminal[k];
-            if (t >= 0) inflowCells[t] += 1;
+            if (t >= 0) {
+                inflowCells[t] += 1;
+                if (inflowWeight != null) inflowWeight[t] += Math.max(0.0, runoffWeight[k]);
+            }
         }
         // ★ 跨区水量传递（2026-10-08）：窗外 margin 带的水量沿 parent 汇到窗内
         //   边框格 ⇒ 把边框格的额外来水按其终端计入（与本地径流同口径：
@@ -372,7 +389,13 @@ public final class LakeWaterBalance {
             for (int k = 0; k < cells; k++) {
                 if (extraInflow[k] <= 0 || sea[k] || !resolved[k]) continue;
                 int t = terminal[k];
-                if (t >= 0) inflowCells[t] += extraInflow[k];
+                if (t >= 0) {
+                    inflowCells[t] += extraInflow[k];
+                    // 边界来水也按本格倍率折算（margin 默认关；开启时是近似口径）
+                    if (inflowWeight != null) {
+                        inflowWeight[t] += extraInflow[k] * Math.max(0.0, runoffWeight[k]);
+                    }
+                }
             }
         }
 
@@ -433,6 +456,8 @@ public final class LakeWaterBalance {
             }
             double catchment = outletKey >= 0 ? inflowCells[outletKey]
                     : inflowCells[seed];
+            double catchmentWeight = inflowWeight == null ? catchment
+                    : (outletKey >= 0 ? inflowWeight[outletKey] : inflowWeight[seed]);
             // ★ 兜底语义（沿用生产链旧判据 {@code HydroTileBalance.findLakeLevel}）：
             //   旧代码在 `qin <= 0 || decay <= 0` 时 <b>直接 `return spill`</b>（当作满湖），
             //   而不是让湖干涸。理由：
@@ -459,7 +484,7 @@ public final class LakeWaterBalance {
                 // 盆地被截获的水 = 全部成员格的过流量上限（不重复计入下游）
                 inflow = sum;
             } else {
-                inflow = climate.precipitation() * climate.runoffCoeff() * catchment * cellArea;
+                inflow = climate.precipitation() * climate.runoffCoeff() * catchmentWeight * cellArea;
             }
             boolean fed = upstreamFlow != null ? inflow > 1e-12 : catchment > group.size();
 

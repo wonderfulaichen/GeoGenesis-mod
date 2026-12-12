@@ -237,6 +237,66 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 CLIMATE.evaporation(), CLIMATE.runoffCoeff());
     }
 
+    /**
+     * W1-C：逐格产流倍率（{@link RunoffField}，Budyko 归一化；参考气候处恒为 1）。
+     *
+     * <p>默认关；{@code -Dgeogenesis.hydrologyRunoff=true} 打开。打开后倍率乘在每格径流上：
+     * 干区同样集水面积来水更少（河更稀）、湿区更多（河更密），成河门槛本身不动。
+     * 与 {@link #SPATIAL_CLIMATE}（region 均值）互不替代：那个只改整区降水量，这个改逐格源项。</p>
+     *
+     * <p>气候按 {@link #RUNOFF_LATTICE} 块粗采 + 双线性：气候场的特征尺度是数百块，
+     * 粗采误差远小于它；逐格采样会让每个 region 多付 12 万次气候链（不可接受）。</p>
+     */
+    private static final boolean SPATIAL_RUNOFF =
+            "true".equals(System.getProperty("geogenesis.hydrologyRunoff"));
+    /** 产流倍率的气候粗采间距（块）。 */
+    private static final int RUNOFF_LATTICE = 32;
+    /** 气候点缓存（多 region 并行求解共享；点坐标对齐块整数）。 */
+    private final java.util.concurrent.ConcurrentHashMap<Long, double[]> climatePoints =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private double[] climateAt(int bx, int bz) {
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        double[] v = climatePoints.get(key);
+        if (v != null) return v;
+        v = input.climateAtBlock(bx, bz);
+        if (climatePoints.size() > 262_144) climatePoints.clear();
+        climatePoints.put(key, v);
+        return v;
+    }
+
+    /**
+     * 本区窗口的逐格产流倍率；{@code null} = 均匀（旧行为逐位一致）。
+     * 索引口径与 {@link WindowOutlets} 相同：{@code k = i*n + j}（i = x，j = z）。
+     */
+    private double[] runoffWeight(int centerX, int centerZ, int radius, int step) {
+        if (!SPATIAL_RUNOFF) return null;
+        int n = 2 * radius / step + 1;
+        int m = Math.max(2, 2 * radius / RUNOFF_LATTICE + 1);
+        double[] node = new double[m * m];
+        for (int j = 0; j < m; j++) {
+            for (int i = 0; i < m; i++) {
+                double[] c = climateAt(centerX - radius + i * RUNOFF_LATTICE,
+                        centerZ - radius + j * RUNOFF_LATTICE);
+                node[j * m + i] = RunoffField.factor(c[0], c[1]);
+            }
+        }
+        double[] w = new double[n * n];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                double gx = i * (double) step / RUNOFF_LATTICE;
+                double gz = j * (double) step / RUNOFF_LATTICE;
+                int i0 = Math.min(m - 2, (int) gx), j0 = Math.min(m - 2, (int) gz);
+                double tx = Math.min(1.0, gx - i0), tz = Math.min(1.0, gz - j0);
+                int r0 = j0 * m + i0, r1 = (j0 + 1) * m + i0;
+                double a = node[r0] + (node[r0 + 1] - node[r0]) * tx;
+                double b = node[r1] + (node[r1 + 1] - node[r1]) * tx;
+                w[i * n + j] = a + (b - a) * tz;
+            }
+        }
+        return w;
+    }
+
     private static final org.apache.logging.log4j.Logger LOGGER =
             org.apache.logging.log4j.LogManager.getLogger("geogenesis");
 
@@ -483,6 +543,19 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     /** 已接入普通客户端；显式false仅供旧断面A/B，不再要求额外JVM参数才能按河宽定深。 */
     static final boolean RIVER_CROSS_SECTION =
             !"false".equals(System.getProperty("geogenesis.riverCrossSection"));
+    /**
+     * W2：弯道断面不对称 —— 内弯（凸岸）少挖成边滩、外弯（凹岸）加深成深槽。
+     *
+     * <p>曲率取骨架折线的逐节点曲率（与 Meandering-rivers {@code Channel::Curvature}
+     * 同一中心差分定义）；只改断面的深度目标，<b>不改中心线、不改水面、不填高</b>
+     * （内弯只是少挖，不会把床面抬到侵蚀后地形之上）。默认关；
+     * {@code -Dgeogenesis.riverBend=true} 打开（W2 单独 A/B，见 R003）。</p>
+     */
+    static final boolean RIVER_BEND = "true".equals(System.getProperty("geogenesis.riverBend"));
+    /** 弯道强度：{@code κ·半宽·GAIN} 夹到 ±1，再乘最大位移 {@code DEPTH}（块）与断面形状。 */
+    static final double BEND_GAIN = 2.5, BEND_DEPTH = 0.9;
+    /** 内弯最小水深（块）：再浅就断水，边滩不能把河道挖没。 */
+    static final double BEND_MIN_DEPTH = 0.75;
     /** 岸水高差候选：与深度断面独立，默认关闭，先交局部生产对照。 */
     static final boolean RIVER_BANK_HEIGHT = Boolean.getBoolean("geogenesis.riverBankHeight");
 
@@ -1221,7 +1294,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         this.seed = seed;
         // ★ 实例指纹在此求值（不是 static）⇒ 多配置预览各持有自己的缓存身份。
         long baseStrategy = instanceStrategyFingerprint(input);
-        this.strategy = SPATIAL_CLIMATE ? baseStrategy * 31L + 1L : baseStrategy;
+        long climateStrategy = SPATIAL_CLIMATE ? baseStrategy * 31L + 1L : baseStrategy;
+        this.strategy = SPATIAL_RUNOFF ? climateStrategy * 31L + 2L : climateStrategy;
         // ★ 多线程求解（见 SOLVE_THREADS javadoc）：region 之间互不依赖（各自纯函数），
         //   并行安全。solve() 路径内【零并行流】（已核查 HydrologyPipeline /
         //   EquilibriumWater / LakeWaterBalance / WindowOutlets 均无 parallel/commonPool）
@@ -3650,7 +3724,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         HydrologyPipeline.Result p;
         var pipeScope = HydrologyMetrics.begin("hydro.pass1.pipeline", rx, rz);
         try {
-            p = HydrologyPipeline.run(input, input.params(), req);
+            p = HydrologyPipeline.run(input, input.params(), req, null,
+                    runoffWeight(centerX, centerZ, RADIUS, STEP));
         } finally {
             HydrologyMetrics.end(pipeScope);
         }
@@ -4214,7 +4289,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP,
                 climateFor(centerX, centerZ), 0, riverModel(), SAMPLES, null);
         HydrologyPipeline.Result p = HydrologyPipeline.run(input, input.params(), req,
-                new HydrologyPipeline.Layer(null, bnd, true, "fine"));
+                new HydrologyPipeline.Layer(null, bnd, true, "fine"),
+                runoffWeight(centerX, centerZ, RADIUS, STEP));
         HierarchicalHydrology.Diag.FINE_SOLVES.incrementAndGet();
         // ★ 盆地【形态对比】：粗层只是候选、细层真实侵蚀盆地为最终形态 ⇒
         //   候选消失/分裂/合并/出口移动/水位变动一律【不判失败】，只如实记录。
@@ -4546,6 +4622,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private final double[] seg;
         private final Map<Long, List<Integer>> tiles;
         private final double[] surface;
+        /** W2：逐段两端的曲率（1/block），2 个/段；默认全 0 = 不弯。 */
+        private double[] bend;
         private double[] widthLimits;
         private List<LakeWidthEnvelope.Interface> lakeInterfaces = List.of();
         private List<double[]> nodeDepths = List.of();
@@ -4559,8 +4637,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                        double receiverX, double receiverZ, double gap,
                                        double maxHalf) { }
 
-        private record Hit(double dist, double half, double depth, double surface) { }
-
+        /** 包内可见：{@code RiverBendProbe} 读断面试件。 */
+        record Hit(double dist, double half, double depth, double surface) { }
         private SegmentIndex(double[] seg, Map<Long, List<Integer>> tiles) {
             this.seg = seg;
             this.tiles = tiles;
@@ -4568,9 +4646,30 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             java.util.Arrays.fill(this.surface,Double.NaN);
             this.segmentPoly = RIVER_CROSS_SECTION ? new int[seg.length/8] : new int[0];
             java.util.Arrays.fill(this.segmentPoly, -1);
+            this.bend = new double[seg.length / 4];
         }
 
         boolean isEmpty() { return seg.length == 0; }
+
+        /**
+         * 诊断专用：用现成段数组 + 曲率构造索引（{@code RiverBendProbe} 的合成弯道夹具）。
+         * 不参与生产路径；tile 注册与生产同一份 {@link #registerTile}。
+         */
+        static SegmentIndex ofSegments(double[] seg, double[] bend) {
+            Map<Long, List<Integer>> tiles = new HashMap<>();
+            for (int si = 0; si * 8 + 7 < seg.length; si++) {
+                registerTile(tiles, si, seg[si * 8], seg[si * 8 + 1],
+                        seg[si * 8 + 2], seg[si * 8 + 3]);
+            }
+            SegmentIndex idx = new SegmentIndex(seg, tiles);
+            if (bend != null) {
+                if (bend.length != seg.length / 4) {
+                    throw new IllegalArgumentException("bend must hold two curvatures per segment");
+                }
+                idx.bend = bend.clone();
+            }
+            return idx;
+        }
 
         static SegmentIndex build(RiverCenterlines.Result cl, int originX, int originZ,
                                   int n, int step) {
@@ -4650,7 +4749,67 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     registerTile(tiles, index++, x0, z0, x1, z1);
                 }
             }
-            return new SegmentIndex(seg, tiles);
+            SegmentIndex result = new SegmentIndex(seg, tiles);
+            if (RIVER_BEND) {
+                // W2：逐折线曲率 → 逐段两端（与 Meandering-rivers Channel::Curvature 同式）。
+                int si = 0;
+                for (var sh : polys) {
+                    double[] k = curvatures(sh.x, sh.z);
+                    for (int i = 1; i < sh.size(); i++) {
+                        result.bend[2 * si] = k[i - 1];
+                        result.bend[2 * si + 1] = k[i];
+                        si++;
+                    }
+                }
+            }
+            return result;
+        }
+
+        /**
+         * W2：折线逐节点曲率 {@code κ = (r' × r'') / |r'|³}（中心差分，端点 0）。
+         * 与 Meandering-rivers {@code meanders-channel.cpp:74-92} 同一几何定义。
+         * 包内可见：{@code RiverBendProbe} 用同一份实现建合成弯道。
+         */
+        static double[] curvatures(double[] x, double[] z) {
+            int n = x.length;
+            double[] k = new double[n];
+            for (int i = 1; i < n - 1; i++) {
+                double ax = (x[i] - x[i - 1] + x[i + 1] - x[i]) * 0.5;
+                double az = (z[i] - z[i - 1] + z[i + 1] - z[i]) * 0.5;
+                double ddx = x[i + 1] - 2.0 * x[i] + x[i - 1];
+                double ddz = z[i + 1] - 2.0 * z[i] + z[i - 1];
+                double len = Math.hypot(ax, az);
+                if (len < 1e-9) continue;
+                k[i] = (ax * ddz - az * ddx) / (len * len * len);
+            }
+            return k;
+        }
+
+        /**
+         * W2：把对称断面深度目标改成弯道不对称 —— 内弯（曲率中心一侧）少挖，
+         * 外弯加深；横向形状 {@code 4r(1-r)}（中心与岸缘为 0，避开中心 V 折痕与岸缘阶跃）。
+         * 只改深度目标（{@code targetDepth} 的输出），不碰水面与地面。
+         */
+        private static double bendDepth(double depth, double bx, double bz,
+                                        double x0, double z0, double x1, double z1,
+                                        double t, double half, double k0, double k1) {
+            if (!(depth > 0) || !(half > 1e-9)) return depth;
+            double kappa = k0 + (k1 - k0) * t;
+            if (kappa == 0.0) return depth;
+            double tx = x1 - x0, tz = z1 - z0;
+            double px = x0 + t * tx, pz = z0 + t * tz;
+            double ox = bx - px, oz = bz - pz;
+            double cross = tx * oz - tz * ox;
+            if (cross == 0.0) return depth;
+            double r = Math.min(1.0, Math.hypot(ox, oz) / half);
+            double shape = 4.0 * r * (1.0 - r);
+            // 幅度只用 |κ|（符号已经由「哪一侧」决定，不能再乘第二次）。
+            double magnitude = Math.max(0.0, Math.min(1.0, Math.abs(kappa) * half * BEND_GAIN))
+                    * BEND_DEPTH * shape;
+            // cross·κ > 0 = 偏移方向与曲率中心同侧 = 内弯（凸岸）⇒ 少挖；另一侧 = 外弯 ⇒ 加深。
+            boolean inner = cross * kappa > 0;
+            double out = inner ? depth - magnitude : depth + magnitude;
+            return Math.max(BEND_MIN_DEPTH, Math.min(depth + BEND_DEPTH, out));
         }
 
         /**
@@ -5134,6 +5293,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     double centerDepth = seg[o + 6] + t * (seg[o + 7] - seg[o + 6]);
                     depth = RIVER_CROSS_SECTION
                             ? RiverCrossSection.targetDepth(centerDepth, dist, segHalf) : centerDepth;
+                    // W2：弯道不对称（内弯少挖/外弯加深）。默认关，只改深度目标。
+                    if (RIVER_BEND) {
+                        depth = bendDepth(depth, blockX, blockZ, x0, z0, x1, z1, t,
+                                segHalf, bend[2 * si], bend[2 * si + 1]);
+                    }
                     waterSurface = surface[si];
                 }
             }

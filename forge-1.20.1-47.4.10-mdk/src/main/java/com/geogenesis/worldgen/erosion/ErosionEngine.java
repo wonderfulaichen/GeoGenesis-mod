@@ -279,6 +279,17 @@ public class ErosionEngine {
         this.regolithProvider = provider;
     }
 
+    /**
+     * W1-B：粒度账本。液滴的载荷与每格的松散层按粒度分开记，侵蚀/沉积/级联时同步进出。
+     * <b>只记账，不改高度</b>：搬走多少、放下多少仍由本引擎的公式决定。
+     * {@code null}（默认）= 不调用，产出逐位不变。需要 regolith 侵蚀同时启用。
+     */
+    private GrainTracker grain;
+    public ErosionEngine setGrainTracker(GrainTracker tracker) {
+        this.grain = tracker;
+        return this;
+    }
+
     /** regolith 粗采网格（16wu 间距，双线性），与硬度网格同域。 */
     private static final class RegolithGrid {
         final float[][] thick;
@@ -503,6 +514,11 @@ public class ErosionEngine {
                         ox + x - pad, oz + z - pad);
             }
         }
+        // W1-B：粒度账本以同一份逐格厚度起步（乘上每格的粒度份额）。
+        if (grain != null) {
+            if (regolith == null) throw new IllegalStateException("grain tracking requires regolith erosion");
+            grain.attach(regolith);
+        }
 
         water = waterLayer ? new float[bufSize * bufSize] : null;
         soilWater = waterLayer ? new float[bufSize * bufSize] : null;
@@ -663,6 +679,7 @@ public class ErosionEngine {
         if (!terminalDeposit || boundary || sed <= 0f || idx < 0 || idx >= flat.length || bn <= 0) return;
         if (terminalSingleCell) {
             flat[idx] += sed;
+            if (grain != null) grain.settle(idx, sed);
             if (ledger != null) {
                 ledger.terminalDepositCell(sed);
                 ledger.terminalDeposit(sed);
@@ -679,10 +696,22 @@ public class ErosionEngine {
                 if (lz >= 0 && lz < baseSize && lx >= 0 && lx < baseSize && locked[lz][lx]) continue;
             }
             flat[bi] += per;
+            if (grain != null) grain.settle(bi, per);
             added += per;
             if (ledger != null) ledger.terminalDepositCell(per);
         }
         if (ledger != null) ledger.terminalDeposit(added);
+    }
+
+    /**
+     * 液滴收尾：先按策略落回余沙（或丢弃），再把载荷里剩下的记为输出。
+     * 高度侧与 {@code settleTerminal} 完全同口径：没落到地面的，账本也记成离开本 tile。
+     */
+    private void finishDrop(float[] flat, int bufSize, int idx, float sed,
+                            boolean[][] locked, int pad, int baseSize,
+                            int[] bOff, int bn, boolean boundary, ErosionLedger ledger) {
+        settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, boundary, ledger);
+        if (grain != null) grain.export();
     }
 
     /** Abramowitz–Stegun erf 近似；SH 汇聚门控 {@code erf(0.4*discharge)} 用。 */
@@ -827,6 +856,7 @@ public class ErosionEngine {
                              float spdCap, float stallSpeed, float stallDelta,
                              RegolithGrid reg, float[] regolith, int scale,
                              ErosionLedger ledger, float[] supplyOut) {
+        if (grain != null) grain.beginDrop();
         float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
 
         int spawnIx = (int) posX, spawnIy = (int) posY;
@@ -864,12 +894,13 @@ public class ErosionEngine {
             // ★ 2026-08-14 出界 return（蚀刻段≤20 < 缓冲余量 47 → 覆盖提取区的液滴不出界 → 无缝；
             //   disOnly 段出界对提取区 dis 无影响——出界前的足迹已累积，直接 return）。
             if (ix < 1 || ix >= bufSize - 2 || iy < 1 || iy >= bufSize - 2) {
-                settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
+                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
                 addWater(lastIdx, wat);
                 return;
             }
             int idx = iy * bufSize + ix;
+            if (grain != null) grain.tick();     // W1-B：计步 + 沿程磨损
 
             float fx = posX - ix, fy = posY - iy;
             float hNW = flat[idx], hNE = flat[idx + 1];
@@ -894,7 +925,7 @@ public class ErosionEngine {
             if (glen < 1e-12f) {
                 // P1 诊断：平坦区不随机漫步，直接终止落回（避免历史 chunk 边界墙）。
                 if (flatDeposit && dirX == 0 && dirY == 0) {
-                    settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+                    finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                     if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
                     addWater(idx, wat);
                     return;
@@ -908,7 +939,7 @@ public class ErosionEngine {
                     dirX = ((float)(nh & 0xFFFF) / 65536f) * 0.6f - 0.3f;
                     dirY = ((float)((nh >>> 16) & 0xFFFF) / 65536f) * 0.6f - 0.3f;
                 } else if (dirX == 0 && dirY == 0) {
-                    settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+                    finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                     if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
                     addWater(idx, wat);
                     return;
@@ -939,7 +970,7 @@ public class ErosionEngine {
 
             float dlen = (float) Math.sqrt(dirX * dirX + dirY * dirY);
             if (dlen < 1e-12f) {
-                settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+                finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
                 addWater(idx, wat);
                 return;
@@ -952,7 +983,7 @@ public class ErosionEngine {
             posY += dirY * Math.min(spd, spdCap);
             // 出界 return（同循环顶部，见上）
             if (posX < 1 || posX >= bufSize - 2 || posY < 1 || posY >= bufSize - 2) {
-                settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
+                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
                 addWater(lastIdx, wat);
                 return;
@@ -1027,6 +1058,8 @@ public class ErosionEngine {
                     if (weigh == 0f) continue;
                     flat[bi] -= weigh;
                     sed += weigh;
+                    // W1-B：同一笔进出记到粒度账本（正 = 取料，负 = 落淤）。不改高度。
+                    if (grain != null) grain.exchange(bi, weigh);
                     if (supplyOut != null && weigh > 0f) supplyOut[bi] += weigh;
                     // S2.2：把取料优先记到 regolith；耗尽后剩余才算基岩。
                     if (regolith != null && weigh > 0f) {
@@ -1062,7 +1095,7 @@ public class ErosionEngine {
             float speedSq = spd * spd + dh * GRAVITY;
             spd = speedSq > 1e-12f ? (float) Math.sqrt(speedSq) : 0.1f;
             if (spd <= 0) {
-                settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.SPEED);
                 addWater(lastIdx, wat);
                 return;
@@ -1081,7 +1114,7 @@ public class ErosionEngine {
             wat *= (1 - EVAP_RATE);
             }
         }
-        settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+        finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
         if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.END);
         addWater(lastIdx, wat);
     }
@@ -1197,6 +1230,12 @@ public class ErosionEngine {
             } else {
                 flat[cz * bufSize + cx] += transfer;
                 flat[ni[i]] -= transfer;
+            }
+            // W1-B：级联搬的是表层，配比跟着走。
+            if (grain != null) {
+                int hi = diff > 0 ? cz * bufSize + cx : ni[i];
+                int lo = diff > 0 ? ni[i] : cz * bufSize + cx;
+                grain.transfer(hi, lo, transfer);
             }
             if (ledger != null) ledger.cascade(transfer);
         }
