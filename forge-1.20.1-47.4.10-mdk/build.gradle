@@ -3628,6 +3628,51 @@ tasks.register('runShTerminalDepositProbe', JavaExec) {
 }
 
 
+// S2.5c：生产 SurfaceTile 上的风蚀 A/B（材料 only，SoilMachine 风粒子）。
+//   gradlew runWindErosionProbe -Dgeogenesis.surfaceTile=true -PprobeArgs="cx,cz,k,tag"
+//   k = owner 个数/边（默认 2）；tag 只决定输出文件名。
+//   带 -Dgeogenesis.windErosion=true 时走生产钩子，只打印 materialHash 供与手动臂核对。
+tasks.register('runWindErosionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.WindErosionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// S2.5b：合成水文列 → SurfaceTile 水面/掩膜写回夹具（不跑 region）。
+tasks.register('runSurfaceWaterWritebackProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.SurfaceWaterWritebackProbe'
+    maxHeapSize = '1g'
+}
+
+// S2.5a：生产 ParticleTile 的只读 SurfaceTile 共享状态。
+//   gradlew runSurfaceTileProductionProbe -Dgeogenesis.surfaceTile=true -PprobeArgs="cx,cz"
+tasks.register('runSurfaceTileProductionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SurfaceTileProductionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// W1 水文气候 A/B：固定 Climate vs region 粗采空间降水（生产 ModelHydrologyProvider）。
+//   gradlew runHydrologyClimateProbe -PprobeArgs="cx,cz,size,tag"
+tasks.register('runHydrologyClimateProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.HydrologyClimateProbe'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // W1 气候扫描：找干/湿陆地窗口（只读气候）。
 //   gradlew runClimateScanProbe -PprobeArgs="step span"
 tasks.register('runClimateScanProbe', JavaExec) {

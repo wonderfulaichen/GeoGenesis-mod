@@ -174,6 +174,11 @@ public final class BiomeClassifier {
         return SurfaceType.GRASS;
     }
 
+    /** 是否恶地群系（S2.5d：表面覆盖用红沙表现）。 */
+    public static boolean isBadlands(Cell cell) {
+        return pickKey(cell).equals(Biomes.BADLANDS);
+    }
+
     /**
      * 陆地群系：Whittaker 群区 → 基础群系，再叠加<b>垂直带谱</b>（海拔）与地形形态变体。
      *

@@ -14,6 +14,7 @@ import com.geogenesis.worldgen.noise.Frequency;
 import com.geogenesis.worldgen.noise.Noise;
 import com.geogenesis.worldgen.noise.Noises;
 import com.geogenesis.worldgen.noise.Simplex;
+import com.geogenesis.worldgen.surface.SurfaceCover;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
@@ -116,6 +117,16 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      */
     static final float ROCK_GRADIENT = 0.40f;
 
+    /**
+     * S2.5d 实验开关：露土群系（沙/岩/恶地）的表层方块按【材料粒度】出
+     * （沙/粉土/黏土/砾石裸岩）。默认关；{@code -Dgeogenesis.surfaceCover=true} 打开。
+     *
+     * <p>只改表层方块选择，不改高度/水文/侵蚀产出；开启后沙漠会出现沙席、砾石滞留面、
+     * 黏土坪、裸岩的分异（配合 {@code -Dgeogenesis.windErosion=true} 可见风蚀条带）。</p>
+     */
+    static final boolean SURFACE_COVER =
+            "true".equals(System.getProperty("geogenesis.surfaceCover"));
+
     // 方块状态缓存
     private static final BlockState AIR       = Blocks.AIR.defaultBlockState();
     private static final BlockState STONE     = Blocks.STONE.defaultBlockState();
@@ -128,7 +139,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private static final BlockState DIRT      = Blocks.DIRT.defaultBlockState();
     private static final BlockState GRASS     = Blocks.GRASS_BLOCK.defaultBlockState();
     private static final BlockState SAND      = Blocks.SAND.defaultBlockState();
+    private static final BlockState RED_SAND  = Blocks.RED_SAND.defaultBlockState();
     private static final BlockState GRAVEL    = Blocks.GRAVEL.defaultBlockState();
+    private static final BlockState CLAY_BLK  = Blocks.CLAY.defaultBlockState();
     /** 雪层（1/8 层，原版 Blocks.SNOW）—— 雪线以上地表覆盖 */
     private static final BlockState SNOW      = Blocks.SNOW.defaultBlockState();
     private static final BlockState PODZOL    = Blocks.PODZOL.defaultBlockState();
@@ -420,6 +433,25 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private static double steepJitter(int wx, int wz) {
         ensureSteepJitterSeeded();
         return STEEP_JITTER_NOISE.compute(wx, wz);
+    }
+
+    /**
+     * S2.5d：表层覆盖类别 → 原版方块（只此一处；不新建方块）。
+     * VEGETATED 不经过本方法（由群系基线决定）。
+     */
+    private static BlockState coverBlock(SurfaceCover.Cover cover, Cell cell,
+                                         int surfaceY, double seaLevel) {
+        return switch (cover) {
+            case SAND   -> BiomeClassifier.isBadlands(cell) ? RED_SAND : SAND;
+            case SILT   -> COARSE_DIRT;                 // 黄土/粉砂席
+            case CLAY   -> CLAY_BLK;                    // 干湖/黏土坪
+            case GRAVEL -> GRAVEL;                      // 砾石滞留面
+            case BARE_ROCK -> {
+                int o = surfaceRockOrd(cell, surfaceY, seaLevel);
+                yield o >= 0 ? ROCK_BLOCKS[o] : STONE;
+            }
+            case VEGETATED -> throw new IllegalArgumentException("VEGETATED has no cover block");
+        };
     }
 
     /**
@@ -1170,18 +1202,31 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         } else {
             // 地表方块由【群系】决定（BiomeClassifier.surfaceOf）——此前只看地形类型，
             // 导致沙漠群系也铺草方块。BEACH 已在上面单独处理。
-            switch (BiomeClassifier.surfaceOf(cell)) {
-                case SAND   -> { top = SAND;   fill = SAND; }
-                // ★ 2026-09-14 T9c：群系判定为"裸岩"（山地/石质群系）同样按【岩性】
-                //   出露 —— 与陡坡裸岩、地下岩层同源（此前一律 STONE，与地层脱节）。
-                case STONE  -> {
-                    int o = surfaceRockOrd(cell, surfaceY, seaLevel);
-                    top = o >= 0 ? ROCK_BLOCKS[o] : STONE;
-                    fill = top;
+            BiomeClassifier.SurfaceType base = BiomeClassifier.surfaceOf(cell);
+            // S2.5d：露土群系（沙/岩/恶地）再按【材料粒度】细化 —— 风化/风蚀/沉积由此落到方块。
+            // 植被群系（草/灰化土/砾石丘陵）不动：土壤成分被植被盖住，不硬套材料。
+            boolean exposed = SURFACE_COVER
+                    && (base == BiomeClassifier.SurfaceType.SAND
+                            || base == BiomeClassifier.SurfaceType.STONE);
+            SurfaceCover.Cover cover = SurfaceCover.classify(cell.material, exposed,
+                    SurfaceCover.cellKey(wx, wz));
+            if (cover != SurfaceCover.Cover.VEGETATED) {
+                top = coverBlock(cover, cell, surfaceY, seaLevel);
+                fill = top;                       // 沉积盖层：顶块与下 3 格同材质
+            } else {
+                switch (base) {
+                    case SAND   -> { top = SAND;   fill = SAND; }
+                    // ★ 2026-09-14 T9c：群系判定为"裸岩"（山地/石质群系）同样按【岩性】
+                    //   出露 —— 与陡坡裸岩、地下岩层同源（此前一律 STONE，与地层脱节）。
+                    case STONE  -> {
+                        int o = surfaceRockOrd(cell, surfaceY, seaLevel);
+                        top = o >= 0 ? ROCK_BLOCKS[o] : STONE;
+                        fill = top;
+                    }
+                    case GRAVEL -> { top = GRAVEL; fill = GRAVEL; }
+                    case PODZOL -> { top = PODZOL; fill = DIRT; }
+                    default     -> { top = GRASS;  fill = DIRT; }
                 }
-                case GRAVEL -> { top = GRAVEL; fill = GRAVEL; }
-                case PODZOL -> { top = PODZOL; fill = DIRT; }
-                default     -> { top = GRASS;  fill = DIRT; }
             }
         }
 

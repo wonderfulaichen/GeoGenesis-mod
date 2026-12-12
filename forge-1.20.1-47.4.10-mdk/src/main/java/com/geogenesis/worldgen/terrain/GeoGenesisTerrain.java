@@ -1,5 +1,8 @@
 package com.geogenesis.worldgen.terrain;
 
+import com.geogenesis.worldgen.surface.SurfaceTile;
+import com.geogenesis.worldgen.process.ProcessContext;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.config.GeoGenesisConfig;
 import com.geogenesis.diagnostics.HydrologyMetrics;
 import com.geogenesis.worldgen.hydrology.HydrologyBlockCarvedColumn;
@@ -574,6 +577,108 @@ public final class GeoGenesisTerrain {
      *     隔壁原侵蚀地形，垂直墙在构造上不可能出现（旧 0.5 钳幅为历史残留，已删）。</li>
      * </ol>
      */
+    /**
+     * S2.5b：水文列 → 共享 SurfaceTile 的水面/类型/掩膜。
+     * 只读已完成的 tile，不触发生成；多个 block 列落到同一 wu 格时取更深水面与更强类型。
+     */
+    private void writeSurfaceWater(Iterable<HydrologyBlockCarvedColumn> columns, double seaLevel) {
+        var runtime = generator.processRuntime();
+        if (runtime == null) return;
+        double hs = runtime.context().definition().terrain().horizontalScale();
+        for (HydrologyBlockCarvedColumn column : columns) {
+            int wx = (int) Math.floor(column.blockX() / hs);
+            int wz = (int) Math.floor(column.blockZ() / hs);
+            SurfaceTile surface = runtime.surfaceTileIfCached(wx, wz);
+            if (surface != null) writeColumn(surface, column, seaLevel, hs);
+        }
+    }
+
+    /** 单列写回（纯映射，可用合成列做快速夹具；不触碰生产 tile 生成）。 */
+    static void writeColumn(SurfaceTile surface, HydrologyBlockCarvedColumn column,
+                            double seaLevel, double hs) {
+        int wx = (int) Math.floor(column.blockX() / hs);
+        int wz = (int) Math.floor(column.blockZ() / hs);
+        boolean sea = column.originalGroundY() <= seaLevel;
+        boolean lake = column.lakePlan();
+        // 沉积加积后水面到床面的深度要减掉沉积厚度（否则共享状态高估水深）
+        double depth = Math.max(0.0, column.waterSurfaceY() - column.carvedGroundY()
+                - sedimentThickness(column, seaLevel));
+        boolean river = !lake && column.fillWater() && depth > 0.0;
+        byte kind = sea ? SurfaceTile.WATER_SEA
+                : lake ? SurfaceTile.WATER_LAKE
+                : river ? SurfaceTile.WATER_RIVER : SurfaceTile.WATER_NONE;
+        if (kind == SurfaceTile.WATER_NONE) return;
+        if (depth > surface.waterDepth(wx, wz)) {
+            surface.setWaterDepth(wx, wz, depth);
+        }
+        surface.setWaterSurfaceY(wx, wz, sea ? seaLevel : column.waterSurfaceY());
+        if (priority(kind) >= priority(surface.waterKind(wx, wz))) {
+            surface.setWaterKind(wx, wz, kind);
+        }
+        if (sea) surface.setSeaMask(wx, wz, true);
+        if (lake) surface.setLakeMask(wx, wz, true);
+        if (river) surface.setChannelMask(wx, wz, true);
+    }
+
+    /**
+     * S2.5e：单列沉积厚度（块）。湖按水深 35%、上限 0.6；河按水深 20%、上限 0.3；
+     * 海列与浅水（≤0.5 块）不沉积。开关在 {@link #sedimentThicknessRaw} 外。
+     */
+    static double sedimentThickness(HydrologyBlockCarvedColumn c, double seaLevel) {
+        if (!ProcessContext.basinSedimentDefault()) return 0.0;
+        return sedimentThicknessRaw(c, seaLevel);
+    }
+
+    /** 纯几何厚度（与开关无关；夹具直接测这一层）。 */
+    static double sedimentThicknessRaw(HydrologyBlockCarvedColumn c, double seaLevel) {
+        if (c.originalGroundY() <= seaLevel) return 0.0;      // 海列：海洋沉积另做
+        if (!c.fillWater()) return 0.0;
+        double depth = c.waterSurfaceY() - c.carvedGroundY();
+        if (depth <= 0.5) return 0.0;
+        return c.lakePlan() ? Math.min(0.6, 0.35 * depth) : Math.min(0.3, 0.2 * depth);
+    }
+
+    /**
+     * S2.5e：沉积物写入床面 —— 加积改床高（至少留 ~1 块水柱），材料按厚度加权并入：
+     * 湖 = 粉砂/黏土，河 = 沙/砾。夹具可直测（合成列 + 合成 Cell）。
+     */
+    static void depositSediment(Cell[] cells, Iterable<HydrologyBlockCarvedColumn> columns,
+                                double seaLevel) {
+        for (HydrologyBlockCarvedColumn column : columns) {
+            // 调用方已按开关门控（applyHydrologyValley）；这里用纯几何层，夹具可直测。
+            double sed = sedimentThicknessRaw(column, seaLevel);
+            if (sed <= 0.0) continue;
+            Cell cell = cells[Math.floorMod(column.blockX(), 16) * 16
+                    + Math.floorMod(column.blockZ(), 16)];
+            double maxBed = column.waterSurfaceY() - 0.75;   // 至少留 ~1 块水柱
+            if (cell.height >= maxBed) continue;
+            cell.height = Math.min(maxBed, cell.height + sed);
+            cell.material = sedimentMaterial(cell.material, sed, column.lakePlan());
+        }
+    }
+
+    /** 沉积物并入床面材料（按厚度加权）：湖=粉砂/黏土，河=沙/砾。夹具可直测。 */
+    static SurfaceMaterial sedimentMaterial(SurfaceMaterial m, double t, boolean lake) {
+        double base = m == null ? 0.0 : m.regolithBlocks();
+        double total = base + t;
+        double sand = lake ? 0.05 : 0.55, silt = lake ? 0.45 : 0.05;
+        double clay = lake ? 0.50 : 0.0, gravel = lake ? 0.0 : 0.40;
+        double b0 = m == null ? 0.0 : m.sand() * base;
+        double b1 = m == null ? 0.0 : m.silt() * base;
+        double b2 = m == null ? 0.0 : m.clay() * base;
+        double b3 = m == null ? 0.0 : m.gravel() * base;
+        return new SurfaceMaterial(total,
+                (b0 + sand * t) / total, (b1 + silt * t) / total,
+                (b2 + clay * t) / total, (b3 + gravel * t) / total,
+                m == null ? 0.0 : m.solutePotential());
+    }
+
+    private static int priority(byte kind) {
+        return kind == SurfaceTile.WATER_SEA ? 3
+                : kind == SurfaceTile.WATER_LAKE ? 2
+                : kind == SurfaceTile.WATER_RIVER ? 1 : 0;
+    }
+
     private void applyHydrologyValley(Cell[] cells, int cx, int cz, double[] originalHeights) {
         // ★ 2026-09-19 诊断：水文雕刻子项 ① —— 计算（河网 region 懒建 / FlowField / 雕刻计划）
         long hy0 = com.geogenesis.diagnostics.WorldGenProfiler.begin();
@@ -686,6 +791,12 @@ public final class GeoGenesisTerrain {
                     && column.lakePlan();
             cell.lakeMask = cell.isLake;
         }
+        // S2.5e 盆地沉积（实验臂）：湖底/河床加积 —— 沉积物同时改床高与材料。
+        if (ProcessContext.basinSedimentDefault()) {
+            depositSediment(cells, columns, seaLevel);
+        }
+        // S2.5b：把同一份水文结果写回共享 SurfaceTile（仅 -Dgeogenesis.surfaceTile=true 时非空）。
+        writeSurfaceWater(columns, seaLevel);
         // 湖岸 1 块精度精修（lakeFineFlood / LAKE_FINE_FLOOD）已删除（2026-10-20）：
         // 依赖 legacy RiverLineRegion.LakeNode，且 P2-2 实锤"掩码外灌水"后恒关。
         if (curve.profile().naturalSurfaceBounds()) {

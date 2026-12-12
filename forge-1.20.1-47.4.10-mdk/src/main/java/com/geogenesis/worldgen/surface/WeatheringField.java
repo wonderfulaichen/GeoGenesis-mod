@@ -24,6 +24,24 @@ public final class WeatheringField {
     private static final double CHEMICAL_WEIGHT = 0.55;
 
     /**
+     * S2.5e 干旱风成供沙（实验臂，默认关）：{@code -Dgeogenesis.drySandSupply=true}。
+     *
+     * <p>把“荒漠的沙从哪来”做成<b>岩性驱动的数据规则</b>：干区由砂质基岩（
+     * {@link RockType#sandYield()}）补一层风选砂席；湿区不受影响。
+     * 关掉时产出与旧口径逐位一致。打开会改变侵蚀可用的风化层厚度 ⇒ 地形基线变化，
+     * 需单独 A/B（identity 另加 {@code |drySand=on}，不共用缓存）。</p>
+     */
+    public static final boolean DRY_SAND_SUPPLY =
+            "true".equals(System.getProperty("geogenesis.drySandSupply"));
+
+    /** 干区最大风成砂席厚度＝maxRegolith × 强度（砂岩约 1.1 块，花岗 0.7，页岩 0.3）。 */
+    private static final double DRY_EOLIAN_STRENGTH = 0.25;
+    /** 干燥度区间（与风蚀的干湿阈值同口径，smoothstep 渐变）。 */
+    private static final double DRY_P0 = 0.25, DRY_P1 = 0.60;
+    /** 风选砂席的粒度组成（风把细粒带走，留下砂；黏土很少）。 */
+    private static final double EOLIAN_SAND = 0.85, EOLIAN_SILT = 0.12, EOLIAN_CLAY = 0.03;
+
+    /**
      * @param e            地面 e（≤0 视为水下，首版不产风化层）
      * @param temperature  归一化温度 [-1,1]
      * @param humidity     归一化湿度 [-1,1]
@@ -69,7 +87,25 @@ public final class WeatheringField {
         double sum = gravel + sand + silt + clay;
         if (sum > 0.0) { gravel /= sum; sand /= sum; silt /= sum; clay /= sum; }
 
+        // S2.5e 干区风成砂席：按厚度加权并入（基岩砂产率 × 干燥度），粒度按风选。
+        double eolian = e > 0.0 ? maxRegolith * dryEolian(precipitation, rock) : 0.0;
+        if (eolian > 0.0) {
+            double total = regolith + eolian;
+            sand = (sand * regolith + EOLIAN_SAND * eolian) / total;
+            silt = (silt * regolith + EOLIAN_SILT * eolian) / total;
+            clay = (clay * regolith + EOLIAN_CLAY * eolian) / total;
+            gravel = gravel * regolith / total;
+            regolith = total;
+        }
+
         return new SurfaceMaterial(regolith, sand, silt, clay, gravel, chemical * 0.8);
+    }
+
+    /** 干区风成供沙强度：干燥度 × 岩性砂产率 × 强度；湿区为 0（旧口径）。 */
+    private static double dryEolian(double precipitation, RockType rock) {
+        if (!DRY_SAND_SUPPLY) return 0.0;
+        return (1.0 - smoothstep(DRY_P0, DRY_P1, precipitation))
+                * rock.sandYield() * DRY_EOLIAN_STRENGTH;
     }
 
     private static RockType rock(int id) {

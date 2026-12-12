@@ -77,4 +77,23 @@ public enum RockType {
             case ANDESITE -> 0.70;
         };
     }
+
+    /**
+     * 干燥气候下的砂产率（0..1，S2.5e 供沙规则）：该岩石在干区风化后能提供多少可搬运砂。
+     *
+     * <p>数据规则（不是按群系硬写）：砂岩最高；花岗质/片麻质结晶岩风化出砂质碎屑（grus）；
+     * 页岩/玄武岩风化产物偏黏土；石灰岩以化学溶蚀为主，几乎不产砂。</p>
+     */
+    public double sandYield() {
+        return switch (this) {
+            case SANDSTONE -> 1.00;
+            case GRANITE -> 0.60;
+            case GNEISS -> 0.45;
+            case ANDESITE -> 0.30;
+            case SCHIST -> 0.25;
+            case BASALT -> 0.20;
+            case SHALE -> 0.10;
+            case LIMESTONE -> 0.02;
+        };
+    }
 }

@@ -22,6 +22,12 @@ public interface ModelTerrainInput {
     /** Coarse B, explicitly zero process tiles and zero prewarm. */
     double coarseBaseHeightAtBlock(double bx, double bz);
 
+    /**
+     * W1：世界点的空间降水（0..1 量级，可能略高于 1）。
+     * 默认 0.5 = 固定气候基线；只有能访问冻结 B/P 气候链的适配器覆盖。
+     */
+    default double precipitationAtBlock(double bx, double bz) { return 0.5; }
+
     /** P with the old provider's reciprocal-multiply coordinate mapping. */
     double processHeightAtBlock(double bx, double bz);
 

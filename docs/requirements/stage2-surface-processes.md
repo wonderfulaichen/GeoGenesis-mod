@@ -165,6 +165,148 @@
 - 图：`build/p1-region/overview-climate-compare.png`（湿润）、
   `overview-dry-climate-compare.png`（干旱）。干旱窗沟谷明显变浅，湿润窗变化较小。
 
+**W1 水文气候 A/B（2026-12-12，诊断，默认关）**：
+
+- `ModelHydrologyProvider` 增加 `-Dgeogenesis.hydrologyClimate=true`：region 5×5 粗采
+  降水均值映射到 `LakeWaterBalance.Climate`（均值 0.5 保持 0.004 基线）。
+- 探针 `runHydrologyClimateProbe`：单次 `HydrologyPipeline` 窗口，不走 provider 预热。
+- 结果：湿润窗 128wu 河道 90→91；极湿窗 1→1；干旱窗 0→0。**没有可见的河/湖变化**，
+  不设默认、不升缓存。
+- 原因：region 均值把空间差异抹平；当前河网密度主要由地形/阈值决定，降水不是限制项。
+  若要让气候真正影响水文，下一步必须做**逐格降水/产流**，不是继续调 region 均值。
+
+**S2.5a SurfaceTile 生产共享状态（2026-12-12，默认关，不改产出）**：
+
+- `-Dgeogenesis.surfaceTile=true`：`ParticleTile.buildInternal` 在生产 tile 上构建只读
+  `SurfaceTile`（48wu owner）：地形 `pre+delta`、岩性/层位/材料、温度/湿度/降水、
+  海面/海掩膜、supply；水/河湖暂未接（下一步由水文写回）。
+- `ProcessRuntime.surfaceAt(x,z)` 暴露该共享状态；`SurfaceCellAdapter` 往返
+  `runSurfaceCellRoundTripProbe` PASS（e/height/material/climate/rock/water 全 0 差异）。
+- 产出不变：默认与 `-Dgeogenesis.surfaceTile=true` 的 `deltaSha` 均为 `d3a134e6…`。
+- 探针 `runSurfaceTileProductionProbe` 输出 `build/surface-tile-prod/surface.png`；
+  48² @ (22500,-2050)：sea=0/land=2304/material=2304，precip 0.509~0.594。
+- 这是后处理联动的底座：后续水文/风蚀/材料都读写这一份状态，不再各建平行字段。
+
+**S2.5b 水文写回 SurfaceTile（2026-12-12，代码已接，运行验证待快速夹具）**：
+
+- `GeoGenesisTerrain.applyHydrologyValley` 在列循环后调用 `writeSurfaceWater`：
+  把 `lakePlan/fillWater/waterSurfaceY/carvedGroundY` 写回同一 48wu `SurfaceTile` 的
+  `waterDepth/waterSurfaceY/waterKind/sea|lake|channelMask`；只读已完成的 tile，不触发生成。
+- 多个 block 列落到同一 wu 格时取更深水面与更强类型（sea > lake > river）。
+- 默认关（`-Dgeogenesis.surfaceTile=true` 才写）；默认 `deltaSha` 仍 `d3a134e6…`。
+- ⚠ 运行验证未完成：单个生产 chunk 的水文冷启动实测 >5 分钟（已知 region 求解成本），
+  不适合做快速门禁。下一步先补“小合成水文夹具”验证写回映射，再接风蚀读湿区掩膜。
+
+**S2.5b 快速夹具（2026-12-12）**：`runSurfaceWaterWritebackProbe` 用合成
+`HydrologyBlockCarvedColumn` 验证 block→wu 映射、海/湖/河/干列、同格深浅聚合与掩膜，
+**PASS**；不跑真实 region，绕开冷启动。
+
+**S2.5c 风蚀 v2（2026-12-13；SoilMachine 风粒子机制；诊断 + 生产钩子默认关）**：
+
+- 机制按 `参考/survey/SoilMachine/source/particle/wind.h` 重写（第一版只有风向平移 +
+  小弹道，每步接触沉积，图上只有格点斑点）：
+  - **3D 速度 + 贴地投影**：接触时 `v ← mix(v, v − (v·n)n, friction)`，飞行受重力
+    ⇒ 粒子顺坡爬升、翻过山脊后腾空、在背风侧落回；
+  - **接触只侵蚀，飞行才沉降**（`suspension` 按粒度：sand 0.20 / silt 0.06 / clay 0.03），
+    一半落上一格、一半落当前格；
+  - **粒子绑定一种搬运粒度**：出发地没有可蚀粒度就立即失效；只从含该粒度的地面起沙。
+- 与参考的三处差异（本项目约束）：① **不做参考式逐层改高 + cascade**：只把每格净质量
+  变化按“厚度=高度”回灌到同一条 delta 管线（`ParticleTile.applyWindHeights`，128² 全域写，
+  避免 owner 边界的混合稀释带）。**风蚀改地形是必然结果，不是开关**；② 接触捕获：落到
+  不可蚀/湿/水面时卸下载荷（参考里这种粒子滑到出界、载荷消失；无限世界必须守恒）；
+  ③ halo + 全局粒子集（见下）。
+- **全局粒子集 + 只写回 owner**：粒子身份 =（世界种子, 世界格, 序号），按世界行优先序处理，
+  与 tile 无关 ⇒ 相邻 tile 对重叠区模拟同一批粒子、同一次序；单粒输运距离取三角分布、
+  封顶 `reach = 20 = halo/2`，保证因果锥落在相关 tile 的仿真域内。一格的侵蚀/沉积
+  只由拥有它的 tile 写回一次（跨 tile 精确守恒）。实测：把 owner 平移 12 格重跑，
+  **2304/2304 格逐位相同（maxDiff 1e-16）**；owner 边带/内部带 |Δ| 比 0.97~0.98（无网格偏置）。
+  邻居 scratch 对同一 owner 的预测平均差 1.2e-3（= 格内细粒质量的 ~0.6%）——这是
+  「跨域边缺少更上游信息」的二阶差，不是 owner 缝。
+- **共享环境格子化（性能）**：冷态 `base.sample`/`sampleTerrain` 实测 0.6~1.0 ms/点，
+  128² 域逐格采样要 12 s。改为：地形取 pre+delta（逐格）；气候 9×9 节点双线性；
+  岩性 = 层号逐格（细尺度）+ 构造取 16wu 块中心（粗尺度）+ 陆/海按格子自己的海拔；
+  风逐格（纯函数）。单 tile 风蚀 12 s → **~0.03~0.11 s**（3×3 owner、3 组参数共 ~3 s）。
+  近似代价（20736 格）：降水 meanAbs 0.0003、温度 0.0014、湿度 0.0047；岩性 0 格不同；
+  风化层厚度 meanRel 0.4%（max 5.5%）；主导粒度 0 格不同。
+- **修掉两个真 bug**：
+  ① `buildSurface` 曾把 `TileGeometry.Owner.originX()`（128² 提取区起点 = 锚点 −40）
+     当成 48wu owner 原点 ⇒ SurfaceTile 落在 `[x−40, x+8)`，而 `surfaceTileIfCached`
+     按 `[x, x+48)` 查 ⇒ 真实水文写回会抛 `out of tile`。已改为锚点 `owner.x()/z()`。
+  ② 岩性只按块中心采样时，海岸块中心在海上 ⇒ 海底岩性铺到陆地格，图上出现 16 格宽
+     黏土斑块。已改为「层号逐格 + 构造块中心 + 陆海口径逐格」。
+- 生产钩子：`-Dgeogenesis.windErosion=true`（默认关；打开时自动启用 surfaceTile），在
+  `ParticleTile` 构建 SurfaceTile 之后执行一次；identity 追加 `|wind=on`。生产钩子与
+  诊断手动臂 `materialHash` 逐位相同（`64204bf725b00371`）。
+- 干旱窗 3×3 owner @ (14500,7500)（144wu = 288 块；precip 0.010~0.028、wind 0.40~0.55）：
+  默认参数（24 粒/格、strength 0.05）：changed=17426/20736（陆地 17430），
+  meanAbs(land)=0.0182、maxAbs=0.1499；owner removed=1217.9 / deposited=1205.2
+  （净流出 12.7）；全域守恒 removed=7560.45 = deposited 7256.88 + toWater 21.58
+  + exported 282.00，残差 2e-10。subtle / strong 两档 meanAbs(land)=0.0104 / 0.0287。
+  **高度变化**（净质量→高度）：mean|dh|=0.018 / 0.010 / 0.029 块，max=0.15 / 0.12 / 0.18，
+  方块台阶（floor 跨整数）占陆地 1.8% / 1.1% / 2.9%。
+  ⚠ 高度量级受“可供沙厚度”限制（本窗平均风化层仅 ~0.2 块）：要让风蚀在地形上明显，
+  需要下一步的干区供沙厚度（砂岩类基岩加厚），否则只有薄层再分配。
+- 图：`build/wind-erosion/wind-k3c.png`（3 组参数 × before / 干湿×风驱动 / after 材料类别 /
+  红=沉积 蓝=吹蚀）。风带沿地形脊谷连续，跨 owner 边界无网格。
+- **仍不默认化**：等用户目检；且材料目前只被风蚀自己与诊断读，尚未映射到方块，
+  游戏内还看不到（下一步 S2.5d：材料 → 表层方块）。
+- 生产接线位置（修正 2026-12-12 的判断）：风蚀**不需要** tile-complete 钩子 —— 它在
+  SurfaceTile 构建时执行，此时河湖掩膜未知（只有海面），干湿由降水决定；跨 tile 靠
+  halo + 全局粒子集。真需要「等水文写回后再跑」的只有“河湖湿岸抑制风蚀”（影响可忽略）
+  和“材料 → 方块投影”（单格局部过程，可在 chunk 内做），都不需要 36-chunk 完成信号。
+
+**S2.5d 材料 → 表层方块（2026-12-13，实验臂，默认关）**：- **分工**：群系仍决定植被基线（草/灰化土/砾石丘陵/沙/岩）；只有<b>露土</b>群系
+  （SAND/STONE，即沙漠/恶地/石质）才由材料粒度决定露出的覆盖物。
+  `SurfaceCover`（`worldgen/surface`，纯 Java）给类别，`GeoGenesisGenerator.coverBlock`
+  做唯一的类别→原版方块映射（不新建方块）：
+  | 类别 | 方块 | 语义 |
+  |---|---|---|
+  | SAND | `sand`（恶地 `red_sand`） | 沙席 |
+  | SILT | `coarse_dirt` | 粉砂席/黄土 |
+  | CLAY | `clay` | 干湖/黏土坪 |
+  | GRAVEL | `gravel` | 砾石滞留面（deflation lag） |
+  | BARE_ROCK | 该列地层岩块 | 吹穿/未风化 |
+  | VEGETATED | 群系基线（草/灰化土…） | 不动 |
+- 阈值集中在 `SurfaceCover`（`MIN_SAND/MIN_FINE/MIN_GRAVEL/TIE`）；主导粒度份额接近时用
+  逐格确定性键抖动 ⇒ 不出沿份额等值线的边界。
+- **材料投影**：`CellGenerator.extractFromTile` 在施加侵蚀增量后，从已完成的 owner
+  `SurfaceTile` 取材料写回 `Cell.material`（每行缓存最近 owner；未启用共享状态时零变化）。
+  落块层此后只认 `Cell.material`。
+- **荒漠供沙（设计口径 + 已实现的数据规则）**：沙只来自 ① 砂岩/花岗质基岩的风化；
+  ② 风再搬运的集中。规则落在两处、都是数据表不是群系硬编码：
+  - `RockType.sandYield()`（SANDSTONE 1.0 / GRANITE 0.6 / GNEISS 0.45 / ANDESITE 0.3 /
+    SCHIST 0.25 / BASALT 0.2 / SHALE 0.1 / LIMESTONE 0.02）；
+  - `WeatheringField.sample` 的干区风成砂席：`厚度 = maxRegolith × 干燥度 × sandYield × 0.25`，
+    粒度按风选（砂 0.85 / 粉砂 0.12 / 黏土 0.03），湿区不生效。
+  - 开关 `-Dgeogenesis.drySandSupply=true`（默认关；关时逐位等于旧口径）。
+    打开后砂岩干旱区约 1 块沙席、花岗 ~0.7、页岩 ~0.3、石灰岩几乎 0 ⇒ 沙漠不再一律铺沙，
+    黏土/碳酸盐岩区露砾石滞留/黏土/裸岩。
+- 开关：`-Dgeogenesis.surfaceCover=true`（默认关）。只改表层方块，不改高度/水文/侵蚀产出；
+  默认 `deltaSha` 仍 `d3a134e6…`。
+- 干窗 3×3 @ (14500,7500) 方块层统计（land=17430）：
+  - 风蚀前：`SAND=16721 SILT=709`；
+  - 风蚀默认（24 粒/格、strength 0.05）：`SAND=14879 SILT=584 CLAY=1 GRAVEL=1941
+    BARE_ROCK=25`，**改类 2245 格（12.9%）**；
+  - subtle / strong：改类 1134（6.5%）/ 3575（20.5%）。
+  ⇒ 风蚀在方块层表现为“沙席被吹成砾石滞留面/裸岩条带，沙在背风侧集中”，
+  就是沙漠 pavement 的观感。
+- 图：`build/wind-erosion/s25d.png`（首行 before/驱动场；每组一行 after 方块 + 红蓝变化）。
+- 未定项：湿润区是否也露出材料（草皮下土壤）——当前保持群系植被，等用户裁定；
+  若荒漠显得太“裸”，下一步调干区供沙（会改地形基线，需单独 A/B）。
+
+**S2.5e 盆地沉积（2026-12-13，实验臂，默认关）**：
+
+- `GeoGenesisTerrain.applyHydrologyValley` 在雕刻后、共享状态写回前调用 `depositSediment`：
+  湖底/河床沉积物**同时改床高与材料**（高度是必然结果，不是开关）。
+- 厚度：湖 = 水深 × 35%、上限 0.6 块；河 = 水深 × 20%、上限 0.3 块；海列与 ≤0.5 块浅水
+  不沉积。加积保证至少留 ~1 块水柱（采不到“填平湖”）。
+- 材料按厚度加权并入床面：湖 = 粉砂 0.45 / 黏土 0.50；河 = 沙 0.55 / 砾 0.40。
+  共享 `SurfaceTile` 的水深同步减去沉积厚度（`writeColumn` 用 `sedimentThickness`）。
+- 开关：`-Dgeogenesis.basinSediment=true`（默认关）。`identity` 追加 `|basinSed=on`。
+- 夹具：`runSurfaceWaterWritebackProbe` 新增几何/材料/加积检查（湖 cap 0.6、河 0.3、
+  浅水/海 0、床面材料配比、床高 +0.6、贴水面不再加积），**PASS**。
+- 未做：海洋沉积；河口三角洲；沉积物来源与风蚀/水蚀的逐粒耦合（当前是列级加积规则）。
+
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，
 不能用这版水层冒充生产水面。

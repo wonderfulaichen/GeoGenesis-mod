@@ -1,7 +1,15 @@
 package com.geogenesis.worldgen.process;
 
+import com.geogenesis.worldgen.climate.WindField;
+import com.geogenesis.worldgen.core.BaseWorldSampler;
 import com.geogenesis.worldgen.erosion.ErosionEngine;
 import com.geogenesis.worldgen.erosion.ErosionLedger;
+import com.geogenesis.worldgen.surface.SurfaceHalo;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
+import com.geogenesis.worldgen.surface.SurfaceTile;
+import com.geogenesis.worldgen.surface.WeatheringField;
+import com.geogenesis.worldgen.surface.WindErosion;
+import com.geogenesis.worldgen.terrain.TectonicField;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -17,18 +25,24 @@ final class ParticleTile {
     private final float[] discharge;
     /** P3 水层（128² 提取区，e 单位，0=无水）；null 表示未启用。 */
     private final float[] water;
+    /** S2.5a 共享状态（48wu owner；仅 -Dgeogenesis.surfaceTile=true 时构建）。 */
+    private final SurfaceTile surface;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
     private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
-                         float[] supply, float[] discharge, float[] water) {
+                         float[] supply, float[] discharge, float[] water,
+                         SurfaceTile surface) {
         this.owner = owner;
         this.delta = delta;
         this.ledger = ledger;
         this.supply = supply;
         this.discharge = discharge;
         this.water = water;
+        this.surface = surface;
     }
+
+    SurfaceTile surface() { return surface; }
     static void check(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
             throw new CancellationException("P flight cancelled");
@@ -188,12 +202,214 @@ final class ParticleTile {
         }
         if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
-        ParticleTile tile = new ParticleTile(owner, delta, ledger, supply, discharge, waterOut);
+        SurfaceTile surface = null;
+        if (ProcessContext.surfaceTileDefault()) {
+            SurfaceInput input = new SurfaceInput(ctx, owner, pre, delta, cancelled);
+            surface = buildSurface(ctx, owner, input, supply, cancelled);
+            if (ProcessContext.windErosionDefault()) {
+                // 粒子身份 = （世界种子, 世界格, 序号），与 tile 无关；本 tile 只写回自己的 owner。
+                // 风蚀同时改材料与高度：净质量变化回灌同一条 delta 场（与水蚀同一管线）。
+                double[] netMass = new double[128 * 128];
+                WindErosion.apply(surface, WindErosion.Params.defaults(), ctx.definition().seed(),
+                        input, cancelled, null, netMass);
+                applyWindHeights(ctx, owner, pre, delta, netMass, surface);
+            }
+        }
+        ParticleTile tile = new ParticleTile(owner, delta, ledger, supply, discharge, waterOut,
+                surface);
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
         return tile;
     }
+    /** 128² 提取区相对 48wu owner 的前置 halo，与 {@link TileGeometry.Owner#originX()} 的 −40 同源。 */
+    private static final int EXTRACT_HALO = 40;
+
+    /**
+     * S2.5a：生产 tile 的只读共享状态。地形取本 tile 的 pre+delta（逐格），气候/岩性/材料/风
+     * 取 {@link SurfaceInput}；水/河湖掩膜暂只填海面，后续由水文写回。只增加状态，不改变产出。
+     *
+     * <p>⚠ 原点是 {@link TileGeometry.Owner#x()}（48wu owner 锚点），<b>不是</b>
+     * {@code originX()}——后者是 128² 提取区起点（锚点 −40）。</p>
+     */
+    private static SurfaceTile buildSurface(ProcessContext ctx, TileGeometry.Owner owner,
+                                            SurfaceInput input, float[] supply,
+                                            BooleanSupplier cancelled) {
+        int ox = owner.x(), oz = owner.z();
+        double hs = ctx.definition().terrain().horizontalScale();
+        SurfaceTile tile = new SurfaceTile(ox, oz, 48, hs);
+        double seaE = ctx.seaE(), seaY = ctx.height(seaE);
+        for (int j = 0; j < 48; j++) {
+            for (int i = 0; i < 48; i++) {
+                check(cancelled);
+                int wx = ox + i, wz = oz + j;
+                SurfaceInput.Sample c = input.sample(wx, wz);
+                tile.setGroundE(wx, wz, c.groundE());
+                tile.setGroundY(wx, wz, c.groundY());
+                tile.setRockTypeId(wx, wz, c.rockTypeId());
+                tile.setRockLayer(wx, wz, c.rockLayer());
+                tile.setMaterial(wx, wz, c.material());
+                tile.setTemperature(wx, wz, c.temperature());
+                tile.setHumidity(wx, wz, c.humidity());
+                tile.setPrecipitation(wx, wz, c.precipitation());
+                tile.setWind(wx, wz, c.windX(), c.windZ());
+                // 提取区内下标：owner 前面还有 EXTRACT_HALO 圈 halo
+                int ex = EXTRACT_HALO + i, ez = EXTRACT_HALO + j;
+                tile.setSupply(wx, wz, supply == null ? 0 : supply[ez * 128 + ex], 0, 0, 0);
+                boolean isSea = c.water();
+                tile.setSeaMask(wx, wz, isSea);
+                tile.setWaterKind(wx, wz, isSea ? SurfaceTile.WATER_SEA : SurfaceTile.WATER_NONE);
+                tile.setWaterSurfaceY(wx, wz, isSea ? seaY : c.groundY());
+                tile.setChannelMask(wx, wz, false);
+                tile.setLakeMask(wx, wz, false);
+                tile.setLockedMask(wx, wz, false);
+            }
+        }
+        return tile;
+    }
+
+    /**
+     * S2.5 共享环境的格子化输入（每个 tile 构建一次；owner 与 halo 共用同一份函数）。
+     * 它本身就是 {@link SurfaceHalo}：128² 提取区内有效，超出返回 NaN。
+     *
+     * <p><b>为什么格子化</b>：实测冷态下 {@code base.sample} / {@code sampleTerrain} 都是
+     * 0.8~1.0 ms/点，128² 仿真域逐格采样要 12 秒。这里只做便宜的事：地形取本 tile 的
+     * pre+delta（逐格）；气候在 9×9 节点采样后双线性；岩性取 16wu 块中心（陆、海两种
+     * 口径都缓存，按格子自己的海拔选）；风逐格（纯函数）。节点与块中心都按世界坐标对齐
+     * （owner 是 48 的倍数），所以同一世界点在任何 tile 里取值相同，owner 边界两侧连续。</p>
+     *
+     * <p>水面只认海面：河湖掩膜在水文写回之后才可知，风蚀早于它。</p>
+     */
+    private static final class SurfaceInput implements SurfaceHalo {
+        private static final int NODES = 9, STEP = 16, BLOCKS = 9, SIDE = 128;
+
+        /** 单格全部输入。 */
+        record Sample(double groundE, double groundY, double temperature, double humidity,
+                      double precipitation, double windX, double windZ,
+                      SurfaceMaterial material, boolean water, int rockTypeId, int rockLayer) { }
+
+        private final ProcessContext ctx;
+        private final int ox, oz, blockX0, blockZ0;
+        private final float[] pre, delta;
+        private final double seaE;
+        private final BooleanSupplier cancelled;
+        /** 节点气候 {temperature, humidity, precipitation, snowLineE}。 */
+        private final double[][] climate = new double[NODES * NODES][];
+        /** 16wu 块中心的构造采样（粗尺度）；未采样为 null。 */
+        private final TectonicField.Sample[] tectonic = new TectonicField.Sample[BLOCKS * BLOCKS];
+
+        SurfaceInput(ProcessContext ctx, TileGeometry.Owner owner, float[] pre, float[] delta,
+                     BooleanSupplier cancelled) {
+            this.ctx = ctx;
+            this.pre = pre;
+            this.delta = delta;
+            this.cancelled = cancelled;
+            ox = owner.originX();
+            oz = owner.originZ();
+            blockX0 = Math.floorDiv(ox, 16);
+            blockZ0 = Math.floorDiv(oz, 16);
+            seaE = ctx.seaE();
+            for (int j = 0; j < NODES; j++) {
+                for (int i = 0; i < NODES; i++) {
+                    check(cancelled);
+                    ProcessContext.SurfaceColumn c = ctx.sampleSurfaceColumn(ox + i * STEP, oz + j * STEP);
+                    climate[j * NODES + i] = new double[]{c.temperature(), c.humidity(),
+                            c.precipitation(), ctx.snowLineE(c.temperature(), c.humidity())};
+                }
+            }
+        }
+
+        private boolean inRange(int x, int z) {
+            int lx = x - ox, lz = z - oz;
+            return lx >= 0 && lz >= 0 && lx < SIDE && lz < SIDE;
+        }
+
+        @Override public Column column(int x, int z) {
+            if (!inRange(x, z)) return new Column(Double.NaN, 0, 0, 0, null, false);
+            Sample s = sample(x, z);
+            return new Column(s.groundY(), s.precipitation(), s.windX(), s.windZ(),
+                    s.material(), s.water());
+        }
+
+        /** 16wu 块中心的构造采样（块内共用）；层号逐格另取。 */
+        private TectonicField.Sample tectonicAt(int x, int z) {
+            int bx = Math.floorDiv(x, 16) - blockX0, bz = Math.floorDiv(z, 16) - blockZ0;
+            int i = bz * BLOCKS + bx;
+            TectonicField.Sample s = tectonic[i];
+            if (s == null) {
+                check(cancelled);
+                s = ctx.tectonicAt16(x, z);
+                tectonic[i] = s;
+            }
+            return s;
+        }
+
+        Sample sample(int x, int z) {
+            int lx = x - ox, lz = z - oz;
+            double eB = pre[(lz + 9) * 146 + lx + 9];
+            double e = ctx.assemble(eB, delta[lz * 128 + lx]);
+            int i0 = Math.min(NODES - 1, lx / STEP), j0 = Math.min(NODES - 1, lz / STEP);
+            double tx = (lx - i0 * STEP) / (double) STEP, tz = (lz - j0 * STEP) / (double) STEP;
+            double[] a = climate[j0 * NODES + i0], b = climate[j0 * NODES + i0 + 1];
+            double[] c = climate[(j0 + 1) * NODES + i0], d = climate[(j0 + 1) * NODES + i0 + 1];
+            double t = mix(mix(a[0], b[0], tx), mix(c[0], d[0], tx), tz);
+            double h = mix(mix(a[1], b[1], tx), mix(c[1], d[1], tx), tz);
+            double p = mix(mix(a[2], b[2], tx), mix(c[2], d[2], tx), tz);
+            double snowLine = mix(mix(a[3], b[3], tx), mix(c[3], d[3], tx), tz);
+            boolean land = eB >= 0;
+            boolean snow = BaseWorldSampler.isSnow(eB, snowLine, t);
+            // 岩性：层号逐格（细尺度岩层条带），构造取 16wu 块中心，陆/海按格子自己的海拔
+            int layer = ctx.rockLayerAt(x, z);
+            int rockId = ProcessContext.rockTypeId(tectonicAt(x, z), layer, land);
+            SurfaceMaterial material = WeatheringField.sample(eB, t, h, p, rockId, snow);
+            WindField.Wind wind = ctx.sampleWind(x, z);
+            return new Sample(e, ctx.height(e), t, h, p, wind.vx(), wind.vz(), material,
+                    e < seaE, rockId, layer);
+        }
+
+        private static double mix(double a, double b, double t) { return a + (b - a) * t; }
+    }
+
+    /** 仅诊断：生产 SurfaceTile 上手动跑风蚀时用的 halo（与生产钩子同一份实现）。 */
+    SurfaceHalo surfaceHalo(ProcessContext ctx, float[] pre) {
+        return new SurfaceInput(ctx, owner, pre, delta, () -> false);
+    }
+
+    /**
+     * 风蚀净质量（块当量）→ 高度 → e，写回本 tile 的 128² delta 场。
+     *
+     * <p>为什么写整个 128²（含 halo）：{@code exactP} 的 4-owner 混合在 owner 边界会读
+     * 邻居 tile 的 halo delta；只写 owner 会在边界形成"风蚀高度被稀释"的条带。</p>
+     *
+     * <p>单位：一格的风化层厚度（块）与高度（块）同量纲 ⇒ 净质量变化直接当高度变化。</p>
+     */
+    private static void applyWindHeights(ProcessContext ctx, TileGeometry.Owner owner,
+                                         float[] pre, float[] delta, double[] netMass,
+                                         SurfaceTile surface) {
+        for (int z = 0; z < 128; z++) {
+            for (int x = 0; x < 128; x++) {
+                int i = z * 128 + x;
+                double dh = netMass[i];
+                if (dh == 0.0) continue;
+                int pi = (z + 9) * 146 + x + 9;
+                double eOld = ctx.assemble(pre[pi], delta[i]);
+                double eNew = ctx.eFromHeight(ctx.height(eOld) + dh);
+                delta[i] = (float) (eNew - pre[pi]);
+            }
+        }
+        // owner 的共享状态同步到新地形（材料已由风蚀写回）
+        for (int z = 0; z < 48; z++) {
+            for (int x = 0; x < 48; x++) {
+                int ex = EXTRACT_HALO + x, ez = EXTRACT_HALO + z;
+                int pi = (ez + 9) * 146 + ex + 9;
+                double e = ctx.assemble(pre[pi], delta[ez * 128 + ex]);
+                int wx = owner.x() + x, wz = owner.z() + z;
+                surface.setGroundE(wx, wz, e);
+                surface.setGroundY(wx, wz, ctx.height(e));
+            }
+        }
+    }
+
     /**
      * W1：146² 缓冲的降水网格（9×9 粗采 + 双线性）。只给撒点概率用，
      * 逐格精度足够；不逐液滴跑气候链，避免把 tile 成本放大一个量级。

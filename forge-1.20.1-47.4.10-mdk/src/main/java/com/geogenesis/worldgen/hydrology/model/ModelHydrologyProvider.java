@@ -208,6 +208,35 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     private static final LakeWaterBalance.Climate CLIMATE =
             new LakeWaterBalance.Climate(0.004, 0.002, 0.3);
 
+    /**
+     * W1 第二半：水文吃与侵蚀同一份空间降水（region 粗采均值）。
+     * 默认关；{@code -Dgeogenesis.hydrologyClimate=true} 打开。
+     * 打开后 region 级缓存策略指纹变化，不与固定气候臂共用缓存。
+     */
+    private static final boolean SPATIAL_CLIMATE =
+            "true".equals(System.getProperty("geogenesis.hydrologyClimate"));
+
+    /**
+     * region 级气候：5×5 粗采降水均值映射到 {@code CLIMATE.precipitation}。
+     * 均值 0.5 保持旧基线 0.004；干区降低、湿区提高，蒸发/径流系数不变。
+     */
+    private LakeWaterBalance.Climate climateFor(int bx, int bz) {
+        if (!SPATIAL_CLIMATE) return CLIMATE;
+        int half = REGION / 2, step = Math.max(1, REGION / 4);
+        double sum = 0;
+        int n = 0;
+        for (int dx = -half; dx <= half; dx += step) {
+            for (int dz = -half; dz <= half; dz += step) {
+                sum += Math.max(0.0, input.precipitationAtBlock(bx + dx, bz + dz));
+                n++;
+            }
+        }
+        double mean = n == 0 ? 0.5 : sum / n;
+        double precipitation = CLIMATE.precipitation() * (0.5 + mean);
+        return new LakeWaterBalance.Climate(precipitation,
+                CLIMATE.evaporation(), CLIMATE.runoffCoeff());
+    }
+
     private static final org.apache.logging.log4j.Logger LOGGER =
             org.apache.logging.log4j.LogManager.getLogger("geogenesis");
 
@@ -555,7 +584,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         if (raced != null) return awaitCoarse(raced);
         try {
             HierarchicalHydrology.Coarse c =
-                    HierarchicalHydrology.buildCoarse(input, HIER_PARAMS, rx, rz, CLIMATE);
+                    HierarchicalHydrology.buildCoarse(input, HIER_PARAMS, rx, rz,
+                            climateFor(rx * HIER_PARAMS.tract() + HIER_PARAMS.tract() / 2,
+                                    rz * HIER_PARAMS.tract() + HIER_PARAMS.tract() / 2));
             synchronized (lifecycle) {
                 checkOpen();
                 cachePutCoarse(key, c);
@@ -743,6 +774,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     private SharedLakeDomain.Ctx sharedCtx() {
         SharedLakeDomain.OwnerLevel owner = (bx, bz) ->
                 HierarchicalHydrology.owner(bx, bz, HIER_PARAMS, this::coarseFor).levelAt(bx, bz);
+        // 共享缝域横跨多个 region，首版空间气候 A/B 仍用固定气候，避免跨区水位口径分裂。
         return new SharedLakeDomain.Ctx(input, input.params(), HIER_PARAMS, STEP, CLIMATE, owner);
     }
 
@@ -1188,7 +1220,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         this.DOMAIN_FINE_INFLIGHT = stores.domainsFineFlight;
         this.seed = seed;
         // ★ 实例指纹在此求值（不是 static）⇒ 多配置预览各持有自己的缓存身份。
-        this.strategy = instanceStrategyFingerprint(input);
+        long baseStrategy = instanceStrategyFingerprint(input);
+        this.strategy = SPATIAL_CLIMATE ? baseStrategy * 31L + 1L : baseStrategy;
         // ★ 多线程求解（见 SOLVE_THREADS javadoc）：region 之间互不依赖（各自纯函数），
         //   并行安全。solve() 路径内【零并行流】（已核查 HydrologyPipeline /
         //   EquilibriumWater / LakeWaterBalance / WindowOutlets 均无 parallel/commonPool）
@@ -3610,8 +3643,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         long passStart = System.nanoTime();
         double[] extra = computeMarginInflow(centerX, centerZ, RADIUS, STEP, 2 * RADIUS / STEP + 1);
         long marginDone = System.nanoTime();
-        var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP, CLIMATE, 0,
-                riverModel(), SAMPLES, extra);
+        var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP,
+                climateFor(centerX, centerZ), 0, riverModel(), SAMPLES, extra);
         // 【测量】pass-1 两层的父级拆分：① 管线求解 ② 骨架构建
         //   （② 内部的 shape / width / index 子阶段在 skeletonRegion / buildFromNodes 内各自计时）
         HydrologyPipeline.Result p;
@@ -4178,8 +4211,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             return HierarchicalHydrology.owner(qx, qz, HIER_PARAMS, this::coarseFor)
                     .levelAt(qx, qz);
         };
-        var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP, CLIMATE, 0,
-                riverModel(), SAMPLES, null);
+        var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP,
+                climateFor(centerX, centerZ), 0, riverModel(), SAMPLES, null);
         HydrologyPipeline.Result p = HydrologyPipeline.run(input, input.params(), req,
                 new HydrologyPipeline.Layer(null, bnd, true, "fine"));
         HierarchicalHydrology.Diag.FINE_SOLVES.incrementAndGet();
@@ -4201,7 +4234,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         if (CROSS_PASS) {
             var graph = worldDrainage();
             var routing = new WorldBasinRouting(graph, (x,z)->input.processHeightAtBlock(x,z), STEP, 131072);
-            var flow = new WorldBasinFlow(graph, routing, CLIMATE, STEP, 32768);
+            var flow = new WorldBasinFlow(graph, routing, climateFor(centerX, centerZ), STEP, 32768);
             worldWater = flow.region(rx, rz, REGION);
             LOGGER.info("[HYDRO-DEMAND] region ({},{}) policy={} stats={}",rx,rz,WorldBasinFlow.POLICY_VERSION,flow.stats());
             if(worldWater.unresolved()!=0)

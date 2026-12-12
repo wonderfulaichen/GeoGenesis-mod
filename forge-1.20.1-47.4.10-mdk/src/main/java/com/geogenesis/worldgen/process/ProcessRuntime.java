@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.process;
 
+import com.geogenesis.worldgen.surface.SurfaceTile;
 import com.geogenesis.diagnostics.WorldGenProfiler;
 import java.util.*;
 import java.util.concurrent.*;
@@ -185,6 +186,25 @@ public final class ProcessRuntime implements AutoCloseable {
         Subscription subscription = requestExact(x, z);
         try { return subscription.await(); }
         finally { subscription.close(); }
+    }
+
+    /**
+     * S2.5a：返回该点所在 48wu owner 的共享 SurfaceTile（仅
+     * {@code -Dgeogenesis.surfaceTile=true} 时非 null）。不改变地形产出。
+     */
+    public SurfaceTile surfaceAt(double x, double z)
+            throws InterruptedException, ExecutionException {
+        exactP(x, z);
+        return surfaceTileIfCached(x, z);
+    }
+
+    /** 只读已完成的 48wu owner 共享状态；未构建/未启用返回 null，绝不触发 tile 生成。 */
+    public SurfaceTile surfaceTileIfCached(double x, double z) {
+        int ax = Math.floorDiv((int) Math.floor(x), 48) * 48;
+        int az = Math.floorDiv((int) Math.floor(z), 48) * 48;
+        ParticleTile tile;
+        synchronized (gate) { tile = completed.get(new TileGeometry.Owner(ax, az)); }
+        return tile == null ? null : tile.surface();
     }
     public Subscription requestExact(double x, double z) {
         TileGeometry.Footprint footprint = TileGeometry.footprint(x, z);

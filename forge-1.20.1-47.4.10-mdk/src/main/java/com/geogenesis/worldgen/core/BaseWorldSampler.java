@@ -136,6 +136,11 @@ public final class BaseWorldSampler {
      */
     public double height(double x, double z) { return terrain.heightCurve().heightFromE(sampleE(x, z)); }
 
+    /** 与降水同源的风场（S2.5c 风蚀输入；纯函数，不改地形）。 */
+    public com.geogenesis.worldgen.climate.WindField.Wind windAt(double x, double z) {
+        return precipitation.windAt(x, z);
+    }
+
     /** 只生成地貌与地层元数据，不触发气候回扫。 */
     public BaseColumn sampleTerrain(double x, double z) {
         BaseColumn c = terrain.sampleColumn(x, z);
@@ -147,6 +152,17 @@ public final class BaseWorldSampler {
         c.rockTilt = strata.tiltAt(x, z);
         return c;
     }
+
+    /**
+     * 逐格岩层号（细尺度列噪声）。共享环境按格采样，避免 16wu 块中心把岩层条带抹成方块。
+     */
+    public int rockLayerAt(double x, double z) { return strata.layerAt(x, z); }
+
+    /**
+     * 板块构造采样（粗尺度）。共享环境按 16wu 块中心采样后块内共用：
+     * 层号是细尺度（逐格），构造类型/走向是板块尺度（块内几乎不变）。
+     */
+    public TectonicField.Sample tectonicSample(double x, double z) { return tectonic.sample(x, z); }
 
     /** 完整基础列；所有计算仍只依赖基础地形，后处理留待独立阶段。 */
     public BaseColumn sample(double x, double z) {
@@ -172,14 +188,24 @@ public final class BaseWorldSampler {
         c.climateContinentality = clamp(c.continent * settings.continentInfluence(), -1.0, 1.0);
         c.precipitation = precipitationFrom(c.humidity, c.temperature,
                 Latitude.latitude01(z, params.latitudeScale()), pm);
-        c.snowLineE = params.snowLine() + params.snowLatitudeInfluence() * c.temperature
-                - params.snowHumidityInfluence() * c.humidity;
-        c.snow = c.e > 0.0 && (c.e > c.snowLineE || c.temperature < -0.52);
+        c.snowLineE = snowLineE(c.temperature, c.humidity);
+        c.snow = isSnow(c.e, c.snowLineE, c.temperature);
         c.oasisNoise = oasisNoise.compute(x, z);
         // S2.1：只写材料，不参与高度。气候/岩性/积雪已在本方法就绪。
         c.material = WeatheringField.sample(c.e, c.temperature, c.humidity,
                 c.precipitation, c.rockTypeId, c.snow);
         return c;
+    }
+
+    /** 雪线 e（随温度/湿度移动）。{@link #sample} 与共享环境的格子化采样共用这一份。 */
+    public double snowLineE(double temperature, double humidity) {
+        return params.snowLine() + params.snowLatitudeInfluence() * temperature
+                - params.snowHumidityInfluence() * humidity;
+    }
+
+    /** 是否积雪：海拔过雪线，或温度足够低。 */
+    public static boolean isSnow(double e, double snowLineE, double temperature) {
+        return e > 0.0 && (e > snowLineE || temperature < -0.52);
     }
 
     /** 跨2wu的高度差；应用端按采样跨度和坐标比例换算坡度，不提前舍入。 */

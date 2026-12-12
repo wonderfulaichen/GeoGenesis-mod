@@ -67,6 +67,11 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
         checkOpen();
         return value;
     }
+    /** W1：与侵蚀同一份空间降水；block → wu 换算与高度采样一致。 */
+    @Override public double precipitationAtBlock(double bx, double bz) {
+        checkOpen();
+        return context.samplePrecip(bx / hs, bz / hs);
+    }
     @Override public double coarseBaseHeightAtBlock(double bx, double bz) {
         return baseHeightAtBlock(bx, bz);
     }

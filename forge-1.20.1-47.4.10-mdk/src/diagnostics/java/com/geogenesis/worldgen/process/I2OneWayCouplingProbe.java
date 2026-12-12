@@ -67,6 +67,29 @@ public final class I2OneWayCouplingProbe {
         System.out.printf(Locale.ROOT,
                 "materialBad=%d climateBad=%d rockBad=%d waterBad=%d waterMax=%.3e%n",
                 matBad, climateBad, rockBad, waterBad, waterMax);
+
+        // S2.5b：检查生产 SurfaceTile 是否已由水文写回（仅 -Dgeogenesis.surfaceTile=true）。
+        var runtime = gen.processRuntime();
+        SurfaceTile prod = runtime == null ? null
+                : runtime.surfaceTileIfCached(cx / hs, cz / hs);
+        if (prod == null) {
+            System.out.println("production SurfaceTile: null (surfaceTile off or not built)");
+        } else {
+            int sea = 0, lake = 0, river = 0, wet = 0;
+            double maxDepth = 0;
+            for (int z = prod.originZ(); z < prod.originZ() + prod.size(); z++) {
+                for (int x = prod.originX(); x < prod.originX() + prod.size(); x++) {
+                    byte kind = prod.waterKind(x, z);
+                    if (kind == SurfaceTile.WATER_SEA) sea++;
+                    else if (kind == SurfaceTile.WATER_LAKE) lake++;
+                    else if (kind == SurfaceTile.WATER_RIVER) river++;
+                    if (prod.waterDepth(x, z) > 0) { wet++; maxDepth = Math.max(maxDepth, prod.waterDepth(x, z)); }
+                }
+            }
+            System.out.printf(Locale.ROOT,
+                    "production SurfaceTile: sea=%d lake=%d river=%d wet=%d maxDepth=%.3f%n",
+                    sea, lake, river, wet, maxDepth);
+        }
         System.out.println("I2-ONE-WAY PROJECTION PASS");
     }
 

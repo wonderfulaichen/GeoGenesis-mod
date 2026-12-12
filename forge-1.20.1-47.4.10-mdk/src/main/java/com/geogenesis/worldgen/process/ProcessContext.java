@@ -8,6 +8,8 @@ import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.terrain.HeightCurve;
 import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.RockType;
+import com.geogenesis.worldgen.terrain.StratumField;
+import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import java.util.Objects;
 
@@ -56,6 +58,52 @@ public final class ProcessContext {
             !"false".equals(System.getProperty("geogenesis.erosionClimate"));
 
     public static boolean erosionClimateDefault() { return EROSION_CLIMATE_DEFAULT; }
+
+    /**
+     * S2.5a：在生产 tile 上构建 SurfaceTile（地形/气候/材料/海面；水/河湖由水文写回）。
+     * 默认关；{@code -Dgeogenesis.surfaceTile=true} 打开。风蚀开启时自动打开
+     * （风蚀必须读写这份共享状态）。只增加共享状态，不改变地形/水文产出。
+     */
+    static final boolean SURFACE_TILE_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.surfaceTile"));
+
+    public static boolean surfaceTileDefault() {
+        return SURFACE_TILE_DEFAULT || WIND_EROSION_DEFAULT;
+    }
+
+    /**
+     * S2.5c：SurfaceTile 构建后跑一次风蚀（SoilMachine 型粒子，材料 only，不改地形高度）。
+     * 默认关；{@code -Dgeogenesis.windErosion=true} 打开（会自动启用 surfaceTile）。
+     * identity 追加 {@code |wind=on}，不与未开风蚀的缓存共用。
+     */
+    static final boolean WIND_EROSION_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.windErosion"));
+
+    public static boolean windErosionDefault() { return WIND_EROSION_DEFAULT; }
+
+    /**
+     * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。默认关；
+     * {@code -Dgeogenesis.basinSediment=true} 打开。只在水文雕刻后逐列处理，
+     * 加积量按水深比例、上限保证仍有一格水柱；identity 追加 {@code |basinSed=on}。
+     */
+    static final boolean BASIN_SEDIMENT_DEFAULT =
+            "true".equals(System.getProperty("geogenesis.basinSediment"));
+
+    public static boolean basinSedimentDefault() { return BASIN_SEDIMENT_DEFAULT; }
+
+    /** SurfaceTile 填充所需的单点基础列（只读值，不暴露可变 BaseColumn）。 */
+    public record SurfaceColumn(int rockTypeId, int rockLayer,
+                                SurfaceMaterial material,
+                                double temperature, double humidity,
+                                double precipitation,
+                                double windX, double windZ) { }
+
+    SurfaceColumn sampleSurfaceColumn(double x, double z) {
+        BaseColumn c = base.sample(x, z);
+        var wind = base.windAt(x, z);
+        return new SurfaceColumn(c.rockTypeId, c.rockLayer, c.material,
+                c.temperature, c.humidity, c.precipitation, wind.vx(), wind.vz());
+    }
 
     /**
      * 配置开关 → 运行模式。<b>唯一的映射点</b>，不许在调用方各写一份反过来的三元表达式
@@ -145,6 +193,10 @@ public final class ProcessContext {
                 + "|regolith=" + (REGOLITH_EROSION_DEFAULT ? "on" : "off")
                 + "|flatCoverage=" + (FLAT_COVERAGE_DEFAULT ? "on" : "off")
                 + "|climate=" + (EROSION_CLIMATE_DEFAULT ? "on" : "off")
+                + (SURFACE_TILE_DEFAULT ? "|surfaceTile=on" : "")
+                + (WIND_EROSION_DEFAULT ? "|wind=on" : "")
+                + (BASIN_SEDIMENT_DEFAULT ? "|basinSed=on" : "")
+                + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "|drySand=on" : "")
                 + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()
@@ -178,7 +230,7 @@ public final class ProcessContext {
         return base.sampleE(x, z, diag, input);
     }
     /** W1：单个世界点的降水（0..1）；只在 tile 级粗网格调用，不逐液滴采样。 */
-    float samplePrecip(double x, double z) {
+    public float samplePrecip(double x, double z) {
         return (float) base.sample(x, z).precipitation;
     }
     double height(double e) {
@@ -186,13 +238,50 @@ public final class ProcessContext {
         return definition.heightProfile().naturalSurfaceBounds()
                 ? curve.clampNaturalSurface(y) : y;
     }
+
+    /** {@link #height} 的逆：高度（block）→ e。风蚀净搬走/堆下的质量按高度回灌到 e。 */
+    double eFromHeight(double y) {
+        return curve.eFromHeightF(y);
+    }
     float seaE() { return (float) curve.seaE(); }
-    double resistance(double x, double z) {
+
+    /** 16wu 块中心的岩性 id（侵蚀硬度网格与共享环境格子化采样共用这一口径）。 */
+    private int rockTypeIdAt(double x, double z) {
         double sx = (Math.floor(x / 16) + .5) * 16;
         double sz = (Math.floor(z / 16) + .5) * 16;
         // Value extraction only: never publish the mutable BaseColumn or its arrays.
-        int rock = base.sampleTerrain(sx, sz).rockTypeId;
-        return RockType.values()[rock].resistance();
+        return base.sampleTerrain(sx, sz).rockTypeId;
+    }
+
+    double resistance(double x, double z) {
+        return RockType.values()[rockTypeIdAt(x, z)].resistance();
+    }
+
+    // ===== S2.5 共享环境的格子化采样（只读值；供 ParticleTile.SurfaceInput 使用） =====
+
+    /** 逐格岩层号（细尺度）。共享环境的岩性按格取层号，避免岩层条带被抹成 16wu 方块。 */
+    int rockLayerAt(double x, double z) {
+        return base.rockLayerAt(x, z);
+    }
+
+    /** 16wu 块中心的构造采样（粗尺度；块内共用）。 */
+    TectonicField.Sample tectonicAt16(double x, double z) {
+        double sx = (Math.floor(x / 16) + .5) * 16;
+        double sz = (Math.floor(z / 16) + .5) * 16;
+        return base.tectonicSample(sx, sz);
+    }
+
+    /** 由构造采样 + 逐格层号 + 陆/海口径取岩性（与 {@code sampleTerrain} 同一函数）。 */
+    static int rockTypeId(TectonicField.Sample s, int layer, boolean land) {
+        return StratumField.rockTypeId(s, land, layer);
+    }
+
+    double snowLineE(double temperature, double humidity) {
+        return base.snowLineE(temperature, humidity);
+    }
+
+    com.geogenesis.worldgen.climate.WindField.Wind sampleWind(double x, double z) {
+        return base.windAt(x, z);
     }
 
     /**

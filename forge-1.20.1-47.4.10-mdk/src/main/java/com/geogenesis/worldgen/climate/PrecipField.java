@@ -126,6 +126,11 @@ public final class PrecipField {
         java.util.Arrays.fill(keys, EMPTY);
     }
 
+    /** 与降水同一风场参数的风向量（S2.5c 风蚀用；只读）。 */
+    public WindField.Wind windAt(double wx, double wz) {
+        return WindField.sample(seed, wx, wz, latScale, wind);
+    }
+
     /** 换种子（清空节点缓存与埋点）。 */
     public void setSeed(long worldSeed) {
         this.seed = worldSeed;

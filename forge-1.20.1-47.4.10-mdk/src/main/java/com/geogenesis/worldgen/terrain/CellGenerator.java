@@ -9,6 +9,8 @@ import com.geogenesis.worldgen.climate.PrecipField;
 import com.geogenesis.worldgen.climate.WhittakerType;
 import com.geogenesis.worldgen.climate.WindField;
 import com.geogenesis.worldgen.noise.*;
+import com.geogenesis.worldgen.surface.SurfaceMaterial;
+import com.geogenesis.worldgen.surface.SurfaceTile;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import java.util.*;
@@ -417,6 +419,8 @@ public final class CellGenerator {
     public void extractFromTile(Cell[] cells, int chunkX, int chunkZ) {
         double hs = params.horizontalScale();
         double invHs = (hs > 0.01 && hs != 1.0) ? 1.0 / hs : 1.0;
+        SurfaceTile surface = null;
+        int surfaceX = 0, surfaceZ = 0;
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
@@ -424,8 +428,33 @@ public final class CellGenerator {
                 int bx = chunkX * 16 + lx, bz = chunkZ * 16 + lz;
                 double wuX = bx * invHs, wuZ = bz * invHs;
                 applyTileDelta(cell, wuX, wuZ); // 含侵蚀增量 + height 重算 + 陆地重分类
+                // S2.5d：把共享环境（含风蚀）的材料投影回 Cell —— 落块层只认 Cell.material。
+                // 只读已完成的 owner tile；未启用 surfaceTile 时恒 null，产出零变化。
+                // 同一行内 owner 通常不变，缓存最近一个 tile 即可（每行至多 1~2 次查询）。
+                int ax = Math.floorDiv((int) Math.floor(wuX), 48) * 48;
+                int az = Math.floorDiv((int) Math.floor(wuZ), 48) * 48;
+                if (surface == null || ax != surfaceX || az != surfaceZ) {
+                    surface = projectableSurface(ax, az);
+                    surfaceX = ax;
+                    surfaceZ = az;
+                }
+                if (surface != null) applySurfaceMaterial(cell, surface, wuX, wuZ);
             }
         }
+    }
+
+    /** 已完成的 owner tile 的共享状态；未启用/未构建返回 null（绝不触发生成）。 */
+    private SurfaceTile projectableSurface(int ownerX, int ownerZ) {
+        return processRuntime == null ? null : processRuntime.surfaceTileIfCached(ownerX, ownerZ);
+    }
+
+    /** 共享环境的材料 → Cell.material（solute 沿用共享值；无风化层给 EMPTY）。 */
+    private static void applySurfaceMaterial(Cell cell, SurfaceTile t, double wuX, double wuZ) {
+        int x = (int) Math.floor(wuX), z = (int) Math.floor(wuZ);
+        double reg = t.regolithBlocks(x, z);
+        cell.material = reg <= 0.0 ? SurfaceMaterial.EMPTY
+                : new SurfaceMaterial(reg, t.sand(x, z), t.silt(x, z), t.clay(x, z),
+                        t.gravel(x, z), t.solutePotential(x, z));
     }
 
     /** 生产唯一侵蚀增量：精确 P 请求，不做缓存窥探、不含旧 tile 的第二分支。 */
