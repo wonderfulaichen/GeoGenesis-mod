@@ -1173,9 +1173,6 @@ task runLakeEdgeProbe(type: JavaExec) {
     }
 }
 
-// Water field probe (2026-09-19): 闭式水位�?W(x,z) —�?T1.7 验收 —�?
-//   对照 filledAt（实测跨 region 99.6% 不一致）vs W（闭式，期望不一致率 0）�?
-//   gradlew runWaterFieldProbe [-PprobeArgs="seed rx rz amplitude cInland"]
 // RiverLakeStealProbe (2026-09-19): 量化湖岸修复对河流的副作�?—�?
 //   湖分支入口是"是否存在湖命�?，放宽湖认领后，河道内的列可能被拉进湖分�?
 //   （carved = original �?河道不再下切）�?
@@ -3586,18 +3583,6 @@ tasks.register('runErosionDeltaHashProbe', JavaExec) {
     }
 }
 
-// S2.4 sediment continuity A/B (2026-12-11): segment relay keeps/loses sed; no default change.
-//   gradlew runSedimentContinuityProbe -PprobeArgs="sizeWu cx cz [profile] [tag]"
-tasks.register('runSedimentContinuityProbe', JavaExec) {
-    classpath = sourceSets.diagnostics.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.process.SedimentContinuityProbe'
-    maxHeapSize = '4g'
-    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
 // I0 SurfaceTile read-only adapter (2026-12-11): existing ParticleTile + BaseWorldSampler -> one shared state.
 //   gradlew runSurfaceTileProbe -PprobeArgs="cx cz [profile] [tag]"
 tasks.register('runSurfaceTileProbe', JavaExec) {
@@ -3610,15 +3595,58 @@ tasks.register('runSurfaceTileProbe', JavaExec) {
     }
 }
 
-// I1 water field prototype (2026-12-11): erosion dis vs explicit hydrology masks, same 48x48.
-//   gradlew runWaterFieldProbe -PprobeArgs="cx cz [profile] [tag]"
-tasks.register('runWaterFieldProbe', JavaExec) {
+
+
+// B relief scan (diagnostic): find high-relief production windows for erosion A/B.
+//   gradlew runBReliefProbe -PprobeArgs="cx cz [spanWu] [winWu] [stepWu]"
+tasks.register('runBReliefProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.process.WaterFieldProbe'
-    maxHeapSize = '4g'
-    systemProperties System.getProperties().findAll {
-        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    mainClass = 'com.geogenesis.worldgen.terrain.BReliefProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
     }
+}
+
+// P2 two-tile relay closure (2026-12-12): production ParticleTile drop exit/entry.
+
+// P2 runtime one-ring relay diagnostic (2026-12-12): ProcessRuntime.exactPRelayDiagnostic.
+
+// P1 + Meandering curvature A/B (2026-12-12): production ParticleTile, within 40wu halo.
+
+// SH terminal deposit A/B (2026-12-12): baseline discard vs single-cell write-back.
+//   gradlew runShTerminalDepositProbe -PprobeArgs="cx cz [size] [profile]"
+tasks.register('runShTerminalDepositProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ShTerminalDepositProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+
+// W1 气候扫描：找干/湿陆地窗口（只读气候）。
+//   gradlew runClimateScanProbe -PprobeArgs="step span"
+tasks.register('runClimateScanProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ClimateScanProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// P1 region render: production ProcessRuntime.exactP -> hillshade PNG (no hydrology).
+//   gradlew runP1RegionRenderProbe -PprobeArgs="cx cz [size] [tag]"
+tasks.register('runP1RegionRenderProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.P1RegionRenderProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
@@ -3629,6 +3657,32 @@ tasks.register('runWaterFieldProbe', JavaExec) {
 tasks.register('runI2LiteProductionProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.I2LiteProductionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// SurfaceTile core authority <-> Cell projection round-trip (stdout only).
+//   gradlew runSurfaceCellRoundTripProbe -PprobeArgs="cx cz [profile]"
+tasks.register('runSurfaceCellRoundTripProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SurfaceCellRoundTripProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// I2 one-way projection: production getChunkCells (with hydrology) -> SurfaceTile -> Cell.
+//   gradlew runI2OneWayCouplingProbe -PprobeArgs="cx cz [profile]"
+tasks.register('runI2OneWayCouplingProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.I2OneWayCouplingProbe'
     maxHeapSize = '4g'
     systemProperties System.getProperties().findAll {
         it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')

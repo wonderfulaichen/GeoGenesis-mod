@@ -678,6 +678,14 @@ public final class RiverCenterlines {
     }
 
     /**
+     * 对外暴露的深度律（供共享水场投影按 Q/坡度取河道水深）。
+     * 与内部 {@link #depthFor} 同一实现，避免两处漂移。
+     */
+    public static double depthForPublic(double q, double slope, Params p) {
+        return depthFor(q, slope, p);
+    }
+
+    /**
      * 当地坡度（沿最陡下降方向，用 8 邻域最大落差 / 距离）。
      *
      * <p>⚠ 刻意用【落差】而不是中心差分的模长：河道是线状的，

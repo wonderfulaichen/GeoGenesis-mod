@@ -36,18 +36,26 @@ public final class ProcessContext {
     public static boolean regolithErosionDefault() { return REGOLITH_EROSION_DEFAULT; }
 
     /**
-     * S2.4 实验：主侵蚀后的 settle 步数（只沉积不侵蚀）。
-     * 默认 0；{@code -Dgeogenesis.settleSteps=20} 打开。默认 identity/缓存逐字符不变。
+     * P1 生产升级臂：平坦区仍按概率撒点（C20/M30/F45/XS50），并在 footprint 内
+     * 终止落回余沙。2026-12-12 用户目检接受，**默认开**；
+     * {@code -Dgeogenesis.erosionFlatCoverage=false} 退回旧基线（坡度闸门 + 终止丢弃）。
+     * identity 固定写入 {@code |flatCoverage=on|off}，两种策略不共用磁盘缓存。
      */
-    public static final int SETTLE_STEPS_DEFAULT =
-            Math.max(0, Integer.getInteger("geogenesis.settleSteps", 0));
+    static final boolean FLAT_COVERAGE_DEFAULT =
+            !"false".equals(System.getProperty("geogenesis.erosionFlatCoverage"));
 
-    /** settle 生效尺度位：bit0=C, bit1=M, bit2=F, bit3=XS；默认全开。 */
-    public static final int SETTLE_MASK_DEFAULT =
-            Integer.getInteger("geogenesis.settleScales", 0xF) & 0xF;
+    public static boolean flatCoverageDefault() { return FLAT_COVERAGE_DEFAULT; }
 
-    public static int settleStepsDefault() { return SETTLE_STEPS_DEFAULT; }
-    public static int settleMaskDefault() { return SETTLE_MASK_DEFAULT; }
+    /**
+     * W1：用降水调制液滴撒点概率（湿区多、干区少），不改侵蚀/沉积公式。
+     * 2026-12-12 用户目检接受，**默认开**；
+     * {@code -Dgeogenesis.erosionClimate=false} 退回不按降水撒点的旧臂。
+     * identity 固定写入 {@code |climate=on|off}，两种策略不共用磁盘缓存。
+     */
+    static final boolean EROSION_CLIMATE_DEFAULT =
+            !"false".equals(System.getProperty("geogenesis.erosionClimate"));
+
+    public static boolean erosionClimateDefault() { return EROSION_CLIMATE_DEFAULT; }
 
     /**
      * 配置开关 → 运行模式。<b>唯一的映射点</b>，不许在调用方各写一份反过来的三元表达式
@@ -135,9 +143,8 @@ public final class ProcessContext {
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
                 + (TERMINAL_DEPOSIT_DEFAULT ? "interiorDeposit+boundaryOutflux" : "discard")
                 + "|regolith=" + (REGOLITH_EROSION_DEFAULT ? "on" : "off")
-                + (SETTLE_STEPS_DEFAULT > 0
-                        ? "|settle=" + SETTLE_STEPS_DEFAULT + ";mask=" + Integer.toHexString(SETTLE_MASK_DEFAULT)
-                        : "")
+                + "|flatCoverage=" + (FLAT_COVERAGE_DEFAULT ? "on" : "off")
+                + "|climate=" + (EROSION_CLIMATE_DEFAULT ? "on" : "off")
                 + "|" + definition.mode() + "|"
                 + definition.particle() + "|xs=" + definition.xs() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()
@@ -169,6 +176,10 @@ public final class ProcessContext {
     double baseInputE(double x, double z, com.geogenesis.worldgen.core.BaseCacheDiagnostics diag,
                       com.geogenesis.worldgen.core.BaseCacheDiagnostics.Input input) {
         return base.sampleE(x, z, diag, input);
+    }
+    /** W1：单个世界点的降水（0..1）；只在 tile 级粗网格调用，不逐液滴采样。 */
+    float samplePrecip(double x, double z) {
+        return (float) base.sample(x, z).precipitation;
     }
     double height(double e) {
         double y = curve.heightFromE(e);

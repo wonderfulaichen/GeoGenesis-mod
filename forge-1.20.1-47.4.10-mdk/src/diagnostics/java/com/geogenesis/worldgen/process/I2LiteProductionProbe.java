@@ -42,8 +42,9 @@ public final class I2LiteProductionProbe {
             surface.setTemperature(wx, wz, c.temperature);
             surface.setHumidity(wx, wz, c.humidity);
             surface.setPrecipitation(wx, wz, c.precipitation);
-            surface.setWaterVolume(wx, wz, c.riverNetDischarge);
+            surface.setDischarge(wx, wz, c.riverNetDischarge);
             surface.setWaterSurfaceY(wx, wz, c.riverSurfaceY);
+            surface.setWaterDepth(wx, wz, Math.max(0.0, c.riverSurfaceY - c.height));
             surface.setLakeMask(wx, wz, c.isLake || c.lakeMask);
         }
 
@@ -65,7 +66,7 @@ public final class I2LiteProductionProbe {
         for (int j = 0; j < 48; j++) for (int i = 0; i < 48; i++) {
             int wx = ox + i, wz = oz + j;
             if (surface.lakeMask(wx, wz)) cellLake++;
-            if (surface.waterVolume(wx, wz) > 0) cellRiver++;
+            if (surface.discharge(wx, wz) > 0) cellRiver++;
             int bx = (int) Math.floor(wx * hs), bz = (int) Math.floor(wz * hs);
             int hi = bx - (centerBlockX - radiusBlocks), hj = bz - (centerBlockZ - radiusBlocks);
             if (hi < 0 || hj < 0 || hi >= n || hj >= n) continue;

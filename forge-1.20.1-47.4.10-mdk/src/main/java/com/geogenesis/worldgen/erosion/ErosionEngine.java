@@ -150,21 +150,76 @@ public class ErosionEngine {
         return this;
     }
 
-    /**
-     * S2.4 实验：主侵蚀结束后追加的 settle 步数（默认 0 = 现状）。
-     * settle 段只沿流路沉降，不再侵蚀；用于检验参考项目的“泥沙继续活着”机制。
-     */
-    private int settleSteps;
-    public ErosionEngine setSettleSteps(int steps) {
-        this.settleSteps = Math.max(0, steps);
+    /** SH 对照：终止余沙写回当前格（单格），不铺笔刷。 */
+    private boolean terminalSingleCell;
+    public ErosionEngine setTerminalSingleCell(boolean enabled) {
+        this.terminalSingleCell = enabled;
         return this;
     }
 
-    /** settle 生效尺度位：bit0=C, bit1=M, bit2=F, bit3=XS；默认全开。 */
-    private int settleMask = 0xF;
-    public ErosionEngine setSettleMask(int mask) {
-        this.settleMask = mask & 0xF;
+    /**
+     * SH 参考的汇聚门控：{@code erf(0.4*discharge)}，替代 {@code ld/(ld+4)}。
+     * 默认 false = 既有生产公式，逐位不变。
+     */
+    private boolean shGate;
+    public ErosionEngine setShGate(boolean enabled) {
+        this.shGate = enabled;
         return this;
+    }
+
+    /**
+     * P1 平坦覆盖（诊断，不跨 tile）：陆地全撒点下限 + 梯度≈0 直接落回。
+     * 仍受原有无缝约束：寿命保持 20/30/20，液滴行程不超出 40wu halo。
+     */
+    private final float[] flatSpawnFloor = {0.20f, 0.30f, 0.45f, 0.50f};
+    private boolean spawnAllLand;
+    private boolean flatDeposit;
+    public ErosionEngine setSpawnAllLand(boolean enabled) {
+        this.spawnAllLand = enabled;
+        return this;
+    }
+    public ErosionEngine setFlatDeposit(boolean enabled) {
+        this.flatDeposit = enabled;
+        return this;
+    }
+    public ErosionEngine setFlatSpawnFloor(int scale, float floor) {
+        if (scale >= 0 && scale < flatSpawnFloor.length) {
+            flatSpawnFloor[scale] = Math.max(0f, Math.min(0.5f, floor));
+        }
+        return this;
+    }
+
+    /**
+     * W1 诊断：按 146² 缓冲逐格给出降水（0..1），只调制撒点概率。
+     * {@code null} = 不耦合，逐位退回原行为。
+     */
+    private float[] precipitation;
+    public ErosionEngine setPrecipitation(float[] grid) {
+        this.precipitation = grid;
+        return this;
+    }
+
+
+    /**
+     * P3：SoilMachine 型水层（诊断，不跨 tile）。水滴终止把剩余 volume 作为水层加回；
+     * 局部 seep/cascade 填洼/溢流；水层只记录水，不额外改地形容量。
+     */
+    private boolean waterLayer;
+    private float[] water;
+    private float[] soilWater;
+    private static final float WATER_FACTOR = 0.015f;
+    private static final float SOIL_POROSITY = 0.30f;
+    private static final float SOIL_CAPACITY_FALLBACK = 0.003f;
+    private static final float WATER_EVAP = 0.01f;
+    public ErosionEngine setWaterLayer(boolean enabled) {
+        this.waterLayer = enabled;
+        return this;
+    }
+    public float[] waterBuffer() { return water; }
+    private void addWater(int idx, float volume) {
+        if (water != null && idx >= 0 && idx < water.length) {
+            water[idx] += volume * WATER_FACTOR;
+        }
     }
 
     // ===== ★ 2026-09-14 Phase T8(P3)：岩性 → 侵蚀耦合（软岩成谷、硬岩成脊）=====
@@ -449,6 +504,8 @@ public class ErosionEngine {
             }
         }
 
+        water = waterLayer ? new float[bufSize * bufSize] : null;
+        soilWater = waterLayer ? new float[bufSize * bufSize] : null;
         float[] dis = new float[bufSize * bufSize];   // 稳态放电量场（跨轮累积）
         float[] momX = new float[bufSize * bufSize];  // 稳态动量场 X
         float[] momY = new float[bufSize * bufSize];  // 稳态动量场 Y
@@ -560,6 +617,10 @@ public class ErosionEngine {
                 momX[i] = (1f - lrate) * momX[i] + lrate * momXT[i];
                 momY[i] = (1f - lrate) * momY[i] + lrate * momYT[i];
             }
+            if (water != null) {
+                seepWater(bufSize, regolith);
+                cascadeWater(flat, bufSize, seaNorm, 6);
+            }
         }
 
         if (ledger != null) ledger.sumPostDrops = sum(flat);
@@ -600,6 +661,14 @@ public class ErosionEngine {
                                 boolean[][] locked, int pad, int baseSize,
                                 int[] bOff, int bn, boolean boundary, ErosionLedger ledger) {
         if (!terminalDeposit || boundary || sed <= 0f || idx < 0 || idx >= flat.length || bn <= 0) return;
+        if (terminalSingleCell) {
+            flat[idx] += sed;
+            if (ledger != null) {
+                ledger.terminalDepositCell(sed);
+                ledger.terminalDeposit(sed);
+            }
+            return;
+        }
         float per = sed / bn;
         float added = 0f;
         for (int b = 0; b < bn; b++) {
@@ -614,6 +683,14 @@ public class ErosionEngine {
             if (ledger != null) ledger.terminalDepositCell(per);
         }
         if (ledger != null) ledger.terminalDeposit(added);
+    }
+
+    /** Abramowitz–Stegun erf 近似；SH 汇聚门控 {@code erf(0.4*discharge)} 用。 */
+    private static float erfApprox(float x) {
+        float t = 1f / (1f + 0.3275911f * Math.abs(x));
+        float y = 1f - (((((1.061405429f * t - 1.453152027f) * t) + 1.421413741f) * t
+                - 0.284496736f) * t + 0.254829592f) * t * (float) Math.exp(-x * x);
+        return x >= 0 ? y : -y;
     }
 
     /** 建圈内各格点偏移 + 归一化权重。返回笔刷内的格点数 bn。 */
@@ -701,11 +778,24 @@ public class ErosionEngine {
         float slopeE = slope * hs;
         float sLo = SLOPE_MIN_SKIP * 0.5f, sHi = SLOPE_MIN_SKIP * 1.5f;
         float prob;
-        if (slopeE <= sLo) prob = 0f;
-        else if (slopeE >= sHi) prob = 1f;
-        else {
+        if (spawnAllLand) {
+            float t = Math.max(0f, Math.min(1f, (slopeE - sLo) / (sHi - sLo)));
+            float smooth = t * t * (3f - 2f * t);
+            prob = Math.max(flatSpawnFloor[Math.max(0, Math.min(3, scale))], smooth);
+        } else if (slopeE <= sLo) {
+            prob = 0f;
+        } else if (slopeE >= sHi) {
+            prob = 1f;
+        } else {
             float t = (slopeE - sLo) / (sHi - sLo);
             prob = t * t * (3f - 2f * t);
+        }
+        if (precipitation != null) {
+            // W1：降水只改"撒不撒"，不改单滴侵蚀/沉积公式。
+            // 干区下限 0.35，湿区上限 1.65（clamp 到 1）；平滑因子避免气候边界跳变。
+            float rain = Math.max(0f, Math.min(1f, precipitation[iy * bufSize + ix]));
+            float climateMul = 0.35f + 1.30f * rain;
+            prob = Math.min(1f, prob * climateMul);
         }
         if (prob < 1f) {
             // ★ 2026-08-13 修复：概率闸门 hash 必须用世界坐标（gx,gz），不能用缓冲坐标
@@ -767,39 +857,48 @@ public class ErosionEngine {
             }
             // ★ 2026-08-14 蚀刻/dis 解耦：st ≥ stepLen 进入 disOnly 段（只累积 dis、不蚀刻）。
             //   disOnly 段可安全走出缓冲（dis 各 tile 提取区独立读、无双写断裂）。
-            // settle 尾段必须留在 128² extraction 的 40 格 halo 内，否则跨 tile 分区会丢沉积。
-            int settle = ((settleMask & (1 << scale)) != 0)
-                    ? Math.min(settleSteps, Math.max(0, 40 - stepLen - disExtra)) : 0;
-            for (int st = 0; st < stepLen + disExtra + settle; st++) {
-            boolean disOnly = st >= stepLen && st < stepLen + disExtra;
-            boolean settleOnly = st >= stepLen + disExtra;
+            for (int st = 0; st < stepLen + disExtra; st++) {
+            boolean disOnly = st >= stepLen;
             int ix = (int) posX, iy = (int) posY;
+            // P2：到达提取区边界即交给下游 tile，不在本地丢沙。
             // ★ 2026-08-14 出界 return（蚀刻段≤20 < 缓冲余量 47 → 覆盖提取区的液滴不出界 → 无缝；
             //   disOnly 段出界对提取区 dis 无影响——出界前的足迹已累积，直接 return）。
             if (ix < 1 || ix >= bufSize - 2 || iy < 1 || iy >= bufSize - 2) {
                 settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
+                addWater(lastIdx, wat);
                 return;
             }
             int idx = iy * bufSize + ix;
 
             float fx = posX - ix, fy = posY - iy;
             float hNW = flat[idx], hNE = flat[idx + 1];
-            float hSW = flat[idx + bufSize], hSE = flat[idx + bufSize + 1];
+            float hSW = flat[idx + bufSize];
+            float hSE = flat[idx + bufSize + 1];
             float h0 = hNW * (1 - fx) * (1 - fy) + hNE * fx * (1 - fy)
                      + hSW * (1 - fx) * fy + hSE * fx * fy;
             // ---- 方向（3D 法线，3×3 Sobel 邻域，对齐 SH 抗噪法线语义） ----
             // 原 2×2 双线性梯度对单格尖峰敏感（粒子被噪声点弹开、轨迹抖动）；
             // 3×3 Sobel（对角+边加权）平滑噪声 → 侵蚀方向更自然稳定。
-            float hN = flat[idx - bufSize], hS = flat[idx + bufSize];
+            float hN = flat[idx - bufSize];
+            float hS = flat[idx + bufSize];
             float hW = flat[idx - 1], hE = flat[idx + 1];
-            float hNW2 = flat[idx - bufSize - 1], hNE2 = flat[idx - bufSize + 1];
-            float hSW2 = flat[idx + bufSize - 1], hSE2 = flat[idx + bufSize + 1];
+            float hNW2 = flat[idx - bufSize - 1];
+            float hNE2 = flat[idx - bufSize + 1];
+            float hSW2 = flat[idx + bufSize - 1];
+            float hSE2 = flat[idx + bufSize + 1];
             float gx = (hSE2 + 2 * hE + hNE2 - hSW2 - 2 * hW - hNW2) / 8f;
             float gy = (hSW2 + 2 * hS + hSE2 - hNW2 - 2 * hN - hNE2) / 8f;
             float glen = (float) Math.sqrt(gx * gx + gy * gy);
 
             if (glen < 1e-12f) {
+                // P1 诊断：平坦区不随机漫步，直接终止落回（避免历史 chunk 边界墙）。
+                if (flatDeposit && dirX == 0 && dirY == 0) {
+                    settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
+                    if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
+                    addWater(idx, wat);
+                    return;
+                }
                 // 片流模式：梯度≈0 → 噪声驱动方向（确定性、无缝）
                 if (dirX == 0 && dirY == 0 && st > 2) {
                     // 2026-08-02：片流 hash 用世界坐标（ox+ix-pad）——旧局部坐标导致
@@ -811,6 +910,7 @@ public class ErosionEngine {
                 } else if (dirX == 0 && dirY == 0) {
                     settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                     if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
+                    addWater(idx, wat);
                     return;
                 }
                 // 有前次惯性方向则使用
@@ -841,17 +941,20 @@ public class ErosionEngine {
             if (dlen < 1e-12f) {
                 settleTerminal(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
+                addWater(idx, wat);
                 return;
             }
             dirX /= dlen; dirY /= dlen;
 
-            spd = (float) Math.sqrt(spd + Math.abs(flat[idx] - h0) * GRAVITY);
+            spd = (float) Math.sqrt(spd
+                    + Math.abs(flat[idx] - h0) * GRAVITY);
             posX += dirX * Math.min(spd, spdCap);
             posY += dirY * Math.min(spd, spdCap);
             // 出界 return（同循环顶部，见上）
             if (posX < 1 || posX >= bufSize - 2 || posY < 1 || posY >= bufSize - 2) {
                 settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
+                addWater(lastIdx, wat);
                 return;
             }
 
@@ -860,8 +963,10 @@ public class ErosionEngine {
             float nfx = posX - nix, nfy = posY - niy;
             int nidx = niy * bufSize + nix;
             lastIdx = nidx;
-            float nH0 = flat[nidx] * (1 - nfx) * (1 - nfy) + flat[nidx + 1] * nfx * (1 - nfy)
-                      + flat[nidx + bufSize] * (1 - nfx) * nfy + flat[nidx + bufSize + 1] * nfx * nfy;
+            float nH0 = flat[nidx] * (1 - nfx) * (1 - nfy)
+                      + flat[nidx + 1] * nfx * (1 - nfy)
+                      + flat[nidx + bufSize] * (1 - nfx) * nfy
+                      + flat[nidx + bufSize + 1] * nfx * nfy;
             // ==== SimpleHydrology 型统一平衡浓度公式（水下深度增强版） ====
             // 原版：c_eq = (1 + e·discharge) · heightDrop
             // 增强：加 depthBoost = max(0, -h0) · 0.01，模拟浊流物理：
@@ -873,8 +978,9 @@ public class ErosionEngine {
             // 2026-08-09 汇聚门控（最终形态）：纯 flowGate = ld/(ld+4)，线性无饱和。
             //   源头弱化（ld<2 弱、汇聚 ld≥8 全强）；水下坑洞由 spawn 陆地门控解决
             //   （spawnAndSim startH<seaNorm return），不再需要公式侧混合。
-            float flowGate = ld / (ld + FLOW_SCALE);
-            float depthBoost = Math.max(0f, -h0) * 0.03f;  // 水深贡献的"等效下坡高度差"（3%/e, ≈ 7.7 块/100e 深度）
+            float flowGate = shGate ? erfApprox(0.4f * ld) : ld / (ld + FLOW_SCALE);
+            // 真实水场启用时，水深已在 h0/nH0 的流动面里，旧的 -h0 深度增强不再叠加。
+            float depthBoost = Math.max(0f, -h0) * 0.03f;
             float heightDrop = Math.max(0f, -dh) + depthBoost;
             // 2026-08-01 两套粒子系统：液滴回归纯 SH 平衡浓度公式（河流职责移交 StreamTracer）
             float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop;  // 平衡浓度
@@ -908,7 +1014,7 @@ public class ErosionEngine {
             // delta<0: 向邻域加材料（沉积）→ flat[bi] 增大, sed 减小
             // ★ 2026-08-14 tracking（洼地溢出追踪）或 disOnly（dis 延长段）跳过侵蚀笔刷
             float sedBefore = sed;
-            if (!tracking && !disOnly && !settleOnly) {
+            if (!tracking && !disOnly) {
                 for (int b = 0; b < bn; b++) {
                     int bi = idx + bOff[b];
                     if (bi < 0 || bi >= flat.length) continue;
@@ -931,36 +1037,18 @@ public class ErosionEngine {
                         }
                     }
                 }
-            } else if (settleOnly && delta < 0f) {
-                // settle 尾段：只向笔刷邻域放料，不再取料；delta 已由 c_eq/sed 决定。
-                for (int b = 0; b < bn; b++) {
-                    int bi = idx + bOff[b];
-                    if (bi < 0 || bi >= flat.length) continue;
-                    int bz = bi / bufSize, bx = bi % bufSize;
-                    if (locked != null) {
-                        int bzL = bz - pad, bxL = bx - pad;
-                        if (bzL >= 0 && bzL < baseSize && bxL >= 0 && bxL < baseSize && locked[bzL][bxL]) continue;
-                    }
-                    float weigh = delta * bWgt[b];
-                    if (weigh == 0f) continue;
-                    flat[bi] -= weigh;
-                    sed += weigh;
-                }
             }
             // W0：笔刷实际施加量 = sed 的变化（锁定/越界/零权重已被排除）。
             if (ledger != null) ledger.brush(sed - sedBefore);
 
             // ---- track 累积（SH water.h:113-117：本轮 discharge + 动量 volume·speed） ----
             // ★ 2026-08-14 disOnly 段只写 disT（不写 mom——动量场影响蚀刻轨迹，保持蚀刻行为零变化）
-            // settle 尾段不再改 dis/mom，保持诊断场只反映侵蚀段。
-            if (!settleOnly) {
-                if (disOnly) {
-                    disT[idx] += wat;
-                } else {
-                    disT[idx] += wat;
-                    momXT[idx] += wat * dirX * Math.min(spd, spdCap);
-                    momYT[idx] += wat * dirY * Math.min(spd, spdCap);
-                }
+            if (disOnly) {
+                disT[idx] += wat;
+            } else {
+                disT[idx] += wat;
+                momXT[idx] += wat * dirX * Math.min(spd, spdCap);
+                momYT[idx] += wat * dirY * Math.min(spd, spdCap);
             }
 
             // ---- 局部 cascade（每 CASCADE_INTERVAL 步执行，对齐 SH 每步语义） ----
@@ -976,12 +1064,13 @@ public class ErosionEngine {
             if (spd <= 0) {
                 settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
                 if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.SPEED);
+                addWater(lastIdx, wat);
                 return;
             }
             // ★ 2026-08-14 湖泊溢出续流：STALL 达阈值 → 转 tracking（不 return，液滴不死在洼地）；
             //   走出洼地梯度恢复（brushDelta 回升）→ else 分支 tracking=false 恢复侵蚀。
             //   disOnly 段跳过 STALL（保证 dis 走满 60 步覆盖）。
-            if (!disOnly && !settleOnly) {
+            if (!disOnly) {
                 if (spd < stallSpeed && Math.abs(brushDelta) < stallDelta) {
                     if (++stall >= STALL_MAX) tracking = true;
                 } else {
@@ -994,6 +1083,64 @@ public class ErosionEngine {
         }
         settleTerminal(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
         if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.END);
+        addWater(lastIdx, wat);
+    }
+
+    /** SoilMachine seep 简化：表层水先蒸发一部分，再渗入土壤孔隙容量。 */
+    private void seepWater(int bufSize, float[] regolith) {
+        for (int i = 0; i < water.length; i++) {
+            float w = water[i];
+            if (w <= 1e-9f) continue;
+            w *= (1f - WATER_EVAP);
+            float cap = regolith != null
+                    ? Math.max(0f, regolith[i]) * SOIL_POROSITY : SOIL_CAPACITY_FALLBACK;
+            float room = Math.max(0f, cap - soilWater[i]);
+            if (room > 0f) {
+                float t = Math.min(w, room);
+                w -= t;
+                soilWater[i] += t;
+            }
+            water[i] = w;
+        }
+    }
+
+    /**
+     * P3 水层局部 cascade（SoilMachine 型）：按水面高差搬运 water，
+     * 填洼后水面趋平；海/缓冲边界吸收。只操作本 tile 的 water 字段，不新建求解器。
+     */
+    private void cascadeWater(float[] flat, int bufSize, float seaNorm, int passes) {
+        for (int p = 0; p < passes; p++) {
+            boolean reverse = (p & 1) == 1;
+            for (int zi = 1; zi < bufSize - 1; zi++) {
+                int z = reverse ? bufSize - 1 - zi : zi;
+                for (int xi = 1; xi < bufSize - 1; xi++) {
+                    int x = reverse ? bufSize - 1 - xi : xi;
+                    int i = z * bufSize + x;
+                    float w = water[i];
+                    if (w <= 1e-9f) continue;
+                    float surf = flat[i] + w;
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            if (dx == 0 && dz == 0) continue;
+                            int nx = x + dx, nz = z + dz;
+                            int nb = nz * bufSize + nx;
+                            if (flat[nb] <= seaNorm) {
+                                float t = Math.min(w, Math.max(0f, surf - seaNorm) * 0.5f);
+                                if (t > 0f) { water[i] -= t; w -= t; surf -= t; }
+                                continue;
+                            }
+                            float surfB = flat[nb] + water[nb];
+                            float diff = surf - surfB;
+                            if (diff <= 0f) continue;
+                            float t = Math.min(w, diff * 0.5f);
+                            if (t <= 0f) continue;
+                            water[i] -= t; water[nb] += t;
+                            w -= t; surf -= t;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** 局部 cascade：8 邻居按高度排序 + 距离加权 settling（SH 原版语义）。

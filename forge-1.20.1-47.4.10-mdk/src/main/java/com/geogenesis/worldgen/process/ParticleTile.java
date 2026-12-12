@@ -15,16 +15,19 @@ final class ParticleTile {
     private final float[] supply;
     /** S2.4b diagnostic per-cell discharge (convergence field); null unless explicitly collected. */
     private final float[] discharge;
+    /** P3 水层（128² 提取区，e 单位，0=无水）；null 表示未启用。 */
+    private final float[] water;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
     private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
-                         float[] supply, float[] discharge) {
+                         float[] supply, float[] discharge, float[] water) {
         this.owner = owner;
         this.delta = delta;
         this.ledger = ledger;
         this.supply = supply;
         this.discharge = discharge;
+        this.water = water;
     }
     static void check(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
@@ -75,30 +78,47 @@ final class ParticleTile {
                 terminalDeposit, regolithErosion, collectSupply, false);
     }
 
-    /** S2.4b：额外收集逐格 dis（汇流场），供沉积选址诊断。 */
-    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
-                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
-                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
-                              boolean collectDischarge) {
-        return build(ctx, owner, cancelled, attribution, cache, ledger,
-                terminalDeposit, regolithErosion, collectSupply, collectDischarge,
-                ProcessContext.SETTLE_STEPS_DEFAULT, ProcessContext.SETTLE_MASK_DEFAULT);
+    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner,
+                              BooleanSupplier cancelled, String attribution,
+                              BInputBlockCache cache, ErosionLedger ledger,
+                              boolean terminalDeposit, boolean regolithErosion,
+                              boolean collectSupply, boolean collectDischarge) {
+        return buildInternal(ctx, owner, cancelled, attribution, cache, ledger,
+                terminalDeposit, false, false, ProcessContext.flatCoverageDefault(), false,
+                regolithErosion, collectSupply, collectDischarge);
     }
 
-    /** S2.4 连续性实验：显式指定主侵蚀后的 settle 步数（默认 0）。 */
-    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
-                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
-                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
-                              boolean collectDischarge, int settleSteps) {
-        return build(ctx, owner, cancelled, attribution, cache, ledger, terminalDeposit,
-                regolithErosion, collectSupply, collectDischarge, settleSteps, 0xF);
+    /** SH 对照：终止余沙单格写回；仅诊断。 */
+    static ParticleTile buildShTerminal(ProcessContext ctx, TileGeometry.Owner owner,
+                                        BooleanSupplier cancelled, ErosionLedger ledger) {
+        return buildInternal(ctx, owner, cancelled, "sh=terminal", null, ledger,
+                true, true, false, false, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
     }
 
-    /** S2.4 连续性实验：settle 步数 + 生效尺度位（bit0=C, bit1=M, bit2=F, bit3=XS）。 */
-    static ParticleTile build(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled,
-                              String attribution, BInputBlockCache cache, ErosionLedger ledger,
-                              boolean terminalDeposit, boolean regolithErosion, boolean collectSupply,
-                              boolean collectDischarge, int settleSteps, int settleMask) {
+    /**
+     * SH 生产升级臂：footprint 终止落回（避免单格尖峰/棋盘）+ erf(0.4*discharge) 汇聚门控。
+     * 单格 SH 版本保留在 {@link #buildShTerminal} 作为对照。
+     */
+    static ParticleTile buildShMode(ProcessContext ctx, TileGeometry.Owner owner,
+                                    BooleanSupplier cancelled, ErosionLedger ledger) {
+        return buildInternal(ctx, owner, cancelled, "sh=mode", null, ledger,
+                true, false, false, true, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
+    }
+
+    /** P3：P1 全部机制 + SoilMachine 水层/片流（诊断臂）。 */
+    static ParticleTile buildP3(ProcessContext ctx, TileGeometry.Owner owner,
+                                BooleanSupplier cancelled, ErosionLedger ledger) {
+        return buildInternal(ctx, owner, cancelled, "sh=p3-water", null, ledger,
+                true, false, false, true, true, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
+    }
+
+    private static ParticleTile buildInternal(ProcessContext ctx, TileGeometry.Owner owner,
+                                              BooleanSupplier cancelled, String attribution,
+                                              BInputBlockCache cache, ErosionLedger ledger,
+                                              boolean terminalDeposit, boolean terminalSingleCell,
+                                              boolean shGate, boolean flatCoverage,
+                                              boolean waterLayer, boolean regolithErosion,
+                                              boolean collectSupply, boolean collectDischarge) {
         boolean timed = com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled();
         long start = now(timed);
         check(cancelled);
@@ -110,8 +130,20 @@ final class ParticleTile {
         var d = ctx.definition();
         var kernel = new ErosionEngine(d.xs(), d::particle, 8);
         kernel.setTerminalDeposit(terminalDeposit);
-        kernel.setSettleSteps(settleSteps);
-        kernel.setSettleMask(settleMask);
+        kernel.setTerminalSingleCell(terminalSingleCell);
+        kernel.setShGate(shGate);
+        if (ProcessContext.erosionClimateDefault()) {
+            kernel.setPrecipitation(climateGrid(ctx, owner, cancelled));
+        }
+        if (flatCoverage) {
+            kernel.setSpawnAllLand(true);
+            kernel.setFlatDeposit(true);
+            kernel.setFlatSpawnFloor(0, 0.20f);
+            kernel.setFlatSpawnFloor(1, 0.30f);
+            kernel.setFlatSpawnFloor(2, 0.45f);
+            kernel.setFlatSpawnFloor(3, 0.50f);
+        }
+        if (waterLayer) kernel.setWaterLayer(true);
         if (d.material()) kernel.setHardnessProvider((x, z) -> {
             check(cancelled);
             return ctx.resistance(x, z);
@@ -131,6 +163,14 @@ final class ParticleTile {
         float[] delta = new float[128 * 128];
         float[] supply = supplyBuf == null ? null : new float[128 * 128];
         float[] discharge = disBuf == null ? null : new float[128 * 128];
+        float[] waterOut = null;
+        float[] waterIn = kernel.waterBuffer();
+        if (waterIn != null) {
+            waterOut = new float[128 * 128];
+            for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++) {
+                waterOut[z * 128 + x] = waterIn[(z + 9) * 146 + x + 9];
+            }
+        }
         double ledRaw = 0.0, ledApplied = 0.0;
         for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++) {
             int i = (z + 9) * 146 + x + 9;
@@ -148,12 +188,47 @@ final class ParticleTile {
         }
         if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
-        ParticleTile tile = new ParticleTile(owner, delta, ledger, supply, discharge);
+        ParticleTile tile = new ParticleTile(owner, delta, ledger, supply, discharge, waterOut);
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
         return tile;
     }
+    /**
+     * W1：146² 缓冲的降水网格（9×9 粗采 + 双线性）。只给撒点概率用，
+     * 逐格精度足够；不逐液滴跑气候链，避免把 tile 成本放大一个量级。
+     */
+    private static float[] climateGrid(ProcessContext ctx, TileGeometry.Owner owner,
+                                      BooleanSupplier cancelled) {
+        final int n = 146, cells = 9, step = n / (cells - 1);
+        float[][] coarse = new float[cells][cells];
+        for (int j = 0; j < cells; j++) {
+            for (int i = 0; i < cells; i++) {
+                check(cancelled);
+                int x = owner.inputX() + Math.min(n - 1, i * step);
+                int z = owner.inputZ() + Math.min(n - 1, j * step);
+                coarse[j][i] = ctx.samplePrecip(x, z);
+            }
+        }
+        float[] out = new float[n * n];
+        for (int z = 0; z < n; z++) {
+            float gz = (float) z / step;
+            int j0 = Math.min(cells - 1, (int) gz);
+            int j1 = Math.min(cells - 1, j0 + 1);
+            float tz = gz - j0;
+            for (int x = 0; x < n; x++) {
+                float gx = (float) x / step;
+                int i0 = Math.min(cells - 1, (int) gx);
+                int i1 = Math.min(cells - 1, i0 + 1);
+                float tx = gx - i0;
+                float a = coarse[j0][i0] + (coarse[j0][i1] - coarse[j0][i0]) * tx;
+                float b = coarse[j1][i0] + (coarse[j1][i1] - coarse[j1][i0]) * tx;
+                out[z * n + x] = a + (b - a) * tz;
+            }
+        }
+        return out;
+    }
+
     static float[] buildInput(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled) {
         return buildInput(ctx, owner, cancelled, "runtime=direct");
     }
@@ -231,6 +306,20 @@ final class ParticleTile {
         int i = iz * 128 + ix;
         float top = delta[i] + (delta[i + 1] - delta[i]) * fx;
         float bot = delta[i + 128] + (delta[i + 129] - delta[i + 128]) * fx;
+        return top + (bot - top) * fz;
+    }
+
+    /** P3 诊断：逐格水层深度（e 单位；未启用时恒 0）。 */
+    float waterAt(double x, double z) {
+        if (water == null) return 0;
+        double lx = x - owner.originX(), lz = z - owner.originZ();
+        int ix = (int) Math.floor(lx), iz = (int) Math.floor(lz);
+        if (ix < 0 || iz < 0 || ix >= 128 || iz >= 128) return 0;
+        float fx = (float) (lx - ix), fz = (float) (lz - iz);
+        int i = iz * 128 + ix;
+        if (ix >= 127 || iz >= 127) return water[i];
+        float top = water[i] + (water[i + 1] - water[i]) * fx;
+        float bot = water[i + 128] + (water[i + 129] - water[i + 128]) * fx;
         return top + (bot - top) * fz;
     }
 

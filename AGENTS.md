@@ -349,6 +349,18 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
    任何调试开关 / 诊断插桩都**不能改变画面本身**（地形、配色、海陆分布、光照）。
    A/B 对比图必须**只有被测的那一项有差异**；把整片地变成海、关闭大半地形再对比，
    结论无效。诊断可以改数值计算，但不能让"看图的判断"失真。
+10. **★★ 禁止另造重复的基础轮子**（2026-12-12 用户多次强调，最高优先级）：
+    这是**迭代升级**项目，不是改朝换代。所有地形/侵蚀/水文/沉积/材料改进必须在
+    **现有生产链**上做：`ErosionEngine`、`ParticleTile`、`ProcessRuntime`、
+    `CellGenerator`、`SurfaceTile`（共享环境）；`HydrologyPipeline` 只作回退。
+    - **禁止**新建独立模拟器、平行水场、平行地形链、平行侵蚀引擎或整段重写。
+    - 参考项目（SimpleHydrology / SoilMachine / Meandering-rivers / geotransport）
+      只用于**机制校准**：读公式/量级/观感，把机制接进现有引擎；不得成为第二条生产实现。
+    - 诊断探针可以新建，但必须**消费生产输出**（`ParticleTile`/`CellGenerator`），
+      不得自己从 B 重跑一套地形再拿来当效果证据。
+    - 违反案例（已删除，不得重犯）：独立 `WaterField` 水场、`HydrologyWaterProjector`
+      把水文投影成平行水场、`I2WaterSteeringProbe` 水面注入、`ShReferenceProbe`
+      从 B 独立重跑 SH 粒子。它们的问题不是“算错了”，而是**另造了轮子**。
 
 ## 文档地图
 

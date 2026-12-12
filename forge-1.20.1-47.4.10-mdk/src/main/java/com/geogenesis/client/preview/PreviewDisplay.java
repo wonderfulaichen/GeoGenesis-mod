@@ -1055,7 +1055,11 @@ public class PreviewDisplay extends AbstractWidget {
     // 219 = 2026-12-11：S2.2 regolith 侵蚀默认开启 —— 风化层先耗、耗尽回退基岩硬度；
     //       实测毛侵蚀 +5.3%、平均高度 -0.06 格（V2 144wu 窗口）。
     //       回退：-Dgeogenesis.regolithErosion=false。
-    static final int CACHE_SCHEMA_VERSION = 219;
+    // 220 = 2026-12-12：P1 平坦区覆盖 + footprint 终止落回设为默认（用户目检接受）——
+    //       旧默认（坡度闸门 + 终止丢弃）改由 -Dgeogenesis.erosionFlatCoverage=false 复现。
+    // 221 = 2026-12-12：W1 降水调制撒点设为默认（用户目检接受）——
+    //       旧臂 -Dgeogenesis.erosionClimate=false 复现；只改撒点概率，不改单滴公式。
+    static final int CACHE_SCHEMA_VERSION = 221;
     /** 参数、配置、算法、水文策略与纵向 profile 共同隔离磁盘缓存。 */
     private long cacheSchemaHash(com.geogenesis.worldgen.terrain.TerrainParams params) {
         long cfg = com.geogenesis.config.GeoGenesisConfig.configFingerprint();
@@ -1066,15 +1070,13 @@ public class PreviewDisplay extends AbstractWidget {
         long height = terrain.heightCurve().profile().hashCode();
         long terminal = com.geogenesis.worldgen.process.ProcessContext.terminalDepositDefault() ? 1L : 0L;
         long regolith = com.geogenesis.worldgen.process.ProcessContext.regolithErosionDefault() ? 1L : 0L;
-        long settle = com.geogenesis.worldgen.process.ProcessContext.settleStepsDefault();
-        long settleMask = com.geogenesis.worldgen.process.ProcessContext.settleMaskDefault();
-        long h = ((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
-                + height) * 31L + terminal) * 31L + regolith);
-        if (settle > 0) {
-            h = h * 31L + settle;
-            h = h * 31L + settleMask;
-        }
-        return h * 31L + CACHE_SCHEMA_VERSION;
+        long flatCoverage = com.geogenesis.worldgen.process.ProcessContext.flatCoverageDefault() ? 1L : 0L;
+        long climate = com.geogenesis.worldgen.process.ProcessContext.erosionClimateDefault() ? 1L : 0L;
+        long hash = (((((((params.hashCode() * 31L + cfg) * 31L + strategy) * 31L + algorithm) * 31L
+                + height) * 31L + terminal) * 31L + regolith) * 31L + flatCoverage) * 31L
+                + CACHE_SCHEMA_VERSION;
+        // 默认关时保持旧 hash 逐位不变；打开实验臂时单独隔离预览缓存。
+        return climate != 0L ? hash * 31L + 1L : hash;
     }
 
     /** 从磁盘加载历史数据到 CellCache 历史层（滑回/缩放需要时自动回填渲染层，不重新采样）。

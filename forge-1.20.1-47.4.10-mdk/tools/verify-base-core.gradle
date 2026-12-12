@@ -55,6 +55,7 @@ allprojects {
             'terrain/RecordSerializer.java'           : 'Cell 的 MC 字节流序列化（网络 / 存档边界）',
             // ---- Cell 数据载体的装配层 ----
             'terrain/morph/MorphCellAdapter.java'     : '★ 核心 Sample → Cell 的唯一桥接（唯一碰 Cell/climate 的 morph 文件）',
+            'terrain/SurfaceCellAdapter.java'        : '应用层投影：SurfaceTile（核心权威）↔ Cell（应用表示）字段适配',
             // ---- ⚠ 当前仍耦合 Forge 配置，属待迁出的技术债 ----
             // 这批不是「设计上属于应用层」，而是「还没迁完」。
             // 尤其 Cell → Climate → ForgeConfigSpec 是一条完整链：

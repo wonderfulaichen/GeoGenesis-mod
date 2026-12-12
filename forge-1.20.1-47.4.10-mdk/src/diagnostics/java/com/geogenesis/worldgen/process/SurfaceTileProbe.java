@@ -58,7 +58,7 @@ public final class SurfaceTileProbe {
         TileGeometry.Owner owner = new TileGeometry.Owner(ox, oz);
         ParticleTile tile = ParticleTile.build(ctx, owner, () -> false, "i0=adapter",
                 null, null, ProcessContext.TERMINAL_DEPOSIT_DEFAULT,
-                ProcessContext.REGOLITH_EROSION_DEFAULT, true, true, 0, 0xF);
+                ProcessContext.REGOLITH_EROSION_DEFAULT, true, true);
         var def = ctx.definition();
         BaseWorldSampler base = new BaseWorldSampler(def.seed(), def.terrain(),
                 def.heightProfile(), def.settings());
