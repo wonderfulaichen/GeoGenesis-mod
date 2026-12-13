@@ -1,0 +1,73 @@
+package com.geogenesis.client.preview.tree3d;
+
+import com.geogenesis.worldgen.surface.visual.TreeBlock;
+import com.geogenesis.worldgen.surface.visual.TreePlacement;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 3D 预览的体素场景（纯 Java，无 MC 依赖）：方块坐标 → 调试 RGB。
+ *
+ * <p>单树场景由 {@link TreePlacement} 构建（原木/树根用树种 logRgb，树叶用 leavesRgb）；
+ * 小片林后续再叠加地形。渲染见 {@link SoftRenderer}。</p>
+ */
+public final class VoxelScene {
+
+    public record Pos(int x, int y, int z) {
+    }
+
+    private final Map<Pos, Integer> blocks = new HashMap<>();
+
+    public void add(int x, int y, int z, int rgb) {
+        blocks.put(new Pos(x, y, z), rgb);
+    }
+
+    public boolean solid(int x, int y, int z) {
+        return blocks.containsKey(new Pos(x, y, z));
+    }
+
+    public Integer rgbAt(int x, int y, int z) {
+        return blocks.get(new Pos(x, y, z));
+    }
+
+    public Map<Pos, Integer> blocks() {
+        return blocks;
+    }
+
+    public int size() {
+        return blocks.size();
+    }
+
+    /** 合并另一场景（树群叠加到地形上）。 */
+    public void merge(VoxelScene other) {
+        blocks.putAll(other.blocks);
+    }
+
+    /** 竖直柱：从 yMin 到 yMax（含端点）。 */
+    public void addColumn(int x, int yMin, int yMax, int z, int rgb) {
+        for (int y = yMin; y <= yMax; y++) {
+            add(x, y, z, rgb);
+        }
+    }
+
+    /** 从一棵树的布局构建场景。 */
+    public static VoxelScene from(TreePlacement tree) {
+        VoxelScene scene = new VoxelScene();
+        int logRgb = tree.species().logRgb;
+        int leavesRgb = tree.species().leavesRgb;
+        for (TreeBlock b : tree.blocks()) {
+            scene.add(b.x(), b.y(), b.z(), b.isTrunk() ? logRgb : leavesRgb);
+        }
+        return scene;
+    }
+
+    /** 单层地面平板（y 为地面方块高度，树从 y+1 起）。 */
+    public void groundPlane(int y, int minX, int minZ, int maxX, int maxZ, int rgb) {
+        for (int z = minZ; z <= maxZ; z++) {
+            for (int x = minX; x <= maxX; x++) {
+                add(x, y, z, rgb);
+            }
+        }
+    }
+}

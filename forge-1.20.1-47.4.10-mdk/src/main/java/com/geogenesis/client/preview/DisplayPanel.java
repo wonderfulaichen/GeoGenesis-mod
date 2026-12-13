@@ -1,6 +1,7 @@
 package com.geogenesis.client.preview;
 
 import com.geogenesis.client.preview.GeoPalette;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
@@ -20,7 +21,7 @@ public class DisplayPanel extends ConfigPanel {
     private int toggleY(int idx) { return top() + 6 + idx * (ROW_H + GAP); }
 
     /** 行数（★ v22：改为常量，供 getHeight 与渲染共用，避免加行忘改高度）。 */
-    private static final int ROW_COUNT = 8;
+    private static final int ROW_COUNT = 9;
 
     @Override
     public int getHeight() {
@@ -65,6 +66,10 @@ public class DisplayPanel extends ConfigPanel {
         boolean h6 = drawButton(g, x, toggleY(7), w, bh,
             I18n.get("geogenesis.settings.display.locate_spawn"), false, mx, my);
         if (h6) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.locate_spawn.tooltip"));
+
+        boolean h7 = drawButton(g, x, toggleY(8), w, bh,
+            I18n.get("geogenesis.settings.display.tree3d"), false, mx, my);
+        if (h7) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.tree3d.tooltip"));
     }
 
     @Override
@@ -107,7 +112,17 @@ public class DisplayPanel extends ConfigPanel {
             preview.centerOnSpawn();
             playClick(); return true;
         }
+        if (hit(x, toggleY(8), w, ROW_H, mx, my)) {
+            openTree3D();
+            playClick(); return true;
+        }
         return false;
+    }
+
+    /** 打开游戏内树木 3D 预览（与 runPreview 同一渲染器）。 */
+    private void openTree3D() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.setScreen(new com.geogenesis.client.Tree3DPreviewScreen(mc.screen));
     }
 
     @Override

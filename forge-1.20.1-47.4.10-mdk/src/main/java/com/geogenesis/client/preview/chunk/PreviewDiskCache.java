@@ -98,7 +98,13 @@ public final class PreviewDiskCache {
     private PreviewDiskCache() {}
 
     private static Path fileFor(long seed) {
-        return CACHE_DIR.resolve("preview_" + seed + ".bin");
+        // seed 是 long，不可能是路径分隔符；这里保留显式归一化 + 越界校验作为纵深防御。
+        Path root = CACHE_DIR.toAbsolutePath().normalize();
+        Path file = root.resolve("preview_" + seed + ".bin").normalize();
+        if (!file.startsWith(root)) {
+            throw new IllegalArgumentException("preview cache path escapes cache dir: " + file);
+        }
+        return file;
     }
 
     /**

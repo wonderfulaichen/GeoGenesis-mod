@@ -3663,6 +3663,49 @@ tasks.register('runSurfaceTileProductionProbe', JavaExec) {
     }
 }
 
+// R004 V1：地表方块分类 + 树形分布的纯 Java 预览（只读生产 ParticleTile 的 SurfaceTile）。
+//   gradlew runSurfaceVisualProbe -PprobeArgs="cx cz tilesX tilesZ scale"
+tasks.register('runSurfaceVisualProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SurfaceVisualProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// R004 V2A：单树 3D 软渲染预览（契约层 + VoxelScene + SoftRenderer）。
+//   gradlew runTree3DProbe [-PprobeArgs=OAK]
+tasks.register('runTree3DProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.Tree3DProbe'
+    maxHeapSize = '2g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// R004 连通性校验：每个树方块（叶/枝/根）必须能经 6 邻域走到主干。
+//   gradlew runTreeConnectivityProbe
+tasks.register('runTreeConnectivityProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.TreeConnectivityProbe'
+    maxHeapSize = '2g'
+}
+
+// R004 V2B：小片林 3D 预览（地形 + 成林，读生产 SurfaceTile）。
+//   gradlew runForest3DProbe -PprobeArgs="cx,cz,size,px"
+tasks.register('runForest3DProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.Forest3DProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // W1 水文气候 A/B：固定 Climate vs region 粗采空间降水（生产 ModelHydrologyProvider）。
 //   gradlew runHydrologyClimateProbe -PprobeArgs="cx,cz,size,tag"
 tasks.register('runHydrologyClimateProbe', JavaExec) {

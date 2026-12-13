@@ -13,6 +13,7 @@ import com.geogenesis.worldgen.terrain.HeightCurve;
 import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
+import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -65,6 +66,8 @@ public final class TerrainPreview {
     private double elevEMin = -1.0, elevEMax = 1.0;
     private final long seed;
     private final GameConfigSnapshot configSnapshot;
+    /** 预览参数（3D 小片林加载生产 tile 时传给运行层）。 */
+    private final TerrainParams params;
     /** 运行层共享缓存：与游戏内配置屏同一份数据设施。 */
     private final CellCache cellCache = new CellCache();
     private final TerrainPool pool;
@@ -103,6 +106,7 @@ public final class TerrainPreview {
     public TerrainPreview(long seed, TerrainParams params, GameConfigSnapshot snapshot) {
         this.seed = seed;
         this.configSnapshot = snapshot;
+        this.params = params;
         var profile = HeightProfile.v2();
         com.geogenesis.worldgen.terrain.CellGenerator gen =
                 new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
@@ -216,9 +220,16 @@ public final class TerrainPreview {
         });
 
         info = new JLabel();
+        JButton tree3d = new JButton("树木 3D");
+        tree3d.setToolTipText("打开树木 3D 单树检查器（纯 Java 软渲染；R 重生成，1-8 切树种）");
+        tree3d.addActionListener(e ->
+                com.geogenesis.client.preview.tree3d.TreePreviewWindow.showWindow(seed, params));
+        JPanel south = new JPanel(new BorderLayout());
+        south.add(info, BorderLayout.CENTER);
+        south.add(tree3d, BorderLayout.EAST);
         frame.add(searchBox, BorderLayout.NORTH);
         frame.add(canvas, BorderLayout.CENTER);
-        frame.add(info, BorderLayout.SOUTH);
+        frame.add(south, BorderLayout.SOUTH);
         frame.pack();
         canvas.requestFocusInWindow();
 
