@@ -180,6 +180,17 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 `Cell.landFeat` 在 src/main **仍恒 null**（`BaseColumn:20` 注释声称它被拷贝是**假的**，
 `MorphCellAdapter` 只拷 `oceanFeat`——schema139 已修 oceanFeat 这一半）。
 
+## ★ 地物放置铁律（2026-12-13 用户裁定）
+
+> 用户原话：「放置地物的前提是最终地形已经确定，这就说明地物放置的位置必然是已经确定无缝且已知的。」
+
+**侵蚀 + 水文雕刻之后才是地物阶段**，因此：
+1. 树/草/矿/结构装饰的基高、坡向、水深只能读**最终**状态（最终高度图或已完成的 `Cell`）；
+   **禁止**读 pre-carve 的 `SurfaceTile.groundY`，也**禁止**按"tile 是否缓存命中"决定放不放。
+2. 锚点归属**唯一 chunk**（谁生成谁放置），树冠/枝允许通过 `WorldGenLevel` 跨 chunk 写入；
+   **禁止**为了"整棵树塞进同一 tile"而制造无树带，也**禁止**按 chunk 裁剪树冠。
+3. 跨 chunk 一致性的正解是「同一确定性函数 + 同一最终输入」，不是每个 chunk 各算一半再裁。
+
 ## ⛔ 地质系统硬约束（违反会导致「平行带」伪影，已回归三次）
 
 > 完整推导与历史见旧文档 `_archive/hydrology/AGENTS.md`。此处只列**禁令**。
