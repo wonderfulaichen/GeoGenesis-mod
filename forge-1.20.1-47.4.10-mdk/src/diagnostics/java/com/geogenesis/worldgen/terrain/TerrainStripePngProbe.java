@@ -97,7 +97,8 @@ public final class TerrainStripePngProbe {
         //   用户明确"是地质系统问题"，故必须落在构造影响区内才能复现，
         //   否则会像第一轮那样在无地质影响的区域渲染出"一切正常"的假象。
         if (ox == null || oz == null) {
-            int[] hit = findGeologyActive(terrain, seed);
+            int[] hit = "maxHeight".equals(System.getProperty("geogenesis.findMode"))
+                    ? findHighestLand(terrain) : findGeologyActive(terrain, seed);
             ox = hit[0]; oz = hit[1];
             System.out.printf("自动定位(地质活跃) origin=(%d,%d)%n", ox, oz);
         }
@@ -168,14 +169,15 @@ public final class TerrainStripePngProbe {
         System.out.println("输出目录: " + outDir.getAbsolutePath());
         if (fastOnly) {
             // fast 仍出最终高度图：R005 A/B 需要 _full（含侵蚀/雕刻），否则只能看粗场。
-            renderFullHeight(terrain, outDir, -200, -250, 19, "_full");
+            // 用调用方的 origin，A/B 才能落在同一窗口；默认仍复现历史 (-200,-250)。
+            renderFullHeight(terrain, outDir, ox, oz, 19, "_full");
             return;
         }
 
         // ---------- [C2] 完整管线（含侵蚀/雕刻）—— 用户坐标 (-82,-65) ----------
         //   用户实机截图显示【同心阶梯等高带】；而粗管线(不含侵蚀)在同一坐标是平滑的
         //   ⇒ 阶梯必然来自粗管线跳过的那一段。故必须渲染完整管线的真实落块高度。
-        renderFullHeight(terrain, outDir, -200, -250, 19, "_full");
+        renderFullHeight(terrain, outDir, ox, oz, 19, "_full");
 
         // ---------- [D] 构造分量单独渲染（定位"细线"落在哪个分量）----------
         renderComponents(outDir, seed, ox, oz, size, step);
@@ -733,6 +735,26 @@ public final class TerrainStripePngProbe {
             System.out.printf("    d=%d 次 出现 %d 次%n", e.getKey(), e.getValue());
         }
         System.out.println("  唯一差值个数 = " + dHist.size() + "（连续场应很多；量化台阶会很少）");
+    }
+
+    /**
+     * R005 A/B 用：扫描找最高陆地（{@code -Dgeogenesis.findMode=maxHeight}）。
+     * 活跃区定位（|T5| 最大）常落在低地，不能代表山地侵蚀。
+     */
+    private static int[] findHighestLand(GeoGenesisTerrain terrain) {
+        int bx = 0, bz = 0;
+        double best = Double.NEGATIVE_INFINITY;
+        for (int z = -8000; z <= 8000; z += 512) {
+            for (int x = -8000; x <= 8000; x += 512) {
+                Cell c = terrain.sampleCellCoarse(x, z);
+                if (c == null || c.eLand < 0.15 || c.height <= best) continue;
+                best = c.height;
+                bx = x;
+                bz = z;
+            }
+        }
+        System.out.printf("findHighestLand: height=%.1f at (%d,%d)%n", best, bx, bz);
+        return new int[]{bx, bz};
     }
 
     /**
