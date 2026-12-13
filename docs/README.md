@@ -23,7 +23,7 @@
 | 根目录 **4 份文件** | 4 | `README.md` 门面 · `AGENTS.md` 规则 · `.gitignore` · `THIRD-PARTY-NOTICES.md` 法律 | ✅ 根只放门面/规则/法律/构建项 |
 | `docs/reference/HYDROLOGY.md` | 1 | 水文历史基线（⚠ 2026-11-22 效力降级：10 月文档，数值多为快照，详见其横幅） | ⚠ 用户口径/铁律有效，数值以代码为准 |
 | [`audit/`](../audit/README.md) | 33 md + 245 附件 | 审计/需求台账，带效力标注（现行/部分有效/已被取代） | ✅ 按效力列 |
-| [`handoff/`](../handoff/README.md) | 55 md + 1524 附件 | 交接快照（历史，不是现状） | 🕘 历史 |
+| [`handoff/`](../handoff/README.md) | 56 md + 1524 附件 | 交接快照（历史，不是现状） | 🕘 历史 |
 | [`_archive/`](../_archive/) | 25 md + 150 归档文件 | 已删除代码/过期主文档（含 `ARCHITECTURE.md`、`HYDRO-REFERENCE-RESEARCH`）的归档 | ❌ 不得当现状 |
 | `forge-.../CHANGELOG.md` | 1 | Forge MDK 自带版本记录 | 🕘 非本项目内容 |
 | [`forge-.../docs/`](../forge-1.20.1-47.4.10-mdk/docs/INDEX.md) | 12 md | V2 地形重设计的技术文档：参数登记（PARAMETERS-V2）、工程纪律、历史方案/审计；有自己的 INDEX 登记簿 | ✅ 参数/纪律现行 · 🕘 方案/审计为历史 |

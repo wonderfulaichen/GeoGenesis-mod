@@ -87,7 +87,7 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
 | `worldgen/climate/**` | 零依赖气候分类（Köppen 简版 / 纬度 / Whittaker / 成土母质）+ `BiomeClassifier`（`classify(Cell)→BiomeClass`）|
-| `client/preview/**` | 预览 UI（`PreviewDisplay` 游戏内 / `TerrainPreview` Swing / `GeoPalette` 配色中枢 / `ColorMap` 连续色带）|
+| `client/preview/**` | 预览 UI（`PreviewDisplay` 游戏内 / `TerrainPreview` Swing / `GeoPalette` 配色中枢 / `ColorMap` 连续色带）。两个窗口都是**应用层**：精确档共用 `CellCache + TerrainQueue → getChunkCells`，大范围共用 `ProgressiveSampler`；参数与缓存键见 `GameConfigSnapshot` / `PreviewCacheKeys` |
 
 ## ★ 原版复用边界（动笔写新世界生成内容前先读）
 
