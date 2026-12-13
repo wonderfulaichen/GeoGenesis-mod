@@ -416,14 +416,14 @@ public class ErosionEngine {
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, null, 1f, null, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, null, 1f, null, null, null);
     }
 
     /** 带稳态放电量场输出的入口（河网层复用 discharge 场做 riverMask，取代 D8 流量累积）。 */
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, 1f, null, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, 1f, null, null, null);
     }
 
     /** ★ 2026-08-13：hs 从 TerrainParams 显式传入（治本）——引擎不再读 GeoGenesisConfig 全局配置。
@@ -432,7 +432,7 @@ public class ErosionEngine {
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, null, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, null, null, null);
     }
 
     /**
@@ -443,7 +443,7 @@ public class ErosionEngine {
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs,
                                   ErosionLedger ledger) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, null, null);
     }
 
     /** S2.4a：额外输出逐格毛侵蚀供给（e），供沉积规划诊断；不改高度。 */
@@ -451,20 +451,32 @@ public class ErosionEngine {
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs,
                                   ErosionLedger ledger, float[] supplyOut) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, supplyOut);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, supplyOut, null);
+    }
+
+    /** Phase 0：带逐滴只读观测的入口；{@code trace=null} 与上一条逐位相同。 */
+    public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
+                                  int sz, int ox, int oz,
+                                  float seaNorm, float str, float[] dischargeOut, float hs,
+                                  ErosionLedger ledger, float[] supplyOut, DropTrace trace) {
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, ledger, supplyOut, trace);
     }
 
     private void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                    int sz, int ox, int oz,
                                    float seaNorm, float str, boolean[][] locked) {
-        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, locked, null, 1f, null, null);
+        runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, locked, null, 1f, null, null, null);
     }
 
-    private void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
+    /**
+     * 主实现。{@code trace} 只做逐滴只读统计（Phase 0），生产与常规探针传 {@code null}；
+     * 开/关 trace 必须逐位相同（进度见 R005）。
+     */
+    public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                    int sz, int ox, int oz,
                                    float seaNorm, float str, boolean[][] locked,
                                    float[] dischargeOut, float hs, ErosionLedger ledger,
-                                   float[] supplyOut) {
+                                   float[] supplyOut, DropTrace trace) {
         if (sz < 16 || str <= 0) return;
         if (ledger != null) ledger.sumPre = sum(flatPre);
         long diagStart = DIAG ? System.nanoTime() : 0;
@@ -608,7 +620,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffC, bWgtC, bnC, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_C * strE, DEPOSIT_C, LIFE_C, SEG_LEN_C, DIS_EXTRA_C, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 0, reg, regolith, supplyOut);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 0, reg, regolith, supplyOut, it, trace);
                     }
                     long hM = hash(gx * 131 + 7, gz * 131 + 11) * 31L + 17L;
                     if (((hM >>> 16) & 0xFFFF) / 65536f < densM) {
@@ -618,7 +630,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffM, bWgtM, bnM, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_M * strE, DEPOSIT_M, LIFE_M, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 1, reg, regolith, supplyOut);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 1, reg, regolith, supplyOut, it, trace);
                     }
                     long hF = hash(gx * 131 + 7, gz * 131 + 11) * 97L + 23L;
                     if (((hF >>> 16) & 0xFFFF) / 65536f < densF) {
@@ -628,7 +640,7 @@ public class ErosionEngine {
                                 pad, gx, gz, bOffF, bWgtF, bnF, locked, sz, dis, disT,
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_F * strE, DEPOSIT_F, LIFE_F, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith, supplyOut);
+                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith, supplyOut, it, trace);
                     }
                     if (xsEnabled) {
                         long hXS = hash(gx * 131 + 7, gz * 131 + 11) * 131L + 41L;
@@ -639,7 +651,7 @@ public class ErosionEngine {
                                     pad, gx, gz, bOffXS, bWgtXS, bnXS, locked, sz, dis, disT,
                                     momX, momY, momXT, momYT, momTransfer,
                                     ERODE_XS * strE, DEPOSIT_XS, LIFE_XS, 0, 0, ox, oz, hard, cas,
-                                    (float) casStr, seaNorm, hs, SPDCAP_XS, STALL_SPEED_XS, STALL_DELTA_XS, ledger, 3, reg, regolith, supplyOut);
+                                    (float) casStr, seaNorm, hs, SPDCAP_XS, STALL_SPEED_XS, STALL_DELTA_XS, ledger, 3, reg, regolith, supplyOut, it, trace);
                         }
                     }
                 }
@@ -682,6 +694,21 @@ public class ErosionEngine {
     }
 
     // ===== 笔刷构建工具 =====
+
+    /** Phase 0 单滴统计：只由 spawnAt 局部持有，不入实例字段（引擎实例可能跨线程共享）。 */
+    private static final class DropStats {
+        long cells;
+        double abs;
+        double net;
+        int steps;
+        /** owner 48² 输出区在缓冲坐标中的范围（pad + TileGeometry 的 40）——仅诊断用。 */
+        int owLo, owHi;
+        long inCells;
+        double inAbs;
+        int inSteps;
+        int spawnX, spawnY;
+        int maxDisplacement;
+    }
 
     /** W0 账本用：缓冲区 e 高度和（诊断专用，不参与计算）。 */
     private static double sum(float[] a) {
@@ -800,7 +827,8 @@ public class ErosionEngine {
                          float cascadeStrength, float seaNorm, float hs,
                          float spdCap, float stallSpeed, float stallDelta,
                          ErosionLedger ledger, int scale,
-                         RegolithGrid reg, float[] regolith, float[] supplyOut) {
+                         RegolithGrid reg, float[] regolith, float[] supplyOut,
+                         int iteration, DropTrace trace) {
         if (ledger != null) ledger.spawnAttempt();
         if (px < 1 || px >= bufSize - 1 || py < 1 || py >= bufSize - 1) return;
         if (locked != null) {
@@ -856,12 +884,28 @@ public class ErosionEngine {
             if (((sh >>> 32) & 0xFFFF) / 65536f >= prob) return;
         }
         if (ledger != null) ledger.spawnStarted(scale);
+        // Phase 0：逐滴统计只在 trace 非 null 时分配；生产路径 = null ⇒ 零对象、零写入。
+        DropStats stats = trace == null ? null : new DropStats();
+        if (stats != null) {
+            // TileGeometry: owner 原点 = originX - 40 ⇒ 缓冲坐标恒为 [pad+40, pad+88)。
+            stats.owLo = pad + 40;
+            stats.owHi = stats.owLo + 48;
+            stats.spawnX = (int) (px + 0.5f);
+            stats.spawnY = (int) (py + 0.5f);
+        }
         simulateDrop(flat, bufSize, px + 0.5f, py + 0.5f,
                      bOff, bWgt, bn, locked, pad, baseSize,
                      dis, disT, momX, momY, momXT, momYT, momTransfer,
                      erodeSpeed, depositSpeed, lifetime, segLen, disExtra, ox, oz, hard, cas,
                      cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
-                     reg, regolith, scale, ledger, supplyOut);
+                     reg, regolith, scale, ledger, supplyOut, stats);
+        if (stats != null) {
+            float regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
+            float precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
+            trace.drop(scale, iteration, gx, gz, slopeE, precipAt, regThick, startH,
+                    stats.cells, stats.abs, stats.net, stats.steps,
+                    stats.inCells, stats.inAbs, stats.maxDisplacement);
+        }
     }
 
     /** SH 对齐液滴下落。关键改进：动量场正反馈 + erf 放电反馈 + 局部 cascade + 片流 + 水下 */
@@ -876,7 +920,7 @@ public class ErosionEngine {
                              float cascadeStrength, float hs,
                              float spdCap, float stallSpeed, float stallDelta,
                              RegolithGrid reg, float[] regolith, int scale,
-                             ErosionLedger ledger, float[] supplyOut) {
+                             ErosionLedger ledger, float[] supplyOut, DropStats stats) {
         if (grain != null) grain.beginDrop();
         float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
 
@@ -909,6 +953,7 @@ public class ErosionEngine {
             // ★ 2026-08-14 蚀刻/dis 解耦：st ≥ stepLen 进入 disOnly 段（只累积 dis、不蚀刻）。
             //   disOnly 段可安全走出缓冲（dis 各 tile 提取区独立读、无双写断裂）。
             for (int st = 0; st < stepLen + disExtra; st++) {
+            if (stats != null) stats.steps++;
             boolean disOnly = st >= stepLen;
             int ix = (int) posX, iy = (int) posY;
             // P2：到达提取区边界即交给下游 tile，不在本地丢沙。
@@ -1097,6 +1142,21 @@ public class ErosionEngine {
                             if (ledger != null) ledger.regolithEroded(fromRegolith, scale);
                         }
                     }
+                }
+                if (stats != null) {
+                    // 一步内 delta 的符号固定、bWgt 非负 ⇒ 步净量即 Σ|weigh|，无需逐格取绝对值。
+                    float stepWeigh = sed - sedBefore;
+                    stats.abs += Math.abs(stepWeigh);
+                    stats.net += stepWeigh;
+                    stats.cells += bn;
+                    // 用"本步中心格是否在 owner 输出区内"近似归属：边缘跨区只影响粗筛，不当精度口径。
+                    if (ix >= stats.owLo && ix < stats.owHi && iy >= stats.owLo && iy < stats.owHi) {
+                        stats.inCells += bn;
+                        stats.inAbs += Math.abs(stepWeigh);
+                        stats.inSteps++;
+                    }
+                    int disp = Math.max(Math.abs(ix - stats.spawnX), Math.abs(iy - stats.spawnY));
+                    if (disp > stats.maxDisplacement) stats.maxDisplacement = disp;
                 }
             }
             if (DIAG) {

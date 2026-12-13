@@ -4029,6 +4029,17 @@ tasks.register('runTileStageProbe', JavaExec) {
         jvmArgs "-XX:StartFlightRecording=filename=${layout.buildDirectory.get()}/tile-stage.jfr,settings=profile,dumponexit=true"
     }
 }
+// R005 Phase 0：侵蚀贡献分布（逐滴成本/贡献、分桶、集中度、离线留样粗算）。
+//   gradlew runSpawnContributionProbe -PprobeArgs="seed ox oz count qMin"
+tasks.register('runSpawnContributionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SpawnContributionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
 // 区域预热 CPU 口径：提交 tile 数 / 进程 CPU / 墙钟 / 并行度 / 每 tile CPU。
 //   gradlew runRegionCpuProbe -PprobeArgs="cx cz size [workers]"
 tasks.register('runRegionCpuProbe', JavaExec) {

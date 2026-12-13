@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.process;
 
 import com.geogenesis.worldgen.climate.WindField;
 import com.geogenesis.worldgen.core.BaseWorldSampler;
+import com.geogenesis.worldgen.erosion.DropTrace;
 import com.geogenesis.worldgen.erosion.ErosionEngine;
 import com.geogenesis.worldgen.erosion.ErosionLedger;
 import com.geogenesis.worldgen.erosion.GrainTracker;
@@ -116,14 +117,27 @@ final class ParticleTile {
                               boolean collectSupply, boolean collectDischarge) {
         return buildInternal(ctx, owner, cancelled, attribution, cache, ledger,
                 terminalDeposit, false, false, ProcessContext.flatCoverageDefault(), false,
-                regolithErosion, collectSupply, collectDischarge);
+                regolithErosion, collectSupply, collectDischarge, null);
+    }
+
+    /**
+     * Phase 0：带逐滴只读观测的构建入口（诊断专用，不改产出）。
+     * {@code trace} 只经生产侵蚀核回调，调用方必须保证它只累加统计。
+     */
+    static ParticleTile buildTraced(ProcessContext ctx, TileGeometry.Owner owner,
+                                    BooleanSupplier cancelled, ErosionLedger ledger,
+                                    DropTrace trace) {
+        return buildInternal(ctx, owner, cancelled, "runtime=trace", null, ledger,
+                ProcessContext.TERMINAL_DEPOSIT_DEFAULT, false, false,
+                ProcessContext.flatCoverageDefault(), false,
+                ProcessContext.REGOLITH_EROSION_DEFAULT, false, false, trace);
     }
 
     /** SH 对照：终止余沙单格写回；仅诊断。 */
     static ParticleTile buildShTerminal(ProcessContext ctx, TileGeometry.Owner owner,
                                         BooleanSupplier cancelled, ErosionLedger ledger) {
         return buildInternal(ctx, owner, cancelled, "sh=terminal", null, ledger,
-                true, true, false, false, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
+                true, true, false, false, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true, null);
     }
 
     /**
@@ -133,14 +147,14 @@ final class ParticleTile {
     static ParticleTile buildShMode(ProcessContext ctx, TileGeometry.Owner owner,
                                     BooleanSupplier cancelled, ErosionLedger ledger) {
         return buildInternal(ctx, owner, cancelled, "sh=mode", null, ledger,
-                true, false, false, true, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
+                true, false, false, true, false, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true, null);
     }
 
     /** P3：P1 全部机制 + SoilMachine 水层/片流（诊断臂）。 */
     static ParticleTile buildP3(ProcessContext ctx, TileGeometry.Owner owner,
                                 BooleanSupplier cancelled, ErosionLedger ledger) {
         return buildInternal(ctx, owner, cancelled, "sh=p3-water", null, ledger,
-                true, false, false, true, true, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true);
+                true, false, false, true, true, ProcessContext.REGOLITH_EROSION_DEFAULT, false, true, null);
     }
 
     private static ParticleTile buildInternal(ProcessContext ctx, TileGeometry.Owner owner,
@@ -149,7 +163,8 @@ final class ParticleTile {
                                               boolean terminalDeposit, boolean terminalSingleCell,
                                               boolean shGate, boolean flatCoverage,
                                               boolean waterLayer, boolean regolithErosion,
-                                              boolean collectSupply, boolean collectDischarge) {
+                                              boolean collectSupply, boolean collectDischarge,
+                                              DropTrace trace) {
         boolean timed = com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled();
         long start = now(timed);
         check(cancelled);
@@ -206,7 +221,7 @@ final class ParticleTile {
         long kernelStart = now(timed);
         kernel.runErosionOnFlat(flat, pre, 146, 128, owner.originX(), owner.originZ(),
                 ctx.seaE(), d.strength(), disBuf, (float) d.terrain().horizontalScale(),
-                ledger, supplyBuf);
+                ledger, supplyBuf, trace);
         long kernelEnd = now(timed);
         // The historical kernel can return/throw on interruption: never publish that buffer.
         check(cancelled);

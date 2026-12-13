@@ -13,6 +13,10 @@ import java.util.HexFormat;
 public final class ErosionDeltaHashProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;
 
+    /** no-op trace：证明 Phase 0 观测接缝开/关逐位相同。 */
+    private static final com.geogenesis.worldgen.erosion.DropTrace NOOP =
+            (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) -> { };
+
     public static void main(String[] args) throws Exception {
         String[] a = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;
         String profileId = a.length >= 1 ? a[0] : HeightProfile.V2_ID;
@@ -20,6 +24,7 @@ public final class ErosionDeltaHashProbe {
         int oz0 = a.length >= 3 ? Integer.parseInt(a[2]) : -4128;
         int nx = a.length >= 4 ? Integer.parseInt(a[3]) : 3;
         int nz = a.length >= 5 ? Integer.parseInt(a[4]) : 3;
+        boolean traced = Boolean.getBoolean("geogenesis.dropTrace");
         HeightProfile profile = HeightProfile.fromId(profileId);
         try (TerrainProbeConfig config = TerrainProbeConfig.openDefault()) {
             ProcessContext ctx = context(config, profile);
@@ -27,14 +32,16 @@ public final class ErosionDeltaHashProbe {
             StringBuilder rows = new StringBuilder();
             for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++) {
                 TileGeometry.Owner owner = new TileGeometry.Owner(ox0 + x * 48, oz0 + z * 48);
-                ParticleTile tile = ParticleTile.build(ctx, owner, () -> false, "ab=hash");
+                ParticleTile tile = traced
+                        ? ParticleTile.buildTraced(ctx, owner, () -> false, null, NOOP)
+                        : ParticleTile.build(ctx, owner, () -> false, "ab=hash");
                 int x0 = owner.originX(), z0 = owner.originZ();
                 for (int j = 0; j < 128; j++) for (int i = 0; i < 128; i++) {
                     md.update((byte) Float.floatToRawIntBits(tile.at(x0 + i, z0 + j)));
                 }
                 rows.append(owner.x()).append(',').append(owner.z()).append(';');
             }
-            System.out.println("profile=" + profileId + " owners=" + rows);
+            System.out.println("profile=" + profileId + " traced=" + traced + " owners=" + rows);
             System.out.println("deltaSha=" + HexFormat.of().formatHex(md.digest()));
         }
     }
