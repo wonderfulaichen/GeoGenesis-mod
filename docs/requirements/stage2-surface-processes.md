@@ -526,10 +526,16 @@
     **486,464ms → 203,794ms**（火山几何/陆上门控按格记忆化，约 2.4×）；
     B 采样缓存 20 位无收益（233,774ms）⇒ 剩余主体是 region 内 tile 构建
     （侵蚀粒子/初始化），不是 B 采样缓存。
-- 剩余：首 region 仍约 3.4 分钟，主体是窗口内约 196 个 tile 的 B 输入逐点采样
-  （0.6~1.8 ms/点）与 353² 点窗口采样 —— 这是 V2 地形采样本身的成本，属 B 轮
-  （核心采样优化）或需另设 region 磁盘缓存。冷启动已从“卡死/数十分钟”降到“分钟级”，
-  但尚未达到可玩尺度。
+- 剩余：首 region 冷算仍约 3.4 分钟（窗口内约 256 个 tile 的构建/侵蚀粒子），
+  这是 V2 地形采样本身的成本，属 B 轮（核心采样优化）。
+- **水文列磁盘缓存（2026-12-13）**：每 chunk 的 `HydrologyBlockCarvedColumn`（region 求解
+  的最终产物，约 4KB/256 列压缩）按 `ProcessContext.identity()` + `riversEnabled` 的
+  SHA-256 落盘；游戏 `buildTerrain`、独立预览、配置屏预览三条入口启用，探针默认不写盘。
+  实测单 chunk：**冷 202.7s → 热 18.0s（11.2×）**；往返守门 A 冷算 / B 同种子缓存读
+  256 个 Cell **mismatch=0**（222.1s → 25.4s）。
+  目录默认 `config/geogenesis/hydro_cache`（CWD），`-Dgeogenesis.hydroCache=false` 关闭、
+  `-Dgeogenesis.hydroCacheDir` 覆盖；列语义变化时必须递增 `HydrologyColumnDiskCache.VERSION`。
+  冷启动已从“卡死/数十分钟”降到“冷算分钟级、重复访问秒级”。
 
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，

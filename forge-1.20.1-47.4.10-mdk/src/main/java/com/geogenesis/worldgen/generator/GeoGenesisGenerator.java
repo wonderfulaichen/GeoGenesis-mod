@@ -803,6 +803,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                         currentWorldMorphBase);
                 GeoGenesisTerrain built = new GeoGenesisTerrain(gen);
                 built.seed(seed);
+                built.enableHydrologyDiskCache();
                 long actual = gen.processRuntime().context().definition().seed();
                 if (actual != seed) throw new IllegalStateException("Terrain runtime seed mismatch");
                 LOGGER.info("GeoGenesis terrain built: runtime.seed={}", actual);

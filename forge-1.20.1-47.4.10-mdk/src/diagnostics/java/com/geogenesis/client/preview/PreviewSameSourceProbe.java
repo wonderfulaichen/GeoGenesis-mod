@@ -44,6 +44,7 @@ public final class PreviewSameSourceProbe {
         CellGenerator gen = new CellGenerator(params, HeightProfile.v2(), true);
         GeoGenesisTerrain terrain = new GeoGenesisTerrain(gen);
         terrain.seed(seed);
+        terrain.enableHydrologyDiskCache(); // 同源探针也验证磁盘列缓存
 
         CellCache cache = new CellCache();
         TerrainPool pool = new TerrainPool(2);

@@ -4008,7 +4008,13 @@ task runPreviewSameSourceProbe(type: JavaExec) {
         setArgs(probeArgs.split(' ') as List)
     }
 }
-// Sandbox pan math: screen drag must map to correct world translation.
+// Hydro column disk cache: cold compute + save, then new terrain loads from cache; compare cells.
+tasks.register('runHydroColumnCacheRoundTripProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.client.preview.HydroColumnCacheRoundTripProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+}
 //   gradlew runSandboxPanProbe
 task runSandboxPanProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath

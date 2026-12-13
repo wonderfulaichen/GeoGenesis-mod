@@ -619,6 +619,7 @@ public class GeoGenesisConfigScreen extends Screen {
             CellGenerator gen = new CellGenerator(p, heightProfile, morphBase);
             terrain = new GeoGenesisTerrain(gen);
             terrain.seed(seed);
+            terrain.enableHydrologyDiskCache();
         }
         LOGGER.info("[Preview] 地形实例: {} (seed={}, morphBase={})",
                 shared ? "复用存档单例" : "新建", seed, morphBase);

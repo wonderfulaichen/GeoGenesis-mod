@@ -8,6 +8,7 @@ import com.geogenesis.diagnostics.HydrologyMetrics;
 import com.geogenesis.worldgen.hydrology.HydrologyBlockCarvedColumn;
 import com.geogenesis.worldgen.hydrology.HydrologyChunkEngine;
 import com.geogenesis.worldgen.hydrology.HydrologyChunkResult;
+import com.geogenesis.worldgen.hydrology.HydrologyColumnDiskCache;
 import com.geogenesis.worldgen.noise.NoiseUtil;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -122,6 +123,9 @@ public final class GeoGenesisTerrain {
         }
     }
     private final HydrologyChunkEngine hydrologyExperiment;
+    /** 每 chunk 雕刻列磁盘缓存（仅应用层 enable；探针不写盘）。 */
+    private HydrologyColumnDiskCache hydrologyColumnCache;
+    private boolean hydrologyCacheWanted;
 
     /** 非阻塞高度查询降级计数（P0-3 埋点）：① 已生成 chunk 精确命中 / ② 廉价重算。 */
     private final AtomicLong baseHeightTier1 = new AtomicLong();
@@ -173,6 +177,28 @@ public final class GeoGenesisTerrain {
         baseHeightTier2.set(0);
         chunkCacheStats.reset();
         hydrologyExperiment.setSeed(worldSeed);
+        hydrologyColumnCache = null;
+        if (hydrologyCacheWanted) openHydrologyCache();
+    }
+
+    /**
+     * 启用每 chunk 水文雕刻列磁盘缓存（游戏 / 独立预览调用；探针不调用）。
+     *
+     * <p>命中 ⇒ 跳过整个 region 求解（冷态数分钟）；键为 {@code ProcessContext.identity()}
+     * 的 SHA-256，seed/参数/配置/后处理变化自动换目录。必须在 {@link #seed(long)} 之后
+     * 或同一次播种后调用。</p>
+     */
+    public void enableHydrologyDiskCache() {
+        hydrologyCacheWanted = true;
+        if (hydrologyColumnCache == null) openHydrologyCache();
+    }
+
+    private void openHydrologyCache() {
+        var runtime = generator.processRuntime();
+        if (runtime == null) return;
+        // riversEnabled 不在 ProcessContext.identity 里，但它决定是否产生雕刻列 ⇒ 进指纹。
+        String key = runtime.context().identity() + "|rivers=" + riversEnabled;
+        hydrologyColumnCache = HydrologyColumnDiskCache.open(key);
     }
 
     /** Retire this terrain's private P runtime; invoke outside the world lifecycle monitor. */
@@ -690,9 +716,13 @@ public final class GeoGenesisTerrain {
     private void applyHydrologyValley(Cell[] cells, int cx, int cz, double[] originalHeights) {
         // ★ 2026-09-19 诊断：水文雕刻子项 ① —— 计算（河网 region 懒建 / FlowField / 雕刻计划）
         long hy0 = com.geogenesis.diagnostics.WorldGenProfiler.begin();
-        var columns = originalHeights != null
-                ? hydrologyExperiment.calculateColumns(cx, cz, originalHeights)
-                : hydrologyExperiment.calculate(cx, cz).carvedColumns();
+        var columns = hydrologyColumnCache != null ? hydrologyColumnCache.load(cx, cz) : null;
+        if (columns == null) {
+            columns = originalHeights != null
+                    ? hydrologyExperiment.calculateColumns(cx, cz, originalHeights)
+                    : hydrologyExperiment.calculate(cx, cz).carvedColumns();
+            if (hydrologyColumnCache != null) hydrologyColumnCache.save(cx, cz, columns);
+        }
         com.geogenesis.diagnostics.WorldGenProfiler.end(
                 com.geogenesis.diagnostics.WorldGenProfiler.Stage.HYCALC, hy0);
         double seaLevel = generator.seaLevel();

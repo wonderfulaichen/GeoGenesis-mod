@@ -112,6 +112,7 @@ public final class TerrainPreview {
                 new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
         this.terrain = new GeoGenesisTerrain(gen);
         this.terrain.seed(seed);
+        this.terrain.enableHydrologyDiskCache();
         this.heightCurve = terrain.heightCurve();
         this.seaLevel = (int) Math.round(heightCurve.seaLevelY());
         this.maxY = profile.surfaceMaxY();
