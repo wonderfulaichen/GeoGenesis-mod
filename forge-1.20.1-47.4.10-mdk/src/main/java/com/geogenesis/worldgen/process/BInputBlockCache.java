@@ -135,21 +135,43 @@ final class BInputBlockCache implements AutoCloseable {
         if (width < 1 || height < 1) throw new IllegalArgumentException("positive rectangle required");
         try {
             int x1 = Math.addExact(x0, width), z1 = Math.addExact(z0, height);
-            for (int bz = Math.floorDiv(z0, 32); bz <= Math.floorDiv(z1 - 1, 32); bz++) {
-                for (int bx = Math.floorDiv(x0, 32); bx <= Math.floorDiv(x1 - 1, 32); bx++) {
+            int bx0 = Math.floorDiv(x0, 32), bx1 = Math.floorDiv(x1 - 1, 32);
+            int bz0 = Math.floorDiv(z0, 32), bz1 = Math.floorDiv(z1 - 1, 32);
+            // 第一遍：优先算未被占用的槽。相邻 tile 的槽高度重叠，固定光栅序会让所有
+            // worker 都卡在同一个槽上（实测 20 核只跑到 <1 核）。跳过后回头补，结果不变。
+            List<int[]> pending = new ArrayList<>();
+            for (int bz = bz0; bz <= bz1; bz++) {
+                for (int bx = bx0; bx <= bx1; bx++) {
                     Slot s = acquire(bx, bz, cancelled);
+                    if (!s.lock.tryLock()) {
+                        release(s);
+                        pending.add(new int[]{bx, bz});
+                        continue;
+                    }
                     try {
-                        while (!s.lock.tryLock(25, TimeUnit.MILLISECONDS)) {
-                            synchronized (metadata) { blockWaits++; }
-                            check(cancelled);
-                        }
-                        try {
-                            fill(s, Math.max(x0, bx * 32), Math.max(z0, bz * 32),
-                                    Math.min(x1, bx * 32 + 32), Math.min(z1, bz * 32 + 32),
-                                    sampler, sink, cancelled, metrics);
-                        } finally { s.lock.unlock(); }
-                    } finally { release(s); }
+                        fill(s, Math.max(x0, bx * 32), Math.max(z0, bz * 32),
+                                Math.min(x1, bx * 32 + 32), Math.min(z1, bz * 32 + 32),
+                                sampler, sink, cancelled, metrics);
+                    } finally {
+                        s.lock.unlock();
+                        release(s);
+                    }
                 }
+            }
+            // 第二遍：只剩被其他 worker 占用的槽，按原语义阻塞等待其填充完成。
+            for (int[] p : pending) {
+                Slot s = acquire(p[0], p[1], cancelled);
+                try {
+                    while (!s.lock.tryLock(25, TimeUnit.MILLISECONDS)) {
+                        synchronized (metadata) { blockWaits++; }
+                        check(cancelled);
+                    }
+                    try {
+                        fill(s, Math.max(x0, p[0] * 32), Math.max(z0, p[1] * 32),
+                                Math.min(x1, p[0] * 32 + 32), Math.min(z1, p[1] * 32 + 32),
+                                sampler, sink, cancelled, metrics);
+                    } finally { s.lock.unlock(); }
+                } finally { release(s); }
             }
             check(cancelled);
         } catch (InterruptedException ex) {

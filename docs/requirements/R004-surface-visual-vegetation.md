@@ -1,6 +1,6 @@
 ---
 编号: R004
-状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态已落地；MC 世界生成接线进行中）
+状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态 / MC 试点接线已落地；游戏内视觉验收进行中）
 建立: 2026-12-12
 最后核实: 2026-12-13
 ---
@@ -326,8 +326,14 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   诊断 `runForest3DProbe` 出 PNG。✅ 游戏内：`GeoGenesisConfigScreen`「显示」页新增
   「树木 3D 预览」按钮 → `Tree3DPreviewScreen`（同一 `SoftRenderer`，DynamicTexture
   按需重绘；拖拽/滚轮/`1-8` 树种/`G` 阶段/`R` 重生成）。
-- **V3 MC 试点**：1~2 群系，用现有原版方块 + 自定义树 feature；`VanillaDecorationFilter`
-  剔除对应原版树特征，A/B 目检。
+- **V3 MC 试点**：✅ 已接线（2026-12-13）。`GeoGenesisGenerator.applyBiomeDecoration` 在
+  原版 `super` 之后调用 `placeCustomTrees`；试点群系 `forest` / `birch_forest` 由
+  `VanillaDecorationFilter` 精确剔除原版树（`trees_birch_and_oak` / `trees_birch`），
+  自研树用同一 `TreeLayout`/`TreePlacementScanner` 接管。跨 chunk 用 10 block 锚点外扩、
+  只写本 chunk 范围内的方块；树包围盒必须完整落在同一 48wu `SurfaceTile` 内，否则跳过
+  （避免 tile 边界半棵树）。落块用原版 log/leaves，树叶写 `distance` 1..7 +
+  `persistent=false`，满足 decay 硬约束。默认随后处理阶段开；
+  `-Dgeogenesis.customTrees=false` 仅 A/B（恢复原版树）。
 - **V4 扩展/整合**：树种/群系/方块映射扩展；性能、缓存；与侵蚀 P1/P2 最终地形重验。
 
 > 顺序相对早期建议有一处调整：**3D 渲染器先于生长式**——渲染器是形态迭代的工具，

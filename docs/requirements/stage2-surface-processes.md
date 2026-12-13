@@ -499,6 +499,24 @@
   它们已经由既有盆地求解（小盆=池塘）与确定性骨架（小溪/支流）自然产生，
   不需要也不允许再写“窗口检测/追踪”这类平行实现；缺的只是喀斯特/冰斗等亚类的专属地形形态。
 
+**C 冷启动性能（2026-12-13）**：
+
+- 现象：世界创建卡在 `Preparing level`；jstack 显示结构环 `findBiomeHorizontal` →
+  `getNoiseBiome` → `sampleCellLight` → `applyCachedTileDelta` → `exactP`：**每个群系点都触发
+  整块 48wu 侵蚀 tile**。冷态单 tile 的 B 输入（146² 逐点）采样约 27 秒，结构环要查上千点
+  ⇒ 启动可达数十分钟（`I2OneWayCouplingProbe` 记录的 1,396,172ms 同源）。
+- 修复 1（根因）：`GeoGenesisTerrain.sampleCellLight` 改为**只读 B 场**（确定性、零 tile 触发），
+  精确 P 只属于 chunk 生产管线。A/B 复现旧行为用 `-Dgeogenesis.biomeExactP=true`。
+- 修复 2（并行）：`CellGenerator.processWorkers` 按核数自适应
+  （默认 `max(4, min(12, cores-4))`，`-Dgeogenesis.processWorkers=N` 可覆盖）；
+  `BInputBlockCache.copy` 改为先算未占用槽、回头补等待槽，避免相邻 tile 在共享 32×32 槽上排队
+  （20 核机器原来只用到 <1 核）。
+- 实测：单 tile 冷构建约 27 秒 CPU（`ErosionDeltaHashProbe` 单 owner 墙钟 39 秒，含 JVM 启动）；
+  P1 同窗 4→12 worker 总墙钟 60.1s→57.0s（探针采样环节占大头，tile 并行增益有限）。
+- 剩余：水文 region 求解需要窗口半径 352 内的约 196 个 tile，每个 tile 的 B 输入逐点
+  约 0.6~1.8 ms —— 这是 V2 地形采样本身的成本，属 B 轮（核心采样优化）或需另设 region
+  磁盘缓存；不能靠继续加线程解决。冷启动仍是分钟级。
+
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，
 不能用这版水层冒充生产水面。

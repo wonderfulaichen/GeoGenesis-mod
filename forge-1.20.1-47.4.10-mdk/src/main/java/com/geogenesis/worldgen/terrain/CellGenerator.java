@@ -136,10 +136,25 @@ public final class CellGenerator {
         //   使 processErosionDeltaE 静默按"未侵蚀"兜底。现在拒绝会内联执行（不再丢格），
         //   加大队列是为了让内联成为罕见的兜底而非常态。
         processRuntime = new com.geogenesis.worldgen.process.ProcessRuntime(
-                processContext, new com.geogenesis.worldgen.process.ProcessRuntime.Budget(4, 512, 1024));
+                processContext, new com.geogenesis.worldgen.process.ProcessRuntime.Budget(
+                        processWorkers(), 512, 1024));
         LOGGER.info("[PROCESS] 物理侵蚀运行时就绪 mode={}（erosionEnabled={}）identity 前缀={}",
                 mode, erosionOn,
                 processContext.identity().substring(0, Math.min(80, processContext.identity().length())));
+    }
+
+    /**
+     * 侵蚀 tile 构建线程数（纯时序，不改变产出、不进 identity）。
+     *
+     * <p>原固定 4 ⇒ 20 核机器上 cold region 的 196 个 tile 仍要串行等（B 输入缓存
+     * 32×32 槽会被相邻 tile 共享，固定槽序会让 worker 互相排队）。按核数留出主线程余量，
+     * 并允许 {@code -Dgeogenesis.processWorkers=N} 覆盖，便于 A/B 计时。</p>
+     */
+    private static int processWorkers() {
+        int override = Integer.getInteger("geogenesis.processWorkers", 0);
+        if (override > 0) return override;
+        int cores = Runtime.getRuntime().availableProcessors();
+        return Math.max(4, Math.min(12, cores - 4));
     }
 
     /**

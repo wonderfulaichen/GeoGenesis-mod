@@ -310,7 +310,8 @@ public final class ProcessContext {
         return StratumField.rockTypeId(s, land, layer);
     }
 
-    double snowLineE(double temperature, double humidity) {
+    /** 雪线（e 单位）：由温度/湿度算。树线/铺雪/装饰共用同一口径。 */
+    public double snowLineE(double temperature, double humidity) {
         return base.snowLineE(temperature, humidity);
     }
 

@@ -236,21 +236,29 @@ public final class GeoGenesisTerrain {
     }
 
     /**
-     * 轻量采样（★ 2026-08-09 无伤优化）：直接调 generator.sample() 纯 e 场 + 气候 + 分类，
-     * 不触发 getChunkCells/侵蚀 tile。BiomeSource 群系分类只用 terrainType/climate/e（均在
-     * sample() 内设置）→ 出生点搜索/BIOMES stage 零 tile 生成（世界创建 9 分钟 → 秒级）。
+     * 轻量采样：直接调 generator.sample() 纯 e 场 + 气候 + 分类，
+     * <b>不触发 getChunkCells / 侵蚀 tile</b>。BiomeSource 群系分类只用
+     * terrainType/climate/e（均在 sample() 内设置）→ 出生点搜索/BIOMES stage 零 tile 生成。
      * 地形高度仍由 fillFromNoise 走完整管线（sampleCell），不受影响。
      * 入参 = MC 块坐标 → wu 换算。
+     *
+     * <p>★ C 阶段修正（2026-12-13）：本方法曾调用 {@code applyCachedTileDelta}（精确 P），
+     * 而 P 会把整块 48wu 侵蚀 tile 拉起来（冷态单 tile 的 B 输入采样约数十秒）。
+     * 结构环生成在世界创建时会对上千个点调 {@code getNoiseBiome} ⇒ 启动可被拖到数十分钟。
+     * 现在群系/结构查询<b>只读 B 场</b>：确定性、与缓存状态无关；精确 P 只属于 chunk 生产管线。
+     * 需要复现旧行为做 A/B 时用 {@code -Dgeogenesis.biomeExactP=true}。</p>
      */
     public Cell sampleCellLight(double wx, double wz) {
         double wux = toWu(wx), wuz = toWu(wz);
         Cell cell = generator.sample(wux, wuz);
-        // ★ 2026-11-06：快速路径与完整管线共用精确 P delta；不再查旧 tile 缓存，
-        //   冷/热结果一致。仍不含水文河谷雕刻（由 applyHydrologyValley 写入）。
-        generator.applyCachedTileDelta(cell, wux, wuz);
+        if (BIOME_EXACT_P) generator.applyCachedTileDelta(cell, wux, wuz);
         fillRiverDistance(cell, wux, wuz);
         return cell;
     }
+
+    /** 群系/结构查询是否走精确 P（默认关；仅 A/B 复现旧行为）。 */
+    private static final boolean BIOME_EXACT_P =
+            "true".equals(System.getProperty("geogenesis.biomeExactP"));
 
     /**
      * 【非阻塞】结构/特征放置专用高度查询（★ 2026-09-11 P0-1 止血）。

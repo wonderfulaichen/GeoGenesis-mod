@@ -73,8 +73,7 @@ public final class VanillaDecorationFilter {
     private VanillaDecorationFilter() { }
 
     /** 需剔除的原版 placed_feature（按其 {@code ResourceLocation} 的 path 匹配）。 */
-    private static final Set<String> STRATA_BREAKING = Set.of(
-            "ore_granite_upper", "ore_granite_lower",
+    private static final Set<String> STRATA_BREAKING = Set.of(            "ore_granite_upper", "ore_granite_lower",
             "ore_diorite_upper", "ore_diorite_lower",
             "ore_andesite_upper", "ore_andesite_lower",
             "ore_tuff",
@@ -163,6 +162,40 @@ public final class VanillaDecorationFilter {
             new ConcurrentHashMap<>();
 
     /**
+     * R004 V3 自定义树试点群系（2026-12-13）。这些群系剔除原版树 placed_feature，
+     * 由 {@code GeoGenesisGenerator.placeCustomTrees} 用同一 {@code TreeLayout} 接管。
+     *
+     * <p>原版数据实读（1.20.1 client-extra.jar）：{@code forest} 只引用
+     * {@code trees_birch_and_oak}；{@code birch_forest} 只引用 {@code trees_birch}。
+     * 故按 path 精确匹配，不做"名字含 tree"的模糊匹配。</p>
+     */
+    private static final Set<String> CUSTOM_TREE_BIOMES = Set.of("forest", "birch_forest");
+
+    private static final Set<String> PILOT_TREE_FEATURES = Set.of(
+            "trees_birch_and_oak", "trees_birch");
+
+    /** 自定义树总开关；由 {@code GeoGenesisGenerator} 从 {@code -Dgeogenesis.customTrees} 注入。 */
+    private static volatile boolean customTreesEnabled = false;
+
+    /** 当前是否启用自定义树试点（供探针/审计读取）。 */
+    public static boolean isCustomTreesEnabled() {
+        return customTreesEnabled;
+    }
+
+    /** 设置自定义树开关；模式变化时清缓存，避免按旧模式构建的群系设置。 */
+    public static boolean setCustomTreesEnabled(boolean enabled) {
+        boolean changed = (customTreesEnabled != enabled);
+        customTreesEnabled = enabled;
+        if (changed) invalidateCache();
+        return changed;
+    }
+
+    /** 该群系是否属于自定义树试点。 */
+    public static boolean isCustomTreeBiome(ResourceLocation id) {
+        return isVanillaNamespace(id) && CUSTOM_TREE_BIOMES.contains(id.getPath());
+    }
+
+    /**
      * ★ 2026-09-18：矿脉接管模式（{@code true} = 额外剔除 {@link #METAL_ORES}）。
      *
      * <p>由 {@code GeoGenesisGenerator.setWorldSeed} 从配置注入。⚠ <b>本字段参与缓存键</b>：
@@ -216,13 +249,16 @@ public final class VanillaDecorationFilter {
     public static BiomeGenerationSettings build(Holder<Biome> biome) {
         BiomeGenerationSettings base = biome.value().getGenerationSettings();
         List<HolderSet<PlacedFeature>> steps = base.features();
+        boolean pilotTrees = customTreesEnabled && biome.unwrapKey()
+                .map(key -> isCustomTreeBiome(key.location()))
+                .orElse(false);
 
         List<List<Holder<PlacedFeature>>> newSteps = new ArrayList<>(steps.size());
         boolean changed = false;
         for (HolderSet<PlacedFeature> step : steps) {
             List<Holder<PlacedFeature>> slot = new ArrayList<>(step.size());
             for (Holder<PlacedFeature> holder : step) {
-                if (isStrataBreaking(holder)) {
+                if (isStrataBreaking(holder) || (pilotTrees && isPilotTree(holder))) {
                     changed = true;
                 } else {
                     slot.add(holder);
@@ -275,6 +311,14 @@ public final class VanillaDecorationFilter {
         return holder.unwrapKey()
                 .map(ResourceKey::location)
                 .map(VanillaDecorationFilter::wouldRemove)
+                .orElse(false);
+    }
+
+    /** 试点群系中需由自研树接管的原版树特征。 */
+    private static boolean isPilotTree(Holder<PlacedFeature> holder) {
+        return holder.unwrapKey()
+                .map(ResourceKey::location)
+                .map(id -> isVanillaNamespace(id) && PILOT_TREE_FEATURES.contains(id.getPath()))
                 .orElse(false);
     }
 

@@ -15,6 +15,13 @@ import com.geogenesis.worldgen.noise.Noise;
 import com.geogenesis.worldgen.noise.Noises;
 import com.geogenesis.worldgen.noise.Simplex;
 import com.geogenesis.worldgen.surface.SurfaceCover;
+import com.geogenesis.worldgen.surface.SurfaceTile;
+import com.geogenesis.worldgen.surface.visual.SurfaceVisualAdapter;
+import com.geogenesis.worldgen.surface.visual.TreeBlock;
+import com.geogenesis.worldgen.surface.visual.TreeLayout;
+import com.geogenesis.worldgen.surface.visual.TreeLayouts;
+import com.geogenesis.worldgen.surface.visual.TreePlacement;
+import com.geogenesis.worldgen.surface.visual.TreePlacementScanner;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
@@ -25,6 +32,9 @@ import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
@@ -33,6 +43,8 @@ import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -66,6 +78,26 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private static final Logger LOGGER = LogManager.getLogger(CODEC_ID);
     private static final String LEGACY_HEIGHT_PROFILE = HeightProfile.LEGACY_ID;
     private final HeightProfile heightProfile;
+
+    /**
+     * R004 V3：自定义树试点（forest / birch_forest）。默认随后处理阶段开；
+     * {@code -Dgeogenesis.customTrees=false} 仅用于 A/B（同时恢复原版树）。
+     * 依赖共享 {@code SurfaceTile}：关闭 surfaceTile 时自动退回原版树，避免"树被删了却没补上"。
+     */
+    private static final boolean CUSTOM_TREES =
+            !"false".equals(System.getProperty("geogenesis.customTrees"))
+                    && com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile");
+
+    /** 树冠横向最大半径（block）；扫描锚点外扩用，保证跨 chunk 树冠两侧一致。 */
+    private static final int TREE_SCAN_MARGIN_BLOCKS = 10;
+    /** block id|axis|distance → BlockState（树方块状态是静态的，逐块查注册表太浪费）。 */
+    private static final java.util.Map<String, BlockState> TREE_STATE_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    static {
+        // 群系设置 getter 在 super 构造期就会被调用，开关必须在类加载时同步给过滤器。
+        VanillaDecorationFilter.setCustomTreesEnabled(CUSTOM_TREES);
+    }
 
     /**
      * ★ 2026-09-18 全流程诊断短别名（仅省字，不改语义）。
@@ -1417,8 +1449,128 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // 装饰在 FEATURES 阶段叠加，顺序正确。
         acceptanceDecorationTrace("BEFORE_FEATURES", level, chunk);
         super.applyBiomeDecoration(level, chunk, structureManager);
+        placeCustomTrees(level, chunk);
         acceptanceDecorationTrace("AFTER_FEATURES", level, chunk);
         WGP.end(WGP.Stage.DECORATE, tDec);
+    }
+
+    /**
+     * R004 V3：用同一 {@link TreeLayout} 在试点群系放自研树。
+     *
+     * <p>跨 chunk：按 {@code TREE_SCAN_MARGIN_BLOCKS} 外扩锚点，只写本 chunk 范围内的方块；
+     * 相邻 chunk 会各自算出同一棵树并裁自己的部分，不会随机切断。
+     * 只读生产 {@code SurfaceTile}（不触发新 tile 生成）；tile 未完成/锚点越出 tile 时跳过。</p>
+     */
+    private void placeCustomTrees(WorldGenLevel level, ChunkAccess chunk) {
+        if (!CUSTOM_TREES || terrain == null) return;
+        var runtime = terrain.generator().processRuntime();
+        if (runtime == null) return;
+        ChunkPos cp = chunk.getPos();
+        int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ();
+        int x1 = x0 + 15, z1 = z0 + 15;
+        double hs = runtime.context().definition().terrain().horizontalScale();
+        if (!(hs > 0)) return;
+
+        int wuX0 = (int) Math.floor(x0 / hs);
+        int wuZ0 = (int) Math.floor(z0 / hs);
+        int cols = (int) Math.floor(x1 / hs) - wuX0 + 1;
+        int rows = (int) Math.floor(z1 / hs) - wuZ0 + 1;
+        int marginWu = Math.max(1, (int) Math.ceil(TREE_SCAN_MARGIN_BLOCKS / hs));
+        if (cols <= 0 || rows <= 0) return;
+
+        // 一个 chunk 最多跨 2×2 个 48wu tile；按 owner 缓存，避免逐格加锁查 runtime。
+        java.util.Map<Long, SurfaceTile> tileCache = new java.util.HashMap<>(4);
+        TreeLayout layout = TreeLayouts.defaultLayout();
+        var placements = TreePlacementScanner.scan(wuX0, wuZ0, cols, rows, hs, marginWu,
+                (wx, wz) -> {
+                    int ax = Math.floorDiv(wx, 48) * 48;
+                    int az = Math.floorDiv(wz, 48) * 48;
+                    long ownerKey = ((long) (ax / 48) << 32) | ((az / 48) & 0xFFFFFFFFL);
+                    SurfaceTile tile;
+                    if (tileCache.containsKey(ownerKey)) {
+                        tile = tileCache.get(ownerKey);
+                    } else {
+                        tile = runtime.surfaceTileIfCached(ax, az);
+                        tileCache.put(ownerKey, tile);
+                    }
+                    if (tile == null) return null;
+                    double snow = runtime.context().snowLineE(
+                            tile.temperature(wx, wz), tile.humidity(wx, wz));
+                    return SurfaceVisualAdapter.sample(tile, wx, wz, snow);
+                }, layout);
+        if (placements.isEmpty()) return;
+
+        for (TreePlacement placement : placements) {
+            if (!placement.intersectsBlocks(x0, z0, x1, z1)) continue;
+            // 锚点群系门控：只接管试点群系（原版树特征也只为这些群系剔除）。
+            int abx = (int) Math.floor(placement.anchorWx() * hs);
+            int abz = (int) Math.floor(placement.anchorWz() * hs);
+            if (!level.hasChunk(abx >> 4, abz >> 4)) continue;
+            var biomeKey = level.getBiome(new BlockPos(abx, placement.baseY(), abz))
+                    .unwrapKey().orElse(null);
+            if (biomeKey == null || !VanillaDecorationFilter.isCustomTreeBiome(biomeKey.location())) {
+                continue;
+            }
+            // 树包围盒必须完整落在同一 SurfaceTile 内，否则宁可不放（避免 tile 边界半棵树）。
+            if (!fitsTile(placement, hs)) continue;
+            for (TreeBlock b : placement.blocks()) {
+                if (b.x() < x0 || b.x() > x1 || b.z() < z0 || b.z() > z1) continue;
+                BlockPos p = new BlockPos(b.x(), b.y(), b.z());
+                if (p.getY() < level.getMinBuildHeight() || p.getY() >= level.getMaxBuildHeight()) {
+                    continue;
+                }
+                BlockState current = level.getBlockState(p);
+                if (!current.getFluidState().isEmpty()) continue;
+                if (!(current.isAir() || current.canBeReplaced()
+                        || current.getBlock() instanceof LeavesBlock
+                        || current.getBlock() instanceof RotatedPillarBlock)) {
+                    continue;
+                }
+                level.setBlock(p, treeState(b), 2);
+            }
+        }
+    }
+
+    /** 树包围盒是否完整落在锚点所属 48wu tile 的方块范围内。 */
+    private static boolean fitsTile(TreePlacement placement, double hs) {
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (TreeBlock b : placement.blocks()) {
+            minX = Math.min(minX, b.x());
+            minZ = Math.min(minZ, b.z());
+            maxX = Math.max(maxX, b.x());
+            maxZ = Math.max(maxZ, b.z());
+        }
+        int ownerX = Math.floorDiv(placement.anchorWx(), 48) * 48;
+        int ownerZ = Math.floorDiv(placement.anchorWz(), 48) * 48;
+        int tileMinX = (int) Math.floor(ownerX * hs);
+        int tileMinZ = (int) Math.floor(ownerZ * hs);
+        int tileMaxX = (int) Math.floor((ownerX + 48) * hs) - 1;
+        int tileMaxZ = (int) Math.floor((ownerZ + 48) * hs) - 1;
+        return minX >= tileMinX && maxX <= tileMaxX && minZ >= tileMinZ && maxZ <= tileMaxZ;
+    }
+
+    /** {@link TreeBlock} → 原版方块状态（原木轴、树叶 decay distance/persistent）。 */
+    private static BlockState treeState(TreeBlock b) {
+        String key = b.block() + '|' + b.axis() + '|' + b.leafDistance();
+        return TREE_STATE_CACHE.computeIfAbsent(key, ignored -> {
+            ResourceLocation id = ResourceLocation.tryParse(b.block());
+            Block block = id == null ? null : BuiltInRegistries.BLOCK.get(id);
+            BlockState state = block == null ? Blocks.AIR.defaultBlockState() : block.defaultBlockState();
+            if (b.isLog() && state.hasProperty(RotatedPillarBlock.AXIS)) {
+                state = state.setValue(RotatedPillarBlock.AXIS, switch (b.axis()) {
+                    case "x" -> Direction.Axis.X;
+                    case "z" -> Direction.Axis.Z;
+                    default -> Direction.Axis.Y;
+                });
+            }
+            if (b.isLeaves() && state.hasProperty(LeavesBlock.DISTANCE)) {
+                state = state.setValue(LeavesBlock.DISTANCE,
+                                Math.min(7, Math.max(1, b.leafDistance())))
+                        .setValue(LeavesBlock.PERSISTENT, false);
+            }
+            return state;
+        });
     }
 
     // #region agent log: G48-D one-column phase evidence, isolated acceptance only
