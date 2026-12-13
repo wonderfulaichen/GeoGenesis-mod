@@ -104,8 +104,6 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         VanillaDecorationFilter.setCustomTreesEnabled(next);
     }
 
-    /** 树冠横向最大半径（block）；扫描锚点外扩用。16 覆盖最大冠幅（~11~12）+ 倾斜余量。 */
-    private static final int TREE_SCAN_MARGIN_BLOCKS = 16;
     /** block id|axis|distance → BlockState（树方块状态是静态的，逐块查注册表太浪费）。 */
     private static final java.util.Map<String, BlockState> TREE_STATE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -1477,11 +1475,13 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     /**
-     * R004 V3：用同一 {@link TreeLayout} 在试点群系放自研树。
+     * R004 V3：用同一 {@link TreeLayout} 在试点群系放自研树（原版装饰最后阶段）。
      *
-     * <p>跨 chunk：按 {@code TREE_SCAN_MARGIN_BLOCKS} 外扩锚点，只写本 chunk 范围内的方块；
-     * 相邻 chunk 会各自算出同一棵树并裁自己的部分，不会随机切断。
-     * 只读生产 {@code SurfaceTile}（不触发新 tile 生成）；tile 未完成/锚点越出 tile 时跳过。</p>
+     * <p>锚点只扫当前 chunk ⇒ 每棵树只放置一次，天然无重复；树冠/枝可跨 chunk
+     * （FEATURES 的 WorldGenRegion 允许 1 chunk 半径写入），与原版树 feature 同序。
+     * 基高取<b>最终高度图</b>（水文雕刻之后）—— 树必须站在最终地形上；
+     * 不做"整棵树塞进同一 SurfaceTile"的限制，因此没有 tile 边界无树带。
+     * {@code SurfaceTile} 只用于树种的生态输入（坡向/气候/材料）。</p>
      */
     private void placeCustomTrees(WorldGenLevel level, ChunkAccess chunk) {
         if (!customTreesEnabled || terrain == null) return;
@@ -1498,13 +1498,12 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         int wuZ0 = (int) Math.floor(z0 / hs);
         int cols = (int) Math.floor(x1 / hs) - wuX0 + 1;
         int rows = (int) Math.floor(z1 / hs) - wuZ0 + 1;
-        int marginWu = Math.max(1, (int) Math.ceil(TREE_SCAN_MARGIN_BLOCKS / hs));
         if (cols <= 0 || rows <= 0) return;
 
-        // 一个 chunk 最多跨 2×2 个 48wu tile；按 owner 缓存，避免逐格加锁查 runtime。
+        // 当前 chunk 最多跨 2×2 个 48wu tile；按 owner 缓存，避免逐格加锁查 runtime。
         java.util.Map<Long, SurfaceTile> tileCache = new java.util.HashMap<>(4);
         TreeLayout layout = TreeLayouts.defaultLayout();
-        var placements = TreePlacementScanner.scan(wuX0, wuZ0, cols, rows, hs, marginWu,
+        var placements = TreePlacementScanner.scan(wuX0, wuZ0, cols, rows, hs, 0,
                 (wx, wz) -> {
                     int ax = Math.floorDiv(wx, 48) * 48;
                     int az = Math.floorDiv(wz, 48) * 48;
@@ -1524,24 +1523,27 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         if (placements.isEmpty()) return;
 
         for (TreePlacement placement : placements) {
-            if (!placement.intersectsBlocks(x0, z0, x1, z1)) continue;
-            // 锚点群系门控：只接管试点群系（原版树特征也只为这些群系剔除）。
             int abx = (int) Math.floor(placement.anchorWx() * hs);
             int abz = (int) Math.floor(placement.anchorWz() * hs);
+            if (abx < x0 || abx > x1 || abz < z0 || abz > z1) continue;
             if (!level.hasChunk(abx >> 4, abz >> 4)) continue;
-            var biomeKey = level.getBiome(new BlockPos(abx, placement.baseY(), abz))
+            // 最终高度图：fillFromNoise 已按水文雕刻后的 Cell 落块并更新 heightmap。
+            int baseY = level.getHeight(Heightmap.Types.WORLD_SURFACE, abx, abz) - 1;
+            BlockState ground = level.getBlockState(new BlockPos(abx, baseY, abz));
+            if (ground.isAir() || !ground.getFluidState().isEmpty()
+                    || ground.getBlock() instanceof LeavesBlock) {
+                continue; // 顶部是空气/水/邻树冠 ⇒ 不在其上种树
+            }
+            var biomeKey = level.getBiome(new BlockPos(abx, baseY, abz))
                     .unwrapKey().orElse(null);
             if (biomeKey == null || !VanillaDecorationFilter.isCustomTreeBiome(biomeKey.location())) {
                 continue;
             }
-            // 树包围盒必须完整落在同一 SurfaceTile 内，否则宁可不放（避免 tile 边界半棵树）。
-            if (!fitsTile(placement, hs)) continue;
+            int dy = baseY - placement.baseY();
             for (TreeBlock b : placement.blocks()) {
-                if (b.x() < x0 || b.x() > x1 || b.z() < z0 || b.z() > z1) continue;
-                BlockPos p = new BlockPos(b.x(), b.y(), b.z());
-                if (p.getY() < level.getMinBuildHeight() || p.getY() >= level.getMaxBuildHeight()) {
-                    continue;
-                }
+                int by = b.y() + dy;
+                if (by < level.getMinBuildHeight() || by >= level.getMaxBuildHeight()) continue;
+                BlockPos p = new BlockPos(b.x(), by, b.z());
                 BlockState current = level.getBlockState(p);
                 if (!current.getFluidState().isEmpty()) continue;
                 // 树叶只允许覆盖空气/可替换/树叶；不允许覆盖原木，否则重叠树冠会
@@ -1570,25 +1572,6 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             }
         }
         return false;
-    }
-
-    /** 树包围盒是否完整落在锚点所属 48wu tile 的方块范围内。 */
-    private static boolean fitsTile(TreePlacement placement, double hs) {
-        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (TreeBlock b : placement.blocks()) {
-            minX = Math.min(minX, b.x());
-            minZ = Math.min(minZ, b.z());
-            maxX = Math.max(maxX, b.x());
-            maxZ = Math.max(maxZ, b.z());
-        }
-        int ownerX = Math.floorDiv(placement.anchorWx(), 48) * 48;
-        int ownerZ = Math.floorDiv(placement.anchorWz(), 48) * 48;
-        int tileMinX = (int) Math.floor(ownerX * hs);
-        int tileMinZ = (int) Math.floor(ownerZ * hs);
-        int tileMaxX = (int) Math.floor((ownerX + 48) * hs) - 1;
-        int tileMaxZ = (int) Math.floor((ownerZ + 48) * hs) - 1;
-        return minX >= tileMinX && maxX <= tileMaxX && minZ >= tileMinZ && maxZ <= tileMaxZ;
     }
 
     /** {@link TreeBlock} → 原版方块状态（原木轴、树叶 decay distance/persistent）。 */
