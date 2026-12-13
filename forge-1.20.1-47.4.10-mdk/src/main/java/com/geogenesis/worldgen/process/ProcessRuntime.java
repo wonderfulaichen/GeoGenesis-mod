@@ -166,7 +166,11 @@ public final class ProcessRuntime implements AutoCloseable {
                 ? null : new BInputBlockCache(inputBlocks);
         executor = new ThreadPoolExecutor(budget.workers(), budget.workers(), 0, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(budget.queuedTiles()), r -> {
-                    Thread t = new Thread(r, "B-P-tile"); t.setDaemon(true); return t;
+                    Thread t = new Thread(r, "B-P-tile");
+                    t.setDaemon(true);
+                    // 加载是后台工作：低于普通优先级，前台程序/渲染线程可随时抢占。
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
                 },
                 // ★ 2026-11-06：原来是 AbortPolicy —— 队列一满就抛 RejectedExecutionException，
                 //   调用方（CellGenerator.processErosionDeltaE / erodedHeight）兜底成

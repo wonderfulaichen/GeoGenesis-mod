@@ -1,9 +1,9 @@
 package com.geogenesis.worldgen.terrain.v2;
 
+import com.geogenesis.worldgen.terrain.LongObjectCache;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 
 /**
@@ -48,8 +48,8 @@ final class V2HotspotIslandFields implements V2ContinentLobeFields.WorldLobeSour
     private final long seed;
     private final BiFunction<Double, Double, TectonicField.Sample> tectonics;
     private final V2ContinentLobeFields builder;
-    private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Long, BankPoint[]> bankCache = new ConcurrentHashMap<>();
+    private final LongObjectCache<V2ContinentLobe.Lobe[]> cache = new LongObjectCache<>();
+    private final LongObjectCache<BankPoint[]> bankCache = new LongObjectCache<>();
 
     V2HotspotIslandFields(long seed,
                           BiFunction<Double, Double, TectonicField.Sample> tectonics) {

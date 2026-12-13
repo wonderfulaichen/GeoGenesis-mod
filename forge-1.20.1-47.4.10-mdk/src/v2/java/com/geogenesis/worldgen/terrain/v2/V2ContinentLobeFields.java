@@ -1,8 +1,9 @@
 package com.geogenesis.worldgen.terrain.v2;
 
+import com.geogenesis.worldgen.terrain.LongObjectCache;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 古大陆核场（复合瓣 + 聚合簇），照搬 wegener {@code contSite} / {@code pangaea}。
@@ -104,7 +105,7 @@ public final class V2ContinentLobeFields {
     private final double gridBlocks;
     private static final V2ContinentLobe.Lobe[] NO_LOBES = new V2ContinentLobe.Lobe[0];
 
-    private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
+    private final LongObjectCache<V2ContinentLobe.Lobe[]> cache = new LongObjectCache<>();
 
     /**
      * 一座小型陆块的浅滩：陆核中心/瓣 + 剪枝半径 + 带宽（块）。
@@ -122,7 +123,7 @@ public final class V2ContinentLobeFields {
 
     private static final BankIsland[] NO_BANKS = new BankIsland[0];
     /** 岛架浅滩掩膜（只供高度层浅滩地板；不进 value 的地壳合成）。 */
-    private final ConcurrentHashMap<Long, BankIsland[]> bankCache = new ConcurrentHashMap<>();
+    private final LongObjectCache<BankIsland[]> bankCache = new LongObjectCache<>();
     /**
      * 内海下限（rawCrust）：由 {@code V2InfiniteCrustField} 在分位标定后注入，
      * 取 {@code shift - 0.02}。内海负瓣不得把地壳压到深渊带，否则大陆内部会出现
@@ -195,12 +196,13 @@ public final class V2ContinentLobeFields {
     public double value(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
+        LongObjectCache.Local<V2ContinentLobe.Lobe[]> local = cache.local();
         double best1 = Double.NEGATIVE_INFINITY;
         double best2 = Double.NEGATIVE_INFINITY;
         double seaCut = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz, local)) {
                     double v = lobe.valueAt(x, z);
                     if (lobe.sea()) {
                         // 内海：把该点压低（负瓣），只在陆核内部生效。
@@ -232,12 +234,13 @@ public final class V2ContinentLobeFields {
     public double bankValue(double x, double z) {
         long gx0 = (long) Math.floor(x / gridBlocks);
         long gz0 = (long) Math.floor(z / gridBlocks);
+        LongObjectCache.Local<BankIsland[]> local = bankCache.local();
         // 外缘扰动只与采样点有关：整次调用算一次，所有瓣共用（见 BANK_EDGE_WL）。
         double warp = bankEdgeWarp(seed, x, z);
         double best = 0.0;
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (BankIsland island : bankIslandsOf(gx, gz)) {
+                for (BankIsland island : bankIslandsOf(gx, gz, local)) {
                     // 便宜剪枝：pruneReach 已含带（并预留了外缘扰动的最大外扩），
                     // 盒边必在 weight=0 之外 —— 不允许再切进浅滩带（硬断崖）。
                     double reach = island.pruneReach();
@@ -263,12 +266,21 @@ public final class V2ContinentLobeFields {
 
     /** 岛架掩膜：buildLobes 在建岛时填入；未建则先触发一次建格。 */
     private BankIsland[] bankIslandsOf(long gx, long gz) {
+        return bankIslandsOf(gx, gz, bankCache.local());
+    }
+
+    private BankIsland[] bankIslandsOf(long gx, long gz, LongObjectCache.Local<BankIsland[]> local) {
         long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
-        BankIsland[] cached = bankCache.get(key);
+        BankIsland[] cached = bankCache.get(key, local);
         if (cached != null) return cached;
         lobesOf(gx, gz);
-        cached = bankCache.get(key);
-        return cached == null ? NO_BANKS : cached;
+        cached = bankCache.get(key, local);
+        if (cached == null) {
+            // 非岛格没有浅滩：缓存空结果，避免每次 bankValue 都落到共享表并装箱。
+            bankCache.put(key, NO_BANKS, local);
+            return NO_BANKS;
+        }
+        return cached;
     }
 
     /**
@@ -361,9 +373,10 @@ public final class V2ContinentLobeFields {
         double seaCut = 0.0;
         long gx0 = (long) Math.floor(lx / gridBlocks);
         long gz0 = (long) Math.floor(lz / gridBlocks);
+        LongObjectCache.Local<V2ContinentLobe.Lobe[]> local = cache.local();
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz, local)) {
                     double v = lobe.valueAt(lx, lz);
                     if (lobe.sea()) {
                         seaCut = Math.max(seaCut, v);
@@ -450,13 +463,16 @@ public final class V2ContinentLobeFields {
 
     /** 一个陆核格点的瓣集合（含副瓣 / 半岛 / 内海），带缓存。 */
     private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz) {
+        return lobesOf(gx, gz, cache.local());
+    }
+
+    private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz,
+                                           LongObjectCache.Local<V2ContinentLobe.Lobe[]> local) {
         long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
-        V2ContinentLobe.Lobe[] cached = cache.get(key);
+        V2ContinentLobe.Lobe[] cached = cache.get(key, local);
         if (cached != null) return cached;
-        V2ContinentLobe.Lobe[] built = buildLobes(gx, gz);
         if (cache.size() >= CACHE_LIMIT) cache.clear();
-        cache.put(key, built);
-        return built;
+        return cache.get(key, k -> buildLobes(gx, gz));
     }
 
     private V2ContinentLobe.Lobe[] buildLobes(long gx, long gz) {

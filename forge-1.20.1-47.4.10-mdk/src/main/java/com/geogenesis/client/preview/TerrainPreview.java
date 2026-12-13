@@ -124,7 +124,9 @@ public final class TerrainPreview {
         GeoPalette.setSeaLevel(seaLevel);
 
         this.cacheKey = PreviewCacheKeys.of(params, terrain);
-        this.pool = new TerrainPool(Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
+        // 预览池与 B-P-tile 共用 CPU：超过收益拐点只会抢内存带宽（见 CellGenerator.processWorkers）。
+        int cores = Runtime.getRuntime().availableProcessors();
+        this.pool = new TerrainPool(Math.max(2, Math.min(8, cores - 2)));
         this.queueStride = effectiveStride();
         this.queue = new TerrainQueue(cellCache, pool, terrain, queueStride, null);
         loadDiskHistory();

@@ -383,14 +383,14 @@ public final class TectonicField {
             !"false".equals(System.getProperty("geogenesis.tectonicCellCache"));
 
     /**
-     * 缓存槽位数的位数：{@code 1 << 8 = 256} 槽。
+     * 缓存槽位数的位数：{@code 1 << 10 = 1024} 槽。
      *
-     * <p><b>实测选型</b>（40000 块跨度、step 8 扫描）：64→87.3%、128→94.4%、
-     * <b>256→99.17%</b>、512→99.39%、4096→99.40%。越过 256 只再涨 0.23% 命中，
-     * 收益已埋在噪声里 ⇒ 取 256（约 14 KB）。详见
-     * {@code audit/GeoGenesis-构造场格点缓存方案-20261112.md} §2.3。</p>
+     * <p>历史实测（40000 块跨度、step 8 扫描）：256 槽命中 99.17%。但 V2 分位标定
+     * 每个采样点要查 9×9 邻域格，且旧槽位哈希对 {@code (1,-1)} / {@code (-1,1)}
+     * 这类对称格会落到同一槽、反复互相覆盖（2026-12-14 实测 918 万次 miss）。
+     * 现改为 64 位混合哈希并取 1024 槽，miss 降到约 1500；纯缓存，产出不变。</p>
      */
-    private static final int CELL_BITS = 8;
+    private static final int CELL_BITS = 10;
     private static final int CELL_SLOTS = 1 << CELL_BITS;
     private static final int CELL_MASK = CELL_SLOTS - 1;
 
@@ -419,6 +419,8 @@ public final class TectonicField {
      * 冲突语义：后写者覆盖，最坏情况只是下次 miss 重算，<b>绝不返回错误格点值</b>。</p>
      */
     private final CellConst[] cellSlots;
+    /** 每线程复用的采样窗口/速度数组，避免每次 sample 分配小数组。 */
+    private final ThreadLocal<SampleScratch> sampleScratch;
     /** 静态类型数组元素访问：避免 {@code AtomicReferenceArray.set} 的运行时元素类型检查。 */
     private static final java.lang.invoke.VarHandle CELL_SLOT =
             java.lang.invoke.MethodHandles.arrayElementVarHandle(CellConst[].class);
@@ -428,8 +430,7 @@ public final class TectonicField {
      * 只依赖格号与种子，不携带地壳属性。
      */
     private record CellConst(
-            int cx, int cz,
-            /** 板块种子世界坐标 X（抖动后）。 */
+            int cx, int cz,            /** 板块种子世界坐标 X（抖动后）。 */
             double sx,
             /** 板块种子世界坐标 Z（抖动后）。 */
             double sz,
@@ -440,9 +441,20 @@ public final class TectonicField {
             /** 板块速度大小（每板哈希基础值 0.15~1.05）。 */
             double mag,
             /** 每板刚性角速度；默认 0 = 纯平移（生产默认逐位不变）。 */
-            double omega,
-            /** 种子处的生产陆壳占比（{@link #plateContAt} 的缓存值，只依赖格点）。 */
-            double continental) {
+            double omega) {
+    }
+
+    /** 每线程复用的采样窗口/速度数组；只在 {@code sample} 内使用，不跨调用保留语义。 */
+    private static final class SampleScratch {
+        final double[] wnD;
+        final int[] wnCx, wnCz;
+        final double[] v1 = new double[2], v2 = new double[2];
+
+        SampleScratch(int seeds) {
+            wnD = new double[seeds];
+            wnCx = new int[seeds];
+            wnCz = new int[seeds];
+        }
     }
 
     public TectonicField(long seed) {
@@ -475,6 +487,8 @@ public final class TectonicField {
         this.params = params;
         this.crustProperties = new CrustPropertyField(seed, params);
         this.cellSlots = CELL_CACHE ? new CellConst[CELL_SLOTS] : null;
+        int convSeeds = (2 * searchRadius + 1) * (2 * searchRadius + 1);
+        this.sampleScratch = ThreadLocal.withInitial(() -> new SampleScratch(convSeeds));
     }
 
     /** 本实例的骨架参数（只读）。 */
@@ -552,7 +566,10 @@ public final class TectonicField {
         if (cellSlots == null) {
             return buildCellConst(cx, cz);
         }
-        int slot = ((cx * 0x9E3779B1) ^ (cz * 0x85EBCA77)) & CELL_MASK;
+        long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+        long hash = key * 0x9E3779B97F4A7C15L;
+        hash ^= hash >>> 29;
+        int slot = (int) hash & CELL_MASK;
         CellConst c = (CellConst) CELL_SLOT.getAcquire(cellSlots, slot);
         if (c != null && c.cx() == cx && c.cz() == cz) {
             return c;
@@ -592,8 +609,7 @@ public final class TectonicField {
             omega = sign * angularFraction * mag / plateSpacing;
         }
         return new CellConst(cx, cz, sx, sz,
-                velocity[0] / mag, velocity[1] / mag, mag, omega,
-                crustProperties.sample(sx, sz).continental01());
+                velocity[0] / mag, velocity[1] / mag, mag, omega);
     }
 
     /**
@@ -616,8 +632,7 @@ public final class TectonicField {
             double sign = unit(mix64(cellSeed ^ 0x94D049BB133111EBL)) * 2.0 - 1.0;
             omega = sign * angularFraction / plateSpacing;
         }
-        return new CellConst(cx, cz, sx, sz, Math.cos(angle), Math.sin(angle), speed, omega,
-                crustProperties.sample(sx, sz).continental01());
+        return new CellConst(cx, cz, sx, sz, Math.cos(angle), Math.sin(angle), speed, omega);
     }
 
     /** V2PlateField 的 mix64（无 SplitMix 加常数），V2_REFERENCE 逐位复刻用。 */
@@ -702,7 +717,8 @@ public final class TectonicField {
 
     /** Continuous crust character at a plate seed; plate identity carries no crust label. */
     private double plateContAt(int cx, int cz) {
-        return cellConst(cx, cz).continental();
+        CellConst cell = cellConst(cx, cz);
+        return crustProperties.sample(cell.sx(), cell.sz()).continental01();
     }
 
     // ===================== 公开工具 =====================
@@ -1018,9 +1034,9 @@ public final class TectonicField {
         // ★ 2026-11-19（选项二）：conv 成对混合需要窗口内全部种子的距离与格号。
         //   9 种子 → C(9,2)=36 对全参与（无成员制——见 conv 块的连续性注释）；
         //   与下方 d1/d2 链并存（dist 路径逐位不动）。
-        final int CONV_SEEDS = (2 * searchRadius + 1) * (2 * searchRadius + 1);
-        double[] wnD = new double[CONV_SEEDS];
-        int[] wnCx = new int[CONV_SEEDS], wnCz = new int[CONV_SEEDS];
+        SampleScratch scratch = sampleScratch.get();
+        double[] wnD = scratch.wnD;
+        int[] wnCx = scratch.wnCx, wnCz = scratch.wnCz;
         int wnCount = 0;
 
         for (int dx = -searchRadius; dx <= searchRadius; dx++) {
@@ -1415,7 +1431,7 @@ public final class TectonicField {
         }
 
         // 分类：dot/cross 分解（用最近两板的速度差，仅定 btype/rate 离散诊断标签）
-        double[] v1 = new double[2], v2 = new double[2];
+        double[] v1 = scratch.v1, v2 = scratch.v2;
         plateVelocityAt(c1x, c1z, wxw, wzw, v1);
         plateVelocityAt(c2x, c2z, wxw, wzw, v2);
         double vrx = v1[0] - v2[0], vrz = v1[1] - v2[1];

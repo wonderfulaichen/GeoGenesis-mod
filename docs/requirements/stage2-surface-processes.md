@@ -568,6 +568,31 @@
   是预览/进世界固定启动成本；并行标定试过（19.4s→4.5s）但会改变产出，
   已撤回。要做必须先完成大陆/构造场共享缓存的线程安全审计，不能只加 `parallel()`。
 
+**CPU 效率第二轮（2026-12-14，产出逐位不变）**：
+
+- 现象：加载时 CPU 被吃满，机器无法做其他事；墙钟变快但总 CPU 反而随 worker 数暴涨。
+- 根因与修复：
+  1. **`Long` 装箱**：地形热缓存全是 `ConcurrentHashMap<Long,…>`，每点/每瓣装箱一次，
+     JFR 分配采样中占 **92.8%**。新增 `LongObjectCache`（原始 `long` 键、4 路组相联线程本地表 +
+     共享表兜底），并把 `ContinentField`、V2 大陆/弧岛/热点岛瓣场、`VolcanoRecipe` 换过去。
+  2. **`cellConst` 槽位哈希缺陷**：`(cx*C1)^(cz*C2)` 让 `(1,-1)`/`(-1,1)` 这类对称格落同一槽、
+     反复互相覆盖 ⇒ **918 万次 miss**，每次重建 `CellConst`。改 64 位混合哈希 + 1024 槽后
+     miss 降到约 **1500**，构造期 **19.4s→5.5s**。
+  3. **冷键惊群**：`LongObjectCache` 的 loader 改原子 `computeIfAbsent`，同一格只允许一个
+     worker 构建，避免 N 个 worker 同时重跑昂贵大陆/瓣场。
+  4. **逐次分配**：`MorphNoise.PerlinRidge/Billow.spectral()` 原来每次 `clone()`（占分配约 12%），
+     改只读引用；`TectonicField.sample` 的窗口/速度数组改逐线程 scratch；
+     `GrainTracker` 松散层从 `float[4][cells]` 改 `float[cells*4]` 交错布局（同格 4 粒度同 cache line）。
+  5. **并发过拐点**：同一 768² 区域 324 tiles，8 worker = 93s CPU / 35.8s 墙钟；
+     16 worker = 156s CPU / 20.7s 墙钟（墙钟仅快 1.73×，CPU 多 68%）。多出的核心在抢
+     内存带宽/SMT，不是有效计算。默认 `processWorkers` 改为 `max(2, min(8, cores-2))`，
+     `B-P-tile` 线程设 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池同步改为
+     `max(2, min(8, cores-2))`，`TerrainPool` 线程同样低优先级（避免预览池 19 线程
+     + tile 池 8 线程把 20 核全部占满）。`-Dgeogenesis.processWorkers=N` 仍可覆盖。
+- 实测：单 tile 分配首块 **392MB→137MB**、后续 **111MB→28–30MB**；默认 8 worker 下
+  384² 区域（100 tiles）**CPU 17.4s / 墙钟 13.1s**；同区域 16 worker **CPU 60.8s / 8.6s**
+  （墙钟仅快 1.52×，CPU 多 3.5×）。`deltaSha=1cee464e…` 逐位不变。
+
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，
 不能用这版水层冒充生产水面。

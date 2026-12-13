@@ -91,10 +91,10 @@ public final class VolcanoRecipe {
     private record LandGate(double minLand, boolean covered) { }
 
     private static final int CACHE_CAP = 1 << 16;
-    private final java.util.concurrent.ConcurrentHashMap<Long, ConeGeom> coneGeoms =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.ConcurrentHashMap<Long, LandGate> landGates =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final com.geogenesis.worldgen.terrain.LongObjectCache<ConeGeom> coneGeoms =
+            new com.geogenesis.worldgen.terrain.LongObjectCache<>();
+    private final com.geogenesis.worldgen.terrain.LongObjectCache<LandGate> landGates =
+            new com.geogenesis.worldgen.terrain.LongObjectCache<>();
 
     private static long cellKey(int cx, int cz) {
         return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);

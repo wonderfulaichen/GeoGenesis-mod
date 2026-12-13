@@ -1,8 +1,9 @@
 package com.geogenesis.worldgen.terrain.v2;
 
+import com.geogenesis.worldgen.terrain.LongObjectCache;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.DoubleBinaryOperator;
 
 /**
@@ -43,8 +44,8 @@ final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
     private final long seed;
     private final DoubleBinaryOperator convAt;
     private final V2ContinentLobeFields builder;
-    private final ConcurrentHashMap<Long, V2ContinentLobe.Lobe[]> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Long, BankPoint[]> bankCache = new ConcurrentHashMap<>();
+    private final LongObjectCache<V2ContinentLobe.Lobe[]> cache = new LongObjectCache<>();
+    private final LongObjectCache<BankPoint[]> bankCache = new LongObjectCache<>();
 
     /**
      * @param convAt 块坐标 → 汇聚度（V2 扭曲坐标下的构造采样）

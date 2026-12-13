@@ -140,15 +140,19 @@ public final class CellGenerator {
     /**
      * 侵蚀 tile 构建线程数（纯时序，不改变产出、不进 identity）。
      *
-     * <p>通用策略：按可用核数留出主线程余量（{@code cores-1}），低端机至少 2、
-     * 上限 16（避免大核数服务器一次拉起过多 tile 造成内存/GC 峰值）。
-     * 不针对某一台机器写死核数；{@code -Dgeogenesis.processWorkers=N} 可覆盖，便于 A/B 计时。</p>
+     * <p>★ 2026-12-14 实测：并发超过收益拐点后总 CPU 反而暴涨。同一 768² 区域
+     * 324 tiles：8 worker = 93s CPU / 35.8s 墙钟；16 worker = 156s CPU / 20.7s 墙钟
+     * （墙钟只快 1.73×，CPU 多 68%）。多出的核心主要在抢内存带宽/SMT，不是有效计算。
+     * 因此默认上限取 8 并保留 2 个核；低端机至少 2。worker 线程同时设低优先级
+     * （见 {@code ProcessRuntime}），让前台程序能抢到 CPU。</p>
+     *
+     * <p>{@code -Dgeogenesis.processWorkers=N} 可覆盖，便于 A/B 计时。</p>
      */
     private static int processWorkers() {
         int override = Integer.getInteger("geogenesis.processWorkers", 0);
         if (override > 0) return Math.max(1, Math.min(64, override));
         int cores = Runtime.getRuntime().availableProcessors();
-        return Math.max(2, Math.min(16, cores - 1));
+        return Math.max(2, Math.min(8, cores - 2));
     }
 
     /**

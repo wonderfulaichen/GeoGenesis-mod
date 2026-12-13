@@ -202,7 +202,7 @@ public final class ContinentField {
     /** 尺度因子 k = continentScale/4000（配置联动；P1 冻结 scale=4000 ⇒ k=1）。 */
     private final double k;
     private volatile long worldSeed;
-    private final ConcurrentHashMap<Long, Cell> cellCache = new ConcurrentHashMap<>();
+    private final LongObjectCache<Cell> cellCache = new LongObjectCache<>();
 
     /** 单个椭圆（主核或地体）：中心 + 半轴 + 长轴方向 + 所属大陆群。 */
     private record Core(double sx, double sz, double ax, double az, double cos, double sin,
@@ -364,9 +364,10 @@ public final class ContinentField {
         double bestS = Double.NEGATIVE_INFINITY;
         Core second = null;
         double secondS = Double.NEGATIVE_INFINITY;
+        LongObjectCache.Local<Cell> cellLocal = cellCache.local();
         for (int dz = -CORE_SEARCH; dz <= CORE_SEARCH; dz++) {
             for (int dx = -CORE_SEARCH; dx <= CORE_SEARCH; dx++) {
-                Cell cell = cellOf(seed, cx + dx, cz + dz);
+                Cell cell = cellOf(seed, cx + dx, cz + dz, cellLocal);
                 if (cell.main() == null) {
                     continue;
                 }
@@ -416,18 +417,19 @@ public final class ContinentField {
     // ============================================================ 核晶格（缓存）
 
     /** 取晶格格产物（并发缓存；占据与否同缓存——负结果同样命中）。 */
-    private Cell cellOf(long seed, int cx, int cz) {
+    private Cell cellOf(long seed, int cx, int cz, LongObjectCache.Local<Cell> local) {
         long key = mix(seed, cx, cz);
-        Cell cell = cellCache.get(key);
+        Cell cell = cellCache.get(key, local);
         if (cell != null) {
             return cell;
         }
         if (cellCache.size() > CACHE_MAX) {
             cellCache.clear();
         }
-        Cell built = buildCell(seed, cx, cz);
-        cellCache.put(key, built == null ? EMPTY_CELL : built);
-        return built == null ? EMPTY_CELL : built;
+        return cellCache.get(key, k -> {
+            Cell built = buildCell(seed, cx, cz);
+            return built == null ? EMPTY_CELL : built;
+        });
     }
 
     /** 晶格格纯函数：占据门控 → 主核 → 地体。null = 未占据。 */

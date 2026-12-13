@@ -47,8 +47,8 @@ public final class GrainTracker {
     private final int cells;
     /** 基岩新鲜碎屑的粒度表：下标 = 岩性号 → {砾, 砂, 粉砂, 黏土}。 */
     private final double[][] fresh;
-    /** 逐格松散层厚度（e），按粒度分行。attach 之前存的是单位份额。 */
-    private final float[][] loose;
+    /** 逐格松散层厚度（e），按格交错存 4 个粒度：{@code [cell*4 + grain]}。 */
+    private final float[] loose;
     private final float[] solute;
     private final int[] rock;
     /** attach 时的逐格松散层厚度（e）：对账时的期初值。 */
@@ -64,8 +64,7 @@ public final class GrainTracker {
         if (cells < 1) throw new IllegalArgumentException("cells");
         this.cells = cells;
         this.fresh = java.util.Objects.requireNonNull(freshGrains);
-        loose = new float[CLASSES][];
-        for (int g = 0; g < CLASSES; g++) loose[g] = new float[cells];
+        loose = new float[cells * CLASSES];
         solute = new float[cells];
         rock = new int[cells];
         initial = new float[cells];
@@ -80,10 +79,11 @@ public final class GrainTracker {
         if (cell < 0 || cell >= cells) throw new IndexOutOfBoundsException("cell " + cell);
         rock[cell] = rockId;
         solute[cell] = (float) solutePotential;
-        loose[GRAVEL][cell] = (float) gravel;
-        loose[SAND][cell] = (float) sand;
-        loose[SILT][cell] = (float) silt;
-        loose[CLAY][cell] = (float) clay;
+        int b = cell * CLASSES;
+        loose[b + GRAVEL] = (float) gravel;
+        loose[b + SAND] = (float) sand;
+        loose[b + SILT] = (float) silt;
+        loose[b + CLAY] = (float) clay;
     }
 
     /** 乘上每格的松散层厚度（引擎按 16wu 节点插值出的那份 regolith，e）。 */
@@ -91,7 +91,8 @@ public final class GrainTracker {
         System.arraycopy(thickness, 0, initial, 0, cells);
         for (int i = 0; i < cells; i++) {
             float t = thickness[i];
-            for (int g = 0; g < CLASSES; g++) loose[g][i] *= t;
+            int b = i * CLASSES;
+            for (int g = 0; g < CLASSES; g++) loose[b + g] *= t;
         }
     }
 
@@ -124,8 +125,9 @@ public final class GrainTracker {
     }
 
     private void erode(int cell, float amount) {
-        float g0 = loose[GRAVEL][cell], g1 = loose[SAND][cell];
-        float g2 = loose[SILT][cell], g3 = loose[CLAY][cell];
+        int b = cell * CLASSES;
+        float g0 = loose[b + GRAVEL], g1 = loose[b + SAND];
+        float g2 = loose[b + SILT], g3 = loose[b + CLAY];
         float total = g0 + g1 + g2 + g3;
         float fromLoose = Math.min(amount, total);
         if (total - fromLoose < MIN_LOOSE) fromLoose = total;
@@ -138,10 +140,10 @@ public final class GrainTracker {
             double t1 = Math.min(g1, fromLoose * w1 / sum);
             double t2 = Math.min(g2, fromLoose * w2 / sum);
             double t3 = Math.min(g3, fromLoose * w3 / sum);
-            loose[GRAVEL][cell] = (float) (g0 - t0);
-            loose[SAND][cell] = (float) (g1 - t1);
-            loose[SILT][cell] = (float) (g2 - t2);
-            loose[CLAY][cell] = (float) (g3 - t3);
+            loose[b + GRAVEL] = (float) (g0 - t0);
+            loose[b + SAND] = (float) (g1 - t1);
+            loose[b + SILT] = (float) (g2 - t2);
+            loose[b + CLAY] = (float) (g3 - t3);
             load[GRAVEL] += t0; load[SAND] += t1; load[SILT] += t2; load[CLAY] += t3;
             removedLoose += t0 + t1 + t2 + t3;
         }
@@ -174,10 +176,11 @@ public final class GrainTracker {
         double d1 = Math.min(load[1], put * w1 / sum);
         double d2 = Math.min(load[2], put * w2 / sum);
         double d3 = Math.min(load[3], put * w3 / sum);
-        loose[GRAVEL][cell] += (float) d0;
-        loose[SAND][cell] += (float) d1;
-        loose[SILT][cell] += (float) d2;
-        loose[CLAY][cell] += (float) d3;
+        int b = cell * CLASSES;
+        loose[b + GRAVEL] += (float) d0;
+        loose[b + SAND] += (float) d1;
+        loose[b + SILT] += (float) d2;
+        loose[b + CLAY] += (float) d3;
         load[0] -= d0; load[1] -= d1; load[2] -= d2; load[3] -= d3;
         double[] bin = depositByStep[Math.min(BINS - 1, bin(step))];
         bin[0] += d0; bin[1] += d1; bin[2] += d2; bin[3] += d3;
@@ -190,14 +193,15 @@ public final class GrainTracker {
 
     /** 局部级联：高格的表层整体滑到低格，配比不变。 */
     void transfer(int from, int to, float amount) {
-        float total = loose[0][from] + loose[1][from] + loose[2][from] + loose[3][from];
+        int bf = from * CLASSES, bt = to * CLASSES;
+        float total = loose[bf] + loose[bf + 1] + loose[bf + 2] + loose[bf + 3];
         if (total < MIN_LOOSE) return;
         double take = Math.min(amount, total);
         double f = take / total;
         for (int g = 0; g < CLASSES; g++) {
-            double d = loose[g][from] * f;
-            loose[g][from] -= (float) d;
-            loose[g][to] += (float) d;
+            double d = loose[bf + g] * f;
+            loose[bf + g] -= (float) d;
+            loose[bt + g] += (float) d;
         }
         cascaded += take;
     }
@@ -213,9 +217,10 @@ public final class GrainTracker {
 
     double load(int grain) { return load[grain]; }
     double loadTotal() { return load[0] + load[1] + load[2] + load[3]; }
-    public float loose(int cell, int grain) { return loose[grain][cell]; }
+    public float loose(int cell, int grain) { return loose[cell * CLASSES + grain]; }
     public float looseTotal(int cell) {
-        return loose[0][cell] + loose[1][cell] + loose[2][cell] + loose[3][cell];
+        int b = cell * CLASSES;
+        return loose[b] + loose[b + 1] + loose[b + 2] + loose[b + 3];
     }
 
     /**

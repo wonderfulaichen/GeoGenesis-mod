@@ -34,6 +34,8 @@ public class TerrainPool {
                 r -> {
                     Thread t = new Thread(r, "GeoGenesis-TerrainPool");
                     t.setDaemon(true);
+                    // 预览加载是后台工作：低优先级，避免和 B-P-tile/前台渲染抢满 CPU。
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
                     return t;
                 });
     }

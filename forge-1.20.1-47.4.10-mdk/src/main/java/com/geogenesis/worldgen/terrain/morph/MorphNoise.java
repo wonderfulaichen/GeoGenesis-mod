@@ -248,7 +248,8 @@ abstract class MorphNoise {
 
         float round() { return round; }
 
-        float[] spectral() { return spectral.clone(); }
+        /** 只读谱权重（<b>不要修改</b>）：调用方只读，避免每次求值 clone 数组。 */
+        float[] spectral() { return spectral; }
 
         @Override public float compute(float x, float z) {
             x *= frequency;
@@ -445,7 +446,8 @@ abstract class MorphNoise {
 
         float round() { return round; }
 
-        float[] spectral() { return spectral.clone(); }
+        /** 只读谱权重（<b>不要修改</b>）：调用方只读，避免每次求值 clone 数组。 */
+        float[] spectral() { return spectral; }
 
         @Override public float compute(float x, float z) {
             x *= frequency;

@@ -44,10 +44,19 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 
 **tile 级分段**：`gradlew runTileStageProbe`（生产 `ParticleTile.build`，`-Pjfr` 可同时录 JFR）
 打印 B 输入 / 侵蚀核 / 表面装配三段耗时。2026-12-13 实测：单 tile 5.56s → 2.40s，
-B 输入 4.18s → 1.08s；构造期 `V2InfiniteCrustField` 分位标定仍有约 18–19s 固定成本。
-⚠ 该标定**不能直接 `parallel()`**：曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），
-已撤回；动它必须先做大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住
-`deltaSha=1cee464e…`。
+B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `Long` 装箱，
+换 `LongObjectCache`；`cellConst` 对称坐标哈希冲突造成 918 万 miss，修后构造期 19.4s→5.5s；
+单 tile 分配首块 392MB→137MB、后续 111MB→28–30MB。`deltaSha=1cee464e…` 逐位不变。
+
+**并发口径**：`gradlew runRegionCpuProbe -PprobeArgs="cx cz size [workers]"` 打印
+提交 tile / 进程 CPU / 墙钟 / 并行度。实测 16 worker 已过收益拐点（768²：8 worker 93s CPU、
+16 worker 156s CPU，墙钟只快 1.73×）。默认 `processWorkers = max(2, min(8, cores-2))`，
+worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool` 同样按此上限并低优先级。
+`-Dgeogenesis.processWorkers=N` 可覆盖。
+
+⚠ `V2InfiniteCrustField` 构造期分位标定仍约 5–6s（原 18–19s）；**不能直接 `parallel()`**：
+曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），已撤回；动它必须先做
+大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住 `deltaSha=1cee464e…`。
 
 ## ★ 三层架构（2026-11-21 重申；动结构前必读）
 
