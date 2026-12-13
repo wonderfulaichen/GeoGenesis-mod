@@ -61,6 +61,17 @@ public class ErosionEngine {
     public static float spawnKeepC() {
         return spawnKeepC;
     }
+
+    /**
+     * 撒点策略（R005 Phase 1）。引擎实例按 tile 独占，volatile 只为诊断在同一 JVM 切换可见；
+     * 策略实现必须无状态（见 {@link SpawnPolicy}）。
+     */
+    private volatile SpawnPolicy spawnPolicy = SpawnPolicies.fromKeep(spawnKeepC, 0);
+
+    /** 诊断/实验用：替换撒点策略；传 null 回退直通（逐位复现旧版）。 */
+    public void setSpawnPolicy(SpawnPolicy policy) {
+        spawnPolicy = policy == null ? SpawnPolicies.passThrough() : policy;
+    }
     private static final float ENTRAINMENT = 10f;
     /** 汇聚门控尺度：flowGate = ld/(ld+FLOW_SCALE)。基于实测 dis 分布（非零93%、主质量2-8）定 4，
      *  源头(ld<2)弱、汇聚(ld≥8)全强。仅改侵蚀公式（ErosionEngine），不影响预览磁盘缓存
@@ -904,11 +915,28 @@ public class ErosionEngine {
             if (((sh >>> 32) & 0xFFFF) / 65536f >= prob) return;
         }
         if (ledger != null) ledger.spawnStarted(scale);
-        // R005 Phase 1 实验臂：C 等概率留样（默认 1.0 = 关，逐位不变）。
-        // 独立盐的世界坐标 hash ⇒ 与密度/门控抽样不相关，且 tile 无关。
+        // R005 Phase 1：策略只决定"这颗已过门控的候选是否保留、代表多少面积"。
+        // 默认 passThrough 返回 1 ⇒ 不抽样、权重 1，逐位复现旧版。
+        final SpawnPolicy policy = spawnPolicy;
+        float precipAt = -1f, regThick = 0f, resistance = -1f, curvature = 0f;
+        boolean needCtx = policy.needsContext() || trace != null;
+        if (needCtx) {
+            precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
+            regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
+            int wx = ox + ix - pad, wz = oz + iy - pad;
+            resistance = hard == null ? -1f
+                    : sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ, wx, wz);
+            int idx0 = iy * bufSize + ix;
+            curvature = flat[idx0 - 1] + flat[idx0 + 1]
+                    + flat[idx0 - bufSize] + flat[idx0 + bufSize] - 4f * flat[idx0];
+        }
+        SpawnPolicy.Context ctx = policy.needsContext()
+                ? new SpawnPolicy.Context(slopeE, precipAt, regThick, resistance, curvature)
+                : null;
         float weight = 1f;
-        final float keep = spawnKeepC;
-        if (scale == 0 && keep < 1f) {
+        float keep = policy.keepProbability(scale, iteration, gx, gz, ctx);
+        if (keep < 1f) {
+            // 独立盐的世界坐标 hash ⇒ 与密度/门控抽样不相关，且 tile 无关。
             long sh2 = hash(gx * 131 + 0x2F, gz * 131 + 0x53);
             if (((sh2 >>> 32) & 0xFFFF) / 65536f >= keep) return;
             weight = 1f / keep;
@@ -929,14 +957,6 @@ public class ErosionEngine {
                      cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
                      reg, regolith, scale, ledger, supplyOut, stats, weight);
         if (stats != null) {
-            float regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
-            float precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
-            int wx = ox + ix - pad, wz = oz + iy - pad;
-            float resistance = hard == null ? -1f
-                    : sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ, wx, wz);
-            int idx0 = iy * bufSize + ix;
-            float curvature = flat[idx0 - 1] + flat[idx0 + 1]
-                    + flat[idx0 - bufSize] + flat[idx0 + bufSize] - 4f * flat[idx0];
             trace.drop(new DropTrace.DropSample(scale, iteration, gx, gz, slopeE, precipAt,
                     regThick, startH, resistance, curvature,
                     stats.cells, stats.abs, stats.net, stats.steps,
