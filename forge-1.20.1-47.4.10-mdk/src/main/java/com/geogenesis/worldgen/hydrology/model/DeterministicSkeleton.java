@@ -3507,7 +3507,11 @@ public final class DeterministicSkeleton {
         try {
             java.nio.file.Files.writeString(java.nio.file.Path.of("debug-agent.log"), line,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        } catch (java.io.IOException e) {
+            // 诊断写盘失败不能中断世界生成：降级为 warn（只读目录/磁盘满等）。
+            org.apache.logging.log4j.LogManager.getLogger("geogenesis")
+                    .warn("lifecycle trace write failed", e);
+        }
     }
     // #endregion
 
@@ -4728,6 +4732,9 @@ public final class DeterministicSkeleton {
                 out.writeDouble(bed[i]); out.writeBoolean(guards.blocked(i));
                 out.writeBoolean(guards.receiver(i));
             }
-        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        } catch (java.io.IOException e) {
+            org.apache.logging.log4j.LogManager.getLogger("geogenesis")
+                    .warn("spill fixture write failed", e);
+        }
     }
 }

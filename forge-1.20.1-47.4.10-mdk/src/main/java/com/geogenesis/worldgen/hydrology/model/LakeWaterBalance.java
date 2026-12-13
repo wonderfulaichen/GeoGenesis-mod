@@ -315,8 +315,8 @@ public final class LakeWaterBalance {
         //   才能"蓄水成盆"）。闭式场只能给出"逐格地形低于低通面"的散点，
         //   **造不出"盆地蓄水"** ⇒ 把一个"水位数据源"当成"湖生成器"用是错的。
         //
-        // 【保留物】{@link WaterField} 类与 {@link HydrologyPipeline#LAKE_FIELD_MODE}
-        //   开关（默认 false）保留，供将来若改走"水位局部化"路线时参考。
+        // 【已删除】WaterField 类与 LAKE_FIELD_MODE 开关已于 2026-12-13 作为死代码清理
+        //   （无调用点）；此段仅保留“为什么否决”的结论，供将来若改走“水位局部化”时参考。
         //
         // 【现行主线】用 {@link EquilibriumWater#INLAND_RESOLVED}（实测有效：
         //   湖 0.53% → 3.72%），它才是为盆地机制设计的。

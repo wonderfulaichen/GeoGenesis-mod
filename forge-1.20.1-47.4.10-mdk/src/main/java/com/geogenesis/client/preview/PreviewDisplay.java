@@ -84,7 +84,7 @@ public class PreviewDisplay extends AbstractWidget {
     /** 每纹理像素对应的世界块数。越大越缩。 */
     public int scaleBlockPos = 1;
     /**
-     * ★ 大范围模式（2026-09-11）：{@code scaleBlockPos > 16} 时走 {@link LargeAreaSampler}。
+     * ★ 大范围模式（2026-09-11）：{@code scaleBlockPos > 16} 时走 {@link ProgressiveSampler}。
      *
      * <p><b>为什么必须换管线</b>：{@code chunk/} 引擎是【按 chunk 遍历】且
      * {@code ChunkWorkUnit.blockStride} 上限为 16 —— 视口 30 万格时绘制循环要约 3.7 亿次迭代。
@@ -1333,9 +1333,9 @@ public class PreviewDisplay extends AbstractWidget {
     }
 
     /**
-     * 大范围绘制（★ 2026-09-11）：用 {@link LargeAreaSampler} 的固定采样网格上采样填充纹理。
+     * 大范围绘制（★ 2026-09-11）：用 {@link ProgressiveSampler} 的固定采样网格上采样填充纹理。
      *
-     * <p>采样数恒为 {@link LargeAreaSampler#DEFAULT_GRID}²，<b>与视野无关</b>
+     * <p>采样数恒为 {@link ProgressiveSampler#DEFAULT_GRID}²，<b>与视野无关</b>
      * （FreeTerraForged {@code generateZoomed} 同款：固定采样缓冲 + 缩放只改步长）；
      * 仅当视口（原点/尺寸）变化才重采。</p>
      *

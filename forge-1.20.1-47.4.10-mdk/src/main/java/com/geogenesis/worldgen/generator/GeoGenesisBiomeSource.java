@@ -240,9 +240,9 @@ public class GeoGenesisBiomeSource extends BiomeSource {
             int x, int y, int z, com.geogenesis.diagnostics.FrontendAttribution.Scope diag) {
         if (diag != null) diag.outcome("cacheMiss");
         // 3) 采样 Cell + 分类
-        // sampleCellLight 当前包含精确 P 请求：冷查询可生成并等待侵蚀 tile。
-        // P 会改变洞穴分类的 surfaceY，也可能通过 terrainType 重分类影响地表群系。
-        // Sampling is outside WORLD_LIFECYCLE; do not bypass P or alter classification fields.
+        // 2026-12-13（C 阶段）：sampleCellLight 只读 B 场，不再触发/等待侵蚀 tile；
+        // 群系分类确定性、与缓存状态无关。精确 P 仍用于 chunk 生产（fillFromNoise），
+        // 故侵蚀/水文雕刻处的地表群系可能与 B 分类有细微差异 —— 有意的冷启动取舍。
         Cell cell;
         if (diag != null) diag.sampleBegin();
         try {

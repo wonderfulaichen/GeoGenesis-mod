@@ -293,6 +293,14 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 `GeoGenesisConfig` 的 9 个 `erosionRidge*` 键与预览面板的「骨架模拟侵蚀」开关。
 明细见 `audit/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7。
 
+**2026-12-13 新增**（代码环境盘点第一批，零调用/失效入口）：
+`WaterField`（平行水场，规则 #10 点名的违反案例，实际仍留在 main）· `LargeAreaSampler` ·
+`MorphSingleShaper` · `Size` · `TectonicTypeDistribution`；以及 6 个 mainClass 已不存在的
+Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomainSpreadProbe` /
+`runV2LobeMicroProbe` / `runShapeProbe`，`runProbe` 改为说明注释）。
+同批修复：OreVeins 列缓存线程/跨种子安全、tectonic 缓存有界、装饰过滤缓存世代、
+预览地形交接泄漏、CellGenerator 与 ProcessContext 共享 BaseWorldSampler。
+
 **⚠ 但 `hydrology/riverline/MidpointDisplacement` 不能删**：其 `generate()` 全仓零调用（死方法），
 但 `Node` / `ElevationSampler` 是**生产类型**，被 `RiverLineNetwork` 大量使用。
 💣 隐藏耦合：`RiverTrace.nodeCount()` 仍消费 `RiverLineParams.fractalLevels`

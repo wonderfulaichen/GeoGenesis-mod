@@ -615,7 +615,7 @@ public final class HydrologyPipeline {
         //   结论：WaterField 是 legacy 链 `WaterLevelSolver` 的"水位数据源"，
         //   而 model 链的湖是**盆地机制**（需 sill/rim/resolved 才能蓄水成盆）
         //   ⇒ 把"水位源"当"湖生成器"用属概念错位，实测只出零散水坑。
-        //   类与 LAKE_FIELD_MODE 开关保留（默认 false，无调用点）供将来参考。
+        //   类与 LAKE_FIELD_MODE 开关均已于 2026-12-13 作为死代码删除（无调用点）。
         LakeWaterBalance.Result lakeResult = lakeSolveFirst(balance, request, built, borderMask,
                 metricsCx, metricsCz, metricsTask, runoffWeight, carbonate);
         if (STAGE_TIMER) {

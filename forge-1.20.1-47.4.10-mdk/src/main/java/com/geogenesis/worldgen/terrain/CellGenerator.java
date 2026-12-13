@@ -17,21 +17,15 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
- * 单格地形装配中枢 —— 统一连续场 e(x,z)。
+ * 单格地形装配中枢 —— 纯 e 场门面（现行链，2026-11-21 三层架构）。
  *
- * 流程（v8.4 海陆类型化，2026-08-06 用户铁律："海陆就是 2 个大地形类型"）：
- *   ContinentField.sample → c ∈ [-1,1]
- *   ├─ 类型场 TerrainCharacterField：OCEAN/DEEP_OCEAN 与 5 陆地类型共同参与 Voronoi 细胞竞争，
- *   │    细胞类型概率由 c 调制（c 低→海洋细胞多，c 高→陆地细胞多；过渡带概率对半）
- *   ├─ TypeLandShape.sample → e = Σw·lo + Σw·(hi-lo)·modulated（全类型混合）：
- *   │    陆地类型 lo/hi = 类型样条区间；海洋类型 lo=hi=深度样条+seabed
- *   ├─ e 自然连续穿过 0 → 海陆边界 = Voronoi 类型竞争（400 块折线），
- *   │    与地形类型过渡（PLAIN↔MOUNTAINS）完全同构——海岸线由地形场自然决定
- *   └─ 大陆性 c 只做：细胞概率偏置 + 海洋深度样条 + 气候（湿度/温度），不直接决定海陆边界
+ * <p>生产链：{@code BaseWorldSampler}（唯一采样核心）→ {@code MorphCellAdapter} → {@code Cell}。
+ * B/P 分离：B = 侵蚀前地形；P = {@code ProcessRuntime} 侵蚀 tile 增量（{@code extractFromTile}）。
+ * 海陆边界由最终高度过零决定（ADR-001），不再有类型竞争/样条混合。</p>
  *
- * 气候（v3 增强模型，2026-09-10）：
- *   温度 = 纬度基值（赤道热 → 两极冷，单调递减）× 海洋性修正 − 海拔递减率 + 噪声
- *   湿度 = 大陆性距海 + 山地雨影 + 噪声
+ * <p>本类负责：Cell 采样、侵蚀 tile 增量施加、共享 {@code SurfaceTile} 材料投影、
+ * 水文雕刻回写。⚠ 历史类 {@code TerrainCharacterField}/{@code TypeLandShape}/
+ * {@code TypeNoiseProvider}/{@code SeaBedDetail} 均已删除；不要再按旧注释找它们。</p>
  */
 public final class CellGenerator {
 
@@ -152,7 +146,7 @@ public final class CellGenerator {
      */
     private static int processWorkers() {
         int override = Integer.getInteger("geogenesis.processWorkers", 0);
-        if (override > 0) return override;
+        if (override > 0) return Math.max(1, Math.min(64, override));
         int cores = Runtime.getRuntime().availableProcessors();
         return Math.max(2, Math.min(16, cores - 1));
     }

@@ -82,21 +82,37 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     /**
      * R004 V3：自定义树试点（forest / birch_forest）。默认随后处理阶段开；
      * {@code -Dgeogenesis.customTrees=false} 仅用于 A/B（同时恢复原版树）。
-     * 依赖共享 {@code SurfaceTile}：关闭 surfaceTile 时自动退回原版树，避免"树被删了却没补上"。
+     * 必须与"能否落块"同源：surfaceTile 关闭或 {@code erosionEnabled=false}（runtime OFF）
+     * 时退回原版树，否则原版树被过滤、自研树又永远不落 ⇒ 试点群系变成无树。
      */
-    private static final boolean CUSTOM_TREES =
-            !"false".equals(System.getProperty("geogenesis.customTrees"))
-                    && com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile");
+    private static volatile boolean customTreesEnabled = computeCustomTrees();
 
-    /** 树冠横向最大半径（block）；扫描锚点外扩用，保证跨 chunk 树冠两侧一致。 */
-    private static final int TREE_SCAN_MARGIN_BLOCKS = 10;
+    private static boolean computeCustomTrees() {
+        if ("false".equals(System.getProperty("geogenesis.customTrees"))) return false;
+        if (!com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile")) return false;
+        try {
+            return com.geogenesis.config.GeoGenesisConfig.INSTANCE.erosionEnabled.get();
+        } catch (IllegalStateException ignored) {
+            return true; // 配置尚未加载（探针/早期初始化）：按默认开
+        }
+    }
+
+    /** 世界加载/重配时刷新开关；过滤器缓存只在值变化时失效。 */
+    private static void refreshCustomTrees() {
+        boolean next = computeCustomTrees();
+        customTreesEnabled = next;
+        VanillaDecorationFilter.setCustomTreesEnabled(next);
+    }
+
+    /** 树冠横向最大半径（block）；扫描锚点外扩用。16 覆盖最大冠幅（~11~12）+ 倾斜余量。 */
+    private static final int TREE_SCAN_MARGIN_BLOCKS = 16;
     /** block id|axis|distance → BlockState（树方块状态是静态的，逐块查注册表太浪费）。 */
     private static final java.util.Map<String, BlockState> TREE_STATE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     static {
         // 群系设置 getter 在 super 构造期就会被调用，开关必须在类加载时同步给过滤器。
-        VanillaDecorationFilter.setCustomTreesEnabled(CUSTOM_TREES);
+        VanillaDecorationFilter.setCustomTreesEnabled(customTreesEnabled);
     }
 
     /**
@@ -1006,6 +1022,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     private static void configureWorldSeed(long seed) {
+        // 自定义树开关依赖 erosionEnabled/surfaceTile 配置；世界加载时重读，
+        // 保证"过滤原版树"与"自研树能落块"同源（erosion OFF 时退回原版树）。
+        refreshCustomTrees();
         // ★ 2026-09-15：洞穴噪声同批播种（与地形/河网同生命周期，避免跨存档串扰）。
         CaveShape.setSeed(seed);
         // ★ 2026-09-15：矿脉噪声同批播种（同上）。
@@ -1465,12 +1484,13 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 只读生产 {@code SurfaceTile}（不触发新 tile 生成）；tile 未完成/锚点越出 tile 时跳过。</p>
      */
     private void placeCustomTrees(WorldGenLevel level, ChunkAccess chunk) {
-        if (!CUSTOM_TREES || terrain == null) return;
+        if (!customTreesEnabled || terrain == null) return;
         var runtime = terrain.generator().processRuntime();
         if (runtime == null) return;
         ChunkPos cp = chunk.getPos();
         int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ();
         int x1 = x0 + 15, z1 = z0 + 15;
+        if (!chunkHasPilotBiome(level, chunk, x0, z0, x1, z1)) return;
         double hs = runtime.context().definition().terrain().horizontalScale();
         if (!(hs > 0)) return;
 
@@ -1524,14 +1544,32 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 }
                 BlockState current = level.getBlockState(p);
                 if (!current.getFluidState().isEmpty()) continue;
-                if (!(current.isAir() || current.canBeReplaced()
+                // 树叶只允许覆盖空气/可替换/树叶；不允许覆盖原木，否则重叠树冠会
+                // 抹掉另一棵树的树干，破坏 leafDistance 的 decay 支撑。
+                boolean allowed = current.isAir() || current.canBeReplaced()
                         || current.getBlock() instanceof LeavesBlock
-                        || current.getBlock() instanceof RotatedPillarBlock)) {
-                    continue;
-                }
+                        || (!b.isLeaves() && current.getBlock() instanceof RotatedPillarBlock);
+                if (!allowed) continue;
                 level.setBlock(p, treeState(b), 2);
             }
         }
+    }
+
+    /** 3×3 采样本 chunk 是否至少有一个试点群系；全是海洋/沙漠时跳过整块扫描。 */
+    private static boolean chunkHasPilotBiome(WorldGenLevel level, ChunkAccess chunk,
+                                              int x0, int z0, int x1, int z1) {
+        for (int i = 0; i <= 2; i++) {
+            for (int j = 0; j <= 2; j++) {
+                int x = x0 + (x1 - x0) * i / 2;
+                int z = z0 + (z1 - z0) * j / 2;
+                int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x - x0, z - z0);
+                var key = level.getBiome(new BlockPos(x, y, z)).unwrapKey().orElse(null);
+                if (key != null && VanillaDecorationFilter.isCustomTreeBiome(key.location())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** 树包围盒是否完整落在锚点所属 48wu tile 的方块范围内。 */

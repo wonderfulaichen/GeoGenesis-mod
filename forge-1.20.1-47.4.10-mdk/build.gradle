@@ -1083,10 +1083,7 @@ task runPreview(type: JavaExec) {
 // 鎺ョ紳瀹氫綅鎺㈤拡�?026-08-26锛夛細鎵弿楂樺害璺冲彉鐨勫懆鏈燂紙16=chunk/512=region/�?0锛夈�?
 // Usage: gradlew runRiverSeamProbe --args="seed"
 // v7.5 per-layer discontinuity diagnostic + height distribution stats
-task runProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.DiscontinuityProbe'
-}
+// （task 已删除：mainClass DiscontinuityProbe 不存在；现行入口见 runDiscontinuityProbe / TerrainDiscontinuityProbe）
 
 task runProfile(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
@@ -1097,19 +1094,6 @@ task runProfile(type: JavaExec) {
 task runPlateauProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.PlateauProfileProbe'
-}
-
-// micro-benchmark: serial vs parallel terrainEQuick sampling
-task runBench(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.BenchTest'
-    workingDir = project.projectDir
-}
-
-// Comprehensive terrain diagnostic
-task runDiag(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.TerrainDiagnostic'
 }
 
 // Spike locate probe (wu-ized sampling, 2026-08-10): gradlew runSpikeLocateProbe [seed]
@@ -1223,19 +1207,6 @@ task runLakeNodeCensusProbe(type: JavaExec) {
 task runRiverWidthProfileProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.hydrology.RiverWidthProfileProbe'
-    maxHeapSize = '3g'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
-// HydroPhysicsAudit (2026-09-20): 按【用户的物理定义】审计水�?+ 【左=最新改�?/ �?上一版本】对比出图�?
-//   "水文就是水的流体物理运动形成的几种状态，堆积是湖/海，流动路线就是河流"�?
-//   判据：河必有�?/ 水在低处 / 沿程不升 / 终点必是湖海 / 汇合守恒 / 河宽分层�?
-//   gradlew runHydroPhysicsAudit -PprobeArgs="seed centerBX centerBZ windowBlocks [gridCellScale]"
-task runHydroPhysicsAudit(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.hydrology.HydroPhysicsAudit'
     maxHeapSize = '3g'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
@@ -1839,17 +1810,6 @@ task runRiverOriginProbe(type: JavaExec) {
     }
 }
 
-// Lake-domain spread measurement �?why rivers hug lake shores (2026-10).
-//   gradlew runLakeDomainSpreadProbe [-PprobeArgs="seed regionX regionZ"]
-task runLakeDomainSpreadProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.hydrology.LakeDomainSpreadProbe'
-    maxHeapSize = '2g'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
 // River shape metrics: grid-lock ratio vs natural curvature (2026-10).
 //   gradlew runRiverShapeProbe [-PprobeArgs="seed regionX regionZ radius"]
 task runRiverShapeProbe(type: JavaExec) {
@@ -2294,18 +2254,6 @@ task runV2OceanComponentProbe(type: JavaExec) {
     }
 }
 
-// 微型陆瓣诊断（2026-12-08）：窗口内微瓣数量/场值/crust，排查岛屿未出现。
-//   gradlew runV2LobeMicroProbe [-PprobeArgs="<n> <spanWu> <cxWu> <czWu>"]
-task runV2LobeMicroProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.V2LobeMicroProbe'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    } else {
-        args = ['120', '4000', '4520', '9868']
-    }
-}
-
 // 单点诊断（2026-12-08）：e/crust/layout/微瓣，定位 layout.png 断裂。
 //   gradlew runV2PointProbe -PprobeArgs="<xWu> <zWu>"
 task runV2PointProbe(type: JavaExec) {
@@ -2661,13 +2609,6 @@ task runContScaleProbe(type: JavaExec) {
 }
 
 
-
-// Terrain shape diagnostic (per-type eLand distribution + local roughness)
-task runShapeProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.TerrainShapeProbe'
-    // Optional: args = ['12345']
-}
 
 // Ocean type distribution probe (temporary)
 task runOceanTypeProbe(type: JavaExec) {

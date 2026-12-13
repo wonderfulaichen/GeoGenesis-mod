@@ -458,6 +458,7 @@ public final class ProcessRuntime implements AutoCloseable {
      */
     public Sample exactPIfReady(double x, double z) {
         if (context.definition().mode() == ProcessContext.Mode.OFF) {
+            synchronized (gate) { if (closed) return null; }
             var base = assembleBase(x, z, null);
             return new Sample(context.identity(), base, base.eB(), base.yB());
         }
@@ -492,6 +493,8 @@ public final class ProcessRuntime implements AutoCloseable {
         }
         double eP = context.assemble(b.eB(), delta);
         if (!Double.isFinite(eP)) throw new IllegalStateException("invalid P point");
+        // 关闭后不再返回旧 runtime 的值；让调用方回退 requestExact（其会抛取消异常）。
+        synchronized (gate) { if (closed) return null; }
         return new Sample(context.identity(), b, eP, context.height(eP));
     }
     private Sample remember(Sample sample) {

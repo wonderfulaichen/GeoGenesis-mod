@@ -9,7 +9,7 @@ import com.geogenesis.worldgen.terrain.TerrainParams;
  * 宏观气候提示（{@code temperature}/{@code humidity}，各 ∈ [−1,1]）。
  *
  * <p>⛔ <b>2026-12-04 起不再被引用</b>：它原本服务于「构造包络→类型配方」的
- * 驱动，该方向已被用户否决（见 {@code TectonicTypeDistribution} 类头）。
+ * 驱动，该方向已被用户否决（`TectonicTypeDistribution` 已于 2026-12-13 作为死代码删除）。
  * 保留仅作记录；如后续类型层确实需要宏观气候输入，可复用本类。</p>
  *
  * <h2>设计意图（若复活）</h2>
