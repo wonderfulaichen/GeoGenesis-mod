@@ -931,9 +931,16 @@ public class ErosionEngine {
         if (stats != null) {
             float regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
             float precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
-            trace.drop(scale, iteration, gx, gz, slopeE, precipAt, regThick, startH,
+            int wx = ox + ix - pad, wz = oz + iy - pad;
+            float resistance = hard == null ? -1f
+                    : sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ, wx, wz);
+            int idx0 = iy * bufSize + ix;
+            float curvature = flat[idx0 - 1] + flat[idx0 + 1]
+                    + flat[idx0 - bufSize] + flat[idx0 + bufSize] - 4f * flat[idx0];
+            trace.drop(new DropTrace.DropSample(scale, iteration, gx, gz, slopeE, precipAt,
+                    regThick, startH, resistance, curvature,
                     stats.cells, stats.abs, stats.net, stats.steps,
-                    stats.inCells, stats.inAbs, stats.maxDisplacement);
+                    stats.inCells, stats.inAbs, stats.maxDisplacement));
         }
     }
 

@@ -14,8 +14,7 @@ public final class ErosionDeltaHashProbe {
     private static final long SEED = 9_139_912_035_078_620_160L;
 
     /** no-op trace：证明 Phase 0 观测接缝开/关逐位相同。 */
-    private static final com.geogenesis.worldgen.erosion.DropTrace NOOP =
-            (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) -> { };
+    private static final com.geogenesis.worldgen.erosion.DropTrace NOOP = s -> { };
 
     public static void main(String[] args) throws Exception {
         String[] a = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;

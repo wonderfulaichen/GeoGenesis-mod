@@ -72,6 +72,7 @@ public final class SpawnContributionProbe {
 
     private record Drop(int scale, int iteration, int gx, int gz,
                         float slopeE, float precip, float regolith, float startH,
+                        float hardness, float curvature,
                         long cells, double abs, double net, int steps,
                         long inCells, double inAbs, int distBucket, int maxDisp) { }
 
@@ -91,30 +92,29 @@ public final class SpawnContributionProbe {
         }
 
         @Override
-        public void drop(int scale, int iteration, int gx, int gz,
-                         float slopeE, float precip, float regolithThickness, float startH,
-                         long brushCells, double brushAbs, double brushNet, int steps,
-                         long insideCells, double insideAbs, int maxDisplacement) {
-            int dx = Math.max(0, Math.max(ownerX - gx, gx - (ownerX + 47)));
-            int dz = Math.max(0, Math.max(ownerZ - gz, gz - (ownerZ + 47)));
+        public void drop(DropTrace.DropSample s) {
+            int dx = Math.max(0, Math.max(ownerX - s.gx(), s.gx() - (ownerX + 47)));
+            int dz = Math.max(0, Math.max(ownerZ - s.gz(), s.gz() - (ownerZ + 47)));
             int dist = Math.max(dx, dz);
             int bucket = DIST_EDGES.length;
             for (int i = 0; i < DIST_EDGES.length; i++) {
                 if (dist <= DIST_EDGES[i]) { bucket = i; break; }
             }
-            out.add(new Drop(scale, iteration, gx, gz, slopeE, precip,
-                    regolithThickness, startH, brushCells, brushAbs, brushNet, steps,
-                    insideCells, insideAbs, bucket, maxDisplacement));
+            out.add(new Drop(s.scale(), s.iteration(), s.gx(), s.gz(),
+                    s.slopeE(), s.precip(), s.regolithThickness(), s.startH(),
+                    s.hardness(), s.curvature(),
+                    s.brushCells(), s.brushAbs(), s.brushNet(), s.steps(),
+                    s.insideCells(), s.insideAbs(), bucket, s.maxDisplacement()));
             drops++;
-            cells += brushCells;
-            abs += brushAbs;
-            net += brushNet;
+            cells += s.brushCells();
+            abs += s.brushAbs();
+            net += s.brushNet();
         }
     }
 
     // ================= 报告 =================
 
-    private static void report(List<Drop> drops, long seed, float qMin) {
+    private static void report(List<Drop> drops, long seed, float qMin) throws java.io.IOException {
         System.out.println();
         System.out.printf(Locale.ROOT, "=== 全局 drops=%d ===%n", drops.size());
         if (drops.isEmpty()) return;
@@ -187,6 +187,33 @@ public final class SpawnContributionProbe {
         System.out.println();
         System.out.printf(Locale.ROOT, "-- 离线留样粗算 qMin=%.2f（低坡度桶降采样，其余 q=1）--%n", qMin);
         replay(drops, seed, qMin, totalAbs, totalCells);
+        dump(drops);
+    }
+
+    /** 可选逐滴 TSV（-Dgeogenesis.dumpDrops=相对路径，必须落在 build/ 下）。 */
+    private static void dump(List<Drop> drops) throws java.io.IOException {
+        String raw = System.getProperty("geogenesis.dumpDrops");
+        if (raw == null) return;
+        // 诊断输出只允许写 build/：规范化后校验前缀，拒绝 ../ 与绝对路径逃逸。
+        java.nio.file.Path base = java.nio.file.Path.of("build").toAbsolutePath().normalize();
+        java.nio.file.Path target = base.resolve(raw).normalize();
+        if (!target.startsWith(base) || target.equals(base)) {
+            throw new IllegalArgumentException("dumpDrops must resolve inside build/: " + raw);
+        }
+        java.nio.file.Files.createDirectories(target.getParent());
+        try (var w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                java.nio.file.Files.newOutputStream(target), java.nio.charset.StandardCharsets.UTF_8))) {
+            w.write("scale\tit\tgx\tgz\tslope\tprecip\tregolith\tstartH\thardness\tcurvature"
+                    + "\tcells\tabs\tnet\tsteps\tinCells\tinAbs\tmaxDisp\tdist\n");
+            for (Drop d : drops) {
+                w.write(d.scale() + "\t" + d.iteration() + "\t" + d.gx() + "\t" + d.gz() + "\t"
+                        + d.slopeE() + "\t" + d.precip() + "\t" + d.regolith() + "\t" + d.startH() + "\t"
+                        + d.hardness() + "\t" + d.curvature() + "\t"
+                        + d.cells() + "\t" + d.abs() + "\t" + d.net() + "\t" + d.steps() + "\t"
+                        + d.inCells() + "\t" + d.inAbs() + "\t" + d.maxDisp() + "\t" + d.distBucket() + "\n");
+            }
+        }
+        System.out.println("drops dumped: " + target);
     }
 
     /** 按一个维度分桶并打印成本/贡献。 */
