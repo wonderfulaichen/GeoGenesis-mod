@@ -33,6 +33,16 @@ public class ErosionEngine {
 
     private final Supplier<ParticleErosionParams> runParams;
     private final int smoothingParallelism;
+    /**
+     * K1 只读诊断：默认关闭（{@code -Dgeogenesis.erosionDiag=true} 开启）。
+     * 只累计计数/耗时，不跳过任何笔刷、不改变数值顺序；开启时允许少量计时开销。
+     */
+    public static final boolean DIAG = "true".equals(System.getProperty("geogenesis.erosionDiag"));
+    public long diagGridNs, diagSpawnNs, diagSmoothNs, diagBrushNs, diagCascadeNs;
+    public long diagZeroDeltaLoops, diagBrushCells, diagCascadeCalls, diagCascadeSteps;
+    public long diagBrushLoops;
+    public final long[] diagBrushNsByScale = new long[4];
+    public final long[] diagBrushCellsByScale = new long[4];
 
     private static final float INERTIA = 0.005f, GRAVITY = 2.5f, EVAP_RATE = 0.001f;
     private static final float ENTRAINMENT = 10f;
@@ -457,6 +467,12 @@ public class ErosionEngine {
                                    float[] supplyOut) {
         if (sz < 16 || str <= 0) return;
         if (ledger != null) ledger.sumPre = sum(flatPre);
+        long diagStart = DIAG ? System.nanoTime() : 0;
+        diagGridNs = diagSpawnNs = diagSmoothNs = diagBrushNs = diagCascadeNs = 0;
+        diagZeroDeltaLoops = diagBrushCells = diagCascadeCalls = diagCascadeSteps = 0;
+        diagBrushLoops = 0;
+        java.util.Arrays.fill(diagBrushNsByScale, 0);
+        java.util.Arrays.fill(diagBrushCellsByScale, 0);
 
         ParticleErosionParams snapshot = runParams.get();
         double dropsMul  = snapshot.dropsMul();
@@ -519,6 +535,7 @@ public class ErosionEngine {
             if (regolith == null) throw new IllegalStateException("grain tracking requires regolith erosion");
             grain.attach(regolith);
         }
+        if (DIAG) diagGridNs = System.nanoTime() - diagStart;
 
         water = waterLayer ? new float[bufSize * bufSize] : null;
         soilWater = waterLayer ? new float[bufSize * bufSize] : null;
@@ -575,6 +592,7 @@ public class ErosionEngine {
         final CascadeScratch cas = new CascadeScratch();
 
         // ===== SH 多轮迭代：每轮清 track → 重撒全部液滴 → 轮末 lrate 平滑进稳态场 =====
+        long diagSpawnStart = DIAG ? System.nanoTime() : 0;
         for (int it = 0; it < iterations; it++) {
             Arrays.fill(disT, 0f);
             Arrays.fill(momXT, 0f);
@@ -640,12 +658,15 @@ public class ErosionEngine {
         }
 
         if (ledger != null) ledger.sumPostDrops = sum(flat);
+        if (DIAG) diagSpawnNs = System.nanoTime() - diagSpawnStart;
 
         // ===== 双平滑（仅全部迭代完成后做一次） =====
+        long diagSmoothStart = DIAG ? System.nanoTime() : 0;
         smoothErosionResult(flat, bufSize, pad, sz, seaNorm);
         if (ledger != null) ledger.sumPostSmoothErosion = sum(flat);
         smoothDepositionZones(flat, flatPre, bufSize, pad, sz);
         if (ledger != null) ledger.sumPostSmoothDeposit = sum(flat);
+        if (DIAG) diagSmoothNs = System.nanoTime() - diagSmoothStart;
 
         // ===== 恢复 locked 格点 =====
         if (savedLocked != null) {
@@ -1045,12 +1066,19 @@ public class ErosionEngine {
             // delta<0: 向邻域加材料（沉积）→ flat[bi] 增大, sed 减小
             // ★ 2026-08-14 tracking（洼地溢出追踪）或 disOnly（dis 延长段）跳过侵蚀笔刷
             float sedBefore = sed;
+            long diagBrushStart = DIAG ? System.nanoTime() : 0;
             if (!tracking && !disOnly) {
+                if (DIAG) {
+                    diagBrushCells += bn;
+                    diagBrushCellsByScale[scale] += bn;
+                    diagBrushLoops++;
+                    if (brushDelta == 0f) diagZeroDeltaLoops++;
+                }
                 for (int b = 0; b < bn; b++) {
                     int bi = idx + bOff[b];
                     if (bi < 0 || bi >= flat.length) continue;
-                    int bz = bi / bufSize, bx = bi % bufSize;
                     if (locked != null) {
+                        int bz = bi / bufSize, bx = bi % bufSize;
                         int bzL = bz - pad, bxL = bx - pad;
                         if (bzL >= 0 && bzL < baseSize && bxL >= 0 && bxL < baseSize && locked[bzL][bxL]) continue;
                     }
@@ -1071,6 +1099,11 @@ public class ErosionEngine {
                     }
                 }
             }
+            if (DIAG) {
+                long brushNs = System.nanoTime() - diagBrushStart;
+                diagBrushNs += brushNs;
+                diagBrushNsByScale[scale] += brushNs;
+            }
             // W0：笔刷实际施加量 = sed 的变化（锁定/越界/零权重已被排除）。
             if (ledger != null) ledger.brush(sed - sedBefore);
 
@@ -1087,7 +1120,10 @@ public class ErosionEngine {
             // ---- 局部 cascade（每 CASCADE_INTERVAL 步执行，对齐 SH 每步语义） ----
             // ★ 2026-08-14 tracking / disOnly 跳过 cascade（不扰动地形）
             if (!tracking && !disOnly && cascadeStrength > 0 && st % CASCADE_INTERVAL == 0) {
+                if (DIAG) diagCascadeCalls++;
+                long diagCascadeStart = DIAG ? System.nanoTime() : 0;
                 cascadeLocal(flat, bufSize, nix, niy, cascadeStrength, hs, cas, ledger);
+                if (DIAG) diagCascadeNs += System.nanoTime() - diagCascadeStart;
             }
 
             // NaN/Inf 守卫：陡峭下坡（dh 很负）可能导致 spd² + dh*GRAVITY < 0 → sqrt(NaN)
@@ -1197,6 +1233,7 @@ public class ErosionEngine {
             }
         }
         if (num < 3) return;
+        if (DIAG) diagCascadeSteps += num;
 
         // 冒泡排序（num=8 足够了）
         for (int i = 0; i < num; i++)

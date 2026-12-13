@@ -25,6 +25,7 @@ public final class TileStageProbe {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("geogenesis.stutterDiag", "true");
+        System.setProperty("geogenesis.erosionDiag", "true");
         String[] a = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;
         int ox = a.length >= 1 ? Integer.parseInt(a[0]) : OX;
         int oz = a.length >= 2 ? Integer.parseInt(a[1]) : OZ;
@@ -64,6 +65,20 @@ public final class TileStageProbe {
                             tile.inputNs / 1e6, tile.kernelNs / 1e6, tile.buildNs / 1e6,
                             ledger.dropsStarted, ledger.dropsByScale[0], ledger.dropsByScale[1],
                             ledger.dropsByScale[2], ledger.dropsByScale[3], ledger.brushAbs);
+                    System.out.printf(Locale.ROOT,
+                            "  diagMs grid=%.1f spawn=%.1f smooth=%.1f brush=%.1f cascade=%.1f "
+                                    + "zeroLoops=%d brushLoops=%d brushCells=%d cascadeCalls=%d cascadeSteps=%d%n",
+                            tile.diagGridNs / 1e6, tile.diagSpawnNs / 1e6,
+                            tile.diagSmoothNs / 1e6, tile.diagBrushNs / 1e6,
+                            tile.diagCascadeNs / 1e6, tile.diagZeroDeltaLoops,
+                            tile.diagBrushLoops, tile.diagBrushCells,
+                            tile.diagCascadeCalls, tile.diagCascadeSteps);
+                    System.out.printf(Locale.ROOT,
+                            "  brushByScaleMs=[%.1f,%.1f,%.1f,%.1f] cellsByScale=[%d,%d,%d,%d]%n",
+                            tile.diagBrushNsByScale[0] / 1e6, tile.diagBrushNsByScale[1] / 1e6,
+                            tile.diagBrushNsByScale[2] / 1e6, tile.diagBrushNsByScale[3] / 1e6,
+                            tile.diagBrushCellsByScale[0], tile.diagBrushCellsByScale[1],
+                            tile.diagBrushCellsByScale[2], tile.diagBrushCellsByScale[3]);
                 }
                 System.out.printf(Locale.ROOT,
                         "tiles=%d avgInputMs=%.1f avgKernelMs=%.1f avgBuildMs=%.1f cache=%s%n",

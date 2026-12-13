@@ -34,6 +34,12 @@ final class ParticleTile {
     private final GrainTracker grain;
     // Filled only under the existing stutter gate; task-owned, never used by terrain math.
     long inputNs, kernelNs, buildNs;
+    /** K1 只读诊断（默认 0；-Dgeogenesis.erosionDiag=true 时由 ErosionEngine 填充）。 */
+    long diagGridNs, diagSpawnNs, diagSmoothNs, diagBrushNs, diagCascadeNs;
+    long diagZeroDeltaLoops, diagBrushCells, diagCascadeCalls, diagCascadeSteps;
+    long diagBrushLoops;
+    final long[] diagBrushNsByScale = new long[4];
+    final long[] diagBrushCellsByScale = new long[4];
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
     private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
                          float[] supply, float[] discharge, float[] water,
@@ -248,6 +254,20 @@ final class ParticleTile {
         tile.inputNs = inputEnd - start;
         tile.kernelNs = kernelEnd - kernelStart;
         tile.buildNs = now(timed) - start;
+        if (ErosionEngine.DIAG) {
+            tile.diagGridNs = kernel.diagGridNs;
+            tile.diagSpawnNs = kernel.diagSpawnNs;
+            tile.diagSmoothNs = kernel.diagSmoothNs;
+            tile.diagBrushNs = kernel.diagBrushNs;
+            tile.diagCascadeNs = kernel.diagCascadeNs;
+            tile.diagZeroDeltaLoops = kernel.diagZeroDeltaLoops;
+            tile.diagBrushCells = kernel.diagBrushCells;
+            tile.diagCascadeCalls = kernel.diagCascadeCalls;
+            tile.diagCascadeSteps = kernel.diagCascadeSteps;
+            tile.diagBrushLoops = kernel.diagBrushLoops;
+            System.arraycopy(kernel.diagBrushNsByScale, 0, tile.diagBrushNsByScale, 0, 4);
+            System.arraycopy(kernel.diagBrushCellsByScale, 0, tile.diagBrushCellsByScale, 0, 4);
+        }
         return tile;
     }
     /** 128² 提取区相对 48wu owner 的前置 halo，与 {@link TileGeometry.Owner#originX()} 的 −40 同源。 */
