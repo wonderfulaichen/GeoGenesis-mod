@@ -71,17 +71,19 @@ public final class TerrainStripePngProbe {
     }
 
     public static void main(String[] args) throws Exception {
+        // Windows gradlew.bat 会把带空格的 -PprobeArgs 拆坏 ⇒ 支持单参数逗号形式。
+        String[] a = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;
         long seed = 5436529513624899584L;
         int size = 1000;
         int step = 4;
         Integer ox = null, oz = null;
-        if (args.length > 0) seed = Long.parseLong(args[0]);
-        if (args.length > 1) size = Integer.parseInt(args[1]);
-        if (args.length > 2) step = Integer.parseInt(args[2]);
-        if (args.length > 3) ox = Integer.parseInt(args[3]);
-        if (args.length > 4) oz = Integer.parseInt(args[4]);
-        boolean fastOnly = args.length > 5 && "fast".equalsIgnoreCase(args[5]);
-        boolean useRealE = args.length > 6 && "e".equalsIgnoreCase(args[6]);
+        if (a.length > 0) seed = Long.parseLong(a[0]);
+        if (a.length > 1) size = Integer.parseInt(a[1]);
+        if (a.length > 2) step = Integer.parseInt(a[2]);
+        if (a.length > 3) ox = Integer.parseInt(a[3]);
+        if (a.length > 4) oz = Integer.parseInt(a[4]);
+        boolean fastOnly = a.length > 5 && "fast".equalsIgnoreCase(a[5]);
+        boolean useRealE = a.length > 6 && "e".equalsIgnoreCase(a[6]);
 
         File outDir = new File("build/stripe");
         outDir.mkdirs();
@@ -164,7 +166,11 @@ public final class TerrainStripePngProbe {
         // ---------- [B] 完整合成场（不含侵蚀 = "大范围预览"同路径）----------
         render(terrain, outDir, ox, oz, size, step, "", 40, useRealE);
         System.out.println("输出目录: " + outDir.getAbsolutePath());
-        if (fastOnly) return;
+        if (fastOnly) {
+            // fast 仍出最终高度图：R005 A/B 需要 _full（含侵蚀/雕刻），否则只能看粗场。
+            renderFullHeight(terrain, outDir, -200, -250, 19, "_full");
+            return;
+        }
 
         // ---------- [C2] 完整管线（含侵蚀/雕刻）—— 用户坐标 (-82,-65) ----------
         //   用户实机截图显示【同心阶梯等高带】；而粗管线(不含侵蚀)在同一坐标是平滑的
@@ -440,6 +446,17 @@ public final class TerrainStripePngProbe {
                 mn = Math.min(mn, h[y][x]);
                 mx = Math.max(mx, h[y][x]);
             }
+        }
+        // R005 A/B：可选导出原始高度（double，行主序），用于精确对拍而非只比着色。
+        String dumpPath = System.getProperty("geogenesis.dumpHeights");
+        if (dumpPath != null) {
+            try (var w = new java.io.DataOutputStream(new java.io.BufferedOutputStream(
+                    new java.io.FileOutputStream(dumpPath)))) {
+                w.writeInt(px);
+                w.writeInt(px);
+                for (int y = 0; y < px; y++) for (int x = 0; x < px; x++) w.writeDouble(h[y][x]);
+            }
+            System.out.println("heights dumped: " + dumpPath);
         }
         double[][] gm = new double[px][px];
         for (int y = 1; y < px - 1; y++) {

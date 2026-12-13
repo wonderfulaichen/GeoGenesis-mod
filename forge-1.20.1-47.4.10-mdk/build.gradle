@@ -4029,6 +4029,17 @@ tasks.register('runTileStageProbe', JavaExec) {
         jvmArgs "-XX:StartFlightRecording=filename=${layout.buildDirectory.get()}/tile-stage.jfr,settings=profile,dumponexit=true"
     }
 }
+// R005 Phase 1：同 JVM 交替 A/B（排除 gradle 新 JVM 的 JIT/冷缓存差异）。
+//   gradlew runSpawnKeepAbProbe -PprobeArgs="seed ox oz size workers rounds keepB"
+tasks.register('runSpawnKeepAbProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SpawnKeepAbProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
 // R005 Phase 0：侵蚀贡献分布（逐滴成本/贡献、分桶、集中度、离线留样粗算）。
 //   gradlew runSpawnContributionProbe -PprobeArgs="seed ox oz count qMin"
 tasks.register('runSpawnContributionProbe', JavaExec) {

@@ -45,6 +45,22 @@ public class ErosionEngine {
     public final long[] diagBrushCellsByScale = new long[4];
 
     private static final float INERTIA = 0.005f, GRAVITY = 2.5f, EVAP_RATE = 0.001f;
+    /**
+     * R005 Phase 1 实验臂：C 尺度等概率留样保留率。默认 1.0 = 完全关闭，产出与旧版逐位相同。
+     * 只决定"已通过原门控的 C 候选是否执行"，不改落点/顺序；保留滴按 1/该值 代表面积。
+     * ⚠ 这是实验臂，不是默认策略；A/B 必须看图，不能只看总量。
+     */
+    private static volatile float spawnKeepC = clampKeep(
+            Float.parseFloat(System.getProperty("geogenesis.spawnKeepC", "1.0")));
+
+    /** 诊断 A/B 用：同一 JVM 内切换实验臂；生产不调用。 */
+    public static void setSpawnKeepC(float v) {
+        spawnKeepC = clampKeep(v);
+    }
+
+    public static float spawnKeepC() {
+        return spawnKeepC;
+    }
     private static final float ENTRAINMENT = 10f;
     /** 汇聚门控尺度：flowGate = ld/(ld+FLOW_SCALE)。基于实测 dis 分布（非零93%、主质量2-8）定 4，
      *  源头(ld<2)弱、汇聚(ld≥8)全强。仅改侵蚀公式（ErosionEngine），不影响预览磁盘缓存
@@ -695,9 +711,13 @@ public class ErosionEngine {
 
     // ===== 笔刷构建工具 =====
 
+    private static float clampKeep(float v) {
+        if (!(v > 0f)) return 1f;
+        return Math.min(1f, v);
+    }
+
     /** Phase 0 单滴统计：只由 spawnAt 局部持有，不入实例字段（引擎实例可能跨线程共享）。 */
-    private static final class DropStats {
-        long cells;
+    private static final class DropStats {        long cells;
         double abs;
         double net;
         int steps;
@@ -884,6 +904,15 @@ public class ErosionEngine {
             if (((sh >>> 32) & 0xFFFF) / 65536f >= prob) return;
         }
         if (ledger != null) ledger.spawnStarted(scale);
+        // R005 Phase 1 实验臂：C 等概率留样（默认 1.0 = 关，逐位不变）。
+        // 独立盐的世界坐标 hash ⇒ 与密度/门控抽样不相关，且 tile 无关。
+        float weight = 1f;
+        final float keep = spawnKeepC;
+        if (scale == 0 && keep < 1f) {
+            long sh2 = hash(gx * 131 + 0x2F, gz * 131 + 0x53);
+            if (((sh2 >>> 32) & 0xFFFF) / 65536f >= keep) return;
+            weight = 1f / keep;
+        }
         // Phase 0：逐滴统计只在 trace 非 null 时分配；生产路径 = null ⇒ 零对象、零写入。
         DropStats stats = trace == null ? null : new DropStats();
         if (stats != null) {
@@ -898,7 +927,7 @@ public class ErosionEngine {
                      dis, disT, momX, momY, momXT, momYT, momTransfer,
                      erodeSpeed, depositSpeed, lifetime, segLen, disExtra, ox, oz, hard, cas,
                      cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
-                     reg, regolith, scale, ledger, supplyOut, stats);
+                     reg, regolith, scale, ledger, supplyOut, stats, weight);
         if (stats != null) {
             float regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
             float precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
@@ -920,9 +949,12 @@ public class ErosionEngine {
                              float cascadeStrength, float hs,
                              float spdCap, float stallSpeed, float stallDelta,
                              RegolithGrid reg, float[] regolith, int scale,
-                             ErosionLedger ledger, float[] supplyOut, DropStats stats) {
+                             ErosionLedger ledger, float[] supplyOut, DropStats stats,
+                             float weight) {
         if (grain != null) grain.beginDrop();
         float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
+        // 代表倍数：weight=1 时以下三处都是乘法 1，热路径语义与旧版完全一致。
+        final float invWeight = 1f / weight;
 
         int spawnIx = (int) posX, spawnIy = (int) posY;
         int lastIdx = spawnIy * bufSize + spawnIx;
@@ -1082,7 +1114,8 @@ public class ErosionEngine {
             // 2026-08-01 两套粒子系统：液滴回归纯 SH 平衡浓度公式（河流职责移交 StreamTracer）
             float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop;  // 平衡浓度
             float effD = 0.1f;                       // 松弛率 = depositionRate(=0.1)
-            float delta = effD * (c_eq - sed);       // >0=侵蚀, <0=沉积
+            // 泥沙按"单位面积浓度"比较：sed 是代表 weight 份面积的实际质量。
+            float delta = effD * (c_eq - sed * invWeight);       // >0=侵蚀, <0=沉积
             // ★ 2026-09-14 P3：岩性抗蚀性调制（软岩成谷、硬岩成脊）。
             //   只作用于【侵蚀】（delta>0），不作用于沉积（delta<0）：
             //   沉积是"搬运物落地"，与基底岩性无关（且硬岩区沉积后成盖层本就正常）。
@@ -1127,7 +1160,7 @@ public class ErosionEngine {
                         int bzL = bz - pad, bxL = bx - pad;
                         if (bzL >= 0 && bzL < baseSize && bxL >= 0 && bxL < baseSize && locked[bzL][bxL]) continue;
                     }
-                    float weigh = delta * bWgt[b];
+                    float weigh = delta * bWgt[b] * weight;
                     if (weigh == 0f) continue;
                     flat[bi] -= weigh;
                     sed += weigh;
@@ -1170,11 +1203,11 @@ public class ErosionEngine {
             // ---- track 累积（SH water.h:113-117：本轮 discharge + 动量 volume·speed） ----
             // ★ 2026-08-14 disOnly 段只写 disT（不写 mom——动量场影响蚀刻轨迹，保持蚀刻行为零变化）
             if (disOnly) {
-                disT[idx] += wat;
+                disT[idx] += wat * weight;
             } else {
-                disT[idx] += wat;
-                momXT[idx] += wat * dirX * Math.min(spd, spdCap);
-                momYT[idx] += wat * dirY * Math.min(spd, spdCap);
+                disT[idx] += wat * weight;
+                momXT[idx] += wat * weight * dirX * Math.min(spd, spdCap);
+                momYT[idx] += wat * weight * dirY * Math.min(spd, spdCap);
             }
 
             // ---- 局部 cascade（每 CASCADE_INTERVAL 步执行，对齐 SH 每步语义） ----
