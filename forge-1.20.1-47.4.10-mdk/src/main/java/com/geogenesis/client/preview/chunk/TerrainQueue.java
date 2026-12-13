@@ -129,9 +129,22 @@ public class TerrainQueue {
 
         if (pending.isEmpty()) return;
 
-        // ★ 随机洗牌（对齐参考模组 queueForLevel 的 shuffle）：画面随机小块渐进密实，
-        //   无"环状"（距离优先）/无"条状"（扫描顺序）填充伪影——参考模组就是这样做的。
-        Collections.shuffle(pending);
+        // ★ 首屏优先（2026-12-13）：前 MAX_BATCH_SIZE 个按视口中心最近优先，其余仍随机洗牌。
+        //   整视口一次提交 1024 chunk 时，纯随机会让首屏同时依赖多个水文 region 的冷求解；
+        //   中心优先让首屏只等中心 region，画面更早出现；外围仍随机渐进，不产生环状/条状伪影。
+        //   仅改提交顺序，不改任何值。
+        pending.sort(java.util.Comparator.comparingLong(p -> {
+            long dx = ((long) p.x << 4) + 8 - centerX;
+            long dz = ((long) p.z << 4) + 8 - centerZ;
+            return dx * dx + dz * dz;
+        }));
+        int head = Math.min(MAX_BATCH_SIZE, pending.size());
+        List<ChunkPos> ordered = new ArrayList<>(pending.size());
+        ordered.addAll(pending.subList(0, head));
+        List<ChunkPos> rest = new ArrayList<>(pending.subList(head, pending.size()));
+        Collections.shuffle(rest);
+        ordered.addAll(rest);
+        pending = ordered;
 
         // ★ 单次提交硬顶（2026-08-07 OOM 修复）：洗牌后取前 MAX_CHUNKS_PER_SCAN 个。
         //   超出的 pending 由"isBusy 串行 + 视口未变再扫"自然渐进补采（每轮 1024，4 线程

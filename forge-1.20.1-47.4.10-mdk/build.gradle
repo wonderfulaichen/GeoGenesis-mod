@@ -4004,6 +4004,9 @@ task runPreviewSameSourceProbe(type: JavaExec) {
     System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
         systemProperty it.key, it.value
     }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
 }
 // Sandbox pan math: screen drag must map to correct world translation.
 //   gradlew runSandboxPanProbe

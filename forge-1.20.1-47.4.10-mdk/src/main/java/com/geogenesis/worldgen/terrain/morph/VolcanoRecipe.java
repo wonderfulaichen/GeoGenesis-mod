@@ -84,9 +84,69 @@ public final class VolcanoRecipe {
 
     private long worldSeed;
 
+    /** 单火山的确定性几何（不含逐点噪声/剖面）；纯缓存，逐位复用。 */
+    private record ConeGeom(boolean exists, double sx, double sz, double stretch, double ang) { }
+    private static final ConeGeom NO_CONE = new ConeGeom(false, 0, 0, 0, 0);
+    /** 陆上门控结果（按火山格 + minLand 缓存；生产 minLand 恒定）。 */
+    private record LandGate(double minLand, boolean covered) { }
+
+    private static final int CACHE_CAP = 1 << 16;
+    private final java.util.concurrent.ConcurrentHashMap<Long, ConeGeom> coneGeoms =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, LandGate> landGates =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static long cellKey(int cx, int cz) {
+        return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+    }
+
+    /**
+     * 火山格几何缓存。原实现每个地形采样点、每个候选格都重算 hash/中心/拉伸/角度；
+     * 同一格的这些值只由 (seed,cx,cz) 决定 ⇒ 纯记忆化，产出逐位不变。
+     */
+    private ConeGeom coneGeom(int cx, int cz) {
+        long key = cellKey(cx, cz);
+        ConeGeom g = coneGeoms.get(key);
+        if (g != null) return g;
+        long h = hash(worldSeed, cx, cz, SALT_POS);
+        if ((h >>> 40) % 1000 >= CHANCE_PERMILLE) {
+            g = NO_CONE;
+        } else {
+            double sx = (cx + 0.5 + (unit(h >>> 8) - 0.5) * 2.0 * JITTER) * GRID;
+            double sz = (cz + 0.5 + (unit(h >>> 24) - 0.5) * 2.0 * JITTER) * GRID;
+            long hs = hash(worldSeed, cx, cz, SALT_SHAPE);
+            double stretch = STRETCH_MIN + unit(hs) * STRETCH_SPAN;
+            double ang = unit(hs >>> 16) * Math.PI;
+            g = new ConeGeom(true, sx, sz, stretch, ang);
+        }
+        if (coneGeoms.size() >= CACHE_CAP) coneGeoms.clear();
+        ConeGeom prev = coneGeoms.putIfAbsent(key, g);
+        return prev != null ? prev : g;
+    }
+
+    /**
+     * 陆上门控缓存：原实现对同一火山中心在每个采样点重复调用 {@code landProbe}
+     * （完整地形采样）。这里按格缓存，值只依赖 (seed,cx,cz,minLand) ⇒ 产出不变。
+     */
+    private boolean landCovered(int cx, int cz, ConeGeom g, double minLand,
+                                java.util.function.DoubleBinaryOperator landProbe) {
+        long key = cellKey(cx, cz);
+        LandGate gate = landGates.get(key);
+        if (gate != null
+                && Double.doubleToLongBits(gate.minLand()) == Double.doubleToLongBits(minLand)) {
+            return gate.covered();
+        }
+        boolean covered = landProbe.applyAsDouble(g.sx(), g.sz()) > minLand;
+        if (landGates.size() >= CACHE_CAP) landGates.clear();
+        landGates.put(key, new LandGate(minLand, covered));
+        return covered;
+    }
+
     /** 播种（只记录种子——本类无噪声节点，「噪声」全部来自整数 hash 插值）。 */
     public void seed(long worldSeed) {
         this.worldSeed = worldSeed;
+        coneGeoms.clear();
+        landGates.clear();
     }
 
     /**
@@ -120,11 +180,15 @@ public final class VolcanoRecipe {
     double edifice(double wx, double wz, double minLand,
                    java.util.function.DoubleBinaryOperator landProbe) {
         double best = 0.0;
+        // ★ 域扭曲只依赖采样点，与候选火山格无关 ⇒ 每点算一次（原来在 coneAt 里
+        //   每个候选格都重算一遍，SEARCH=1 时同一点重复 9 次）。纯等价变换。
+        double px = wx + WARP_AMP * fbm2(wx / 220.0, wz / 220.0, SALT_WARP_X);
+        double pz = wz + WARP_AMP * fbm2(wx / 220.0, wz / 220.0, SALT_WARP_Z);
         int cx0 = (int) Math.floor(wx / GRID);
         int cz0 = (int) Math.floor(wz / GRID);
         for (int dz = -SEARCH; dz <= SEARCH; dz++) {
             for (int dx = -SEARCH; dx <= SEARCH; dx++) {
-                double s = coneAt(wx, wz, cx0 + dx, cz0 + dz, minLand, landProbe);
+                double s = coneAt(px, pz, cx0 + dx, cz0 + dz, minLand, landProbe);
                 if (s > best) {
                     best = s;
                 }
@@ -138,30 +202,20 @@ public final class VolcanoRecipe {
      *
      * @return 火山几何高度（e）；0 = 该格无火山或点在火山外
      */
-    private double coneAt(double wx, double wz, int cx, int cz,
+    private double coneAt(double px, double pz, int cx, int cz,
                           double minLand, java.util.function.DoubleBinaryOperator landProbe) {
-        long h = hash(worldSeed, cx, cz, SALT_POS);
-        if ((h >>> 40) % 1000 >= CHANCE_PERMILLE) {
+        ConeGeom g = coneGeom(cx, cz);
+        if (!g.exists()) {
             return 0.0;   // 该格不生成火山（确定性：只看 hash）
         }
-        // 中心：格内抖动 ±JITTER×GRID×0.5
-        double sx = (cx + 0.5 + (unit(h >>> 8) - 0.5) * 2.0 * JITTER) * GRID;
-        double sz = (cz + 0.5 + (unit(h >>> 24) - 0.5) * 2.0 * JITTER) * GRID;
-
         // ★ 陆上门控：按<b>中心</b>判定（整座火山按中心决定存亡）。
         //   逐点门控会让火山跨海岸线 ⇒ 主体在水下（实测峰顶 e=−0.095）。
         //   {@code landProbe == null} = 不做门控（{@code height()} 探针用）。
-        if (landProbe != null && landProbe.applyAsDouble(sx, sz) <= minLand) {
+        if (landProbe != null && !landCovered(cx, cz, g, minLand, landProbe)) {
             return 0.0;
         }
+        double sx = g.sx(), sz = g.sz(), stretch = g.stretch(), ang = g.ang();
 
-        long hs = hash(worldSeed, cx, cz, SALT_SHAPE);
-        double stretch = STRETCH_MIN + unit(hs) * STRETCH_SPAN;
-        double ang = unit(hs >>> 16) * Math.PI;
-
-        // 域扭曲后的局部坐标
-        double px = wx + WARP_AMP * fbm2(wx / 220.0, wz / 220.0, SALT_WARP_X);
-        double pz = wz + WARP_AMP * fbm2(wx / 220.0, wz / 220.0, SALT_WARP_Z);
         double dx = px - sx;
         double dz = pz - sz;
 
@@ -169,6 +223,10 @@ public final class VolcanoRecipe {
         double u = (dx * Math.cos(ang) + dz * Math.sin(ang)) / RADIUS / stretch;
         double v = (-dx * Math.sin(ang) + dz * Math.cos(ang)) / RADIUS / stretch;
         double d = Math.sqrt(u * u + v * v);
+
+        // ★ 超出最大堆积半径后所有分量恒 0（cone<2.2 / apron≤APRON_R·(1+ROUGH) /
+        //   gully<2.6 / crater<0.30）⇒ 直接返回，省掉两次 fbm。纯等价。
+        if (d >= APRON_R * (1.0 + APRON_ROUGH)) return 0.0;
 
         // 主锥：凹形剖面（坡顶陡、坡脚缓）
         double cone = d < 2.2 ? AMP * Math.exp(-d / CONE_DECAY) : 0.0;

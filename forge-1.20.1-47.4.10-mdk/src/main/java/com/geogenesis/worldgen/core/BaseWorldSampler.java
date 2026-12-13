@@ -33,7 +33,9 @@ public final class BaseWorldSampler {
 
     /** 直接映射表：一次原子发布完整条目，避免同槽并发替换时键值撕裂；null 为空槽。 */
     private record Entry(long x, long z, long bits) {}    private final java.util.concurrent.atomic.AtomicReferenceArray<Entry> sampleCache;
-    private static final int CACHE_BITS = 18;                     // 262144 槽
+    /** 槽位数 2^bits；-Dgeogenesis.baseSampleCacheBits 可调（纯缓存，产出不变）。 */
+    private static final int CACHE_BITS =
+            Math.max(10, Math.min(21, Integer.getInteger("geogenesis.baseSampleCacheBits", 18)));
     private static final int CACHE_SIZE = 1 << CACHE_BITS;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
 
