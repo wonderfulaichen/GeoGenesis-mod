@@ -6,6 +6,7 @@ import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
+import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -69,6 +70,8 @@ public final class TerrainPreview {
     /** 高程色阶映射的 e 区间（地形实际可达范围），供图例 Y 标签换算。 */
     private double elevEMin = -1.0, elevEMax = 1.0;
     private final long seed;
+    /** 预览参数（3D 小片林加载生产 tile 时传给运行层）。 */
+    private final TerrainParams params;
 
     private double originX = 0.0, originZ = 0.0;
     private double scale = 2.0; // blocks per pixel
@@ -99,6 +102,7 @@ public final class TerrainPreview {
 
     public TerrainPreview(long seed, TerrainParams params) {
         this.seed = seed;
+        this.params = params;
         var profile = com.geogenesis.worldgen.terrain.HeightProfile.v2();
         com.geogenesis.worldgen.terrain.CellGenerator gen =
             new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
@@ -216,9 +220,16 @@ public final class TerrainPreview {
         });
 
         info = new JLabel();
+        JButton tree3d = new JButton("树木 3D");
+        tree3d.setToolTipText("打开树木 3D 单树检查器（纯 Java 软渲染；R 重生成，1-8 切树种）");
+        tree3d.addActionListener(e ->
+                com.geogenesis.client.preview.tree3d.TreePreviewWindow.showWindow(seed, params));
+        JPanel south = new JPanel(new BorderLayout());
+        south.add(info, BorderLayout.CENTER);
+        south.add(tree3d, BorderLayout.EAST);
         frame.add(searchBox, BorderLayout.NORTH);
         frame.add(canvas, BorderLayout.CENTER);
-        frame.add(info, BorderLayout.SOUTH);
+        frame.add(south, BorderLayout.SOUTH);
         frame.pack();
         canvas.requestFocusInWindow();
 

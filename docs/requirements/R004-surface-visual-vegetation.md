@@ -1,8 +1,8 @@
 ---
 编号: R004
-状态: 方案稿（方向记录；仅用原版方块；关键取舍待确认，未编码）
+状态: 实施中（关键取舍已确认 2026-12-13；V1 草稿已起，树布局契约冻结中）
 建立: 2026-12-12
-最后核实: 2026-12-12
+最后核实: 2026-12-13
 ---
 
 # 地表方块与植被形态系统设计
@@ -36,6 +36,8 @@
    - 原版树 feature 的固定形态不够用，需要自建形态生成，不套 vanilla placer。
 3. **并行**：侵蚀/气候后处理与地表方块/植被可以两条线并行，但必须共享同一套
    `SurfaceTile`/`Cell` 状态，不能另造地形、气候或侵蚀。
+4. **3D 树木预览**（2026-12-13 已确认）：纯 Java 软渲染，单树检查器 + 小片林；
+   `runPreview` 与游戏内 `GeoGenesisConfigScreen` 共用同一渲染器。详见 §八。
 
 > ⚠ **对上一轮回答的纠正**：把目标缩成“vanilla block palette + vanilla tree placer”
 > 是理解太表象；提出新增方块/纹理方案更是跑偏。本文只在**现有方块**内设计
@@ -181,8 +183,10 @@
 
 建议输出：树种表 + 适宜度曲线 + 密度函数 + 最小间距 + 聚类噪声 + 边缘衰减。
 
-### 3.4 形态生成（静态 grammar，先做）
+### 3.4 形态生成（阶段 A：静态骨架）
 
+- 按 `TreeStage`（SAPLING / YOUNG / MATURE / OLD）参数化：高度、冠幅、干宽（成树/老树才用
+  2×2）、分枝数、叶稀疏度、枯枝概率；老树更高、冠稀疏、部分枝为枯枝（只放原木不挂叶）。
 - 每棵树用 **确定性 grammar**：
   `seed = hash(worldX, worldZ, species)`；
   参数：`height, taper, leanX/Z, branchCount, branchAngle, branchLength,
@@ -195,7 +199,7 @@
 - 跨 chunk：树冠/枝可能跨边界；用 feature 的放置半径或世界坐标写入，
   保持边界两侧一致；禁止按 chunk 随机切断。
 - 性能：每棵树 O(枝/叶节点数)，按 chunk 预算；不做全局光照/竞争迭代
-  （除非后续确认）。
+  （除非后续确认；阶段 B 的生长式见 §3.6）。
 
 ### 3.5 放置与兼容
 
@@ -213,12 +217,50 @@
   除红树外不替代水/泥土/石头等非树木方块。
 - 树木生成不能改地形高度/水面/气候；只读 `SurfaceTile`。
 
-### 3.6 静态程序化 vs 生长模拟
+### 3.6 形态生成路线（已确认：C→B，2026-12-13）
 
-- **静态程序化**（推荐先做）：每棵树按生态+grammar 一次生成，成本可控，确定性好。
-- **生长模拟**：光照竞争、土壤水、年龄演替；更真实但需要邻域迭代/时间轴，
-  与无限世界/流式冲突大，后续再评估。
-- 先做静态，效果不够再谈生长模拟。
+- **阶段 A（先做）**：静态程序化骨架——每棵树按生态 + 参数化 grammar 一次生成，
+  成本可控、确定性好、先保证布局/落块/预览链路跑通。
+- **阶段 B（再做）**：生长式离线生成（参考 TinyEngine 程序 6 的「营养流 + 二叉分裂」，
+  见 §8.3）。关键区别：**一次性长成，不引入时间轴**——`feed` 从根分配、长度/半径随
+  深度衰减、超阈值分裂、分裂方向由「后代叶重心 + 噪声」决定；仍然是
+  `seed = hash(wx, wz, species)` 的确定性纯函数。
+- **不做**：光照竞争/土壤水/年龄演替的时间轴生长模拟——需要邻域迭代与跨 tick 状态，
+  与无限世界/流式冲突。
+- **方块化改造（阶段 B 必须做）**：连续方向量化成**轴向阶梯原木**；粗干用 2×2 原木
+  （仅深色橡木/云杉/丛林大树）；叶簇只挂末梢；布局完成后统一 BFS 算 `leafDistance`。
+
+### 3.7 树布局契约（冻结项）
+
+预览、V1 探针与 MC feature **必须消费同一个**布局实现，禁止预览/生产两套（规则 10）：
+
+```java
+// 纯 Java，worldgen/surface/visual
+public interface TreeLayout {
+    TreeSpecies select(SurfaceVisualInput ground);
+    double density(SurfaceVisualInput ground);
+    default TreePlacement layout(SurfaceVisualInput ground, TreeSpecies species, long seed) {
+        return layout(ground, species, seed, TreeStages.select(ground, seed));
+    }
+    TreePlacement layout(SurfaceVisualInput ground, TreeSpecies species, long seed,
+                         TreeStage stage);
+}
+
+public record TreePlacement(int anchorWx, int anchorWz, TreeSpecies species,
+                            TreeStage stage, int baseY,
+                            List<TreeBlock> blocks, TreeStats stats) {}
+
+// 原木 leafDistance = 0；树叶为 BFS 到最近原木的 6 邻域步数（1..7）
+public record TreeBlock(int x, int y, int z, String block, String axis, int leafDistance) {}
+```
+
+- `leafDistance` 在**布局层**算好（`persistent=false`），落块层只消费，不再自行计算。
+- 跨 chunk：由应用层放置器遍历「可能影响该 chunk 的树锚点」（按最大冠幅/树高外扩），
+  逐棵布局后裁剪到 chunk；禁止按 chunk 随机切断。
+- 树种选择与密度也属于布局层；feature 不再单独判断。
+- 阶段 A 的静态实现与阶段 B 的生长实现都实现同一 `TreeLayout`，替换时不动上层。
+- **连通性硬校验**：`runTreeConnectivityProbe`（8 树种 × 4 阶段 × 12 样本）要求每个树方块
+  （叶/枝/根）都能经 6 邻域走到主干，且叶 `leafDistance∈[1,7]`；不满足即非零退出。
 
 ---
 
@@ -233,43 +275,62 @@
 
 ### 4.2 只读契约
 
-建议新增 `SurfaceVisualInput`（应用层适配器/纯数据接口）：
-- 从 `SurfaceTile`/`Cell` 取 `groundY/E、material、rock、climate、water、delta/deposition`；
-- B 线只依赖该接口；A 线不因 B 线改字段语义。
-- 若 B 线需要新字段（如 `depositionMask`/`material transport`），先在契约里登记，
-  由 A 线在现有引擎内补，不由 B 线自算。
+`SurfaceVisualInput`（`worldgen/surface/visual/`，纯 Java）已落地，从 `SurfaceTile` 逐格适配：
+- 已接字段：`groundY/E、slope/aspect、regolith、sand/silt/clay/gravel、rockTypeId/rockLayer、
+  temperature/humidity/precipitation、snowLineE、waterDepth/waterKind、channel/lake/sea、nearWater`；
+- 待 A 线补：`delta`（P1 冲刷/沉积，当前只在 `ParticleTile` 内）、`channel/lake` 掩膜
+  （水文尚未写回 `SurfaceTile`，当前恒 false）；
+- B 线只依赖该接口，不自己重算地形/气候/侵蚀；需要新字段时先在契约登记，由 A 线在
+  现有引擎内补。
+- 树布局契约见 §3.7（`TreeLayout`/`TreePlacement`/`TreeBlock.leafDistance`），同样由
+  预览与 feature 共用。
 
-### 4.3 Git / 工作区
+### 4.3 Git / 工作区（2026-12-13 现状）
 
-- `git worktree add ../GeoGenesis-visual feature/surface-visual`；
-- B 线改 `client/preview`、应用层材料/群系映射、装饰 feature；
-  不改 `worldgen/erosion`、`worldgen/process`、`BaseWorldSampler`。
-- 合并顺序：契约冻结 → A 线 P1/P2 → B 线在新 P 上重验。
-- A/B 隔离：视觉开关不能改地形/配色/海陆分布（用户规则 9）。
+- 视觉线分支：`feature/surface-visual`，worktree `.zcode/.zcode/worktrees/022c/GeoGenesis-mod`，
+  基点 `redesign/terrain-v2` @ `b8c59364`；
+- B 线改 `worldgen/surface/visual/**`、`client/preview/**`、应用层材料/群系映射、装饰 feature；
+  **不改** `worldgen/erosion`、`worldgen/process`、`BaseWorldSampler`；
+- A 线（`SurfaceTile` 补 `delta`/水文掩膜/`snowLineE` 等）在现有引擎内做，B 线不碰；
+- 合并顺序：契约定稿 → 3D 预览工具 → 生长式 B → A 线 P1/P2 落定 → 视觉线在新 P 上重验；
+- A/B 隔离：视觉开关不能改地形、气候、海陆分布、水面（用户规则 9）；
 - 缓存：A 线地形产出变化升 schema；B 线预览缓存独立版本。
 
 ---
 
-## 五、必须先确认的取舍
+## 五、已确认的取舍（2026-12-13）
 
-1. **树木范围**：先做 1~2 个群系试点，还是一次替换全部原版树？
-2. **树种映射**：哪些气候/土壤对应哪些现有原木/树叶家族？
-3. **树叶 decay**：按生存标准应使用 `distance` 衰减（树干砍掉后自然落叶/掉树苗），
-   不使用整树 `persistent=true`；需要确认叶簇距离上限与树苗掉落策略。
-4. **形态生成**：静态 grammar（推荐先做）还是生长模拟？
-5. **首批试点窗口/群系**：选一个有陡坡+河谷+多种气候的窗口，便于目检。
+1. **树木范围**：V3 之前不接 MC；接入时先做 **1~2 个群系试点**，不一次替换全部原版树。
+2. **树种映射**：先按 §3.3 的气候/水/海拔默认表；V1 预览出图后按观感迭代。
+3. **树叶 decay**：已定——`distance` 1..7、`persistent=false`；树干被砍后交给原版
+   decay 机制自然落叶/掉树苗，不自建掉落逻辑。
+4. **形态生成**：已确认 **C→B**（先静态骨架，再生长式离线；不做时间轴生长），见 §3.6。
+5. **首批试点窗口/群系**：V3 再定；V1/V2 的窗口坐标可配（探针/预览参数），
+   优先选有陡坡+河谷+多气候的窗口便于目检。
 
 ---
 
-## 六、实施阶段（建议）
+## 六、实施阶段（2026-12-13 已确认顺序）
 
-- **V0（本文）**：方向、契约、方块映射表、树种/形态表；不改代码。
-- **V1 纯 Java 预览**：从生产 `SurfaceTile` 读状态，输出地表方块分类/树种分布/树形轮廓；
-  不启 MC，先看方向。
-- **V2 MC 原型**：选 1~2 群系，用现有原版方块 + 自定义树 feature 跑通；
-  A/B 目检。
-- **V3 扩展**：树种/群系/方块映射扩展。
-- **V4 整合**：性能、缓存、与侵蚀 P1/P2 的最终地形重验。
+- **V0（本文）**：方向、契约、方块映射表、树种/形态表。✅ 完成。
+- **V1 纯 Java 2D 预览**：从生产 `SurfaceTile` 读状态，输出地表方块分类/树种分布/树形剖面；
+  不启 MC。🔨 草稿已起（`SurfaceVisualProbe`）。
+- **V1.5 契约冻结 + 生长式 A/B**：✅ 契约与 `LeafDistances` 已落地；`GrowthTreeLayout`
+  为默认（分枝/二级枝/末梢叶簇/2×2 巨树/板根/云杉顶尖），`-Dgeogenesis.treeLayout=static`
+  回退 `StaticTreeLayout`；树种尺寸上调到 14~38 格，密度按冠幅下调（3/R）。
+- **V2A 3D 单树检查器**：✅ 已落地（`VoxelScene` + `SoftRenderer` + `TreePreviewWindow`；
+  `runPreview` 底部「树木 3D」按钮 / `T` 键；可旋转/缩放/R 重生成/1-8 切树种；
+  诊断 `runTree3DProbe` 出 4 树种 × 4 视角 PNG）。
+- **V2B 小片林 + 配置屏**：✅ `runPreview` 内已接入「单树 / 小片林」切换：小片林异步加载
+  生产 `SurfaceTile` 的 24 格窗口（地形柱体 + 树群），`WASD` 换邻 tile、`R` 重载；
+  诊断 `runForest3DProbe` 出 PNG。`GeoGenesisConfigScreen` 游戏内接入待做
+  （同一 `SoftRenderer`，按需重绘）。
+- **V3 MC 试点**：1~2 群系，用现有原版方块 + 自定义树 feature；`VanillaDecorationFilter`
+  剔除对应原版树特征，A/B 目检。
+- **V4 扩展/整合**：树种/群系/方块映射扩展；性能、缓存；与侵蚀 P1/P2 最终地形重验。
+
+> 顺序相对早期建议有一处调整：**3D 渲染器先于生长式**——渲染器是形态迭代的工具，
+> 先做出来，B 阶段每次改动都能立刻看 3D 效果。
 
 ---
 
@@ -287,3 +348,45 @@
 - 生产路径：预览/游戏内使用同一 `SurfaceVisualInput` 与分类函数。
 - 性能：按 chunk 预算；不允许逐格全局统计/邻域迭代（除非后续明确）。
 - 地表分类必须能追溯到 `SurfaceTile` 的物理字段，不能是独立装饰噪声。
+- **单一实现**：预览、V1 探针、游戏内 3D 与 MC feature 共用同一 `TreeLayout` 与地表分类
+  函数；预览不得另造树生成/分类（规则 10）。
+- `leafDistance` 由布局层给出（1..7），落块层不重算；预览与实机逐格一致。
+- 3D 预览不得改地形/气候/水面；A/B 只允许视觉层差异。
+
+## 八、3D 树木预览（2026-12-13 已确认）
+
+### 8.1 技术选型
+
+- **纯 Java 软渲染**（z-buffer + 方块面），零新依赖，输出 `BufferedImage`；
+  不做 JavaFX/LWJGL（依赖重、集成复杂）。
+- 方块面剔除：6 邻域内部面不画；透视（单树）与伪等距（小片林）两种相机；
+  方向光 + 环境光；阴影 V1 不做实时 shadow map，后续可加地面平面投影。
+- 性能边界：单树 <1k 方块；小片林 8×8 格约 10 万面。**静止缓存、交互重绘**，
+  不做每帧重算。
+
+### 8.2 接入点
+
+- `runPreview`：`TerrainPreview` 新增「树木 3D」视图模式（复用现有输入/相机交互）；
+- `GeoGenesisConfigScreen`（游戏内配置屏）：同一渲染器输出 `BufferedImage` →
+  `NativeImage` 纹理显示；只在参数/交互变化时重绘，不能每帧（MC 主线程预算）。
+- 数据只读生产 `SurfaceTile` + §3.7 的 `TreeLayout`；不重算地形/侵蚀/气候。
+
+### 8.3 参考项目与借鉴边界
+
+- **TinyEngine 程序 6**（C++/OpenGL）：营养流 + 二叉分裂、叶密度方向、末梢叶粒子、
+  正交投影 shadow map。仓库根目录 **无 LICENSE 文件** ⇒ 只借鉴算法思想，不复制代码/资源。
+  - 已落地借鉴：末梢叶簇（hash 确定偏移）、**shadow map → 预览地面投影阴影**；
+  - 待落地借鉴：`feed/conservearea` 的枝条主次分配（主枝长、次枝短）、
+    `leafdensity` 的方向避让、`taper` 的等效（末端短枝 + 小叶簇）。
+- **territory**（C++/OpenGL3，MPL 2.0，资源目录不开放）：体素世界 + SimpleHydrology；
+  - 已落地借鉴：3D 预览的相机/缩放/视图交互；
+  - 待落地借鉴：透视/伪等距切换、渲染距离；树/叶颜色参数化受「不新增方块/不改材质」
+    约束，只能在树种/阶段/密度上表达。
+- **观感上限**：方块树 ≠ 粒子树。形态可以接近，质感必然方块化；不新增方块/不把
+  resource pack 作为前置依赖。
+
+### 8.4 交互
+
+- 单树检查器：拖拽旋转、滚轮缩放、R 键重生成、剖面（只画中心切片）切换；
+- 小片林：WASD/滚轮相机、树种着色、密度/林线目检；
+- 游戏内配置屏复用同一交互映射。
