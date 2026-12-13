@@ -299,6 +299,7 @@ public final class OreVeins {
         seedOne(VEIN_A, worldSeed, 1);
         seedOne(VEIN_B, worldSeed, 2);
         seeded = true;
+        invalidateColumnGate();
     }
 
     /** {@link Noise3} 接口无 {@code seed} ⇒ 按具体实现下探（同 {@code CaveShape} 范式）。 */
@@ -350,6 +351,7 @@ public final class OreVeins {
     /** 标记配置已变更（配置界面调用）；也可由 {@code VanillaDecorationFilter} 侧共用。 */
     public static void markConfigDirty() {
         configDirty = true;
+        invalidateColumnGate();
     }
 
     /** 是否有待应用的配置变更（供诊断/探针断言）。 */
@@ -396,9 +398,17 @@ public final class OreVeins {
      * 缓存的那一列的坐标与结果。方块层按列（lx 外层、lz 内层或反之）遍历 ⇒
      * 相邻调用<b>绝大多数落在同一列</b>，一次缓存即足够（命中率 ≈ 100%）。
      */
-    private static int cachedColX = Integer.MIN_VALUE;
-    private static int cachedColZ = Integer.MIN_VALUE;
-    private static boolean cachedProspective = false;
+    /** 一列的完整缓存（坐标 + 世代 + 结果），单次 volatile 发布，避免三字段撕裂。 */
+    private record ColumnGate(int x, int z, long epoch, boolean prospective) { }
+
+    private static volatile ColumnGate columnGate;
+    /** 种子/配置世代：setSeed 与 markConfigDirty 递增 ⇒ 旧缓存自动失效。 */
+    private static volatile long columnEpoch = 1;
+
+    private static void invalidateColumnGate() {
+        columnEpoch++;
+        columnGate = null;
+    }
 
     /**
      * ★ 进入一列：计算并缓存"本列是否在成矿带内"。<b>方块层每列调用一次</b>。
@@ -422,11 +432,13 @@ public final class OreVeins {
         //   ① 一处设防：veinAt / veinAtLinked 内部都走这里 ⇒ 无法绕过；
         //   ② 放在缓存之前：避免"先开后备"时读到上一列缓存的 true（脏读）。
         if (!cfgEnabled) return false;
-        if (wx == cachedColX && wz == cachedColZ) return cachedProspective;
+        long epoch = columnEpoch;
+        ColumnGate gate = columnGate;
+        if (gate != null && gate.epoch() == epoch && gate.x() == wx && gate.z() == wz) {
+            return gate.prospective();
+        }
         boolean p = columnProspective(wx, wz);
-        cachedColX = wx;
-        cachedColZ = wz;
-        cachedProspective = p;
+        columnGate = new ColumnGate(wx, wz, epoch, p);
         return p;
     }
 

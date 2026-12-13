@@ -158,8 +158,12 @@ public final class VanillaDecorationFilter {
      * 会对该 chunk 涉及的每个群系调用一次），而群系集合是固定注册表 ⇒ 缓存安全且有效。
      * 用 {@link ConcurrentHashMap} 因为装饰在多个 worker 线程上并行执行。</p>
      */
-    private static final ConcurrentHashMap<Holder<Biome>, BiomeGenerationSettings> CACHE =
+    /** 缓存值带世代号：清空后，在途 computeIfAbsent 写入的旧配置结果会被拒绝。 */
+    private record CacheEntry(long epoch, BiomeGenerationSettings settings) { }
+
+    private static final ConcurrentHashMap<Holder<Biome>, CacheEntry> CACHE =
             new ConcurrentHashMap<>();
+    private static volatile long cacheEpoch = 0;
 
     /**
      * R004 V3 自定义树试点群系（2026-12-13）。这些群系剔除原版树 placed_feature，
@@ -237,12 +241,18 @@ public final class VanillaDecorationFilter {
 
     /** 清空按群系缓存（模式变化后必须调用）。 */
     public static void invalidateCache() {
+        cacheEpoch++;
         CACHE.clear();
     }
 
-    /** 注入给 {@code ChunkGenerator} 的 getter（带缓存）。 */
+    /** 注入给 {@code ChunkGenerator} 的 getter（带缓存 + 世代校验）。 */
     public static BiomeGenerationSettings filter(Holder<Biome> biome) {
-        return CACHE.computeIfAbsent(biome, VanillaDecorationFilter::build);
+        while (true) {
+            long epoch = cacheEpoch;
+            CacheEntry entry = CACHE.computeIfAbsent(biome, b -> new CacheEntry(epoch, build(b)));
+            if (entry.epoch() == cacheEpoch) return entry.settings();
+            CACHE.remove(biome, entry);
+        }
     }
 
     /** 构建过滤后的设置（<b>不做缓存</b>，供审计/测试对比原始值）。 */

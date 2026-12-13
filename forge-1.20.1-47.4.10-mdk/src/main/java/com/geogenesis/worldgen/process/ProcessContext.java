@@ -174,10 +174,19 @@ public final class ProcessContext {
     }
 
     public ProcessContext(Definition definition) {
+        this(definition, null);
+    }
+
+    /**
+     * @param sharedBase 可选的共享 B 采样器（与调用方同 seed/params/profile）。
+     *                   运行层与地形门面共用同一份缓存，避免每个世界两份 26 万槽缓存。
+     */
+    public ProcessContext(Definition definition, BaseWorldSampler sharedBase) {
         this.definition = Objects.requireNonNull(definition);
         // TerrainParams and its spline children are scalar/nested immutable records.
-        base = new BaseWorldSampler(definition.seed(), definition.terrain(), definition.heightProfile(),
-                definition.settings());
+        base = sharedBase != null ? sharedBase
+                : new BaseWorldSampler(definition.seed(), definition.terrain(),
+                        definition.heightProfile(), definition.settings());
         curve = new HeightCurve(definition.terrain(), definition.heightProfile());
         String heightIdentity = definition.heightProfile().isV2()
                 ? definition.heightProfile().toString()
@@ -249,9 +258,22 @@ public final class ProcessContext {
         return new double[]{c.precipitation, c.temperature};
     }
 
-    /** W3b：构造块中心缓存（16wu 块，与共享环境的岩性口径一致；块内共用）。 */
-    private final java.util.concurrent.ConcurrentHashMap<Long, TectonicField.Sample> tectonicBlocks =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 16wu 块中心的构造采样：有界直接映射缓存（一次原子发布 key+value，避免无上限增长）。 */
+    private record TectonicEntry(long key, TectonicField.Sample sample) { }
+    private static final int TECTONIC_CACHE_BITS = 16;
+    private static final int TECTONIC_CACHE_MASK = (1 << TECTONIC_CACHE_BITS) - 1;
+    private final java.util.concurrent.atomic.AtomicReferenceArray<TectonicEntry> tectonicBlocks =
+            new java.util.concurrent.atomic.AtomicReferenceArray<>(1 << TECTONIC_CACHE_BITS);
+
+    private TectonicField.Sample tectonicAtBlock(int bx, int bz) {
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        int slot = (int) (((key * 0x9E3779B97F4A7C15L) >>> 40) & TECTONIC_CACHE_MASK);
+        TectonicEntry e = tectonicBlocks.get(slot);
+        if (e != null && e.key() == key) return e.sample();
+        TectonicField.Sample s = base.tectonicSample((bx + .5) * 16, (bz + .5) * 16);
+        tectonicBlocks.set(slot, new TectonicEntry(key, s));
+        return s;
+    }
 
     /**
      * W3b：单个世界点的岩性 id（{@code RockType.ordinal()}）。
@@ -260,9 +282,7 @@ public final class ProcessContext {
      */
     public int rockTypeAt(double x, double z) {
         int bx = (int) Math.floor(x / 16), bz = (int) Math.floor(z / 16);
-        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
-        TectonicField.Sample s = tectonicBlocks.computeIfAbsent(key,
-                k -> base.tectonicSample((bx + .5) * 16, (bz + .5) * 16));
+        TectonicField.Sample s = tectonicAtBlock(bx, bz);
         int layer = base.rockLayerAt(x, z);
         boolean land = base.sampleE(x, z) >= 0;
         return StratumField.rockTypeId(s, land, layer);
@@ -277,9 +297,7 @@ public final class ProcessContext {
      */
     public int rockTypeAtLand(double x, double z) {
         int bx = (int) Math.floor(x / 16), bz = (int) Math.floor(z / 16);
-        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
-        TectonicField.Sample s = tectonicBlocks.computeIfAbsent(key,
-                k -> base.tectonicSample((bx + .5) * 16, (bz + .5) * 16));
+        TectonicField.Sample s = tectonicAtBlock(bx, bz);
         int layer = base.rockLayerAt(x, z);
         return StratumField.rockTypeId(s, true, layer);
     }

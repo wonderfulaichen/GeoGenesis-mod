@@ -3505,8 +3505,7 @@ public final class DeterministicSkeleton {
                 end == End.DEAD_END || "SELF_JOIN".equals(reason) ? reason : end.name(),
                 joinKind == null ? "-" : joinKind.name(), rollback, frame);
         try {
-            java.nio.file.Files.writeString(java.nio.file.Path.of(
-                    "D:/Office software/Development Project/GeoGenesis-mod/debug-agent.log"), line,
+            java.nio.file.Files.writeString(java.nio.file.Path.of("debug-agent.log"), line,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }

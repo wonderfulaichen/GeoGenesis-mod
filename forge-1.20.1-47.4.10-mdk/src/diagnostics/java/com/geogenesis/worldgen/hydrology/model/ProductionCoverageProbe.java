@@ -11,7 +11,7 @@ import java.util.List;
 
 /** 对真实生产折线的穿块覆盖与 columnsFor 输出逐列对照，不扩宽、不另画河。 */
 public final class ProductionCoverageProbe {
-    private static final Path LOG = Path.of("D:/Office software/Development Project/GeoGenesis-mod/debug-agent.log");
+    private static final Path LOG = Path.of("debug-agent.log");
 
     public static void main(String[] args) throws Exception {
         synthetic();

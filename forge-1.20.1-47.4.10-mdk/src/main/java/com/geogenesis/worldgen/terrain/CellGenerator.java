@@ -108,7 +108,7 @@ public final class CellGenerator {
      * 现在关闭时走 {@link com.geogenesis.worldgen.process.ProcessContext.Mode#OFF}：
      * {@code eP == eB}、零 tile 构建，整个 P 层退化为纯 B 地形。</p>
      *
-     * <p>预算取生产可用值（非探针值）：4 个 worker + 64 队列 + 1024 完成槽。
+     * <p>预算按可用核数自适应（{@code processWorkers()}），队列 512、完成槽 1024。
      * tile 是纯函数 ⇒ 预算只影响时序，不进语义身份。</p>
      */
     private void initProcessErosion(long worldSeed) {
@@ -131,7 +131,7 @@ public final class CellGenerator {
                 (int) minWorldY, (int) maxWorldY,
                 mode, snap, xs, (float) strength,
                 true, "geogenesis-common.toml", heightProfile);
-        processContext = new com.geogenesis.worldgen.process.ProcessContext(def);
+        processContext = new com.geogenesis.worldgen.process.ProcessContext(def, baseWorld);
         // ★ 2026-11-06：队列 64 → 512。原 64 在实机里长期打满（一次会话 269,508 次拒绝），
         //   使 processErosionDeltaE 静默按"未侵蚀"兜底。现在拒绝会内联执行（不再丢格），
         //   加大队列是为了让内联成为罕见的兜底而非常态。
@@ -146,15 +146,15 @@ public final class CellGenerator {
     /**
      * 侵蚀 tile 构建线程数（纯时序，不改变产出、不进 identity）。
      *
-     * <p>原固定 4 ⇒ 20 核机器上 cold region 的 196 个 tile 仍要串行等（B 输入缓存
-     * 32×32 槽会被相邻 tile 共享，固定槽序会让 worker 互相排队）。按核数留出主线程余量，
-     * 并允许 {@code -Dgeogenesis.processWorkers=N} 覆盖，便于 A/B 计时。</p>
+     * <p>通用策略：按可用核数留出主线程余量（{@code cores-1}），低端机至少 2、
+     * 上限 16（避免大核数服务器一次拉起过多 tile 造成内存/GC 峰值）。
+     * 不针对某一台机器写死核数；{@code -Dgeogenesis.processWorkers=N} 可覆盖，便于 A/B 计时。</p>
      */
     private static int processWorkers() {
         int override = Integer.getInteger("geogenesis.processWorkers", 0);
         if (override > 0) return override;
         int cores = Runtime.getRuntime().availableProcessors();
-        return Math.max(4, Math.min(12, cores - 4));
+        return Math.max(2, Math.min(16, cores - 1));
     }
 
     /**

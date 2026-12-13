@@ -85,8 +85,8 @@ minecraft {
         client {
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             property 'forge.enabledGameTestNamespaces', mod_id
-            // 2026-08-02/03锛歞ev 鐜鍫嗗唴瀛樻彁楂橈紙椋炶�?澶ц璺濈敓鎴?tile 缂撳瓨闇€瑕侊級
-            jvmArgs '-Xmx6G'
+            // dev 环境默认 6G（大视距生成 tile 缓存需要）；低内存机器可 -Pgeogenesis.clientHeap=3G 覆盖。
+            jvmArgs "-Xmx${project.findProperty('geogenesis.clientHeap') ?: '6G'}"
         }
 
         server {
@@ -3583,6 +3583,14 @@ tasks.register('runErosionDeltaHashProbe', JavaExec) {
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
+}
+
+// C guard: exactPIfReady must be bit-identical to requestExact (pure sampling fast path).
+tasks.register('runExactPReadyEquivalenceProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ExactPReadyEquivalenceProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
 }
 
 // I0 SurfaceTile read-only adapter (2026-12-11): existing ParticleTile + BaseWorldSampler -> one shared state.

@@ -614,15 +614,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 交出预览算好的地形实例，等待进世界接管。
      *
      * <p>调用点：配置屏关屏 / 点「创建世界」时。
-     * 只登记，<b>不绑定、不改种子、不关闭任何东西</b>。</p>
-     *
-     * <p>若进世界时种子/参数/morphBase 不匹配（用户改了参数才创建），
-     * 该实例会被丢弃并走原有重建路径 —— 语义与旧行为完全一致。</p>
-     *
-     * @param terrain   预览自建的实例（须 {@code isUsable()}）
-     * @param seed      该实例对应的种子
-     * @param params    该实例对应的参数
-     * @param morphBase 该实例对应的 morphBase
+     * 只登记，<b>不绑定、不改种子</b>。若已有旧登记且不是同一实例，关闭旧实例的
+     * 侵蚀执行器（{@code closeProcessErosion()} 幂等），避免被替换的预览地形
+     * 连同 ProcessRuntime 线程池/缓存长期挂在静态引用上。</p>
      */
     public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
                                            TerrainParams params, boolean morphBase) {
@@ -632,14 +626,21 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
                                            TerrainParams params, boolean morphBase,
                                            HeightProfile heightProfile) {
-        offeredTerrain = (terrain != null && terrain.isUsable() && params != null && heightProfile != null)
+        OfferedTerrain next = (terrain != null && terrain.isUsable() && params != null && heightProfile != null)
                 ? new OfferedTerrain(terrain, seed, params, morphBase, heightProfile)
                 : null;
+        OfferedTerrain old = offeredTerrain;
+        offeredTerrain = next;
+        if (old != null && old.terrain() != terrain) {
+            old.terrain().closeProcessErosion();
+        }
     }
 
-    /** 清除待接管实例（取消创建世界 / 已接管后）。 */
+    /** 清除待接管实例（取消创建世界 / 已接管后）；关闭其执行器，避免泄漏。 */
     public static void clearOfferedPreviewTerrain() {
+        OfferedTerrain old = offeredTerrain;
         offeredTerrain = null;
+        if (old != null) old.terrain().closeProcessErosion();
     }
 
     /** 当前是否有待接管实例（诊断/探针用）。 */
@@ -992,6 +993,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             LOGGER.info("[Preview] 不接管预览地形：{}", PreviewTerrainAdoption.rejectReason(
                     off.terrain(), off.seed(), off.params(), off.morphBase(), off.heightProfile(),
                     seed, currentWorldParams, currentWorldMorphBase, currentWorldHeightProfile));
+            // 已交出所有权但未被接管 ⇒ 关闭其执行器，避免线程池/缓存随静态引用泄漏。
+            off.terrain().closeProcessErosion();
         }
 
         GeoGenesisTerrain retired = WORLD_LIFECYCLE.current();
@@ -1590,7 +1593,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 +" above="+chunk.getBlockState(p.above())+" cell="+(cell==null?"missing":cell.height+","+cell.riverSurfaceY);
         LOGGER.info("[ACCEPT-PHASE] {}",message);
         try {
-            java.nio.file.Files.writeString(java.nio.file.Path.of("D:/Office software/Development Project/GeoGenesis-mod/debug-agent.log"),
+            java.nio.file.Files.writeString(
+                    java.nio.file.Path.of("debug-agent.log"),
                     message+System.lineSeparator(),java.nio.charset.StandardCharsets.UTF_8,
                     java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
         } catch (java.io.IOException failure) { LOGGER.warn("acceptance phase log failed",failure); }
