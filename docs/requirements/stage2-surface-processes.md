@@ -511,11 +511,21 @@
   （默认 `max(4, min(12, cores-4))`，`-Dgeogenesis.processWorkers=N` 可覆盖）；
   `BInputBlockCache.copy` 改为先算未占用槽、回头补等待槽，避免相邻 tile 在共享 32×32 槽上排队
   （20 核机器原来只用到 <1 核）。
-- 实测：单 tile 冷构建约 27 秒 CPU（`ErosionDeltaHashProbe` 单 owner 墙钟 39 秒，含 JVM 启动）；
-  P1 同窗 4→12 worker 总墙钟 60.1s→57.0s（探针采样环节占大头，tile 并行增益有限）。
-- 剩余：水文 region 求解需要窗口半径 352 内的约 196 个 tile，每个 tile 的 B 输入逐点
-  约 0.6~1.8 ms —— 这是 V2 地形采样本身的成本，属 B 轮（核心采样优化）或需另设 region
-  磁盘缓存；不能靠继续加线程解决。冷启动仍是分钟级。
+- 修复 3（碳酸盐惰性）：`carbonateGrid` 只在盆地格被读取（盆地格必为陆地），改用
+  `rockTypeAtLand` 跳过每格完整 `sampleE`；可读值逐位不变。
+- 修复 4（批量采样快路径）：`ProcessRuntime.exactPIfReady` —— footprint tile 全部已完成时
+  直接组装（与 `requestExact` 同一 `assembleBase + blend + assemble` 公式，逐位相同），
+  不建 Subscription/CompletableFuture；水文窗口 353² 点批量读 P 不再每点一套 future，
+  tile 未就绪时回退原路径。
+- 实测（同一 `tree-smoke` 世界，seed=123456789、view-distance=4、20 核、12 worker）：
+  - 单 tile 冷构建约 27 秒 CPU（`ErosionDeltaHashProbe` 单 owner 墙钟 39 秒，含 JVM 启动）；
+  - 首个 region `(0,0)`：**836,433ms → 204,934ms**（约 4×）；
+  - 后续 region：82,439 / 12,752 / 10,536 ms（tile 复用后迅速下降）；
+  - 出生点 `Done`：**787.9s（约 13.1 分钟）**；修复前同一测试 20 分钟超时且卡在结构环。
+- 剩余：首 region 仍约 3.4 分钟，主体是窗口内约 196 个 tile 的 B 输入逐点采样
+  （0.6~1.8 ms/点）与 353² 点窗口采样 —— 这是 V2 地形采样本身的成本，属 B 轮
+  （核心采样优化）或需另设 region 磁盘缓存。冷启动已从“卡死/数十分钟”降到“分钟级”，
+  但尚未达到可玩尺度。
 
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，
