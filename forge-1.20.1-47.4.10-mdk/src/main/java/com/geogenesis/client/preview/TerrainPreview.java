@@ -1,9 +1,16 @@
 package com.geogenesis.client.preview;
 
+import com.geogenesis.client.preview.chunk.CellCache;
+import com.geogenesis.client.preview.chunk.PreviewDiskCache;
+import com.geogenesis.client.preview.chunk.TerrainPool;
+import com.geogenesis.client.preview.chunk.TerrainQueue;
+import com.geogenesis.config.GameConfigSnapshot;
 import com.geogenesis.config.GeoGenesisConfig;
 import com.geogenesis.worldgen.climate.Latitude;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
+import com.geogenesis.worldgen.terrain.HeightCurve;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 import javax.swing.JFrame;
@@ -11,6 +18,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -21,61 +30,56 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
-import java.awt.geom.AffineTransform;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 独立地形预览窗口（Swing，零 MC 依赖）。
- * <p>
- * 采样引擎为 {@link LargeAreaSampler}：<b>固定采样数 + 步长缩放</b>（参考 FreeTerraForged
- * {@code TileGenerator.generateZoomed}），<b>开销与视野无关</b> → 可一眼看数万格的气候格局与纬度分带。
- * 拖拽/缩放时按视口标识增量重采（网格边长见 {@link #SAMPLE_GRID}，默认 128），图层切换无需重采。
- * <p>
- * 视图模式：数字键 1..9/0 选图层 0..9；[ / ] 前后切换；R 水文叠加；X 分辨率；C 清空搜索。
- * 图例：离散图层列出条目（按搜索框过滤），连续图层画渐变条。
- * 运行：gradlew runPreview --args=98765
+ * 独立地形预览窗口（Swing，零 MC 运行时依赖）。
+ *
+ * <p><b>与游戏内配置屏同源</b>：本窗口不自己实现采样，只做应用层显示。数据来自运行层
+ * 唯一的生产链：精确档走 {@link TerrainQueue}/{@code getChunkCells}（含侵蚀与水文雕刻），
+ * 大范围档走 {@link ProgressiveSampler}/{@code sampleCellCoarse}；两档共用游戏内同一个
+ * {@link CellCache} 与 {@link PreviewDiskCache} 键。配色共用 {@link GeoPalette}。</p>
+ *
+ * <p>LOD 与游戏内一致：{@code scale > 16 块/像素} 走大范围档。</p>
+ *
+ * <p>视图：数字键 1..9/0 选图层 0..9；[ / ] 前后切换；R 水文叠加；L 在大范围/精确档往返；
+ * H 坡度阴影；X 分辨率；C 清空搜索；/ 图例搜索。运行：{@code gradlew runPreview --args=98765}。</p>
  */
 public final class TerrainPreview {
 
     private static final int PANEL = 600;
     private static final int[] QUALITY = {1, 2, 4}; // 渲染降采样（分辨率切换）
-
-    /**
-     * 预览采样网格边长（★ 2026-12-03 由固定 64 改为可调）。
-     *
-     * <p>此前整个窗口只用 {@code 64×64} 个采样点再拉伸到面板 ——
-     * 面板 600 像素、64 个样本 ⇒ 每个样本约 9 像素被插值，<b>必然模糊</b>。
-     * 用户反馈「只能看个模糊效果，没什么意义」。</p>
-     *
-     * <p>现在用 {@code -Dgeogenesis.previewGrid=<n>} 可调，默认 <b>128</b>
-     * （600 px / 128 ≈ 4.7 px 每样本，形态可辨）。成本 ∝ n²，只在<b>视口变化</b>
-     * 时重采（拖拽/缩放），不是每帧：实测 V2 约 70 µs/点 ⇒ 128² ≈ 1.1 s，
-     * 生产约 0.7 s。要看更细可开到 192~256（更慢）。
-     * 采样网格与渲染分辨率取小者，避免无谓地超过屏幕像素数。</p>
-     */
-    private static final int SAMPLE_GRID = clampGrid(
-            Integer.getInteger("geogenesis.previewGrid", 128));
-
-    private static int clampGrid(int requested) {
-        return Math.max(32, Math.min(256, requested));
-    }
+    /** 与游戏内 {@code PreviewDisplay.LARGE_AREA_ENTRY_SCALE} 同一阈值。 */
+    private static final double LARGE_AREA_ENTRY_SCALE = 16.0;
 
     private final GeoGenesisTerrain terrain;
-    private final com.geogenesis.worldgen.terrain.HeightCurve heightCurve;
-    private final int seaLevel, snowLine, maxY, minY, mountainCap;
-    private final double peakFraction, verticalScale, horizontalScale;
+    private final HeightCurve heightCurve;
+    private final int seaLevel, maxY, minY;
     /** 高程色阶映射的 e 区间（地形实际可达范围），供图例 Y 标签换算。 */
     private double elevEMin = -1.0, elevEMax = 1.0;
     private final long seed;
+    private final GameConfigSnapshot configSnapshot;
+    /** 运行层共享缓存：与游戏内配置屏同一份数据设施。 */
+    private final CellCache cellCache = new CellCache();
+    private final TerrainPool pool;
+    private TerrainQueue queue;
+    private int queueStride;
+    private ProgressiveSampler largeSampler;
+    private final long cacheKey;
+    private long lastDrawnCacheVersion = -1;
+    private final Timer repaintTimer;
 
     private double originX = 0.0, originZ = 0.0;
-    private double scale = 2.0; // blocks per pixel
+    private double scale = 1.0; // blocks per screen pixel（与游戏内默认 1:1 对齐）
     private boolean hydrology = true;
-    /** ★ 大范围模式（L 切换）：走廉价管线，可查看数万格的气候格局 / 纬度分带。 */
     private boolean largeArea = false;
-    /** ★ 坡度阴影（H 切换）：与游戏内 SHADE 一致的地图学光源（左上）→ 大范围下看山脉骨架。 */
+    /** 坡度阴影（H 切换）：与游戏内 SHADE 同一光源与公式；大范围档与游戏内一样不画。 */
     private boolean slopeShading = true;
     /** 图例滚动态（条目超出面板高度时启用；由 drawLegend 每帧回填）。 */
     private int legendScroll = 0, legendMaxRows = 0, legendRowCount = 0;
@@ -83,45 +87,45 @@ public final class TerrainPreview {
     private int qualityIdx = 0;
     private String search = "";
 
-    // === 大范围采样（★ 2026-09-11：取代已 @Deprecated 的 PreviewWorker + PreviewCache）===
-    //   固定采样数 + 步长缩放 → 开销与视野无关，可看数万格（参考 FTF generateZoomed）。
-    private LargeAreaSampler.Grid grid;
-
     // === Swing 组件 ===
     private final JFrame frame;
     private final JPanel canvas;
     private final JLabel info;
     private final JTextField searchBox;
     private BufferedImage lastFrame;
-    private double lastOriginX, lastOriginZ, lastScale;
     private int hoverPx = -1, hoverPy = -1;
     private int lastX, lastY;
 
     public TerrainPreview(long seed, TerrainParams params) {
+        this(seed, params, null);
+    }
+
+    public TerrainPreview(long seed, TerrainParams params, GameConfigSnapshot snapshot) {
         this.seed = seed;
-        var profile = com.geogenesis.worldgen.terrain.HeightProfile.v2();
+        this.configSnapshot = snapshot;
+        var profile = HeightProfile.v2();
         com.geogenesis.worldgen.terrain.CellGenerator gen =
-            new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
+                new com.geogenesis.worldgen.terrain.CellGenerator(params, profile, true);
         this.terrain = new GeoGenesisTerrain(gen);
         this.terrain.seed(seed);
         this.heightCurve = terrain.heightCurve();
         this.seaLevel = (int) Math.round(heightCurve.seaLevelY());
-        this.snowLine = (int) heightCurve.heightFromE(params.snowLine());
         this.maxY = profile.surfaceMaxY();
         this.minY = profile.surfaceMinY();
-        this.peakFraction = params.peakHeightFraction();
-        this.verticalScale = params.verticalScale();
-        this.horizontalScale = params.horizontalScale(); // 2026-08-10 修复：去掉 (int) 强转（HS 非整数被截断）
-        this.mountainCap = params.mountainCap();
         double[] er = params.elevationERange();
-        this.elevEMin = er[0]; this.elevEMax = er[1];
+        this.elevEMin = er[0];
+        this.elevEMax = er[1];
         GeoPalette.setElevationERange(er[0], er[1]);
         GeoPalette.setSeaLevel(seaLevel);
 
-        // 大范围采样无需初始化：LargeAreaSampler 在 render 内按视口标识增量采样
+        this.cacheKey = PreviewCacheKeys.of(params, terrain);
+        this.pool = new TerrainPool(Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
+        this.queueStride = effectiveStride();
+        this.queue = new TerrainQueue(cellCache, pool, terrain, queueStride, null);
+        loadDiskHistory();
 
         frame = new JFrame("GeoGenesis Terrain Preview");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         frame.setLayout(new BorderLayout());
 
         canvas = new JPanel() {
@@ -142,13 +146,12 @@ public final class TerrainPreview {
             @Override public void mouseDragged(MouseEvent e) {
                 originX -= (e.getX() - lastX) * scale; originZ -= (e.getY() - lastY) * scale;
                 lastX = e.getX(); lastY = e.getY();
-                requestResample();
+                canvas.repaint();
             }
             @Override public void mouseMoved(MouseEvent e) { hoverPx = e.getX(); hoverPy = e.getY(); canvas.repaint(); }
         });
         canvas.addMouseWheelListener(new MouseAdapter() {
             @Override public void mouseWheelMoved(MouseWheelEvent e) {
-                // ★ 光标在图例内且图例可滚动 → 滚图例，不改缩放（对齐游戏内 isOverLegend 做法）
                 if (e.getX() >= PANEL - 156 && legendRowCount > legendMaxRows && legendMaxRows > 0) {
                     int maxScroll = Math.max(0, legendRowCount - legendMaxRows);
                     legendScroll = Math.max(0, Math.min(maxScroll,
@@ -157,8 +160,8 @@ public final class TerrainPreview {
                     return;
                 }
                 scale *= (e.getWheelRotation() < 0) ? 0.8 : 1.25;
-                scale = Math.max(0.25, Math.min(largeArea ? 512.0 : 64.0, scale));
-                requestResample();
+                scale = Math.max(0.25, Math.min(512.0, scale));
+                canvas.repaint();
             }
         });
         canvas.addKeyListener(new KeyAdapter() {
@@ -167,25 +170,24 @@ public final class TerrainPreview {
                 int n = GeoPalette.PreviewLayer.values().length;
                 if (c >= '1' && c <= '9') {
                     layerIndex = c - '1';
-                    switchLayer();
+                    canvas.repaint();
                 } else if (c == '0') {
                     layerIndex = 9;
-                    switchLayer();
+                    canvas.repaint();
                 } else if (c == '[') {
                     layerIndex = (layerIndex - 1 + n) % n;
-                    switchLayer();
+                    canvas.repaint();
                 } else if (c == ']') {
                     layerIndex = (layerIndex + 1) % n;
-                    switchLayer();
+                    canvas.repaint();
                 } else if (c == 'r' || c == 'R') {
                     hydrology = !hydrology;
                     canvas.repaint();
                 } else if (c == 'l' || c == 'L') {
-                    // ★ 大范围模式：放宽滚轮缩放上限 → 可看数万格的气候格局/纬度分带
-                    largeArea = !largeArea;
+                    // LOD 由 scale 自动判定；L 只是在大范围/精确档之间跳转。
+                    scale = scale > LARGE_AREA_ENTRY_SCALE ? 1.0 : 32.0;
                     canvas.repaint();
                 } else if (c == 'h' || c == 'H') {
-                    // ★ 坡度阴影开关（对齐游戏内 SHADE；大范围下用来看山脉骨架）
                     slopeShading = !slopeShading;
                     canvas.repaint();
                 } else if (c == 'x' || c == 'X') {
@@ -198,8 +200,6 @@ public final class TerrainPreview {
                 }
             }
         });
-
-        // 无需 Worker 回调：采样在 render 内同步完成后直接重绘
 
         searchBox = new JTextField();
         searchBox.setToolTipText("图例搜索过滤（按 '/' 激活，Esc 退出）");
@@ -222,91 +222,125 @@ public final class TerrainPreview {
         frame.pack();
         canvas.requestFocusInWindow();
 
-        // 初始渲染
-        requestResample();
+        // 后台采样完成/版本变化时刷新（与游戏内每帧检查 cellCache.version 等价）。
+        repaintTimer = new Timer(80, e -> {
+            boolean busy = pool.isBusy();
+            boolean cacheChanged = cellCache.version() != lastDrawnCacheVersion;
+            boolean largePending = largeArea && largeSampler != null && !largeSampler.isComplete();
+            if (busy || cacheChanged || largePending) canvas.repaint();
+        });
+        repaintTimer.start();
+
+        frame.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) {
+                shutdown();
+            }
+        });
+
+        canvas.repaint();
     }
 
     // ============================================================
-    // 图层切换 / 视口变化
+    // 运行层数据设施（与游戏内同一套）
     // ============================================================
+
+    private int effectiveStride() {
+        return Math.max(1, Math.min(16, (int) Math.round(scale)));
+    }
+
+    private void ensureQueueStride() {
+        int s = effectiveStride();
+        if (s != queueStride) {
+            pool.cancelAll();
+            queue = new TerrainQueue(cellCache, pool, terrain, s, null);
+            queueStride = s;
+        }
+    }
+
+    private void loadDiskHistory() {
+        try {
+            var chunks = PreviewDiskCache.load(seed, cacheKey);
+            for (var e : chunks.entrySet()) cellCache.importHistory(e.getKey(), e.getValue());
+        } catch (Throwable t) {
+            t.printStackTrace();
+        }
+    }
+
+    private void saveDiskHistory() {
+        try {
+            var history = cellCache.historyEntries();
+            if (!history.isEmpty()) {
+                // 独立进程关窗即退出：必须同步落盘，不能像游戏内那样丢给后台。
+                PreviewDiskCache.save(seed, cacheKey, history);
+            }
+        } catch (Throwable t) {
+            t.printStackTrace();
+        }
+    }
+
+    private void shutdown() {
+        repaintTimer.stop();
+        pool.cancelAll();
+        pool.shutdown();
+        if (largeSampler != null) {
+            largeSampler.stop();
+            largeSampler = null;
+        }
+        saveDiskHistory();
+        if (configSnapshot != null) configSnapshot.close();
+    }
+
+    // ============================================================
+    // 视口 / 渲染
+    // ============================================================
+
+    private long viewportId() {
+        long h = 37;
+        h = h * 97 + (int) Math.floor(originX);
+        h = h * 97 + (int) Math.floor(originZ);
+        h = h * 97 + Double.doubleToLongBits(scale);
+        return h;
+    }
 
     private GeoPalette.PreviewLayer currentLayer() {
         return GeoPalette.PreviewLayer.values()[layerIndex];
     }
 
-    /** 图层切换：采样与图层无关（Cell 已含全部图层所需数据），直接重绘。 */
-    private void switchLayer() {
-        canvas.repaint();
-    }
-
-    /** 视口变化：直接重绘（采样在 render 内按视口标识增量执行，网格见 {@link #SAMPLE_GRID}）。 */
-    private void requestResample() {
-        canvas.repaint();
-    }
-
-    private long viewportId() {
-        long h = 37;
-        h = h * 97 + (int) originX;
-        h = h * 97 + (int) originZ;
-        h = h * 97 + Double.doubleToLongBits(scale);
-        return h;
-    }
-
-    // ============================================================
-    // 渲染
-    // ============================================================
-
     private void render(Graphics2D g) {
         GeoPalette.PreviewLayer layer = currentLayer();
+        int res = Math.max(1, PANEL / QUALITY[qualityIdx]);
+        int blocksWide = (int) Math.round(PANEL * scale);
+        int originWx = (int) Math.floor(originX);
+        int originWz = (int) Math.floor(originZ);
+        double blocksPerPixel = scale * PANEL / (double) res;
 
-        // ★ 视口变化才重采：固定采样数（不随视野变），视野再大成本不变（FTF 同款做法）
-        long vid = viewportId();
-        if (grid == null || grid.viewportId() != vid) {
-            int blocksWide = (int) Math.round(PANEL * scale);
-            // 采样网格不超过渲染分辨率的像素数（再多也看不出来）。
-            int gridSide = Math.min(SAMPLE_GRID, PANEL / QUALITY[qualityIdx]);
-            grid = LargeAreaSampler.sample(terrain,
-                    (int) Math.floor(originX), (int) Math.floor(originZ),
-                    blocksWide, blocksWide,
-                    gridSide, gridSide, vid);
+        boolean large = scale > LARGE_AREA_ENTRY_SCALE;
+        if (large != largeArea) {
+            largeArea = large;
+            if (!large && largeSampler != null) {
+                largeSampler.stop();
+                largeSampler = null;
+            }
         }
+        ensureQueueStride();
 
         try {
-            int res = PANEL / QUALITY[qualityIdx];
-            int quality = QUALITY[qualityIdx];
-            int gw = grid.gridW(), gh = grid.gridH();
-            double stepX = grid.blocksWide() / (double) gw;
-            double stepZ = grid.blocksHigh() / (double) gh;
-
             BufferedImage img = new BufferedImage(res, res, BufferedImage.TYPE_INT_RGB);
-            // ★ 坡度阴影（对齐游戏内 SHADE）：先在采样网格上算明暗因子，再逐像素映射
-            double[] shade = slopeShading ? shadeFactors(gw, gh, stepX, stepZ) : null;
-            for (int py = 0; py < res; py++) {
-                for (int px = 0; px < res; px++) {
-                    int gx = Math.min(gw - 1, px * gw / res);
-                    int gz = Math.min(gh - 1, py * gh / res);
-                    Cell c = grid.at(gx, gz);
-                    int rgb = 0;
-                    if (c != null) {
-                        int wx = grid.originX() + (int) Math.round(gx * stepX);
-                        int wz = grid.originZ() + (int) Math.round(gz * stepZ);
-                        rgb = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
-                        if (shade != null) rgb = applyShade(rgb, shade[gx * gh + gz]);
-                    }
-                    img.setRGB(px, py, rgb);
-                }
+            if (largeArea) {
+                paintLargeArea(img, res, originWx, originWz, blocksWide, blocksPerPixel);
+            } else {
+                paintPrecise(img, res, originWx, originWz, blocksWide, blocksPerPixel, layer);
             }
             g.drawImage(img, 0, 0, PANEL, PANEL, null);
-            lastFrame = img; lastOriginX = originX; lastOriginZ = originZ; lastScale = scale;
+            lastFrame = img;
 
             drawLegend(g, layer);
             drawTooltip(g, layer);
-            // ★ 诊断要点：视野(格)随 scale 增长，但【采样数与耗时保持不变】—— FTF 同款"开销与缩放无关"
-            info.setText(String.format("seed=%d scale=%.2f 视野=%d格  layer=%s hydro=%s large=%s shade=%s  采样=%dx%d/%dms  res=%dx%d q=%d  [1-9/0]图层 [ ]切换 [R]河 [L]大范围 [H]阴影 [X]分辨率 [/]搜索",
-                    seed, scale, (int) Math.round(PANEL * scale),
-                    GeoPalette.englishLabel(layer.labelKey), hydrology ? "ON" : "OFF",
-                    largeArea ? "ON" : "OFF", slopeShading ? "ON" : "OFF",
-                    grid.gridW(), grid.gridH(), grid.costMs(), res, res, quality));
+            info.setText(String.format(
+                    "seed=%d scale=%.2f 视野=%d格 tier=%s 缓存=%d块 hydro=%s shade=%s res=%dx%d q=%d  [1-9/0]图层 [ ]切换 [R]河 [L]大范围 [H]阴影 [X]分辨率 [/]搜索",
+                    seed, scale, blocksWide, largeArea ? "large" : "precise",
+                    cellCache.chunkCount(), hydrology ? "ON" : "OFF", slopeShading ? "ON" : "OFF",
+                    res, res, QUALITY[qualityIdx]));
         } catch (Throwable t) {
             t.printStackTrace();
             if (lastFrame != null) g.drawImage(lastFrame, 0, 0, null);
@@ -315,50 +349,130 @@ public final class TerrainPreview {
         }
     }
 
-    // ============================================================
-    // 坡度阴影（对齐游戏内 TerrainUnderlay.SHADE）
-    // ============================================================
+    /** 精确档：与游戏内 {@code PlanePainter.paintAvailableChunks} 同一数据源与像素映射。 */
+    private void paintPrecise(BufferedImage img, int res, int originWx, int originWz,
+                              int blocksWide, double blocksPerPixel,
+                              GeoPalette.PreviewLayer layer) {
+        int centerX = originWx + blocksWide / 2;
+        int centerZ = originWz + blocksWide / 2;
+        queue.queueGeneration(centerX, centerZ, blocksWide, blocksWide);
 
-    /**
-     * 采样网格上的明暗因子（地图学光源：左上方，符合"光从左上来"的直觉）。
-     *
-     * <p>水域与湖泊返回 1.0（水面是平的，做明暗会雕出虚假浮雕 —— 与游戏内一致）；
-     * 其余按法线 · 光源点乘，映射到 [0.65, 1.0] 以避免过暗。</p>
-     */
-    private double[] shadeFactors(int gw, int gh, double stepX, double stepZ) {
-        double[] f = new double[gw * gh];
-        double sx = Math.max(1.0, stepX), sz = Math.max(1.0, stepZ);
-        for (int gx = 0; gx < gw; gx++) {
-            for (int gz = 0; gz < gh; gz++) {
-                Cell c = grid.at(gx, gz);
-                if (c == null || c.e < 0.0 || c.lakeMask) { f[gx * gh + gz] = 1.0; continue; }
-                double dhx = (hAt(gx + 1, gz) - hAt(gx - 1, gz)) / (2.0 * sx);
-                double dhz = (hAt(gx, gz + 1) - hAt(gx, gz - 1)) / (2.0 * sz);
-                // 法线 ∝ (−dh/dx, −dh/dz, 1)；光源指向屏幕左上（−x、−z）且向上
-                double nx = -dhx, ny = -dhz, nz = 1.0;
-                double nlen = Math.sqrt(nx * nx + ny * ny + 1.0);
-                double lx = -0.5, lz = -0.3, ly = 1.0;
-                double llen = Math.sqrt(lx * lx + lz * lz + ly * ly);
-                double dot = (nx * lx + ny * lz + nz * ly) / (nlen * llen);
-                f[gx * gh + gz] = 0.65 + 0.35 * Math.max(0.0, dot);
+        for (int py = 0; py < res; py++) {
+            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
+            for (int px = 0; px < res; px++) {
+                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
+                Cell c = cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15);
+                int rgb = 0;
+                if (c != null) {
+                    rgb = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
+                }
+                img.setRGB(px, py, rgb);
             }
         }
-        return f;
+        if (slopeShading && GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE) {
+            applySlopeShading(img, originWx, originWz, blocksPerPixel);
+        }
+        lastDrawnCacheVersion = cellCache.version();
     }
 
-    /** 采样网格点高度（越界返回 0）。 */
-    private double hAt(int gx, int gz) {
-        Cell c = grid.at(gx, gz);
-        return c == null ? 0.0 : c.height;
+    /** 大范围档：与游戏内 {@code PlanePainter.paintLargeArea} 同一个 {@link ProgressiveSampler}。 */
+    private void paintLargeArea(BufferedImage img, int res, int originWx, int originWz,
+                                int blocksWide, double blocksPerPixel) {
+        if (largeSampler == null) {
+            largeSampler = new ProgressiveSampler(ProgressiveSampler.DEFAULT_GRID,
+                    ProgressiveSampler.DEFAULT_GRID);
+        }
+        largeSampler.reset(terrain, originWx, originWz, blocksWide, blocksWide, viewportId(), false);
+        TerrainFieldData d = largeSampler.data();
+        if (d == null) return;
+        int gw = d.gridW, gh = d.gridH;
+        GeoPalette.PreviewLayer layer = currentLayer();
+        Cell reuse = new Cell();
+        for (int py = 0; py < res; py++) {
+            int gz = Math.min(gh - 1, py * gh / res);
+            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
+            for (int px = 0; px < res; px++) {
+                int gx = Math.min(gw - 1, px * gw / res);
+                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
+                Cell c = d.toDisplayCell(gx, gz, reuse);
+                int rgb = 0;
+                if (c != null) {
+                    rgb = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
+                }
+                img.setRGB(px, py, rgb);
+            }
+        }
+        lastDrawnCacheVersion = cellCache.version();
     }
 
-    /** 按因子压暗/提亮一个 RGB。 */
-    private static int applyShade(int rgb, double f) {
-        if (f >= 0.999) return rgb;
-        int r = (int) Math.min(255, ((rgb >> 16) & 0xFF) * f);
-        int g = (int) Math.min(255, ((rgb >> 8) & 0xFF) * f);
-        int b = (int) Math.min(255, (rgb & 0xFF) * f);
-        return (r << 16) | (g << 8) | b;
+    // ============================================================
+    // 坡度阴影（与游戏内 PlanePainter.applySlopeShading 同公式）
+    // ============================================================
+
+    private void applySlopeShading(BufferedImage img, int originWx, int originWz,
+                                   double blocksPerPixel) {
+        float lx = -0.5f, ly = 1.0f, lz = -0.3f;
+        float len = (float) Math.sqrt(lx * lx + ly * ly + lz * lz);
+        lx /= len; ly /= len; lz /= len;
+
+        int w = img.getWidth(), h = img.getHeight();
+        int total = w * h;
+        int[] effH = new int[total];
+        boolean[] valid = new boolean[total];
+        boolean[] water = new boolean[total];
+
+        for (int py = 0; py < h; py++) {
+            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
+            for (int px = 0; px < w; px++) {
+                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
+                Cell c = cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15);
+                int idx = py * w + px;
+                if (c != null) {
+                    boolean isWater = c.e < 0.0;
+                    water[idx] = isWater;
+                    effH[idx] = isWater ? seaLevel : (int) c.height;
+                    valid[idx] = true;
+                }
+            }
+        }
+
+        int[] smooth = effH.clone();
+        for (int py = 1; py < h - 1; py++) {
+            for (int px = 1; px < w - 1; px++) {
+                int idx = py * w + px;
+                if (!valid[idx]) continue;
+                long sum = 0; int cnt = 0;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int n = idx + dy * w + dx;
+                        if (valid[n]) { sum += effH[n]; cnt++; }
+                    }
+                }
+                if (cnt >= 3) smooth[idx] = (int) (sum / cnt);
+            }
+        }
+
+        float inv = (float) (0.5 / blocksPerPixel);
+        for (int py = 1; py < h - 1; py++) {
+            for (int px = 1; px < w - 1; px++) {
+                int idx = py * w + px;
+                if (water[idx] || !valid[idx] || !valid[idx - 1] || !valid[idx + 1]
+                        || !valid[idx - w] || !valid[idx + w]) continue;
+                float dhdx = (smooth[idx + 1] - smooth[idx - 1]) * inv;
+                float dhdz = (smooth[idx + w] - smooth[idx - w]) * inv;
+                float nx = -dhdx, ny = 1.0f, nz = -dhdz;
+                float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                if (nLen < 0.001f) continue;
+                nx /= nLen; ny /= nLen; nz /= nLen;
+                float diff = Math.max(0, nx * lx + ny * ly + nz * lz) * 0.6f + 0.4f;
+
+                int rgb = img.getRGB(px, py);
+                int r = (int) Math.min(255, ((rgb >> 16) & 0xFF) * diff);
+                int g2 = (int) Math.min(255, ((rgb >> 8) & 0xFF) * diff);
+                int b = (int) Math.min(255, (rgb & 0xFF) * diff);
+                img.setRGB(px, py, (r << 16) | (g2 << 8) | b);
+            }
+        }
     }
 
     // ============================================================
@@ -375,8 +489,6 @@ public final class TerrainPreview {
                 if (search.isEmpty() || label.toLowerCase().contains(search)) vis.add(e);
             }
             int rowH = 16, titleH = 16, panelW = 146;
-            // ★ 修复（2026-09-11）：面板高度上限 = 屏幕内可用高度，否则条目多时溢出屏幕
-            //   （群系图层 42 条 × 16 = 694 px > PANEL 600）。超高时改为滚动。
             int maxRows = Math.max(1, (PANEL - ly - titleH - 20) / rowH);
             legendMaxRows = maxRows;
             legendRowCount = vis.size();
@@ -426,25 +538,20 @@ public final class TerrainPreview {
     // ============================================================
 
     private void drawTooltip(Graphics2D g, GeoPalette.PreviewLayer layer) {
-        if (grid == null || hoverPx < 0 || hoverPy < 0) return;
+        if (hoverPx < 0 || hoverPy < 0) return;
         if (hoverPx >= PANEL || hoverPy >= PANEL) return;
-        double wx = originX + hoverPx * scale, wz = originZ + hoverPy * scale;
-        // 从大范围采样网格取最近点：网格步长 = 世界尺寸 / 网格数（与 scale 无关）
-        int gw = grid.gridW(), gh = grid.gridH();
-        double stepX = grid.blocksWide() / (double) gw;
-        double stepZ = grid.blocksHigh() / (double) gh;
-        int gx = Math.max(0, Math.min(gw - 1, (int) Math.floor((wx - grid.originX()) / stepX)));
-        int gz = Math.max(0, Math.min(gh - 1, (int) Math.floor((wz - grid.originZ()) / stepZ)));
-        Cell cell = grid.at(gx, gz);
+        int wx = (int) Math.floor(originX + hoverPx * scale);
+        int wz = (int) Math.floor(originZ + hoverPy * scale);
+        Cell cell = cellAt(wx, wz);
         if (cell == null) return;
-        String water = cell.lakeMask ? "湖泊" : "无";   // 河流系统已清除，仅湖泊
+        String water = cell.lakeMask ? "湖泊" : (cell.riverType != 0 ? "河流" : "无");
         String[] lines = {
-                String.format("x=%d  z=%d", (int) Math.round(wx), (int) Math.round(wz)),
+                String.format("x=%d  z=%d", wx, wz),
                 "图层: " + layer.labelKey,
                 "高度: Y=" + (int) Math.round(cell.height),
                 String.format("地形: %s  e=%.3f", englishTerrainType(cell), cell.e),
                 String.format("温度=%.2f 湿度=%.2f 大陆=%.2f", cell.temperature, cell.humidity, cell.continentNoise),
-                String.format("纬度=%.2f 起伏=%.2f", Latitude.latitude01((int) Math.round(wz)), (cell.shape + 1) * 0.5),
+                String.format("纬度=%.2f 起伏=%.2f", Latitude.latitude01(wz), (cell.shape + 1) * 0.5),
                 "水: " + water,
         };
         int pad = 6, lh = 15, boxW = 0;
@@ -460,6 +567,19 @@ public final class TerrainPreview {
         g.setColor(new Color(255, 255, 0, 180));
         g.drawLine(hoverPx - 5, hoverPy, hoverPx + 5, hoverPy);
         g.drawLine(hoverPx, hoverPy - 5, hoverPx, hoverPy + 5);
+    }
+
+    /** 精确档从共享 CellCache 取；大范围档从 ProgressiveSampler 的显示数据取。 */
+    private Cell cellAt(int wx, int wz) {
+        if (scale > LARGE_AREA_ENTRY_SCALE) {
+            if (largeSampler == null) return null;
+            TerrainFieldData d = largeSampler.data();
+            if (d == null) return null;
+            int gx = Math.max(0, Math.min(d.gridW - 1, (int) ((wx - originX) / d.blocksPerCell())));
+            int gz = Math.max(0, Math.min(d.gridH - 1, (int) ((wz - originZ) / d.blocksPerCell())));
+            return d.toDisplayCell(gx, gz, new Cell());
+        }
+        return cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15);
     }
 
     // ============================================================
@@ -485,8 +605,7 @@ public final class TerrainPreview {
 
     private static String englishTerrainType(Cell c) {
         if (c.lakeMask) return "Lake";
-        int id = c.terrainType.ordinal();
-        return switch (id) {
+        return switch (c.terrainType.ordinal()) {
             case 0 -> "Ocean";
             case 1 -> "Deep Ocean";
             case 2 -> "Lake";
@@ -502,10 +621,32 @@ public final class TerrainPreview {
         };
     }
 
+    private static GameConfigSnapshot openConfigSnapshot() {
+        for (Path p : new Path[]{Path.of("config/geogenesis-common.toml"),
+                Path.of("run/config/geogenesis-common.toml")}) {
+            try {
+                if (Files.isRegularFile(p)) return GameConfigSnapshot.open(p);
+            } catch (Throwable t) {
+                System.err.println("[preview] failed to load config " + p.toAbsolutePath() + ": " + t);
+            }
+        }
+        return null;
+    }
+
     public static void main(String[] args) {
         long seed = (args != null && args.length > 0) ? Long.parseLong(args[0]) : 12345L;
+        GameConfigSnapshot snapshot = openConfigSnapshot();
+        TerrainParams params = snapshot != null
+                ? snapshot.params()
+                : GeoGenesisConfig.INSTANCE.defaultParams();
+        if (snapshot == null) {
+            System.out.println("[preview] geogenesis-common.toml not found; using spec defaults");
+        } else {
+            System.out.println("[preview] config=" + snapshot.path() + " sha256=" + snapshot.sha256());
+        }
+        GameConfigSnapshot snap = snapshot;
         SwingUtilities.invokeLater(() -> {
-            TerrainPreview p = new TerrainPreview(seed, GeoGenesisConfig.INSTANCE.defaultParams());
+            TerrainPreview p = new TerrainPreview(seed, params, snap);
             p.showWindow();
         });
     }

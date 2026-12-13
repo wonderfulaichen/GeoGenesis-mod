@@ -1,14 +1,9 @@
 package com.geogenesis.worldgen.terrain;
 
-import com.electronwill.nightconfig.core.file.CommentedFileConfig;
-import com.electronwill.nightconfig.toml.TomlFormat;
-import com.geogenesis.config.GeoGenesisConfig;
+import com.geogenesis.config.GameConfigSnapshot;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 
 /** 读取当前游戏配置的只读快照，供地形诊断使用。 */
 public final class TerrainProbeConfig implements AutoCloseable {
@@ -20,52 +15,16 @@ public final class TerrainProbeConfig implements AutoCloseable {
     private static final double LAND_BASE_BLOCKS = WORLD_MAX_Y - WORLD_SEA_LEVEL;
     private static final double SEA_BASE_BLOCKS = WORLD_SEA_LEVEL - WORLD_MIN_Y;
 
-    private final String sha256;
-    private final CommentedFileConfig config;
+    private final GameConfigSnapshot snapshot;
     private final TerrainParams params;
-    private final boolean erosionEnabled;
-    private final boolean riverEnabled;
 
-    private TerrainProbeConfig(String sha256, CommentedFileConfig config, TerrainParams params,
-                               boolean erosionEnabled, boolean riverEnabled) {
-        this.sha256 = sha256;
-        this.config = config;
-        this.params = params;
-        this.erosionEnabled = erosionEnabled;
-        this.riverEnabled = riverEnabled;
+    private TerrainProbeConfig(GameConfigSnapshot snapshot) {
+        this.snapshot = snapshot;
+        this.params = snapshot.params();
     }
 
     public static TerrainProbeConfig openDefault() throws IOException {
-        if (!Files.isRegularFile(CONFIG_PATH)) {
-            throw new IOException("Current game config not found: " + CONFIG_PATH);
-        }
-
-        CommentedFileConfig cfg = CommentedFileConfig.of(CONFIG_PATH, TomlFormat.instance());
-        try {
-            cfg.load();
-            if (!GeoGenesisConfig.SPEC.isCorrect(cfg)) {
-                throw new IOException("Current game config does not match GeoGenesisConfig: " + CONFIG_PATH);
-            }
-            GeoGenesisConfig.SPEC.setConfig(cfg);
-            TerrainParams params = GeoGenesisConfig.INSTANCE.buildParams();
-            boolean erosion = GeoGenesisConfig.INSTANCE.erosionEnabled.get();
-            boolean rivers = GeoGenesisConfig.INSTANCE.riverEnabled.get();
-            String hash = HexFormat.of().formatHex(sha256(Files.readAllBytes(CONFIG_PATH)));
-            return new TerrainProbeConfig(hash, cfg, params, erosion, rivers);
-        } catch (Throwable failure) {
-            cfg.close();
-            if (failure instanceof IOException io) throw io;
-            if (failure instanceof RuntimeException runtime) throw runtime;
-            throw new IOException("Failed to load current game config: " + CONFIG_PATH, failure);
-        }
-    }
-
-    private static byte[] sha256(byte[] bytes) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 unavailable", impossible);
-        }
+        return new TerrainProbeConfig(GameConfigSnapshot.open(CONFIG_PATH));
     }
 
     public TerrainParams params() { return params; }
@@ -92,14 +51,14 @@ public final class TerrainProbeConfig implements AutoCloseable {
     public void printSummary(String seedDescription) {
         System.out.printf("[probe-config] path=%s%n", CONFIG_PATH);
         System.out.printf("[probe-config] sha256=%s seed(s)=%s terrain=morph base-B%n",
-                sha256, seedDescription);
+                snapshot.sha256(), seedDescription);
         System.out.printf("[probe-config] HS=%.3f continentScale=%.1f FBM-persistence=%.3f "
                         + "peakFraction=%.3f snowLine=%.3f verticalScale=%.3f%n",
                 params.horizontalScale(), params.continentScale(), params.continentFbmPersistence(),
                 params.peakHeightFraction(), params.snowLine(), params.verticalScale());
         System.out.printf("[probe-config] config erosionEnabled=%s riverEnabled=%s; "
                         + "diagnostics sample base B only%n",
-                erosionEnabled, riverEnabled);
+                snapshot.erosionEnabled(), snapshot.riverEnabled());
         if (params.seaLevel() != WORLD_SEA_LEVEL || params.minY() != WORLD_MIN_Y
                 || params.maxY() != WORLD_MAX_Y) {
             System.out.printf("[probe-config] WARNING preview height values sea/min/max=%d/%d/%d; "
@@ -111,6 +70,6 @@ public final class TerrainProbeConfig implements AutoCloseable {
 
     @Override
     public void close() {
-        config.close();
+        snapshot.close();
     }
 }

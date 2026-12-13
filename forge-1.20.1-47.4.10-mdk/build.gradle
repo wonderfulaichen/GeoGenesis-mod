@@ -1069,6 +1069,8 @@ task runV2PlateLayoutComparePreview(type: JavaExec) {
 task runPreview(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.client.preview.TerrainPreview'
+    // 与游戏内配置屏同源：配置与预览磁盘缓存都相对 run/ 目录解析。
+    workingDir = project.file('run')
     System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
         systemProperty it.key, it.value
     }
@@ -4000,6 +4002,16 @@ task runPreviewUnifiedProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.preview.PreviewUnifiedProbe'
     maxHeapSize = '2g'
+}
+// 独立预览窗口与游戏内配置屏的数据同源守门（TerrainQueue/CellCache vs getChunkCells）。
+//   gradlew runPreviewSameSourceProbe --args="12345 0 0 2"
+task runPreviewSameSourceProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.client.preview.PreviewSameSourceProbe'
+    maxHeapSize = '2g'
+    System.properties.findAll { it.key.startsWith('geogenesis.') }.each {
+        systemProperty it.key, it.value
+    }
 }
 // Sandbox pan math: screen drag must map to correct world translation.
 //   gradlew runSandboxPanProbe
