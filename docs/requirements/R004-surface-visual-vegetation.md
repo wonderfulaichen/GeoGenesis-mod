@@ -321,10 +321,11 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **V2A 3D 单树检查器**：✅ 已落地（`VoxelScene` + `SoftRenderer` + `TreePreviewWindow`；
   `runPreview` 底部「树木 3D」按钮 / `T` 键；可旋转/缩放/R 重生成/1-8 切树种；
   诊断 `runTree3DProbe` 出 4 树种 × 4 视角 PNG）。
-- **V2B 小片林 + 配置屏**：✅ `runPreview` 内已接入「单树 / 小片林」切换：小片林异步加载
+- **V2B 小片林 + 配置屏**：✅ `runPreview` 内「单树 / 小片林」切换：小片林异步加载
   生产 `SurfaceTile` 的 24 格窗口（地形柱体 + 树群），`WASD` 换邻 tile、`R` 重载；
-  诊断 `runForest3DProbe` 出 PNG。`GeoGenesisConfigScreen` 游戏内接入待做
-  （同一 `SoftRenderer`，按需重绘）。
+  诊断 `runForest3DProbe` 出 PNG。✅ 游戏内：`GeoGenesisConfigScreen`「显示」页新增
+  「树木 3D 预览」按钮 → `Tree3DPreviewScreen`（同一 `SoftRenderer`，DynamicTexture
+  按需重绘；拖拽/滚轮/`1-8` 树种/`G` 阶段/`R` 重生成）。
 - **V3 MC 试点**：1~2 群系，用现有原版方块 + 自定义树 feature；`VanillaDecorationFilter`
   剔除对应原版树特征，A/B 目检。
 - **V4 扩展/整合**：树种/群系/方块映射扩展；性能、缓存；与侵蚀 P1/P2 最终地形重验。

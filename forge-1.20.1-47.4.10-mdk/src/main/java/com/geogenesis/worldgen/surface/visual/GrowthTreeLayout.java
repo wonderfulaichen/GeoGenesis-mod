@@ -101,13 +101,20 @@ public final class GrowthTreeLayout implements TreeLayout {
         int primary = species.branchesFor(stage);
         double dead = species.deadBranchChance(stage);
         for (int b = 0; b < primary; b++) {
-            int ny = by + (int) Math.round(height * (0.45 + 0.42 * rnd.nextDouble()));
-            int angle = rnd.nextInt(8);
+            // TinyEngine feed：主枝按顺序递减（第一根最长，后几根短）。
+            double feed = 1.0 - 0.18 * b;
+            // 方向均分 + 抖动：避免多根主枝挤在同一侧。
+            double angleF = (b + 0.5) * 8.0 / primary + (rnd.nextDouble() - 0.5) * 0.9;
+            int angle = ((int) Math.floor(angleF)) % 8;
             int dx = DIRS[angle][0];
             int dz = DIRS[angle][1];
-            int len = Math.max(2, (int) Math.round(radius * (0.55 + 0.35 * rnd.nextDouble())));
+            // 高度递进：第一根最低、后面更高，形成金字塔冠。
+            double hf = 0.45 + 0.40 * (primary <= 1 ? 0.5 : b / (double) (primary - 1));
+            int ny = by + (int) Math.round(height * hf);
+            int len = Math.max(2,
+                    (int) Math.round(radius * (0.55 + 0.35 * rnd.nextDouble()) * feed));
             boolean leafy = rnd.nextDouble() >= dead;
-            growLimb(raw, cx, ny, cz, dx, dz, len, species, rnd, 0, leafy, gap);
+            growLimb(raw, cx, ny, cz, dx, dz, len, species, rnd, 0, leafy, gap, feed);
             if (rnd.nextDouble() < 0.75) {
                 int mx = cx + dx * (len / 2);
                 int mz = cz + dz * (len / 2);
@@ -116,16 +123,16 @@ public final class GrowthTreeLayout implements TreeLayout {
                 int sdz = dx;
                 if (sdx == 0 && sdz == 0) { sdx = 1; sdz = 0; }
                 growLimb(raw, mx, my, mz, sdx, sdz, Math.max(2, len / 2),
-                        species, rnd, 1, leafy, gap);
+                        species, rnd, 1, leafy, gap, 0.55 * feed);
             }
         }
         ballCrown(raw, cx, topY, cz, radius, species, gap, rnd);
     }
 
-    /** 一条枝：垂直/水平分步交替（每步都 6 邻接），末端叶簇。 */
+    /** 一条枝：垂直/水平分步交替（每步都 6 邻接），末端叶簇（叶球大小随 feed 主次变化）。 */
     private static void growLimb(List<TreeBlock> raw, int x, int y, int z,
                                  int dx, int dz, int len, TreeSpecies species,
-                                 Random rnd, int depth, boolean leafy, double gap) {
+                                 Random rnd, int depth, boolean leafy, double gap, double feed) {
         for (int s = 1; s <= len; s++) {
             if (s % 2 == 1) {
                 y++;
@@ -141,7 +148,8 @@ public final class GrowthTreeLayout implements TreeLayout {
             }
         }
         if (!leafy) return;
-        double r = depth == 0 ? 2.0 + 0.6 * rnd.nextDouble() : 1.3 + 0.4 * rnd.nextDouble();
+        double base = depth == 0 ? 2.0 : 1.3;
+        double r = base * (0.70 + 0.40 * feed) + 0.3 * rnd.nextDouble();
         CrownShapes.ball(raw, x, y + 1, z, r, species, rnd, 0.30 + gap * 2);
     }
 
