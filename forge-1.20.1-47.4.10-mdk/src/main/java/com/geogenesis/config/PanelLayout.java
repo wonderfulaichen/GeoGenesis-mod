@@ -33,35 +33,30 @@ public final class PanelLayout {
     /**
      * 页签（声明顺序 = 显示顺序 = 面板实例化顺序）。
      *
-     * <p>{@code requiresLegacyMode=true} 的页签默认不出现在标签条上，
-     * 只有用户在「诊断」页打开「显示旧算法参数」后才出现。
-     * ★ 2026-11-08：legacy 链与整条样条链已删除，{@code Domain.LEGACY} 现为空域，
-     * 该页签打开后也是空页；保留机制是为了不扩大本轮改动范围，后续可整体移除。</p>
+     * <p>★ 2026-12-13：legacy 链与整条样条链已删除，{@code Domain.LEGACY} 为空域；
+     * 原「旧算法参数」页签与「显示旧算法参数」开关已整体移除（零内容假开关）。</p>
      */
     public enum Tab {
-        PRESETS("预设", "预设", null, false),
-        WORLD_SCALE("世界与尺度", "尺度", ConfigKeyCatalog.Domain.WORLD_SCALE, false),
-        CLIMATE("气候", "气候", ConfigKeyCatalog.Domain.CLIMATE, false),
-        TERRAIN_SHAPE("地形形态", "地形", ConfigKeyCatalog.Domain.TERRAIN_SHAPE, false),
-        EROSION("侵蚀与河流", "侵蚀", ConfigKeyCatalog.Domain.EROSION, false),
-        CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE, false),
-        ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE, false),
-        DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC, false),
-        DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY, false),
-        CACHE("缓存", "缓存", null, false),
-        BIOMES("群系", "群系", null, false),
-        LEGACY("旧算法参数", "旧参数", ConfigKeyCatalog.Domain.LEGACY, true);
+        PRESETS("预设", "预设", null),
+        WORLD_SCALE("世界与尺度", "尺度", ConfigKeyCatalog.Domain.WORLD_SCALE),
+        CLIMATE("气候", "气候", ConfigKeyCatalog.Domain.CLIMATE),
+        TERRAIN_SHAPE("地形形态", "地形", ConfigKeyCatalog.Domain.TERRAIN_SHAPE),
+        EROSION("侵蚀与河流", "侵蚀", ConfigKeyCatalog.Domain.EROSION),
+        CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE),
+        ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE),
+        DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC),
+        DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY),
+        CACHE("缓存", "缓存", null),
+        BIOMES("群系", "群系", null);
 
         private final String label;
         private final String shortLabel;
         private final ConfigKeyCatalog.Domain domain;
-        private final boolean requiresLegacyMode;
 
-        Tab(String label, String shortLabel, ConfigKeyCatalog.Domain domain, boolean requiresLegacyMode) {
+        Tab(String label, String shortLabel, ConfigKeyCatalog.Domain domain) {
             this.label = label;
             this.shortLabel = shortLabel;
             this.domain = domain;
-            this.requiresLegacyMode = requiresLegacyMode;
         }
 
         /** 标签条上的显示名。 */
@@ -77,9 +72,6 @@ public final class PanelLayout {
 
         /** 该页以目录驱动渲染的域；{@code null} = 专门手工 UI（预设/缓存/群系）。 */
         public ConfigKeyCatalog.Domain domain() { return domain; }
-
-        /** 是否只在「显示旧算法参数」开启后出现。 */
-        public boolean requiresLegacyMode() { return requiresLegacyMode; }
     }
 
     /**
@@ -162,24 +154,29 @@ public final class PanelLayout {
     }
 
     /** 当前应显示的页签（按 {@code showLegacy} 过滤）。 */
-    public static List<Tab> visibleTabs(boolean showLegacy) {
-        List<Tab> out = new ArrayList<>();
-        for (Tab t : Tab.values()) {
-            if (t.requiresLegacyMode() && !showLegacy) continue;
-            out.add(t);
-        }
-        return out;
+    public static List<Tab> visibleTabs() {
+        return List.of(Tab.values());
     }
 
-    /** 全部键是否都被某个可见页签覆盖（{@code showLegacy=false} ⇒ 旧算法键不算覆盖）。 */
-    public static List<String> uncoveredKeys(boolean showLegacy) {
+    /** 兼容旧调用；legacy 页签已删除，参数不再有效果。 */
+    public static List<Tab> visibleTabs(boolean ignoredLegacy) {
+        return visibleTabs();
+    }
+
+    /** 全部键是否都被某个可见页签覆盖。 */
+    public static List<String> uncoveredKeys() {
         Set<String> shown = new LinkedHashSet<>();
-        for (Tab t : visibleTabs(showLegacy)) shown.addAll(allKeys(t));
+        for (Tab t : visibleTabs()) shown.addAll(allKeys(t));
         List<String> missing = new ArrayList<>();
         for (String k : ConfigKeyCatalog.all().keySet()) {
             if (!shown.contains(k)) missing.add(k);
         }
         return missing;
+    }
+
+    /** 兼容旧调用；legacy 页签已删除，参数不再有效果。 */
+    public static List<String> uncoveredKeys(boolean ignoredLegacy) {
+        return uncoveredKeys();
     }
 
     private static Set<String> setOf(String... keys) {

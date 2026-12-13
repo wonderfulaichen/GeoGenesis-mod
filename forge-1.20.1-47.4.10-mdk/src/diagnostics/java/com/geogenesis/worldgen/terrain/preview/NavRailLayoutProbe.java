@@ -37,7 +37,7 @@ public final class NavRailLayoutProbe {
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.ROOT);
-        List<PanelLayout.Tab> all = PanelLayout.visibleTabs(true);   // 含 legacy ⇒ 最坏 12 个
+        List<PanelLayout.Tab> all = PanelLayout.visibleTabs();   // legacy 页签已删除 ⇒ 11 个
         System.out.printf("页签数：visibleTabs(false)=%d，visibleTabs(true)=%d%n",
                 PanelLayout.visibleTabs(false).size(), all.size());
 
@@ -61,7 +61,7 @@ public final class NavRailLayoutProbe {
                 {200, 130}, {1440, 196}, {360, 130}
         };
         for (int[] s : sizes) {
-            for (int n : new int[]{11, 12}) {
+            for (int n : new int[]{11}) {
                 geometry("h=" + s[0] + " navW=" + s[1] + " n=" + n, s[0], s[1], n, all);
             }
         }
@@ -69,8 +69,7 @@ public final class NavRailLayoutProbe {
         // ---- [5] 极端尺寸全部可见 ----
         System.out.println("\n[5] 极端尺寸");
         check(200, 130, 11, "320x200 逻辑");
-        check(1440, 196, 12, "2560x1440");
-        check(270, 130, 12, "480x270 含 legacy");
+        check(1440, 196, 11, "2560x1440");
         check(480, 125, 11, "854x480");
 
         System.out.println();

@@ -97,9 +97,9 @@ public class DomainPanel extends ConfigPanel {
         }
     }
 
-    /** 小节划分：旧算法页按 5 个陆地类型分；其余页只有一节。 */
+    /** 小节划分：所有页只有一节（legacy 旧算法页已删除）。 */
     private String sectionOf(String key) {
-        return tab == PanelLayout.Tab.LEGACY ? LegacyGrouping.typeLabel(key) : title;
+        return title;
     }
 
     private ParamSlider makeSlider(Item it, ConfigSpecRanges.Meta meta) {

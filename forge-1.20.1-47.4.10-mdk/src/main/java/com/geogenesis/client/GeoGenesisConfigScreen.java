@@ -72,16 +72,6 @@ public class GeoGenesisConfigScreen extends Screen {
     private long seed = 12345L;
 
     private int tab = 0;
-    /**
-     * 是否显示「旧算法参数」页签。
-     *
-     * <p>默认 {@code false}：用户已裁定没有 legacy 存档 ⇒ 那 70 个键对新世界零效果，
-     * 常驻显示只会制造「转了没反应」的困惑。开关本体在「诊断」页。</p>
-     *
-     * <p>⚠ 这是<b>界面偏好</b>，不写进 TOML —— 它是"我想不想看见"，不是"世界怎么生成"。
-     * 写进配置会变成又一个「UI 开关改了产出不变」的假键。</p>
-     */
-    private boolean showLegacyParams = false;
 
     /** 标签条配色（仿设置页 TabNavigationBar 原生形态 + 主屏深绿主题） */
     private static final int TAB_H = 24;
@@ -112,11 +102,7 @@ public class GeoGenesisConfigScreen extends Screen {
                     "海洋控制点由 HeightCurve 真实消费；陆地类型高度带已随样条链移除。");
     private final CavePanel cavePanel = new CavePanel();
     private final OrePanel orePanel = new OrePanel();
-    private final DiagnosticPanel diagnosticPanel =
-            new DiagnosticPanel(() -> showLegacyParams, v -> setShowLegacyParams(v));
-    private final DomainPanel legacyPanel =
-            new DomainPanel(PanelLayout.Tab.LEGACY, "旧算法参数",
-                    "⚠ 这些旋钮只对旧存档（legacy 地形链）生效；新世界走 morph-base-p1，改它们没有效果。");
+    private final DiagnosticPanel diagnosticPanel = new DiagnosticPanel();
     private final ParameterConfigPanel paramPanel = new ParameterConfigPanel();
 
     // 设置类页签面板（运行时显示状态，懒构造以保留列表滚动位置）
@@ -127,7 +113,7 @@ public class GeoGenesisConfigScreen extends Screen {
     private BiomesPanel biomesPanel;
     private PresetsPanel presetsPanel;
 
-    /** 当前可见页签（随 {@link #showLegacyParams} 变化）。 */
+    /** 当前可见页签。 */
     private List<PanelLayout.Tab> visibleTabs = PanelLayout.visibleTabs(false);
     /** 与 {@link #visibleTabs} 一一对应的面板实例。 */
     private ConfigPanel[] panels;
@@ -279,22 +265,13 @@ public class GeoGenesisConfigScreen extends Screen {
 
     // ------------------------------------------------------------------ 可见性
 
-    /** 「显示旧算法参数」开关：切页签集合、夹紧当前页、重建面板数组。 */
-    private void setShowLegacyParams(boolean on) {
-        if (showLegacyParams == on) return;
-        PanelLayout.Tab cur = currentTab();
-        showLegacyParams = on;
-        rebuildTabs(cur);
-        LOGGER.info("[Config] showLegacyParams={} → {} 个页签", on, visibleTabs.size());
-    }
-
     private PanelLayout.Tab currentTab() {
         return visibleTabs.get(Math.min(tab, visibleTabs.size() - 1));
     }
 
     /** 重建可见页签 + 面板数组，并保持"仍停在同一页"。 */
     private void rebuildTabs(PanelLayout.Tab keep) {
-        visibleTabs = PanelLayout.visibleTabs(showLegacyParams);
+        visibleTabs = PanelLayout.visibleTabs();
         List<ConfigPanel> list = new ArrayList<>();
         for (PanelLayout.Tab t : visibleTabs) list.add(panelFor(t));
         panels = list.toArray(new ConfigPanel[0]);
@@ -326,7 +303,6 @@ public class GeoGenesisConfigScreen extends Screen {
             case DISPLAY -> new CompositePanel(paramPanel, displayPanel, samplingPanel, colormapPanel);
             case CACHE -> cachePanel;
             case BIOMES -> biomesPanel;
-            case LEGACY -> legacyPanel;
         };
     }
 
@@ -540,7 +516,6 @@ public class GeoGenesisConfigScreen extends Screen {
         erosionPanel.setTextEditRequester(this::showValueEditDialog);
         terrainPanel.setTextEditRequester(this::showValueEditDialog);
         diagnosticPanel.setTextEditRequester(this::showValueEditDialog);
-        legacyPanel.setTextEditRequester(this::showValueEditDialog);
         climatePanel.setTextEditRequester(this::showValueEditDialog);
         cavePanel.setTextEditRequester(this::showValueEditDialog);
         paramPanel.setTextEditRequester(this::showValueEditDialog);
@@ -558,9 +533,6 @@ public class GeoGenesisConfigScreen extends Screen {
         orePanel.buildFromConfig();
         diagnosticPanel.setOnMarkDirty(markDirty);
         diagnosticPanel.buildFromConfig();
-        legacyPanel.setOnMarkDirty(markDirty);
-        legacyPanel.setReadOnly(readOnly);
-        legacyPanel.buildFromConfig();
 
         // ---- 内容面板顶栏：应用（主操作）----
         //   ★ v7（2026-11-09）：全部改为<b>自绘</b>按钮 —— MC 原生 Button 是
@@ -908,7 +880,6 @@ public class GeoGenesisConfigScreen extends Screen {
         cavePanel.buildFromConfig();
         orePanel.buildFromConfig();
         diagnosticPanel.buildFromConfig();
-        legacyPanel.buildFromConfig();
         paramPanel.buildFromConfig();
         scroll = 0;
         pushScrollToPanels();
