@@ -4015,6 +4015,20 @@ tasks.register('runHydroColumnCacheRoundTripProbe', JavaExec) {
     maxHeapSize = '2g'
     systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
 }
+// tile 构建分段计时（B 输入 / 侵蚀粒子核 / 表面装配）。
+//   gradlew runTileStageProbe -PprobeArgs="ox oz"
+tasks.register('runTileStageProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.TileStageProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+    if (project.hasProperty('jfr')) {
+        jvmArgs "-XX:StartFlightRecording=filename=${layout.buildDirectory.get()}/tile-stage.jfr,settings=profile,dumponexit=true"
+    }
+}
 //   gradlew runSandboxPanProbe
 task runSandboxPanProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath

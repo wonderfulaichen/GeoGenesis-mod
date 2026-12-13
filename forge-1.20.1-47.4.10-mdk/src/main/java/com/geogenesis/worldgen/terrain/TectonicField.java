@@ -418,7 +418,10 @@ public final class TectonicField {
      * ⇒ 读者绝不会看到"cx/cz 已更新而 sx/sz 还是旧值"的撕裂状态。
      * 冲突语义：后写者覆盖，最坏情况只是下次 miss 重算，<b>绝不返回错误格点值</b>。</p>
      */
-    private final java.util.concurrent.atomic.AtomicReferenceArray<CellConst> cellSlots;
+    private final CellConst[] cellSlots;
+    /** 静态类型数组元素访问：避免 {@code AtomicReferenceArray.set} 的运行时元素类型检查。 */
+    private static final java.lang.invoke.VarHandle CELL_SLOT =
+            java.lang.invoke.MethodHandles.arrayElementVarHandle(CellConst[].class);
 
     /**
      * 一个格点的派生运动常量（全 final ⇒ 可安全原子发布）。
@@ -437,7 +440,9 @@ public final class TectonicField {
             /** 板块速度大小（每板哈希基础值 0.15~1.05）。 */
             double mag,
             /** 每板刚性角速度；默认 0 = 纯平移（生产默认逐位不变）。 */
-            double omega) {
+            double omega,
+            /** 种子处的生产陆壳占比（{@link #plateContAt} 的缓存值，只依赖格点）。 */
+            double continental) {
     }
 
     public TectonicField(long seed) {
@@ -469,8 +474,7 @@ public final class TectonicField {
         this.seed = seed;
         this.params = params;
         this.crustProperties = new CrustPropertyField(seed, params);
-        this.cellSlots = CELL_CACHE
-                ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CELL_SLOTS) : null;
+        this.cellSlots = CELL_CACHE ? new CellConst[CELL_SLOTS] : null;
     }
 
     /** 本实例的骨架参数（只读）。 */
@@ -533,7 +537,7 @@ public final class TectonicField {
         this.crustProperties = new CrustPropertyField(worldSeed, params);
         if (cellSlots != null) {
             for (int i = 0; i < CELL_SLOTS; i++) {
-                cellSlots.set(i, null);
+                CELL_SLOT.setRelease(cellSlots, i, null);
             }
         }
     }
@@ -549,12 +553,12 @@ public final class TectonicField {
             return buildCellConst(cx, cz);
         }
         int slot = ((cx * 0x9E3779B1) ^ (cz * 0x85EBCA77)) & CELL_MASK;
-        CellConst c = cellSlots.get(slot);
+        CellConst c = (CellConst) CELL_SLOT.getAcquire(cellSlots, slot);
         if (c != null && c.cx() == cx && c.cz() == cz) {
             return c;
         }
         CellConst fresh = buildCellConst(cx, cz);
-        cellSlots.set(slot, fresh);          // 原子发布完整条目，无撕裂
+        CELL_SLOT.setRelease(cellSlots, slot, fresh); // 原子发布完整条目，无撕裂
         return fresh;
     }
 
@@ -588,7 +592,8 @@ public final class TectonicField {
             omega = sign * angularFraction * mag / plateSpacing;
         }
         return new CellConst(cx, cz, sx, sz,
-                velocity[0] / mag, velocity[1] / mag, mag, omega);
+                velocity[0] / mag, velocity[1] / mag, mag, omega,
+                crustProperties.sample(sx, sz).continental01());
     }
 
     /**
@@ -611,7 +616,8 @@ public final class TectonicField {
             double sign = unit(mix64(cellSeed ^ 0x94D049BB133111EBL)) * 2.0 - 1.0;
             omega = sign * angularFraction / plateSpacing;
         }
-        return new CellConst(cx, cz, sx, sz, Math.cos(angle), Math.sin(angle), speed, omega);
+        return new CellConst(cx, cz, sx, sz, Math.cos(angle), Math.sin(angle), speed, omega,
+                crustProperties.sample(sx, sz).continental01());
     }
 
     /** V2PlateField 的 mix64（无 SplitMix 加常数），V2_REFERENCE 逐位复刻用。 */
@@ -696,8 +702,7 @@ public final class TectonicField {
 
     /** Continuous crust character at a plate seed; plate identity carries no crust label. */
     private double plateContAt(int cx, int cz) {
-        CellConst cell = cellConst(cx, cz);
-        return crustProperties.sample(cell.sx(), cell.sz()).continental01();
+        return cellConst(cx, cz).continental();
     }
 
     // ===================== 公开工具 =====================
@@ -1181,6 +1186,10 @@ public final class TectonicField {
                 double clen = Math.sqrt(cnx * cnx + cnz * cnz);
                 double magSum = ca.mag() + cb.mag();
                 if (clen < 1e-9 || magSum < 1e-9) continue;
+                double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
+                double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
+                double sn = Math.max(-1.0, Math.min(1.0,
+                        ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
                 // ① 中垂线贴近度（圆化 |d_a − d_b|）——"离这条边所在的直线多近"
                 double dd = wnD[a] - wnD[b];
                 double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
@@ -1189,26 +1198,13 @@ public final class TectonicField {
                 //   累加。权重剪枝是速度优化，不能改变几何距离场：仅有的汇聚边界对会在
                 //   excess 越过阈值时被整条丢掉 ⇒ 距离 268 → INF 硬跳变（用户圈图）。
                 //   这里只读几何量与逐对 sn，不写任何生产累加器，产出逐位不变。
-                {
-                    CellConst ca0 = cellConst(wnCx[a], wnCz[a]);
-                    CellConst cb0 = cellConst(wnCx[b], wnCz[b]);
-                    double cnx0 = cb0.sx() - ca0.sx(), cnz0 = cb0.sz() - ca0.sz();
-                    double clen0 = Math.sqrt(cnx0 * cnx0 + cnz0 * cnz0);
-                    double magSum0 = ca0.mag() + cb0.mag();
-                    if (clen0 >= 1e-9 && magSum0 >= 1e-9) {
-                        double vax = ca0.cosA() * ca0.mag(), vaz = ca0.sinA() * ca0.mag();
-                        double vbx = cb0.cosA() * cb0.mag(), vbz = cb0.sinA() * cb0.mag();
-                        double sn0 = Math.max(-1.0, Math.min(1.0,
-                                ((vax - vbx) * cnx0 + (vaz - vbz) * cnz0) / (clen0 * magSum0)));
-                        double dGeo = prox * PROX_TO_DISTRAW
-                                + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
-                        if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn0) > 0.0) {
-                            distConvMin = Math.min(distConvMin, dGeo);
-                        }
-                        if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn0) > 0.0) {
-                            distDivMin = Math.min(distDivMin, dGeo);
-                        }
-                    }
+                double dGeo = prox * PROX_TO_DISTRAW
+                        + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
+                if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn) > 0.0) {
+                    distConvMin = Math.min(distConvMin, dGeo);
+                }
+                if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn) > 0.0) {
+                    distDivMin = Math.min(distDivMin, dGeo);
                 }
                 double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
                 if (w < 1e-6) continue;
@@ -1275,10 +1271,6 @@ public final class TectonicField {
                     w *= sstep(1e-6, 4e-6, w);
                     if (w == 0.0) continue;
                 }
-                double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
-                double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
-                double sn = Math.max(-1.0, Math.min(1.0,
-                        ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
                 convSum += w * sn;
                 convW += w;
                 // ★ 2026-12-09：同权重下累加正/负部分（布局带宽用，见 Sample#convPos）。

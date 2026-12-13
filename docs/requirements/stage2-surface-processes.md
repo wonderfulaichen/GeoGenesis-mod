@@ -537,6 +537,37 @@
   `-Dgeogenesis.hydroCacheDir` 覆盖；列语义变化时必须递增 `HydrologyColumnDiskCache.VERSION`。
   冷启动已从“卡死/数十分钟”降到“冷算分钟级、重复访问秒级”。
 
+**B 轮 tile 内核优化（2026-12-13，纯记忆化/去重，产出逐位不变）**：
+
+- 先量分段：`TileStageProbe`（`gradlew runTileStageProbe`，走生产 `ParticleTile.build`）
+  单 tile **5.56s = B 输入 4.18s + 侵蚀核 1.08s + 表面装配 0.30s** ⇒ 瓶颈不在粒子循环，
+  在 B 输入（146² 逐点 `sampleE`）。
+- JFR 归因（`-Pjfr` 录制 `build/tile-stage.jfr`）暴露的重复计算：
+  1. 构造采样把 `continentalAt` 调到**邻近板块种子坐标**（每点最多 72 次），
+     每个种子都要扫 5×5 陆核格点、上百个瓣 ⇒ 同一种子在整块 tile 内反复重算；
+  2. `sampleLayout` 与 `oceanTectonics` 对同一世界点各做一次完整构造采样
+     （域扭曲噪声 + 全部种子大陆值）；
+  3. `TectonicField.cellConst` 的 `AtomicReferenceArray.set` 触发
+     `VarHandleReferences$Array.reflectiveTypeCheck`（JFR 约 20%）；
+  4. `plateContAt` 每个采样点都对板块种子重跑一次 `CrustPropertyField.sample`；
+  5. 构造对循环里重复取 `ca/cb`、重算 `cnx/clen/magSum/速度/sn`。
+- 改动（全部是“同一确定性函数 + 同一输入”的复用）：
+  - `V2InfiniteCrustField`：种子大陆值、同点构造采样、同点陆核值三组**逐线程精确坐标
+    直接映射缓存**；键为 double 原始位，碰撞只重算。`setSeaFloor` 改变内海下限时
+    递增 `cacheEpoch`，旧条目整体作废（线程本地缓存无法跨线程清空）。
+  - `TectonicField`：`cellSlots` 改静态类型 `CellConst[]` + `VarHandle`
+    `getAcquire/setRelease`（保持原子发布语义，去掉运行时元素类型检查）；
+    `CellConst` 增 `continental` 字段，把种子处生产陆壳占比随格点常量一起缓存；
+    删除成对循环里的重复几何/速度计算。
+- 实测（同 owner，`runErosionDeltaHashProbe` 同参数）：
+  - 单 tile（同 owner，冷缓存）：**5.56s → 2.40s**（B 输入 **4.18s → 1.08s**，约 3.9×）；
+  - 4 tile 连续（共享 `BInputBlockCache`，新列比例逐块下降）：平均约 **1.15–1.61s/块**，
+    B 输入平均约 **0.53s/块**，侵蚀核约 0.51s/块；
+  - `deltaSha=1cee464e…` 与优化前**逐位一致**（纯加速，无产出变化）。
+- 仍未解决：`V2InfiniteCrustField` 构造期分位标定（512×256 × 2 遍）约 **18–19s**，
+  是预览/进世界固定启动成本；并行标定试过（19.4s→4.5s）但会改变产出，
+  已撤回。要做必须先完成大陆/构造场共享缓存的线程安全审计，不能只加 `parallel()`。
+
 **P3 水层不默认化（2026-12-12 裁定）**：现有 P3 图是片状积水 + 零散斑点，
 不是连续河道；`ParticleTile.water` 只保留为诊断状态。统一水要先解决水路由，
 不能用这版水层冒充生产水面。

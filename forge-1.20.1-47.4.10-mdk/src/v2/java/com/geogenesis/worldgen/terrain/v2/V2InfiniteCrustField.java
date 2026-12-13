@@ -103,6 +103,47 @@ public final class V2InfiniteCrustField {
     /** 生产板块骨架；非 null 时启用「古陆场按板块速度漂移」的成因链。 */
     private final TectonicField tectonicField;
     private final java.util.function.DoubleBinaryOperator plateContinental = this::precursorContinental;
+    /**
+     * 板块种子点的大陆值缓存。
+     *
+     * <p>构造采样对每个世界点都会把 {@code continentalAt} 调到邻近板块的
+     * <b>种子坐标</b>上（每个点最多 72 次），而种子在整块 tile 内是同一批。
+     * 每次求值要扫 5×5 格点的陆核瓣场 ⇒ 不缓存时同一值被重算上百次。</p>
+     *
+     * <p>逐线程直接映射（无锁、无跨线程共享），键为传入坐标的原始 double 位；
+     * 只复用完全相同的输入 ⇒ 产出逐位不变。碰撞仅导致重算，不影响正确性。</p>
+     */
+    private static final int CONTINENT_CACHE_BITS = 10;
+    private static final int CONTINENT_CACHE_SIZE = 1 << CONTINENT_CACHE_BITS;
+    private static final int CONTINENT_CACHE_MASK = CONTINENT_CACHE_SIZE - 1;
+    private final ThreadLocal<ContinentCache> continentCache =
+            ThreadLocal.withInitial(ContinentCache::new);
+    /**
+     * 同点构造采样缓存。
+     *
+     * <p>一个世界点在一次整体层采样里会被要多次：{@code sampleLayout} 的
+     * {@code sampleWarpedTectonics}、海洋侧的 {@code oceanTectonics}、以及
+     * 漂移/bank/shelf 的坐标变换都会再次调用 {@link #sampleTectonics}。
+     * 每次都要重算域扭曲噪声与全部板块种子的大陆值 ⇒ 纯重复。</p>
+     *
+     * <p>逐线程直接映射、按输入 double 原始位匹配；纯记忆化，产出逐位不变。</p>
+     */
+    private static final int TECTONIC_CACHE_BITS = 10;
+    private static final int TECTONIC_CACHE_SIZE = 1 << TECTONIC_CACHE_BITS;
+    private static final int TECTONIC_CACHE_MASK = TECTONIC_CACHE_SIZE - 1;
+    private final ThreadLocal<TectonicCache> tectonicCache =
+            ThreadLocal.withInitial(TectonicCache::new);
+    /**
+     * 同点陆核值缓存：{@code crust()} 与 {@code shelfMaskAt()} 会对同一个点
+     * 各求一次 4 参 {@code lobeField.value}（后者还要再叠世界源），单条目即可命中。
+     */
+    private final ThreadLocal<LastLobeValue> lastLobeValue =
+            ThreadLocal.withInitial(LastLobeValue::new);
+    /**
+     * 缓存世代：{@code setSeaFloor} 会改变陆核值（内海下限），所有按坐标记忆化的
+     * 派生值必须整体作废。线程本地缓存无法跨线程清空 ⇒ 用世代号拒绝旧条目。
+     */
+    private volatile long cacheEpoch;
     private final double horizontalScale;
     /** 漂移量（格 / 单位速度）。0 = 关闭漂移（退回纯噪声陆核）。 */
     private final double driftBlocks;
@@ -242,6 +283,7 @@ public final class V2InfiniteCrustField {
         shift();
         // 内海下限：先标定一次，再把内海压深钳在浅海带，最后重标一次。
         lobeField.setSeaFloor(shift() - INLAND_SEA_FLOOR_OFFSET);
+        cacheEpoch++; // 内海下限已变：旧 seaFloor 下的坐标缓存全部作废
         globalShift = null;
         shift();
     }
@@ -389,7 +431,33 @@ public final class V2InfiniteCrustField {
      * 陆块场里的瓣源 —— 相邻处 c/岸线/浅滩连续，岛落在大陆上会自然融为高地。</p>
      */
     private double lobeValue(double lx, double lz, double wx, double wz) {
-        return lobeField.value(lx, lz, wx, wz);
+        long blx = Double.doubleToRawLongBits(lx);
+        long blz = Double.doubleToRawLongBits(lz);
+        long bwx = Double.doubleToRawLongBits(wx);
+        long bwz = Double.doubleToRawLongBits(wz);
+        LastLobeValue cache = lastLobeValue.get();
+        long epoch = cacheEpoch;
+        if (cache.valid && cache.epoch == epoch && cache.lx == blx && cache.lz == blz
+                && cache.wx == bwx && cache.wz == bwz) {
+            return cache.value;
+        }
+        double value = lobeField.value(lx, lz, wx, wz);
+        cache.lx = blx;
+        cache.lz = blz;
+        cache.wx = bwx;
+        cache.wz = bwz;
+        cache.value = value;
+        cache.epoch = epoch;
+        cache.valid = true;
+        return value;
+    }
+
+    /** 单条目同点缓存；见 {@link #lastLobeValue}。 */
+    private static final class LastLobeValue {
+        boolean valid;
+        long epoch;
+        long lx, lz, wx, wz;
+        double value;
     }
 
     /** 当前陆核格距（块）。 */
@@ -423,14 +491,77 @@ public final class V2InfiniteCrustField {
 
     /** 板块种子取增厚前的 V2 古陆底图，避免地壳反馈反过来参与自身判定。 */
     private double precursorContinental(double xWu, double zWu) {
+        long kx = Double.doubleToRawLongBits(xWu);
+        long kz = Double.doubleToRawLongBits(zWu);
+        ContinentCache cache = continentCache.get();
+        long epoch = cacheEpoch;
+        if (cache.epoch != epoch) {
+            cache.epoch = epoch;
+            java.util.Arrays.fill(cache.valid, (byte) 0);
+        }
+        int slot = cache.slot(kx, kz);
+        if (cache.valid[slot] != 0 && cache.kx[slot] == kx && cache.kz[slot] == kz) {
+            return cache.value[slot];
+        }
         // ★ 2026-12-07：同一 tanh 软映射（见 crust()），避免陆核门控在 0/1 钳死
         //   而使构造投票沿等值线产生硬边。
         double x = lobeField.value(xWu * horizontalScale, zWu * horizontalScale) / 0.45;
-        return 0.5 + 0.5 * Math.tanh(CRUST_TANH_SLOPE * x);
+        double v = 0.5 + 0.5 * Math.tanh(CRUST_TANH_SLOPE * x);
+        cache.kx[slot] = kx;
+        cache.kz[slot] = kz;
+        cache.value[slot] = v;
+        cache.valid[slot] = 1;
+        return v;
+    }
+
+    /** 逐线程直接映射表；见 {@link #continentCache}。 */
+    private static final class ContinentCache {
+        final long[] kx = new long[CONTINENT_CACHE_SIZE];
+        final long[] kz = new long[CONTINENT_CACHE_SIZE];
+        final double[] value = new double[CONTINENT_CACHE_SIZE];
+        final byte[] valid = new byte[CONTINENT_CACHE_SIZE];
+        long epoch = Long.MIN_VALUE;
+
+        int slot(long kx, long kz) {
+            long h = kx * 0x9E3779B97F4A7C15L ^ kz * 0xC2B2AE3D27D4EB4FL;
+            return (int) (h ^ (h >>> 32)) & CONTINENT_CACHE_MASK;
+        }
     }
 
     TectonicField.Sample sampleTectonics(double xWu, double zWu) {
-        return tectonicField.sample(xWu, zWu, plateContinental);
+        long kx = Double.doubleToRawLongBits(xWu);
+        long kz = Double.doubleToRawLongBits(zWu);
+        TectonicCache cache = tectonicCache.get();
+        long epoch = cacheEpoch;
+        if (cache.epoch != epoch) {
+            cache.epoch = epoch;
+            java.util.Arrays.fill(cache.valid, (byte) 0);
+            java.util.Arrays.fill(cache.value, null);
+        }
+        int slot = cache.slot(kx, kz);
+        if (cache.valid[slot] != 0 && cache.kx[slot] == kx && cache.kz[slot] == kz) {
+            return cache.value[slot];
+        }
+        TectonicField.Sample sample = tectonicField.sample(xWu, zWu, plateContinental);
+        cache.kx[slot] = kx;
+        cache.kz[slot] = kz;
+        cache.value[slot] = sample;
+        cache.valid[slot] = 1;
+        return sample;
+    }
+
+    /** 逐线程直接映射表；见 {@link #tectonicCache}。 */
+    private static final class TectonicCache {
+        final long[] kx = new long[TECTONIC_CACHE_SIZE];
+        final long[] kz = new long[TECTONIC_CACHE_SIZE];
+        final TectonicField.Sample[] value = new TectonicField.Sample[TECTONIC_CACHE_SIZE];
+        final byte[] valid = new byte[TECTONIC_CACHE_SIZE];
+        long epoch = Long.MIN_VALUE;
+
+        int slot(long kx, long kz) {
+            long h = kx * 0x9E3779B97F4A7C15L ^ kz * 0x632BE59BD9B4E019L;
+            return (int) (h ^ (h >>> 32)) & TECTONIC_CACHE_MASK;
+        }
     }
 
     TectonicField.Sample sampleWarpedTectonics(double xBlocks, double zBlocks) {

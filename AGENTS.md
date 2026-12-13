@@ -42,6 +42,13 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 **此前零插桩**。profiler 输出 次数/总耗时/均/P50/P95/max/占比 + 最慢块 Top8。
 **默认关闭、零开销、产出逐位不变**（不消费随机数）。
 
+**tile 级分段**：`gradlew runTileStageProbe`（生产 `ParticleTile.build`，`-Pjfr` 可同时录 JFR）
+打印 B 输入 / 侵蚀核 / 表面装配三段耗时。2026-12-13 实测：单 tile 5.56s → 2.40s，
+B 输入 4.18s → 1.08s；构造期 `V2InfiniteCrustField` 分位标定仍有约 18–19s 固定成本。
+⚠ 该标定**不能直接 `parallel()`**：曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），
+已撤回；动它必须先做大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住
+`deltaSha=1cee464e…`。
+
 ## ★ 三层架构（2026-11-21 重申；动结构前必读）
 
 > 用户要求：「**要将能分离 MC 的内容都尽量放到纯 Java 环境。**
