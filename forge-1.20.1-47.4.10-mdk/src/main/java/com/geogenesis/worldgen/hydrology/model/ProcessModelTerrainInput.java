@@ -87,11 +87,26 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
         checkOpen();
         return id;
     }
+    @Override public int rockTypeAtBlockLand(double bx, double bz) {
+        checkOpen();
+        int id = context.rockTypeAtLand(bx / hs, bz / hs);
+        checkOpen();
+        return id;
+    }
     @Override public double coarseBaseHeightAtBlock(double bx, double bz) {
         return baseHeightAtBlock(bx, bz);
     }
     @Override public double processHeightAtBlock(double bx, double bz) {
         var timing = runtime.currentSamplingTiming();
+        if (timing == null) {
+            // 批量窗口采样快路径：tile 预热完成后直接组装，不建 Subscription/Future。
+            checkOpen();
+            var ready = runtime.exactPIfReady(bx / hs, bz / hs);
+            if (ready != null) {
+                checkOpen();
+                return ready.yP();
+            }
+        }
         long start = timing == null ? 0 : System.nanoTime();
         ProcessRuntime.Subscription subscription;
         synchronized (gate) {

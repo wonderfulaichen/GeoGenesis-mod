@@ -1074,7 +1074,7 @@ public class PreviewDisplay extends AbstractWidget {
      *  经 queueGeneration → needsResample 命中历史层回填 → 首帧秒显。 */
     private void loadDiskHistory() {
         try {
-            var chunks = com.geogenesis.client.preview.chunk.PreviewDiskCache.load(diskSeed, diskConfigHash);
+            var chunks = com.geogenesis.client.preview.chunk.PreviewDiskCache.readCached(diskSeed, diskConfigHash);
             for (var e : chunks.entrySet()) {
                 cellCache.importHistory(e.getKey(), e.getValue());
             }
@@ -3180,7 +3180,7 @@ public class PreviewDisplay extends AbstractWidget {
         var history = cellCache.historyEntries();
         if (seedSnapshot != Long.MIN_VALUE && !history.isEmpty()) {
             java.util.concurrent.CompletableFuture.runAsync(() ->
-                    com.geogenesis.client.preview.chunk.PreviewDiskCache.save(
+                    com.geogenesis.client.preview.chunk.PreviewDiskCache.writeCached(
                             seedSnapshot, hashSnapshot, history));
         }
     }

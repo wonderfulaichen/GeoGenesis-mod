@@ -314,7 +314,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
                 int bx = centerX - radius + i * step, bz = centerZ - radius + j * step;
-                carb[i * n + j] = input.rockTypeAtBlock(bx, bz) == limestone ? 1.0 : 0.0;
+                // 只按“陆地”口径采样：该数组只在盆地格被读取，盆地格必为陆地；
+                // 海洋格的值永不消费，省掉它的逐点 sampleE（冷启动大头之一）。
+                carb[i * n + j] = input.rockTypeAtBlockLand(bx, bz) == limestone ? 1.0 : 0.0;
             }
         }
         return carb;

@@ -270,7 +270,7 @@ public final class TerrainPreview {
 
     private void loadDiskHistory() {
         try {
-            var chunks = PreviewDiskCache.load(seed, cacheKey);
+            var chunks = PreviewDiskCache.readCached(seed, cacheKey);
             for (var e : chunks.entrySet()) cellCache.importHistory(e.getKey(), e.getValue());
         } catch (Throwable t) {
             t.printStackTrace();
@@ -282,7 +282,7 @@ public final class TerrainPreview {
             var history = cellCache.historyEntries();
             if (!history.isEmpty()) {
                 // 独立进程关窗即退出：必须同步落盘，不能像游戏内那样丢给后台。
-                PreviewDiskCache.save(seed, cacheKey, history);
+                PreviewDiskCache.writeCached(seed, cacheKey, history);
             }
         } catch (Throwable t) {
             t.printStackTrace();

@@ -42,6 +42,12 @@ public interface ModelTerrainInput {
      */
     default int rockTypeAtBlock(double bx, double bz) { return -1; }
 
+    /**
+     * W3b：假定陆地的岩性 id（跳过陆海判定）。碳酸盐网格只在盆地格读取，
+     * 盆地格必为陆地 ⇒ 可读值与 {@link #rockTypeAtBlock} 相同，但省掉逐点地形采样。
+     */
+    default int rockTypeAtBlockLand(double bx, double bz) { return rockTypeAtBlock(bx, bz); }
+
     /** P with the old provider's reciprocal-multiply coordinate mapping. */
     double processHeightAtBlock(double bx, double bz);
 

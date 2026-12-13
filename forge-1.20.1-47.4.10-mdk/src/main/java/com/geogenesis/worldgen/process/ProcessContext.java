@@ -267,6 +267,22 @@ public final class ProcessContext {
         boolean land = base.sampleE(x, z) >= 0;
         return StratumField.rockTypeId(s, land, layer);
     }
+
+    /**
+     * 碳酸盐判定专用：<b>假定陆地</b>，跳过逐点 {@code sampleE}。
+     *
+     * <p>水文窗口的碳酸盐格只在<b>盆地格</b>被读取（{@code isLakePot = !sea && ...}），
+     * 盆地格必为陆地 ⇒ 对可读格，本方法与 {@link #rockTypeAt} 逐位相同；海洋格的值
+     * 永不被消费，不需要为它做一次完整地形采样。这是纯加速，不改变任何被读取的值。</p>
+     */
+    public int rockTypeAtLand(double x, double z) {
+        int bx = (int) Math.floor(x / 16), bz = (int) Math.floor(z / 16);
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        TectonicField.Sample s = tectonicBlocks.computeIfAbsent(key,
+                k -> base.tectonicSample((bx + .5) * 16, (bz + .5) * 16));
+        int layer = base.rockLayerAt(x, z);
+        return StratumField.rockTypeId(s, true, layer);
+    }
     double height(double e) {
         double y = curve.heightFromE(e);
         return definition.heightProfile().naturalSurfaceBounds()

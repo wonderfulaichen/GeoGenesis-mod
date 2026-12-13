@@ -448,6 +448,52 @@ public final class ProcessRuntime implements AutoCloseable {
             return point == null ? new Unavailable(Missing.NOT_READY) : new Ready(point);
         }
     }
+
+    /**
+     * 批量采样的无 Future 快路径：footprint 的 tile 全部已完成时直接组装，否则返回 null。
+     *
+     * <p>与 {@link #requestExact} 使用同一 {@code assembleBase + blend + context.assemble}
+     * 公式 ⇒ 产出逐位相同；区别只是不建 Subscription/CompletableFuture、不发布点缓存。
+     * 供水文窗口（353² 点）在 tile 预热完成后批量读 P，避免每点一套 future 机制。</p>
+     */
+    public Sample exactPIfReady(double x, double z) {
+        if (context.definition().mode() == ProcessContext.Mode.OFF) {
+            var base = assembleBase(x, z, null);
+            return new Sample(context.identity(), base, base.eB(), base.yB());
+        }
+        TileGeometry.Footprint f = TileGeometry.footprint(x, z);
+        ParticleTile main, sideX = null, sideZ = null, corner = null;
+        synchronized (gate) {
+            if (closed) return null;
+            main = completed.get(f.main());
+            if (main == null) return null;
+            if (f.fx() > 0) {
+                sideX = completed.get(f.sideX());
+                if (sideX == null) return null;
+            }
+            if (f.fz() > 0) {
+                sideZ = completed.get(f.sideZ());
+                if (sideZ == null) return null;
+            }
+            if (f.fx() > 0 && f.fz() > 0) {
+                corner = completed.get(f.corner());
+                if (corner == null) return null;
+            }
+        }
+        var b = assembleBase(x, z, null);
+        double d00 = main.at(x, z), delta = d00;
+        if (f.fx() > 0 || f.fz() > 0) {
+            double d10 = f.fx() > 0 ? sideX.at(x, z) : d00;
+            double d01 = f.fz() > 0 ? sideZ.at(x, z) : d00;
+            double d11 = f.fx() > 0 && f.fz() > 0 ? corner.at(x, z)
+                    : f.fx() > 0 ? d10 : d01;
+            delta = d00 * (1 - f.fx()) * (1 - f.fz()) + d10 * f.fx() * (1 - f.fz())
+                    + d01 * (1 - f.fx()) * f.fz() + d11 * f.fx() * f.fz();
+        }
+        double eP = context.assemble(b.eB(), delta);
+        if (!Double.isFinite(eP)) throw new IllegalStateException("invalid P point");
+        return new Sample(context.identity(), b, eP, context.height(eP));
+    }
     private Sample remember(Sample sample) {
         points.put(new Point(sample.base().x(), sample.base().z()), sample);
         while (points.size() > (long) budget.completedTiles() * 64) {
