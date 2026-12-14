@@ -56,6 +56,7 @@ public class ErosionEngine {
     /** 诊断 A/B 用：同一 JVM 内切换实验臂；生产不调用。 */
     public static void setSpawnKeepC(float v) {
         spawnKeepC = clampKeep(v);
+        defaultSpawnPolicy = SpawnPolicies.fromKeep(spawnKeepC, 0);
     }
 
     public static float spawnKeepC() {
@@ -63,10 +64,26 @@ public class ErosionEngine {
     }
 
     /**
+     * 新建引擎的默认策略。诊断可在同一 JVM 切换；生产只由系统属性在类加载时决定一次。
+     */
+    private static volatile SpawnPolicy defaultSpawnPolicy = initDefaultPolicy();
+
+    private static SpawnPolicy initDefaultPolicy() {
+        float reg = Float.parseFloat(System.getProperty("geogenesis.spawnRegolithKeep", "1.0"));
+        if (reg > 0f && reg < 1f) return SpawnPolicies.regolithStratified(reg);
+        return SpawnPolicies.fromKeep(spawnKeepC, 0);
+    }
+
+    /** 诊断：替换后续新建引擎的默认策略；null 回退直通。 */
+    public static void setDefaultSpawnPolicy(SpawnPolicy policy) {
+        defaultSpawnPolicy = policy == null ? SpawnPolicies.passThrough() : policy;
+    }
+
+    /**
      * 撒点策略（R005 Phase 1）。引擎实例按 tile 独占，volatile 只为诊断在同一 JVM 切换可见；
      * 策略实现必须无状态（见 {@link SpawnPolicy}）。
      */
-    private volatile SpawnPolicy spawnPolicy = SpawnPolicies.fromKeep(spawnKeepC, 0);
+    private volatile SpawnPolicy spawnPolicy = defaultSpawnPolicy;
 
     /** 诊断/实验用：替换撒点策略；传 null 回退直通（逐位复现旧版）。 */
     public void setSpawnPolicy(SpawnPolicy policy) {
@@ -918,20 +935,14 @@ public class ErosionEngine {
         // R005 Phase 1：策略只决定"这颗已过门控的候选是否保留、代表多少面积"。
         // 默认 passThrough 返回 1 ⇒ 不抽样、权重 1，逐位复现旧版。
         final SpawnPolicy policy = spawnPolicy;
-        float precipAt = -1f, regThick = 0f, resistance = -1f, curvature = 0f;
-        boolean needCtx = policy.needsContext() || trace != null;
-        if (needCtx) {
+        final boolean needPolicyCtx = policy.needsContext();
+        float precipAt = -1f, regThick = 0f;
+        if (needPolicyCtx || trace != null) {
             precipAt = precipitation == null ? -1f : precipitation[iy * bufSize + ix];
             regThick = regolith == null ? 0f : regolith[iy * bufSize + ix];
-            int wx = ox + ix - pad, wz = oz + iy - pad;
-            resistance = hard == null ? -1f
-                    : sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ, wx, wz);
-            int idx0 = iy * bufSize + ix;
-            curvature = flat[idx0 - 1] + flat[idx0 + 1]
-                    + flat[idx0 - bufSize] + flat[idx0 + bufSize] - 4f * flat[idx0];
         }
-        SpawnPolicy.Context ctx = policy.needsContext()
-                ? new SpawnPolicy.Context(slopeE, precipAt, regThick, resistance, curvature)
+        SpawnPolicy.Context ctx = needPolicyCtx
+                ? new SpawnPolicy.Context(slopeE, precipAt, regThick)
                 : null;
         float weight = 1f;
         float keep = policy.keepProbability(scale, iteration, gx, gz, ctx);
@@ -957,6 +968,12 @@ public class ErosionEngine {
                      cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
                      reg, regolith, scale, ledger, supplyOut, stats, weight);
         if (stats != null) {
+            int wx = ox + ix - pad, wz = oz + iy - pad;
+            float resistance = hard == null ? -1f
+                    : sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ, wx, wz);
+            int idx0 = iy * bufSize + ix;
+            float curvature = flat[idx0 - 1] + flat[idx0 + 1]
+                    + flat[idx0 - bufSize] + flat[idx0 + bufSize] - 4f * flat[idx0];
             trace.drop(new DropTrace.DropSample(scale, iteration, gx, gz, slopeE, precipAt,
                     regThick, startH, resistance, curvature,
                     stats.cells, stats.abs, stats.net, stats.steps,

@@ -18,17 +18,14 @@ package com.geogenesis.worldgen.erosion;
 public interface SpawnPolicy {
 
     /**
-     * 出生点只读上下文。字段全部来自 tile 无关的输入（B 场/门控时的确定值），
-     * 不得塞入演化中的高度或 tile 相关的统计。
+     * 出生点只读上下文。只放<b>零额外采样</b>的字段（引擎已有值）；需要硬度/曲率等
+     * 额外采样的特征不进这里，避免策略把自身收益吃掉。
      *
-     * @param slopeE            出生点物理坡度（e/块）
+     * @param slopeE            出生点物理坡度（e/块，门控已算）
      * @param precip            降水 0–1；未启用为 -1
      * @param regolithThickness 风化层厚度（e）；未启用为 0
-     * @param hardness          抗蚀性；未启用为 -1
-     * @param curvature         出生格 4 邻拉普拉斯（e，正=凹）
      */
-    record Context(float slopeE, float precip, float regolithThickness,
-                   float hardness, float curvature) { }
+    record Context(float slopeE, float precip, float regolithThickness) { }
 
     /** 是否需要 {@link Context}；返回 false 时引擎不做额外采样。 */
     default boolean needsContext() { return false; }

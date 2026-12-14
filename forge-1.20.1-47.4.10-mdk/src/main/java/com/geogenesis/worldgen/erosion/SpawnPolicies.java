@@ -28,6 +28,33 @@ public final class SpawnPolicies {
         return uniformKeep(q, scale);
     }
 
+    /**
+     * 厚风化层分层：Phase 0 实测（4 tile）风化层 &gt;{@code THICK_E} 的滴占 54% 笔刷格、
+     * 只贡献 30% 毛侵蚀，效率约为薄层的 1/2.7（C/M/F 一致）。只对 C/M/F 生效，XS 不动。
+     *
+     * @param thickKeep 厚层保留概率 (0,1)；1 = 直通
+     */
+    public static SpawnPolicy regolithStratified(float thickKeep) {
+        if (!(thickKeep > 0f) || thickKeep >= 1f) return PASS;
+        return new RegolithStratified(thickKeep);
+    }
+
+    /** 厚层阈值（e）：Phase 0 分布的自然断点在 0.001e（≈0.24 块）。 */
+    public static final float THICK_E = 0.001f;
+
+    private record RegolithStratified(float thickKeep) implements SpawnPolicy {
+        @Override
+        public boolean needsContext() {
+            return true;
+        }
+
+        @Override
+        public float keepProbability(int scale, int iteration, int gx, int gz, Context context) {
+            if (scale == 3 || context == null) return 1f;
+            return context.regolithThickness() >= THICK_E ? thickKeep : 1f;
+        }
+    }
+
     private record UniformKeep(float q, int scale) implements SpawnPolicy {
         @Override
         public float keepProbability(int scale, int iteration, int gx, int gz, Context context) {

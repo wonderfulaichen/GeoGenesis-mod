@@ -36,14 +36,18 @@ public final class SpawnKeepAbProbe {
         try (TerrainProbeConfig config = TerrainProbeConfig.openDefault()) {
             ProcessContext ctx = context(config, seed);
             // warmup（不计分）：填满 B 输入缓存与 JIT，避免"先跑的一臂吃冷启动"。
-            ErosionEngine.setSpawnKeepC(1f);
+            boolean regMode = "regolith".equals(System.getProperty("geogenesis.abPolicy", "uniform"));
+            ErosionEngine.setDefaultSpawnPolicy(null);
             run(ctx, ox, oz, size, workers);
             double[] aMs = new double[rounds];
             double[] bMs = new double[rounds];
             int ai = 0, bi = 0;
             for (int r = 0; r < rounds; r++) {
                 boolean b = (r % 2 == 1);
-                ErosionEngine.setSpawnKeepC(b ? keepB : 1f);
+                ErosionEngine.setDefaultSpawnPolicy(b
+                        ? (regMode ? com.geogenesis.worldgen.erosion.SpawnPolicies.regolithStratified(keepB)
+                                   : com.geogenesis.worldgen.erosion.SpawnPolicies.fromKeep(keepB, 0))
+                        : null);
                 double cpu = run(ctx, ox, oz, size, workers);
                 if (b) bMs[bi++] = cpu; else aMs[ai++] = cpu;
                 System.out.printf(Locale.ROOT, "round=%d arm=%s keep=%.2f cpuMs=%.0f%n",
