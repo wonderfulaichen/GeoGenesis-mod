@@ -27,10 +27,6 @@ public final class VoxelScene {
         return blocks.containsKey(new Pos(x, y, z));
     }
 
-    public Integer rgbAt(int x, int y, int z) {
-        return blocks.get(new Pos(x, y, z));
-    }
-
     public Map<Pos, Integer> blocks() {
         return blocks;
     }

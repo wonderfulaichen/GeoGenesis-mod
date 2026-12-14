@@ -45,10 +45,6 @@ public enum TreeSpecies {
         this.leavesRgb = leavesRgb;
     }
 
-    public boolean conifer() {
-        return this == SPRUCE;
-    }
-
     /**
      * 生态选择：只按 {@link SurfaceVisualInput} 的气候/水/海拔；不做邻域竞争。
      *

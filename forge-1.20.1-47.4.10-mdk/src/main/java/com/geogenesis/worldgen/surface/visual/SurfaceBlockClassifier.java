@@ -1,6 +1,5 @@
 package com.geogenesis.worldgen.surface.visual;
 
-import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.surface.SurfaceTile;
 import com.geogenesis.worldgen.terrain.RockType;
 
@@ -192,16 +191,5 @@ public final class SurfaceBlockClassifier {
         double t = (x - e0) / (e1 - e0);
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         return t * t * (3 - 2 * t);
-    }
-
-    /** 材料份额和≈1 时按份额；材料缺失时全 0，调用方用 {@code opportunism} 区分。 */
-    public static double share(SurfaceMaterial m, int grain) {
-        if (m == null || m.fractionSum() <= 1e-9) return 0.0;
-        return switch (grain) {
-            case 0 -> m.sand();
-            case 1 -> m.silt();
-            case 2 -> m.clay();
-            default -> m.gravel();
-        };
     }
 }
