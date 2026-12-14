@@ -89,6 +89,12 @@ public final class ProcessRuntime implements AutoCloseable {
                 + " context=" + Integer.toHexString(System.identityHashCode(context));
     }
     private final Object gate = new Object();
+    /**
+     * R005 异构并行第一步：提交 tile 前预填 B block（默认开）。
+     * {@code -Dgeogenesis.prefetchB=false} 关闭，用于 A/B；关闭时逐位仍与旧版相同。
+     */
+    private static final boolean PREFETCH_B =
+            !"false".equals(System.getProperty("geogenesis.prefetchB"));
     private final ProcessContext context;
     private final Budget budget;
     private final Observer observer;
@@ -270,15 +276,48 @@ public final class ProcessRuntime implements AutoCloseable {
         int toX = Math.floorDiv((int) Math.floor(maxX) + 48, 48) * 48;
         int fromZ = Math.floorDiv((int) Math.floor(minZ) - 88, 48) * 48;
         int toZ = Math.floorDiv((int) Math.floor(maxZ) + 48, 48) * 48;
-        int submitted = 0;
+        List<TileGeometry.Owner> owners = new ArrayList<>();
         for (int ax = fromX; ax <= toX; ax += 48) {
             if (ax - 40 > maxX || ax + 87 < minX) continue;
             for (int az = fromZ; az <= toZ; az += 48) {
                 if (az - 40 > maxZ || az + 87 < minZ) continue;
-                if (prewarmOwner(new TileGeometry.Owner(ax, az))) submitted++;
+                owners.add(new TileGeometry.Owner(ax, az));
             }
         }
+        prefetchInput(owners);
+        int submitted = 0;
+        for (TileGeometry.Owner owner : owners) {
+            if (prewarmOwner(owner)) submitted++;
+        }
         return submitted;
+    }
+
+    /**
+     * 提交 tile 前预填 B 输入 block（R005 异构并行第一步）。
+     *
+     * <p>相邻 tile 的 146² 区域高度重叠，若等 worker 各自 {@code copy} 时才填，
+     * 会在 block 锁上互相等待（JFR：B-P-tile 671 次 tryLockNanos）。先按 block 并行填好，
+     * worker 的 copy 全部命中第一遍。只改填充时机，不改采样公式 ⇒ 产出逐位不变。</p>
+     */
+    private void prefetchInput(List<TileGeometry.Owner> owners) {
+        if (!PREFETCH_B || inputCache == null || owners.isEmpty()) return;
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (TileGeometry.Owner o : owners) {
+            minX = Math.min(minX, o.inputX());
+            minZ = Math.min(minZ, o.inputZ());
+            maxX = Math.max(maxX, o.inputX() + 146);
+            maxZ = Math.max(maxZ, o.inputZ() + 146);
+        }
+        long t0 = System.nanoTime();
+        inputCache.prefetch(minX, minZ, maxX - minX, maxZ - minZ,
+                (x, z) -> context.baseInputE(x, z, null, null), () -> false, executor);
+        if (WorldGenProfiler.stutterEnabled()) {
+            WorldGenProfiler.stutterLog("D", "prefetch-input",
+                    "window=" + (maxX - minX) + "x" + (maxZ - minZ)
+                            + " tiles=" + owners.size()
+                            + " ms=" + (System.nanoTime() - t0) / 1e6);
+        }
     }
     /** Submit one tile unless already cached/in flight, or too little queue is left for demand. */
     private boolean prewarmOwner(TileGeometry.Owner owner) {

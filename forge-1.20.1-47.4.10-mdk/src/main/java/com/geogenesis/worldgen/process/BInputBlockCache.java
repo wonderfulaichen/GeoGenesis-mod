@@ -125,6 +125,71 @@ final class BInputBlockCache implements AutoCloseable {
         if (s.bits != null) { s.bits = null; s.valid = null; allocated--; }
         s.assigned = false;
     }
+    private static final Sink NOOP_SINK = (x, z, v) -> { };
+
+    /**
+     * 预填矩形内所有未命中的 32×32 block（R005 异构并行第一步）。
+     *
+     * <p>动机：8 个 tile worker 同时建相邻 tile 时，146² 区域高度重叠，会在
+     * {@link #copy} 的第二遍 pending 上互相等锁（JFR：B-P-tile 671 次 tryLockNanos）。
+     * 先在 tile 提交前把 block 并行填好，worker 的 copy 就全部走第一遍命中，不再等待。</p>
+     *
+     * <p>并行度必须交给调用方的 tile 线程池（{@code workers} 个），不能用
+     * {@code commonPool}：后者默认 ~核数 线程，会把 80 万格采样摊到 31 线程上，
+     * 总量不变但缓存/调度开销让 CPU 涨 20%+。</p>
+     *
+     * <p>语义：只提前填充，不改采样公式；每个 block 仍只由一个线程 fill，
+     * 拿不到锁就跳过（其结果同样有效）。因此与不预填的产出逐位相同。</p>
+     */
+    void prefetch(int x0, int z0, int width, int height, Sampler sampler,
+                  BooleanSupplier cancelled, java.util.concurrent.ExecutorService executor) {
+        if (width < 1 || height < 1) return;
+        int x1 = x0 + width, z1 = z0 + height;
+        int bx0 = Math.floorDiv(x0, 32), bx1 = Math.floorDiv(x1 - 1, 32);
+        int bz0 = Math.floorDiv(z0, 32), bz1 = Math.floorDiv(z1 - 1, 32);
+        List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+        for (int bz = bz0; bz <= bz1; bz++) {
+            for (int bx = bx0; bx <= bx1; bx++) {
+                final int fbx = bx, fbz = bz;
+                futures.add(executor.submit(() -> fillBlock(fbx, fbz, x0, z0, x1, z1, sampler, cancelled)));
+            }
+        }
+        for (java.util.concurrent.Future<?> f : futures) {
+            try {
+                f.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException("B prefetch interrupted");
+            } catch (java.util.concurrent.ExecutionException e) {
+                if (e.getCause() instanceof RuntimeException re) throw re;
+                throw new IllegalStateException("B prefetch failed", e.getCause());
+            }
+        }
+    }
+
+    private void fillBlock(int bx, int bz, int x0, int z0, int x1, int z1,
+                           Sampler sampler, BooleanSupplier cancelled) {
+        Slot s;
+        try {
+            s = acquire(bx, bz, cancelled);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("B prefetch interrupted");
+        }
+        try {
+            if (!s.lock.tryLock()) return;   // 别人正在填同一 block，跳过即可（结果同样有效）
+            try {
+                fill(s, Math.max(x0, bx * 32), Math.max(z0, bz * 32),
+                        Math.min(x1, bx * 32 + 32), Math.min(z1, bz * 32 + 32),
+                        sampler, NOOP_SINK, cancelled, new InputMetrics());
+            } finally {
+                s.lock.unlock();
+            }
+        } finally {
+            release(s);
+        }
+    }
+
     /** Inclusive-exclusive rectangle; each block is released before requesting the next. */
     void copy(int x0, int z0, int width, int height, Sampler sampler, Sink sink,
               BooleanSupplier cancelled) {
