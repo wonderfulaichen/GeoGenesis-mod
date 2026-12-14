@@ -191,6 +191,16 @@ public final class ProcessRuntime implements AutoCloseable {
                 "event=runtimeCreated " + diagnosticLabel() + " monoNs=" + System.nanoTime());
     }
     BInputBlockCache.Stats inputCacheStats() { return inputCache == null ? null : inputCache.stats(); }
+
+    /**
+     * 诊断只读：已完成 tile 的 owner 快照（不触发构建、不改产出）。
+     * 用于 R006 S0 量化"水文一次 region 冷启动到底拉起了多少 tile、范围多大"。
+     */
+    public java.util.List<TileGeometry.Owner> diagnosticCompletedOwners() {
+        synchronized (gate) {
+            return new java.util.ArrayList<>(completed.keySet());
+        }
+    }
     public ProcessContext context() { return context; }
     public Sample exactP(double x, double z) throws InterruptedException, ExecutionException {
         Subscription subscription = requestExact(x, z);

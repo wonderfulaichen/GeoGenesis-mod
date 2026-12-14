@@ -4029,6 +4029,20 @@ tasks.register('runTileStageProbe', JavaExec) {
         jvmArgs "-XX:StartFlightRecording=filename=${layout.buildDirectory.get()}/tile-stage.jfr,settings=profile,dumponexit=true"
     }
 }
+// R006 S0：只跑水文列计划（不建 tile），区分“真实计算”与“与 tile 争用”。
+//   gradlew runHydroPlanProbe -PprobeArgs="seed cx cz n"
+tasks.register('runHydroPlanProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.HydroPlanProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+    if (project.hasProperty('jfr')) {
+        jvmArgs "-XX:StartFlightRecording=filename=${layout.buildDirectory.get()}/hydro-plan.jfr,settings=profile,dumponexit=true"
+    }
+}
 // R005 整体成本：生产 getChunkCells 的 SAMPLE/EXTRACT/HYDRO 三段汇总（只读）。
 //   gradlew runFullChainProbe -PprobeArgs="seed cx cz n"
 tasks.register('runFullChainProbe', JavaExec) {
