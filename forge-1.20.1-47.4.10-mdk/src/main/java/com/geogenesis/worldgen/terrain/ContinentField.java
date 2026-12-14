@@ -194,8 +194,15 @@ public final class ContinentField {
 
     /** 核缓存上限（条目）；超出即清空——纯函数，重算零风险。 */
     private static final int CACHE_MAX = 65536;
+    /**
+     * R005 剪枝开关（默认开）：由内向外按 ring 遍历，用可证明的椭圆下界跳过
+     * 既不可能成为 best、也不可能成为 second 的 cell。
+     * {@code -Dgeogenesis.shellPrune=false} 只关闭跳过（仍走 ring 顺序），用于 A/B。
+     */
+    private static final boolean SHELL_PRUNE =
+            !"false".equals(System.getProperty("geogenesis.shellPrune"));
     /** 占据格哨兵（缓存负结果——占据判断本身也要缓存才省 hash）。 */
-    private static final Cell EMPTY_CELL = new Cell(null, new Core[0]);
+    private static final Cell EMPTY_CELL = new Cell(null, new Core[0], 0.0);
 
     /** 旧 FBM 路径（开关关闭时的回退；null = 核链生效）。 */
     private final Noise fbmRoot;
@@ -208,8 +215,8 @@ public final class ContinentField {
     private record Core(double sx, double sz, double ax, double az, double cos, double sin,
                         int group) { }
 
-    /** 一个晶格格的产物：主核（可空 = 未占据）+ 地体数组。 */
-    private record Cell(Core main, Core[] terranes) { }
+    /** 一个晶格格的产物：主核（可空 = 未占据）+ 地体数组 + 最大长半轴（剪枝上界）。 */
+    private record Cell(Core main, Core[] terranes, double rmax) { }
 
     /** 构建核链参数（核链与 FBM 回退共用此构造器；形状常量随 scale 联动缩放）。 */
     public ContinentField(TerrainParams p) {
@@ -365,24 +372,40 @@ public final class ContinentField {
         Core second = null;
         double secondQ2 = Double.POSITIVE_INFINITY;
         LongObjectCache.Local<Cell> cellLocal = cellCache.local();
-        for (int dz = -CORE_SEARCH; dz <= CORE_SEARCH; dz++) {
-            for (int dx = -CORE_SEARCH; dx <= CORE_SEARCH; dx++) {
-                Cell cell = cellOf(seed, cx + dx, cz + dz, cellLocal);
-                if (cell.main() == null) {
-                    continue;
-                }
-                for (Core core : cell.terranes()) {
-                    double q2 = ellipseQ2(wx, wz, core);
-                    if (q2 < bestQ2) {
-                        if (best == null || core.group() != best.group()) {
-                            second = best;
-                            secondQ2 = bestQ2;
+        // 由内向外按 ring 遍历：先拿近核的 best/second，外圈才能用可证明的下界剪枝。
+        // 下界 q ≥ (采样点到 cell 中心距离 − jitter 半径) / cell.rmax（椭圆短轴方向最坏情况）。
+        for (int ring = 0; ring <= CORE_SEARCH; ring++) {
+            for (int dz = -ring; dz <= ring; dz++) {
+                for (int dx = -ring; dx <= ring; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    Cell cell = cellOf(seed, cx + dx, cz + dz, cellLocal);
+                    if (cell.main() == null) {
+                        continue;
+                    }
+                    // 只有 best 与 second 都已确定，才能证明"整个 cell 不改变两者"。
+                    if (SHELL_PRUNE && best != null && second != null && cell.rmax() > 0.0) {
+                        double cwx = (cx + dx + 0.5) * spacing;
+                        double cwz = (cz + dz + 0.5) * spacing;
+                        double ddx = wx - cwx, ddz = wz - cwz;
+                        double dist = Math.sqrt(ddx * ddx + ddz * ddz);
+                        double dmin = Math.max(0.0, dist - CORE_JITTER * spacing * 1.4143);
+                        double qmin = dmin / cell.rmax();
+                        double qmin2 = qmin * qmin;
+                        if (qmin2 >= bestQ2 && qmin2 >= secondQ2) continue;
+                    }
+                    for (Core core : cell.terranes()) {
+                        double q2 = ellipseQ2(wx, wz, core);
+                        if (q2 < bestQ2) {
+                            if (best == null || core.group() != best.group()) {
+                                second = best;
+                                secondQ2 = bestQ2;
+                            }
+                            best = core;
+                            bestQ2 = q2;
+                        } else if (q2 < secondQ2 && (best == null || core.group() != best.group())) {
+                            second = core;
+                            secondQ2 = q2;
                         }
-                        best = core;
-                        bestQ2 = q2;
-                    } else if (q2 < secondQ2 && (best == null || core.group() != best.group())) {
-                        second = core;
-                        secondQ2 = q2;
                     }
                 }
             }
@@ -454,7 +477,10 @@ public final class ContinentField {
         double az = Math.max(r / st, CORE_MIN_SEMI * k);
         int group = groupOf(cx, cz);
         Core main = new Core(sx, sz, ax, az, Math.cos(ang), Math.sin(ang), group);
-        return new Cell(main, terranesOf(seed, cx, cz, main, r));
+        Core[] terranes = terranesOf(seed, cx, cz, main, r);
+        double rmax = Math.max(ax, az);
+        for (Core c : terranes) rmax = Math.max(rmax, Math.max(c.ax(), c.az()));
+        return new Cell(main, terranes, rmax);
     }
 
     /** 地体 3~5 个：径向/切向 50/50、凸出至 1.45 半轴、方向抖动 ±0.3rad。 */
