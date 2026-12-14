@@ -361,9 +361,9 @@ public final class ContinentField {
         //   真实远洋一致）。secondS 同步改 -∞（远核现在也能进入 second——
         //   海道 carve 的因子在 |shell-secondS| > 0.30 时本来就为 0，行为不变）。
         Core best = null;
-        double bestS = Double.NEGATIVE_INFINITY;
+        double bestQ2 = Double.POSITIVE_INFINITY;
         Core second = null;
-        double secondS = Double.NEGATIVE_INFINITY;
+        double secondQ2 = Double.POSITIVE_INFINITY;
         LongObjectCache.Local<Cell> cellLocal = cellCache.local();
         for (int dz = -CORE_SEARCH; dz <= CORE_SEARCH; dz++) {
             for (int dx = -CORE_SEARCH; dx <= CORE_SEARCH; dx++) {
@@ -372,22 +372,25 @@ public final class ContinentField {
                     continue;
                 }
                 for (Core core : cell.terranes()) {
-                    double s = 1.0 - ellipseQ(wx, wz, core);
-                    if (s > bestS) {
+                    double q2 = ellipseQ2(wx, wz, core);
+                    if (q2 < bestQ2) {
                         if (best == null || core.group() != best.group()) {
                             second = best;
-                            secondS = bestS;
+                            secondQ2 = bestQ2;
                         }
                         best = core;
-                        bestS = s;
-                    } else if (s > secondS && (best == null || core.group() != best.group())) {
+                        bestQ2 = q2;
+                    } else if (q2 < secondQ2 && (best == null || core.group() != best.group())) {
                         second = core;
-                        secondS = s;
+                        secondQ2 = q2;
                     }
                 }
             }
         }
-        double shell = best == null ? DEEP_SHELL_FALLBACK : bestS;
+        // q² 比较与 q 比较等价（q ≥ 0），只在最后开方两次 ⇒ 结果逐位不变。
+        double bestS = best == null ? DEEP_SHELL_FALLBACK : 1.0 - Math.sqrt(bestQ2);
+        double secondS = second == null ? Double.NEGATIVE_INFINITY : 1.0 - Math.sqrt(secondQ2);
+        double shell = bestS;
         // 群间海道：异群核交接处下切（gate 防整条海道在 best≈second≈深值处跳变）；
         // 差值用钳位后的 best（与沙箱执行顺序一致）
         shell -= CHAN_DEPTH * smoothstep(CHAN_GATE_LO, CHAN_GATE_HI, shell)
@@ -403,15 +406,15 @@ public final class ContinentField {
                 + W_LAND * smoothstep(A3, A4, shell);
     }
 
-    /** 椭圆冠归一距离：q&lt;1 内部、=1 边缘（长轴系投影）。 */
-    private static double ellipseQ(double wx, double wz, Core c) {
+    /** 椭圆冠归一距离的平方（q²）：比较用平方，避免每核一次 sqrt。 */
+    private static double ellipseQ2(double wx, double wz, Core c) {
         double dx = wx - c.sx();
         double dz = wz - c.sz();
         double u = dx * c.cos() + dz * c.sin();
         double v = -dx * c.sin() + dz * c.cos();
         double uq = u / c.ax();
         double vq = v / c.az();
-        return Math.sqrt(uq * uq + vq * vq);
+        return uq * uq + vq * vq;
     }
 
     // ============================================================ 核晶格（缓存）
