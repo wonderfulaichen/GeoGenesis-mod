@@ -52,7 +52,8 @@
 | D024 | [V2 源码清理方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-source-cleanup-plan.md) | forge-.../docs/design/ | 2026-12-08 | 死代码/重复实现清理计划 |
 | D025 | [自我纠错清单](../forge-1.20.1-47.4.10-mdk/docs/design/my-mistakes-selfcheck.md) | forge-.../docs/design/ | 2026-12-08 | 过往错误与检查项 |
 | D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-13 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
-| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-14 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含自学验收口径 |
+| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-14 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含综合验收口径 |
+| D028 | [R006 流式运行层智能调度设计](requirements/R006-streaming-scheduler.md) | docs/requirements/ | 2026-12-14 | 借鉴 CPU 调度的阶段依赖图、可并行/异构判定、待验证争用假设、模块化接口与 S0~S4；设计稿，未编码 |
 
 ## 使用纪律
 
