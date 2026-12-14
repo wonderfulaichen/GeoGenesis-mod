@@ -58,6 +58,9 @@ public final class Tree3DProbe {
                         "oak_stage_" + st.name().toLowerCase(Locale.ROOT), 1, summary);
             }
         }
+        if (only == null) {
+            selfCheck(out, summary);
+        }
         summary.append(String.format(Locale.ROOT, "totalFaces=%d%n", totalFaces));
         Files.writeString(out.toPath().resolve("summary.txt"), summary.toString());
         System.out.print(summary);
@@ -88,5 +91,43 @@ public final class Tree3DProbe {
                 prefix, tree.stage(), tree.stats().height(), tree.stats().canopyRadius(),
                 tree.stats().logBlocks(), tree.stats().leafBlocks()));
         return faces;
+    }
+
+    /** 拾取 / 剖切 / 正交自检：不依赖 UI，直接验证运行层新能力。 */
+    private static void selfCheck(File out, StringBuilder summary) throws Exception {
+        TreePlacement tree = TreeSceneFactory.singleTree(TreeSpecies.OAK,
+                TreeGrammar.seed(0, 0, TreeSpecies.OAK), TreeStage.MATURE);
+        VoxelScene scene = TreeSceneFactory.scene(tree);
+        int[] b = TreeSceneFactory.bounds(tree);
+        double cx = (b[0] + b[3]) / 2.0;
+        double cy = (b[1] + b[4]) / 2.0;
+        double cz = (b[2] + b[5]) / 2.0;
+        SoftRenderer.Camera cam = SoftRenderer.Camera.orbit(
+                cx, cy, cz, SIZE, 30.0, 22.0, TreeSceneFactory.autoDistance(b));
+        SoftRenderer.Hit hit = SoftRenderer.pick(scene, cam, SIZE / 2.0, SIZE / 2.0);
+        if (hit == null) {
+            summary.append("pickCenter=MISS\n");
+        } else {
+            summary.append(String.format(Locale.ROOT, "pickCenter=(%d,%d,%d) tag=%s d=%.2f%n",
+                    hit.x(), hit.y(), hit.z(),
+                    scene.tagAt(hit.x(), hit.y(), hit.z()), hit.distance()));
+        }
+        int hits = 0;
+        for (int i = 0; i < 25; i++) {
+            double px = SIZE * (0.2 + 0.6 * (i % 5) / 4.0);
+            double py = SIZE * (0.2 + 0.6 * (i / 5) / 4.0);
+            if (SoftRenderer.pick(scene, cam, px, py) != null) hits++;
+        }
+        summary.append(String.format(Locale.ROOT, "pickGridHits=%d/25%n", hits));
+        SoftRenderer.Result full = SoftRenderer.render(scene, cam);
+        SoftRenderer.ClipBox clip = SoftRenderer.ClipBox.fromTo(
+                b[0], b[1], b[2], (b[0] + b[3]) / 2, b[4], b[5]);
+        SoftRenderer.Result cut = SoftRenderer.render(scene, cam, clip);
+        summary.append(String.format(Locale.ROOT,
+                "clip fullFaces=%d cutFaces=%d%n", full.faces(), cut.faces()));
+        SoftRenderer.Result ortho = SoftRenderer.render(scene, cam.withOrtho(true));
+        summary.append(String.format(Locale.ROOT, "orthoFaces=%d%n", ortho.faces()));
+        ImageIO.write(cut.image(), "png", new File(out, "tree_oak_clip.png"));
+        ImageIO.write(ortho.image(), "png", new File(out, "tree_oak_ortho.png"));
     }
 }

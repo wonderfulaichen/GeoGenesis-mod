@@ -41,6 +41,16 @@ public final class Tree3DPreviewScreen extends Screen {
     private double pitch = 22.0;
     private double distance = 0.0;
     private boolean dirty = true;
+    private boolean ortho;
+    private SoftRenderer.ClipBox clip;
+    private int[] clipA;
+    private int[] clipB;
+    private String pickText = "";
+    private VoxelScene lastScene;
+    private SoftRenderer.Camera lastCam;
+    private int lastDrawX;
+    private int lastDrawY;
+    private int lastDrawSize;
     private int faces;
 
     public Tree3DPreviewScreen(Screen parent) {
@@ -71,8 +81,12 @@ public final class Tree3DPreviewScreen extends Screen {
         double cy = (b[1] + b[4]) / 2.0;
         double cz = (b[2] + b[5]) / 2.0;
         if (distance <= 0.0) distance = TreeSceneFactory.autoDistance(b);
-        SoftRenderer.Result r = SoftRenderer.render(scene, new SoftRenderer.Camera(
-                cx, cy, cz, distance, yaw, pitch, TEX, TEX, 45.0, false, 1.0));
+        SoftRenderer.Camera cam = new SoftRenderer.Camera(
+                cx, cy, cz, distance, yaw, pitch, TEX, TEX, 45.0, false, 1.0);
+        if (ortho) cam = cam.withOrtho(true);
+        SoftRenderer.Result r = SoftRenderer.render(scene, cam, clip);
+        lastScene = scene;
+        lastCam = cam;
         this.faces = r.faces();
         BufferedImage img = r.image();
         for (int y = 0; y < TEX; y++) {
@@ -97,16 +111,68 @@ public final class Tree3DPreviewScreen extends Screen {
         int size = Math.min(460, Math.min(width - 40, height - 80));
         int x = (width - size) / 2;
         int y = (height - size) / 2 + 10;
+        lastDrawX = x;
+        lastDrawY = y;
+        lastDrawSize = size;
         g.blit(TEX_ID, x, y, 0, 0, size, size, TEX, TEX);
         g.drawString(font, "树木 3D | " + species + " / " + stage + "  seed=" + seed
-                + "  faces=" + faces, 12, 12, 0xFFFFFF);
-        g.drawString(font, "拖拽旋转 · 滚轮缩放 · 1-8 树种 · G 阶段 · R 重生成 · ESC 返回",
+                + "  faces=" + faces + "  " + (ortho ? "正交" : "透视")
+                + (clip != null ? "  剖切ON" : ""), 12, 12, 0xFFFFFF);
+        if (!pickText.isEmpty()) {
+            g.drawString(font, pickText, 12, 28, 0xE8E8A0);
+        }
+        g.drawString(font, "拖拽旋转 · 滚轮缩放 · 1-8 树种 · G 阶段 · R 重生成 · O 正交 · 左键拾取 · 右键剖切 · C 清除 · ESC 返回",
                 12, height - 20, 0xA0A0A0);
         super.render(g, mouseX, mouseY, partialTick);
     }
 
     @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (lastScene == null || lastCam == null || lastDrawSize <= 0) return false;
+        double sx = (mx - lastDrawX) * TEX / lastDrawSize;
+        double sy = (my - lastDrawY) * TEX / lastDrawSize;
+        if (sx < 0 || sy < 0 || sx >= TEX || sy >= TEX) return false;
+        SoftRenderer.Hit hit = SoftRenderer.pick(lastScene, lastCam, sx, sy);
+        if (button == 1) {
+            if (hit == null) {
+                pickText = "剖切：未命中";
+            } else if (clipA == null) {
+                clipA = new int[]{hit.x(), hit.y(), hit.z()};
+                clipB = null;
+                clip = null;
+                pickText = "剖切 A=(" + hit.x() + "," + hit.y() + "," + hit.z() + ") 右键再选 B";
+            } else if (clipB == null) {
+                clipB = new int[]{hit.x(), hit.y(), hit.z()};
+                clip = SoftRenderer.ClipBox.fromTo(clipA[0], clipA[1], clipA[2],
+                        clipB[0], clipB[1], clipB[2]);
+                pickText = "剖切 A=(" + clipA[0] + "," + clipA[1] + "," + clipA[2]
+                        + ") B=(" + clipB[0] + "," + clipB[1] + "," + clipB[2] + ") [C]清除";
+                dirty = true;
+            } else {
+                clipA = new int[]{hit.x(), hit.y(), hit.z()};
+                clipB = null;
+                clip = null;
+                pickText = "剖切重新开始 A=(" + hit.x() + "," + hit.y() + "," + hit.z() + ") 右键再选 B";
+                dirty = true;
+            }
+            return true;
+        }
+        if (button == 0) {
+            if (hit == null) {
+                pickText = "拾取：未命中";
+            } else {
+                String tag = lastScene.tagAt(hit.x(), hit.y(), hit.z());
+                pickText = "拾取 (" + hit.x() + "," + hit.y() + "," + hit.z() + ") "
+                        + (tag != null ? tag : "无标签");
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button != 0) return false;
         yaw += dx * 0.6;
         pitch = Math.max(-80.0, Math.min(80.0, pitch + dy * 0.6));
         dirty = true;
@@ -138,6 +204,18 @@ public final class Tree3DPreviewScreen extends Screen {
         if (keyCode == GLFW.GLFW_KEY_R) {
             seed++;
             distance = 0.0;
+            dirty = true;
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_O) {
+            ortho = !ortho;
+            dirty = true;
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_C) {
+            clip = null;
+            clipA = null;
+            clipB = null;
             dirty = true;
             return true;
         }

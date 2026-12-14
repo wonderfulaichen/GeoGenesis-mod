@@ -1,19 +1,30 @@
 package com.geogenesis.client.preview.tree3d;
 
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 纯 Java 方块软渲染器（R004 §8.1）：z-buffer + 6 邻域暴露面 + 透视/正交相机。
  *
  * <p>零 MC/OpenGL 依赖，输出 {@link BufferedImage}；`runPreview` 与游戏内配置屏共用。
- * 光照用 Minecraft 风格的逐面固定亮度（顶面最亮、底面最暗），V1 不做 shadow map。</p>
+ * 光照用 Minecraft 风格的逐面固定亮度（顶面最亮、底面最暗）。
+ *
+ * <p>2026-12-15 预览增强（借鉴 territory 的预览机制，全部在现有管线内扩展）：
+ * 共面贪心合并（同色同平面合并矩形）、视锥粗剔除、剖切盒 {@link ClipBox}、
+ * DDA 射线拾取 {@link #pick}、透视/正交（{@link Camera#ortho()} 已存在）。</p>
  */
 public final class SoftRenderer {
 
     private static final int SKY = 0xE8F0F8;
     private static final double NEAR = 0.5;
+    private static final double MAX_PICK_DISTANCE = 4096.0;
 
     /** 相机：绕 target 的球坐标；ortho=true 时用正交（伪等距）。 */
     public record Camera(double targetX, double targetY, double targetZ,
@@ -26,9 +37,33 @@ public final class SoftRenderer {
             return new Camera(tx, ty, tz, distance, yawDeg, pitchDeg,
                     size, size, 50.0, false, 1.0);
         }
+
+        /** 切换正交/透视：保持画面比例（正交半高 ≈ 透视可见半高）。 */
+        public Camera withOrtho(boolean value) {
+            if (value == ortho) return this;
+            double scale = ortho ? 1.0 : Math.max(1.0, distance * Math.tan(Math.toRadians(fovDeg) / 2.0));
+            return new Camera(targetX, targetY, targetZ, distance, yawDeg, pitchDeg,
+                    width, height, fovDeg, value, scale);
+        }
     }
 
     public record Result(BufferedImage image, int faces, int triangles) {
+    }
+
+    /** 拾取命中：方块坐标 + 沿射线距离。 */
+    public record Hit(int x, int y, int z, double distance) {
+    }
+
+    /** 剖切盒（世界 block 坐标，含端点）：盒内方块不绘制，且对相邻面视为空气。 */
+    public record ClipBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        public boolean contains(int x, int y, int z) {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+        }
+
+        public static ClipBox fromTo(int x0, int y0, int z0, int x1, int y1, int z1) {
+            return new ClipBox(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1),
+                    Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1));
+        }
     }
 
     private record Basis(double eyeX, double eyeY, double eyeZ,
@@ -43,6 +78,13 @@ public final class SoftRenderer {
     }
 
     public static Result render(VoxelScene scene, Camera cam) {
+        return render(scene, cam, null);
+    }
+
+    /**
+     * @param clip 剖切盒；null = 不剖切
+     */
+    public static Result render(VoxelScene scene, Camera cam, ClipBox clip) {
         int w = cam.width(), h = cam.height();
         int[] color = new int[w * h];
         float[] depth = new float[w * h];
@@ -54,39 +96,203 @@ public final class SoftRenderer {
         double[] vx = new double[4];
         double[] vy = new double[4];
         double[] vz = new double[4];
-        for (Map.Entry<VoxelScene.Pos, Integer> e : scene.blocks().entrySet()) {
-            VoxelScene.Pos p = e.getKey();
-            int rgb = e.getValue();
-            int x = p.x(), y = p.y(), z = p.z();
-            // 6 面：邻居非实心才画；亮度按面朝向（MC 风格）。
-            if (!scene.solid(x, y + 1, z)) {
-                setQuad(vx, vy, vz, x, y + 1, z, x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 1.0);
-            }
-            if (!scene.solid(x, y - 1, z)) {
-                setQuad(vx, vy, vz, x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 0.45);
-            }
-            if (!scene.solid(x + 1, y, z)) {
-                setQuad(vx, vy, vz, x + 1, y, z, x + 1, y, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 0.78);
-            }
-            if (!scene.solid(x - 1, y, z)) {
-                setQuad(vx, vy, vz, x, y, z, x, y + 1, z, x, y + 1, z + 1, x, y, z + 1);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 0.78);
-            }
-            if (!scene.solid(x, y, z + 1)) {
-                setQuad(vx, vy, vz, x, y, z + 1, x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 0.62);
-            }
-            if (!scene.solid(x, y, z - 1)) {
-                setQuad(vx, vy, vz, x, y, z, x + 1, y, z, x + 1, y + 1, z, x, y + 1, z);
-                faces++; tris += drawQuad(color, depth, b, vx, vy, vz, rgb, 0.62);
+        // 6 方向：0=+X,1=-X,2=+Y,3=-Y,4=+Z,5=-Z；每个方向按平面贪心合并同色暴露面。
+        for (int d = 0; d < 6; d++) {
+            int axis = d / 2;
+            boolean positive = (d % 2) == 0;
+            int uAxis = axis == 0 ? 1 : 0;
+            int vAxis = axis == 2 ? 1 : 2;
+            double light = switch (d) {
+                case 2 -> 1.0;
+                case 3 -> 0.45;
+                case 0, 1 -> 0.78;
+                default -> 0.62;
+            };
+            Map<Integer, Map<Long, Integer>> planes = collectFaces(scene, clip, b,
+                    axis, positive, uAxis, vAxis);
+            for (Map.Entry<Integer, Map<Long, Integer>> pe : planes.entrySet()) {
+                int plane = pe.getKey();
+                Map<Long, Integer> cells = pe.getValue();
+                Set<Long> used = new HashSet<>();
+                List<Long> keys = new ArrayList<>(cells.keySet());
+                Collections.sort(keys);
+                for (long k : keys) {
+                    if (used.contains(k)) continue;
+                    Integer rgbBox = cells.get(k);
+                    if (rgbBox == null) continue;
+                    int rgb = rgbBox;
+                    int u = (int) (k >> 32);
+                    int v = (int) k;
+                    int v1 = v;
+                    while (true) {
+                        long nk = key(u, v1 + 1);
+                        if (!rgbBox.equals(cells.get(nk)) || used.contains(nk)) break;
+                        v1++;
+                    }
+                    int u1 = u;
+                    outer:
+                    while (true) {
+                        int nu = u1 + 1;
+                        for (int vv = v; vv <= v1; vv++) {
+                            long nk = key(nu, vv);
+                            if (!rgbBox.equals(cells.get(nk)) || used.contains(nk)) break outer;
+                        }
+                        u1 = nu;
+                    }
+                    for (int uu = u; uu <= u1; uu++) {
+                        for (int vv = v; vv <= v1; vv++) used.add(key(uu, vv));
+                    }
+                    emitQuad(vx, vy, vz, axis, plane, uAxis, vAxis, u, v, u1 + 1, v1 + 1);
+                    faces++;
+                    tris += drawQuad(color, depth, b, vx, vy, vz, rgb, light);
+                }
             }
         }
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         img.setRGB(0, 0, w, h, color, 0, w);
         return new Result(img, faces, tris);
+    }
+
+    /** 收集某方向的暴露面：plane → ((u,v) → rgb)；剖切盒内方块视为空气。 */
+    private static Map<Integer, Map<Long, Integer>> collectFaces(VoxelScene scene, ClipBox clip,
+                                                                 Basis b, int axis, boolean positive,
+                                                                 int uAxis, int vAxis) {
+        Map<Integer, Map<Long, Integer>> planes = new HashMap<>();
+        for (Map.Entry<VoxelScene.Pos, Integer> e : scene.blocks().entrySet()) {
+            VoxelScene.Pos p = e.getKey();
+            int x = p.x(), y = p.y(), z = p.z();
+            if (clip != null && clip.contains(x, y, z)) continue;
+            if (!visible(b, x, y, z)) continue;
+            int nx = x, ny = y, nz = z;
+            if (axis == 0) nx += positive ? 1 : -1;
+            else if (axis == 1) ny += positive ? 1 : -1;
+            else nz += positive ? 1 : -1;
+            if (occupied(scene, clip, nx, ny, nz)) continue;
+            int[] c = {x, y, z};
+            int plane = c[axis] + (positive ? 1 : 0);
+            int u = c[uAxis];
+            int v = c[vAxis];
+            planes.computeIfAbsent(plane, k -> new HashMap<>()).put(key(u, v), e.getValue());
+        }
+        return planes;
+    }
+
+    /** 该坐标是否是不透明实体（剖切盒内视为空气）。 */
+    private static boolean occupied(VoxelScene scene, ClipBox clip, int x, int y, int z) {
+        if (!scene.solid(x, y, z)) return false;
+        return clip == null || !clip.contains(x, y, z);
+    }
+
+    private static long key(int u, int v) {
+        return ((long) u << 32) ^ (v & 0xFFFFFFFFL);
+    }
+
+    /** 粗剔除：方块中心完全在视锥外（含方块对角线余量）才跳过；保守，不裁可见像素。 */
+    private static boolean visible(Basis b, int x, int y, int z) {
+        double px = x + 0.5 - b.eyeX;
+        double py = y + 0.5 - b.eyeY;
+        double pz = z + 0.5 - b.eyeZ;
+        double vx = px * b.rx + py * b.ry + pz * b.rz;
+        double vy = px * b.ux + py * b.uy + pz * b.uz;
+        double vz = px * b.fx + py * b.fy + pz * b.fz;
+        if (vz < -2.0) return false;
+        double sx;
+        double sy;
+        double margin;
+        if (b.ortho) {
+            sx = b.width / 2.0 + vx * b.orthoPxPerUnit;
+            sy = b.height / 2.0 - vy * b.orthoPxPerUnit;
+            margin = b.orthoPxPerUnit * 2.0;
+        } else {
+            double zSafe = Math.max(vz, NEAR);
+            sx = b.width / 2.0 + vx / zSafe * b.focal;
+            sy = b.height / 2.0 - vy / zSafe * b.focal;
+            margin = b.focal * 2.0 / zSafe;
+        }
+        return sx >= -margin && sx <= b.width + margin
+                && sy >= -margin && sy <= b.height + margin;
+    }
+
+    // ==================== 拾取（DDA 射线步进） ====================
+
+    /**
+     * 屏幕坐标 → 场景射线 → DDA 体素步进，返回首个实体方块（territory {@code View::intersect} 同法）。
+     *
+     * @param sx 渲染图像素坐标（0..width），sy 同
+     * @return 首个命中方块；未命中返回 null
+     */
+    public static Hit pick(VoxelScene scene, Camera cam, double sx, double sy) {
+        Basis b = basis(cam);
+        double ox;
+        double oy;
+        double oz;
+        double dx;
+        double dy;
+        double dz;
+        if (b.ortho) {
+            double ux = (sx - b.width / 2.0) / b.orthoPxPerUnit;
+            double uy = (b.height / 2.0 - sy) / b.orthoPxPerUnit;
+            ox = b.eyeX + b.rx * ux + b.ux * uy;
+            oy = b.eyeY + b.ry * ux + b.uy * uy;
+            oz = b.eyeZ + b.rz * ux + b.uz * uy;
+            dx = b.fx;
+            dy = b.fy;
+            dz = b.fz;
+        } else {
+            double nx = (sx - b.width / 2.0) / b.focal;
+            double ny = (b.height / 2.0 - sy) / b.focal;
+            ox = b.eyeX;
+            oy = b.eyeY;
+            oz = b.eyeZ;
+            dx = b.fx + b.rx * nx + b.ux * ny;
+            dy = b.fy + b.ry * nx + b.uy * ny;
+            dz = b.fz + b.rz * nx + b.uz * ny;
+            double l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            dx /= l;
+            dy /= l;
+            dz /= l;
+        }
+        return raycast(scene, ox, oy, oz, dx, dy, dz);
+    }
+
+    private static Hit raycast(VoxelScene scene, double ox, double oy, double oz,
+                               double dx, double dy, double dz) {
+        int x = (int) Math.floor(ox);
+        int y = (int) Math.floor(oy);
+        int z = (int) Math.floor(oz);
+        int stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+        int stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+        int stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+        double tDeltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx);
+        double tDeltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dy);
+        double tDeltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dz);
+        double tMaxX = stepX == 0 ? Double.POSITIVE_INFINITY
+                : (stepX > 0 ? (x + 1 - ox) : (ox - x)) * tDeltaX;
+        double tMaxY = stepY == 0 ? Double.POSITIVE_INFINITY
+                : (stepY > 0 ? (y + 1 - oy) : (oy - y)) * tDeltaY;
+        double tMaxZ = stepZ == 0 ? Double.POSITIVE_INFINITY
+                : (stepZ > 0 ? (z + 1 - oz) : (oz - z)) * tDeltaZ;
+        double t = 0.0;
+        while (t <= MAX_PICK_DISTANCE) {
+            if (scene.solid(x, y, z)) return new Hit(x, y, z, t);
+            if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+                if (stepX == 0) break;
+                x += stepX;
+                t = tMaxX;
+                tMaxX += tDeltaX;
+            } else if (tMaxY <= tMaxZ) {
+                if (stepY == 0) break;
+                y += stepY;
+                t = tMaxY;
+                tMaxY += tDeltaY;
+            } else {
+                if (stepZ == 0) break;
+                z += stepZ;
+                t = tMaxZ;
+                tMaxZ += tDeltaZ;
+            }
+        }
+        return null;
     }
 
     // ==================== 相机 ====================
@@ -119,15 +325,21 @@ public final class SoftRenderer {
 
     // ==================== 面与光栅化 ====================
 
-    private static void setQuad(double[] vx, double[] vy, double[] vz,
-                                double x0, double y0, double z0,
-                                double x1, double y1, double z1,
-                                double x2, double y2, double z2,
-                                double x3, double y3, double z3) {
-        vx[0] = x0; vy[0] = y0; vz[0] = z0;
-        vx[1] = x1; vy[1] = y1; vz[1] = z1;
-        vx[2] = x2; vy[2] = y2; vz[2] = z2;
-        vx[3] = x3; vy[3] = y3; vz[3] = z3;
+    /** 合并矩形（u∈[u0,u1), v∈[v0,v1)）→ 4 个世界顶点（按平面/两轴映射）。 */
+    private static void emitQuad(double[] vx, double[] vy, double[] vz,
+                                 int axis, int plane, int uAxis, int vAxis,
+                                 int u0, int v0, int u1, int v1) {
+        int[] uu = {u0, u1, u1, u0};
+        int[] vv = {v0, v0, v1, v1};
+        for (int i = 0; i < 4; i++) {
+            int[] p = new int[3];
+            p[axis] = plane;
+            p[uAxis] = uu[i];
+            p[vAxis] = vv[i];
+            vx[i] = p[0];
+            vy[i] = p[1];
+            vz[i] = p[2];
+        }
     }
 
     /** 投影 + 两个三角形；返回实际提交的三角形数。 */

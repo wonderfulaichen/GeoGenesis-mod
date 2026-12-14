@@ -49,6 +49,13 @@ public final class Forest3DPanel extends JPanel {
     private double yaw = 35.0;
     private double pitch = 28.0;
     private double zoom = 1.0;
+    private boolean ortho;
+    private SoftRenderer.ClipBox clip;
+    private int[] clipA;
+    private int[] clipB;
+    private String pickText = "";
+    private VoxelScene lastScene;
+    private SoftRenderer.Camera lastCam;
     private int lastX;
     private int lastY;
 
@@ -64,6 +71,10 @@ public final class Forest3DPanel extends JPanel {
                 lastX = e.getX();
                 lastY = e.getY();
                 requestFocusInWindow();
+            }
+
+            @Override public void mouseClicked(MouseEvent e) {
+                handleClick(e);
             }
         });
         addMouseMotionListener(new MouseAdapter() {
@@ -95,9 +106,55 @@ public final class Forest3DPanel extends JPanel {
                     load(cx - TILE_CELLS, cz);
                 } else if (c == 'd' || c == 'D') {
                     load(cx + TILE_CELLS, cz);
+                } else if (c == 'o' || c == 'O') {
+                    ortho = !ortho;
+                    repaint();
+                } else if (c == 'c' || c == 'C') {
+                    clip = null;
+                    clipA = null;
+                    clipB = null;
+                    repaint();
                 }
             }
         });
+    }
+
+    private void handleClick(MouseEvent e) {
+        if (result == null || lastScene == null || lastCam == null) return;
+        SoftRenderer.Hit hit = SoftRenderer.pick(lastScene, lastCam, e.getX(), e.getY());
+        if (e.getButton() == MouseEvent.BUTTON3) {
+            if (hit == null) {
+                pickText = "剖切：未命中";
+            } else if (clipA == null) {
+                clipA = new int[]{hit.x(), hit.y(), hit.z()};
+                clipB = null;
+                clip = null;
+                pickText = "剖切 A=(" + hit.x() + "," + hit.y() + "," + hit.z() + ") 右键再选 B";
+            } else if (clipB == null) {
+                clipB = new int[]{hit.x(), hit.y(), hit.z()};
+                clip = SoftRenderer.ClipBox.fromTo(clipA[0], clipA[1], clipA[2],
+                        clipB[0], clipB[1], clipB[2]);
+                pickText = "剖切 A=(" + clipA[0] + "," + clipA[1] + "," + clipA[2]
+                        + ") B=(" + clipB[0] + "," + clipB[1] + "," + clipB[2] + ") [C]清除";
+            } else {
+                clipA = new int[]{hit.x(), hit.y(), hit.z()};
+                clipB = null;
+                clip = null;
+                pickText = "剖切重新开始 A=(" + hit.x() + "," + hit.y() + "," + hit.z() + ") 右键再选 B";
+            }
+            repaint();
+            return;
+        }
+        if (e.getButton() == MouseEvent.BUTTON1) {
+            if (hit == null) {
+                pickText = "拾取：未命中";
+            } else {
+                String tag = lastScene.tagAt(hit.x(), hit.y(), hit.z());
+                pickText = "拾取 (" + hit.x() + "," + hit.y() + "," + hit.z() + ") "
+                        + (tag != null ? tag : "无标签");
+            }
+            repaint();
+        }
     }
 
     /** 首次显示时由窗口调用；已有结果则不重复加载。 */
@@ -153,15 +210,22 @@ public final class Forest3DPanel extends JPanel {
         }
         long start = System.nanoTime();
         try {
-            SoftRenderer.Result r = SoftRenderer.render(result.scene(),
-                    ForestSceneFactory.camera(result, cellBlocks, SIZE, yaw, pitch, zoom));
+            SoftRenderer.Camera cam = ForestSceneFactory.camera(result, cellBlocks,
+                    SIZE, yaw, pitch, zoom);
+            if (ortho) cam = cam.withOrtho(true);
+            SoftRenderer.Result r = SoftRenderer.render(result.scene(), cam, clip);
+            lastScene = result.scene();
+            lastCam = cam;
             lastFrame = r.image();
             g2.drawImage(lastFrame, 0, 0, null);
             long ms = Math.max(1, (System.nanoTime() - start) / 1_000_000);
             status.setText(String.format(
-                    "小片林 tile=(%d,%d)  树=%d  方块=%d  面=%d  加载=%dms  渲染=%dms  "
-                            + "[拖拽]旋转 [滚轮]缩放 [R]重载 [WASD]邻 tile",
-                    cx, cz, result.trees().size(), result.scene().size(), r.faces(), loadMs, ms));
+                    "小片林 tile=(%d,%d)  树=%d  方块=%d  面=%d  %s%s  加载=%dms  渲染=%dms  "
+                            + "[拖拽]旋转 [滚轮]缩放 [R]重载 [WASD]邻 tile [O]正交 [左键]拾取 [右键]剖切 [C]清除  %s",
+                    cx, cz, result.trees().size(), result.scene().size(), r.faces(),
+                    ortho ? "正交" : "透视",
+                    clip != null ? " 剖切ON" : "",
+                    loadMs, ms, pickText));
         } catch (Throwable t) {
             t.printStackTrace();
             if (lastFrame != null) g2.drawImage(lastFrame, 0, 0, null);

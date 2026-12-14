@@ -62,6 +62,7 @@ public final class TreeSceneFactory {
             int sx = (int) Math.round(b.x() + dx * h);
             int sz = (int) Math.round(b.z() + dz * h);
             scene.add(sx, tree.baseY(), sz, SHADOW_RGB);
+            scene.setTag(sx, tree.baseY(), sz, "阴影");
         }
     }
 

@@ -63,11 +63,15 @@ public final class ForestSceneFactory {
                 int gy = (int) Math.floor(in.groundY());
                 minGround = Math.min(minGround, gy);
                 maxGround = Math.max(maxGround, gy);
-                String block = SurfaceBlockClassifier.classify(in).blockId();
-                scene.addColumn(bx, Math.min(gy, minGround - 2), gy, bz, BlockPalette.rgb(block));
+                var dec = SurfaceBlockClassifier.classify(in);
+                String block = dec.blockId();
+                scene.addColumn(bx, Math.min(gy, minGround - 2), gy, bz,
+                        BlockPalette.rgb(block), "地表 " + dec.surfaceClass() + " / " + block);
                 if (in.underwater()) {
                     int wy = (int) Math.floor(s.waterSurfaceY(in.x(), in.z()));
-                    scene.add(bx, Math.max(gy + 1, wy), bz, WATER_RGB);
+                    int topWater = Math.max(gy + 1, wy);
+                    scene.add(bx, topWater, bz, WATER_RGB);
+                    scene.setTag(bx, topWater, bz, "水面");
                 }
             }
         }
