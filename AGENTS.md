@@ -58,6 +58,23 @@ worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool
 曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），已撤回；动它必须先做
 大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住 `deltaSha=1cee464e…`。
 
+**整链口径（2026-12-14，详见 R005/R006）**：
+- `gradlew runFullChainProbe -PprobeArgs="seed cx cz n"` 汇总生产 `getChunkCells` 的
+  SAMPLE/EXTRACT/HYDRO：25 chunks 冷启动中水文 28.1s、侵蚀 1.4s、采样 0.6s。
+- `runHydroPlanProbe` 证明水文首 chunk 约 23s 是 **9 个 region 的侵蚀 tile 并集（676 个）**，
+  不是水文公式；3×3 邻区 pass1 的端口依赖整个 region 汇流，不能只算边界带。
+- 已落地（逐位不变）：`ContinentField.shellValue` 由内向外 + 保守剪枝（创建世界冷启动
+  30.4s→26.2s，−13.7%，`-Dgeogenesis.shellPrune=false` 可关）、`prewarmTiles` 前并行预填
+  B block（768² wall −10.7%，`-Dgeogenesis.prefetchB=false` 可关）。
+- 侵蚀侧：`runSpawnContributionProbe`（Phase 0 逐滴测量）、`runSpawnKeepAbProbe`
+  （同 JVM A/B）；q=0.9 均匀留样 `-Dgeogenesis.spawnKeepC=0.9` 默认关（CPU −13.7%，
+  高度/材料亚格级）；regolith 分层已证负，只作对照。
+- `runOnDemandBProbe`：按需 `exactP` 的 B 缓存 evaluations 等于唯一格数（无重复计算），
+  B 非瓶颈；tile 内部 CPU 热点是 `GrainTracker.erode`。
+- 调度设计见 [`docs/requirements/R006-streaming-scheduler.md`](docs/requirements/R006-streaming-scheduler.md)（📋 方案稿，未实现）。
+  ⚠ 不要在没有实测前重提“扩散式/相邻优先调度”：B 缓存已无重复，对 B 无收益。
+
+
 ## ★ 三层架构（2026-11-21 重申；动结构前必读）
 
 > 用户要求：「**要将能分离 MC 的内容都尽量放到纯 Java 环境。**

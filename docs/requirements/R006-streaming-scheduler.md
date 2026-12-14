@@ -80,6 +80,30 @@ ensureEngine
 **对 S1 的影响**：水文与侵蚀并行只能省侵蚀的 ~1s（4%），不作为主方向。
 **状态**：后续搁置，待再议。
 
+## 二·二、按需路径的 B 缓存与“扩散式”评估（2026-12-14）
+
+`gradlew runOnDemandBProbe -PprobeArgs="seed cx cz chunks threads"` 用生产 `exactP`
+并发请求 8×8 chunks（4 线程）：
+
+```
+wallMs=5982 cpuMs=2046
+B: requests=341056 hits=256956 evaluations=84100 hitRate=75.3% blockWaits=1
+```
+
+- `requests = hits + evaluations` ⇒ **每个唯一 B 格只算一次**，75.3% 是“重复请求命中率”，
+  不是重复计算。**B 缓存已无浪费**。
+- `blockWaits=1`、`tryLockNanos` 仅 4 次 ⇒ B 无锁争用。
+- 因此**扩散式/相邻优先调度对 B 采样无收益**；对侵蚀液滴也不成立（同一坐标在不同
+  tile 模拟域的行为不同，结果不可复用）。
+- JFR `ExecutionSample`：`GrainTracker.erode`（346）> `ThreadLocal.getEntry`（218）
+  > `V2ContinentLobe.valueAt`（178）> `GrainTracker.deposit`（114）。tile 内部 CPU
+  热点是粒度记账，不是 B 采样。
+- `ThreadPark`：调用线程与 `B-P-tile` 都在 `ForkJoinPool.managedBlock`（等 tile future），
+  即 wall/CPU 差来自 future 等待链，不是采样争用。
+
+> 结论：不实现“扩散式调度”。要继续降创建世界时间，只剩 GrainTracker 热路径或
+> region 窗口/精度（会改水文结果）——均未做，等再议。
+
 ## 三、借鉴 CPU 调度：哪些是同一个东西
 
 | CPU 概念 | 本项目的对应 | 现状 |
