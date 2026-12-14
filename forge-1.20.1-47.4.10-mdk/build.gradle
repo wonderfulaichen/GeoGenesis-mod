@@ -4079,6 +4079,17 @@ tasks.register('runSpawnContributionProbe', JavaExec) {
         setArgs(probeArgs.split(' ') as List)
     }
 }
+// R006：按需路径（exactP）的 B 缓存统计，判断"相邻优先/扩散调度"值不值得。
+//   gradlew runOnDemandBProbe -PprobeArgs="seed cx cz chunks threads"
+tasks.register('runOnDemandBProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.OnDemandBProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
 // 区域预热 CPU 口径：提交 tile 数 / 进程 CPU / 墙钟 / 并行度 / 每 tile CPU。
 //   gradlew runRegionCpuProbe -PprobeArgs="cx cz size [workers]"
 tasks.register('runRegionCpuProbe', JavaExec) {
