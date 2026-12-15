@@ -350,6 +350,14 @@ public final class GeoGenesisTerrain {
     }
 
     /**
+     * 风场查询（<b>MC 方块坐标</b>）：预览悬停/风箭头用。
+     * 与地形/降水/侵蚀共用同一个 {@code BaseWorldSampler.WindField}，不另造风场。
+     */
+    public com.geogenesis.worldgen.climate.WindField.Wind windAtBlock(double blockX, double blockZ) {
+        return generator.windAt(toWu(blockX), toWu(blockZ));
+    }
+
+    /**
      * 填充「到最近河线的距离」（wu）—— 河流绿洲判定的输入。
      *
      * <p><b>为什么需要</b>：本类有两条采样路径 —— 完整管线（{@link #getChunkCells}，

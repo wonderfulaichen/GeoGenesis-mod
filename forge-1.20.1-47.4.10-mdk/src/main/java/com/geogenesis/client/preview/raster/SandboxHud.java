@@ -35,6 +35,8 @@ public final class SandboxHud {
         public int hoverWorldX, hoverWorldZ;
         /** 悬停处的 Cell（与平面 tooltip 共用同一套文案；null = 未取到）。 */
         public com.geogenesis.worldgen.terrain.Cell cell;
+        /** 悬停处的生产风场（与降水/侵蚀同源；null = 未取到）。 */
+        public com.geogenesis.worldgen.climate.WindField.Wind wind;
         /** 窗口起点（世界坐标）与窗口方块数 —— 用于把柱坐标换算成世界坐标。 */
         public int originWorldX, originWorldZ, windowBlocks;
     }
@@ -88,7 +90,7 @@ public final class SandboxHud {
         //   现在两边都由 HoverLines 生成（同一实现），只是排布方式不同
         //   （平面跟随光标、沙盘常驻左下）。
         String[] lines = HoverLines.forWorld(
-                d.hoverWorldX, d.hoverWorldZ, d.pickedTopY, d.cell);
+                d.hoverWorldX, d.hoverWorldZ, d.pickedTopY, d.cell, d.wind);
         int lh = mc.font.lineHeight + 1;
         int maxW = 0;
         for (String s : lines) maxW = Math.max(maxW, mc.font.width(s));

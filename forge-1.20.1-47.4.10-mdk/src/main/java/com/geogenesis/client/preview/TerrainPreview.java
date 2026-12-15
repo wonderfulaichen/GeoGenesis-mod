@@ -84,6 +84,8 @@ public final class TerrainPreview {
     private boolean largeArea = false;
     /** 坡度阴影（H 切换）：与游戏内 SHADE 同一光源与公式；大范围档与游戏内一样不画。 */
     private boolean slopeShading = true;
+    /** 风向箭头叠加（W 切换）：与游戏内「显示与色带」页同一个生产风场。 */
+    private boolean windArrows = false;
     /** 图例滚动态（条目超出面板高度时启用；由 drawLegend 每帧回填）。 */
     private int legendScroll = 0, legendMaxRows = 0, legendRowCount = 0;
     private int layerIndex = 0;
@@ -120,8 +122,9 @@ public final class TerrainPreview {
         double[] er = params.elevationERange();
         this.elevEMin = er[0];
         this.elevEMax = er[1];
-        GeoPalette.setElevationERange(er[0], er[1]);
+        GeoPalette.setElevationYRange(heightCurve.heightFromE(er[0]), heightCurve.heightFromE(er[1]));
         GeoPalette.setSeaLevel(seaLevel);
+        com.geogenesis.client.preview.BiomeColorStore.loadIntoPalette();
 
         this.cacheKey = PreviewCacheKeys.of(params, terrain);
         // 预览池与 B-P-tile 共用 CPU：超过收益拐点只会抢内存带宽（见 CellGenerator.processWorkers）。
@@ -147,6 +150,13 @@ public final class TerrainPreview {
 
         canvas.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { lastX = e.getX(); lastY = e.getY(); }
+            /** 双击定位：打开方块 3D 并聚焦到点击处（legend 区域不响应）。 */
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && e.getButton() == MouseEvent.BUTTON1
+                        && e.getX() < PANEL - 156) {
+                    openBlock3d(originX + e.getX() * scale, originZ + e.getY() * scale);
+                }
+            }
             @Override public void mouseExited(MouseEvent e) { if (hoverPx != -1) { hoverPx = hoverPy = -1; canvas.repaint(); } }
         });
         canvas.addMouseMotionListener(new MouseAdapter() {
@@ -197,6 +207,9 @@ public final class TerrainPreview {
                 } else if (c == 'h' || c == 'H') {
                     slopeShading = !slopeShading;
                     canvas.repaint();
+                } else if (c == 'w' || c == 'W') {
+                    windArrows = !windArrows;
+                    canvas.repaint();
                 } else if (c == 'x' || c == 'X') {
                     qualityIdx = (qualityIdx + 1) % QUALITY.length;
                     canvas.repaint();
@@ -227,9 +240,16 @@ public final class TerrainPreview {
         tree3d.setToolTipText("打开树木 3D 单树检查器（纯 Java 软渲染；R 重生成，1-8 切树种）");
         tree3d.addActionListener(e ->
                 com.geogenesis.client.preview.tree3d.TreePreviewWindow.showWindow(seed, params));
+        JButton block3d = new JButton("方块 3D");
+        block3d.setToolTipText("打开方块级地形 3D 预览并定位到当前视野中心（读生产 SurfaceTile；双击画布定位）");
+        block3d.addActionListener(e -> openBlock3d(originX + PANEL * scale / 2,
+                originZ + PANEL * scale / 2));
+        JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 4, 0));
+        actions.add(block3d);
+        actions.add(tree3d);
         JPanel south = new JPanel(new BorderLayout());
         south.add(info, BorderLayout.CENTER);
-        south.add(tree3d, BorderLayout.EAST);
+        south.add(actions, BorderLayout.EAST);
         frame.add(searchBox, BorderLayout.NORTH);
         frame.add(canvas, BorderLayout.CENTER);
         frame.add(south, BorderLayout.SOUTH);
@@ -320,6 +340,14 @@ public final class TerrainPreview {
         return GeoPalette.PreviewLayer.values()[layerIndex];
     }
 
+    /** 应用层换算：2D 画布是 block 坐标，SurfaceTile 的 wu 格 = block / horizontalScale。 */
+    private void openBlock3d(double blockX, double blockZ) {
+        double hs = Math.max(1.0, params.horizontalScale());
+        int wx = (int) Math.floor(blockX / hs);
+        int wz = (int) Math.floor(blockZ / hs);
+        com.geogenesis.client.preview.tree3d.TreePreviewWindow.showBlock(seed, params, wx, wz);
+    }
+
     private void render(Graphics2D g) {
         GeoPalette.PreviewLayer layer = currentLayer();
         int res = Math.max(1, PANEL / QUALITY[qualityIdx]);
@@ -347,13 +375,17 @@ public final class TerrainPreview {
             }
             g.drawImage(img, 0, 0, PANEL, PANEL, null);
             lastFrame = img;
+            if (windArrows) {
+                drawWindArrows(g, originWx, originWz, blocksPerPixel);
+            }
 
             drawLegend(g, layer);
             drawTooltip(g, layer);
             info.setText(String.format(
-                    "seed=%d scale=%.2f 视野=%d格 tier=%s 缓存=%d块 hydro=%s shade=%s res=%dx%d q=%d  [1-9/0]图层 [ ]切换 [R]河 [L]大范围 [H]阴影 [X]分辨率 [/]搜索",
+                    "seed=%d scale=%.2f 视野=%d格 tier=%s 缓存=%d块 hydro=%s shade=%s 风=%s res=%dx%d q=%d  [1-9/0]图层 [ ]切换 [R]河 [L]大范围 [H]阴影 [W]风 [X]分辨率 [/]搜索 双击=方块3D",
                     seed, scale, blocksWide, largeArea ? "large" : "precise",
                     cellCache.chunkCount(), hydrology ? "ON" : "OFF", slopeShading ? "ON" : "OFF",
+                    windArrows ? "ON" : "OFF",
                     res, res, QUALITY[qualityIdx]));
         } catch (Throwable t) {
             t.printStackTrace();
@@ -363,7 +395,7 @@ public final class TerrainPreview {
         }
     }
 
-    /** 精确档：与游戏内 {@code PlanePainter.paintAvailableChunks} 同一数据源与像素映射。 */
+    /** 精确档：与游戏内同一 {@link TerrainMapRenderer}，只是像素源换成 chunk 缓存。 */
     private void paintPrecise(BufferedImage img, int res, int originWx, int originWz,
                               int blocksWide, double blocksPerPixel,
                               GeoPalette.PreviewLayer layer) {
@@ -371,21 +403,15 @@ public final class TerrainPreview {
         int centerZ = originWz + blocksWide / 2;
         queue.queueGeneration(centerX, centerZ, blocksWide, blocksWide);
 
-        for (int py = 0; py < res; py++) {
-            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
-            for (int px = 0; px < res; px++) {
-                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
-                Cell c = cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15);
-                int rgb = 0;
-                if (c != null) {
-                    rgb = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
-                }
-                img.setRGB(px, py, rgb);
-            }
-        }
-        if (slopeShading && GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE) {
-            applySlopeShading(img, originWx, originWz, blocksPerPixel);
-        }
+        boolean shade = slopeShading && (layer == GeoPalette.PreviewLayer.ELEVATION
+                || GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE);
+        int[] out = new int[res * res];
+        TerrainMapRenderer.paint(res, res, originWx, originWz, blocksPerPixel,
+                layer, minY, maxY, shade, hydrology,
+                (px, py, wx, wz) -> cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15),
+                null,
+                (px, py, rgb) -> out[py * res + px] = rgb);
+        img.setRGB(0, 0, res, res, out, 0, res);
         lastDrawnCacheVersion = cellCache.version();
     }
 
@@ -402,91 +428,18 @@ public final class TerrainPreview {
         int gw = d.gridW, gh = d.gridH;
         GeoPalette.PreviewLayer layer = currentLayer();
         Cell reuse = new Cell();
-        for (int py = 0; py < res; py++) {
-            int gz = Math.min(gh - 1, py * gh / res);
-            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
-            for (int px = 0; px < res; px++) {
-                int gx = Math.min(gw - 1, px * gw / res);
-                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
-                Cell c = d.toDisplayCell(gx, gz, reuse);
-                int rgb = 0;
-                if (c != null) {
-                    rgb = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
-                }
-                img.setRGB(px, py, rgb);
-            }
-        }
+        boolean shade = slopeShading && (layer == GeoPalette.PreviewLayer.ELEVATION
+                || GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE);
+        int[] out = new int[res * res];
+        TerrainMapRenderer.paint(res, res, originWx, originWz, blocksPerPixel,
+                layer, minY, maxY, shade, hydrology,
+                (px, py, wx, wz) -> d.toDisplayCell(
+                        Math.min(gw - 1, px * gw / res),
+                        Math.min(gh - 1, py * gh / res), reuse),
+                null,
+                (px, py, rgb) -> out[py * res + px] = rgb);
+        img.setRGB(0, 0, res, res, out, 0, res);
         lastDrawnCacheVersion = cellCache.version();
-    }
-
-    // ============================================================
-    // 坡度阴影（与游戏内 PlanePainter.applySlopeShading 同公式）
-    // ============================================================
-
-    private void applySlopeShading(BufferedImage img, int originWx, int originWz,
-                                   double blocksPerPixel) {
-        float lx = -0.5f, ly = 1.0f, lz = -0.3f;
-        float len = (float) Math.sqrt(lx * lx + ly * ly + lz * lz);
-        lx /= len; ly /= len; lz /= len;
-
-        int w = img.getWidth(), h = img.getHeight();
-        int total = w * h;
-        int[] effH = new int[total];
-        boolean[] valid = new boolean[total];
-        boolean[] water = new boolean[total];
-
-        for (int py = 0; py < h; py++) {
-            int wz = originWz + (int) Math.floor(py * blocksPerPixel);
-            for (int px = 0; px < w; px++) {
-                int wx = originWx + (int) Math.floor(px * blocksPerPixel);
-                Cell c = cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15);
-                int idx = py * w + px;
-                if (c != null) {
-                    boolean isWater = c.e < 0.0;
-                    water[idx] = isWater;
-                    effH[idx] = isWater ? seaLevel : (int) c.height;
-                    valid[idx] = true;
-                }
-            }
-        }
-
-        int[] smooth = effH.clone();
-        for (int py = 1; py < h - 1; py++) {
-            for (int px = 1; px < w - 1; px++) {
-                int idx = py * w + px;
-                if (!valid[idx]) continue;
-                long sum = 0; int cnt = 0;
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int n = idx + dy * w + dx;
-                        if (valid[n]) { sum += effH[n]; cnt++; }
-                    }
-                }
-                if (cnt >= 3) smooth[idx] = (int) (sum / cnt);
-            }
-        }
-
-        float inv = (float) (0.5 / blocksPerPixel);
-        for (int py = 1; py < h - 1; py++) {
-            for (int px = 1; px < w - 1; px++) {
-                int idx = py * w + px;
-                if (water[idx] || !valid[idx] || !valid[idx - 1] || !valid[idx + 1]
-                        || !valid[idx - w] || !valid[idx + w]) continue;
-                float dhdx = (smooth[idx + 1] - smooth[idx - 1]) * inv;
-                float dhdz = (smooth[idx + w] - smooth[idx - w]) * inv;
-                float nx = -dhdx, ny = 1.0f, nz = -dhdz;
-                float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-                if (nLen < 0.001f) continue;
-                nx /= nLen; ny /= nLen; nz /= nLen;
-                float diff = Math.max(0, nx * lx + ny * ly + nz * lz) * 0.6f + 0.4f;
-
-                int rgb = img.getRGB(px, py);
-                int r = (int) Math.min(255, ((rgb >> 16) & 0xFF) * diff);
-                int g2 = (int) Math.min(255, ((rgb >> 8) & 0xFF) * diff);
-                int b = (int) Math.min(255, (rgb & 0xFF) * diff);
-                img.setRGB(px, py, (r << 16) | (g2 << 8) | b);
-            }
-        }
     }
 
     // ============================================================
@@ -548,6 +501,42 @@ public final class TerrainPreview {
     }
 
     // ============================================================
+    // 风向箭头
+    // ============================================================
+    /** 与游戏内共用的生产风场箭头：网格采样，箭头指向风去向，长度/颜色随风速。 */
+    private void drawWindArrows(Graphics2D g, int originWx, int originWz, double blocksPerPixel) {
+        Color old = g.getColor();
+        int step = 30;
+        for (int py = step / 2; py < PANEL; py += step) {
+            for (int px = step / 2; px < PANEL; px += step) {
+                int wx = (int) Math.floor(originWx + px * blocksPerPixel);
+                int wz = (int) Math.floor(originWz + py * blocksPerPixel);
+                var wind = terrain.windAtBlock(wx, wz);
+                if (wind == null || wind.speed() <= 0.02) continue;
+                double len = 5.0 + 11.0 * Math.min(1.0, wind.speed());
+                double dx = wind.x() * len, dz = wind.z() * len;
+                int sx = px - (int) Math.round(dx * 0.5);
+                int sy = py - (int) Math.round(dz * 0.5);
+                int ex = px + (int) Math.round(dx * 0.5);
+                int ey = py + (int) Math.round(dz * 0.5);
+                Color col = wind.speed() > 0.60 ? new Color(255, 176, 48)
+                        : wind.speed() > 0.30 ? new Color(232, 224, 160)
+                        : new Color(184, 200, 208);
+                g.setColor(new Color(0, 0, 0, 150));
+                g.drawLine(sx + 1, sy + 1, ex + 1, ey + 1);
+                g.setColor(new Color(col.getRed(), col.getGreen(), col.getBlue(), 220));
+                g.drawLine(sx, sy, ex, ey);
+                double ang = Math.atan2(dz, dx);
+                for (int side = -1; side <= 1; side += 2) {
+                    double a = ang + Math.PI + side * 0.45;
+                    g.drawLine(ex, ey, ex + (int) Math.round(Math.cos(a) * 4), ey + (int) Math.round(Math.sin(a) * 4));
+                }
+            }
+        }
+        g.setColor(old);
+    }
+
+    // ============================================================
     // 悬停提示
     // ============================================================
 
@@ -559,13 +548,16 @@ public final class TerrainPreview {
         Cell cell = cellAt(wx, wz);
         if (cell == null) return;
         String water = cell.lakeMask ? "湖泊" : (cell.riverType != 0 ? "河流" : "无");
+        var wind = terrain.windAtBlock(wx, wz);
         String[] lines = {
                 String.format("x=%d  z=%d", wx, wz),
                 "图层: " + layer.labelKey,
                 "高度: Y=" + (int) Math.round(cell.height),
                 String.format("地形: %s  e=%.3f", englishTerrainType(cell), cell.e),
                 String.format("温度=%.2f 湿度=%.2f 大陆=%.2f", cell.temperature, cell.humidity, cell.continentNoise),
-                String.format("纬度=%.2f 起伏=%.2f", Latitude.latitude01(wz), (cell.shape + 1) * 0.5),
+                String.format("降水=%.2f 纬度=%.2f 起伏=%.2f", cell.precipitation,
+                        Latitude.latitude01(wz), (cell.shape + 1) * 0.5),
+                HoverLines.windLine(wind),
                 "水: " + water,
         };
         int pad = 6, lh = 15, boxW = 0;

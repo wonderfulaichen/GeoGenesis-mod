@@ -419,3 +419,236 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **2D 地形渲染口径**：沿用既定 `TerrainStripePngProbe.hillshade` / `V2PreviewPainting.hypsometric`
   规则（测高配色 + 法线光照 `(−0.5,−0.3,1)` + relief 陆 0.35/海 0.22 + 海岸描边 `0x1A2E3A`
   + 真实块距梯度），不另造配色。
+
+### 8.6 方块级地形 3D（2026-12-15，补「粗 3D → 方块级」）
+
+- **运行层** `BlockTerrainSceneFactory`（纯 Java，复用 `VoxelScene`/`SoftRenderer`）：
+  - `SurfaceTile` 的每个 wu 格按 `cellBlocks × cellBlocks` 拆成 1 方块柱；柱顶高度用相邻格
+    `groundY` 双线性插值后取整，坡面呈 MC 阶梯，不再是一格一块平板；
+  - 地下：表土 2 层（按地表类别取 dirt/sand/coarse_dirt/gravel）+ 岩性（`rockBlock`），
+    越深越暗且每 4 格一条水平明暗带，剖切后能读出层理；
+  - 水面按实际 `waterSurfaceY` 填充（浅水补 1 格），水面/水体分色；树沿用生产
+    `TreePlacementScanner` + `TreeLayout`，直接 merge 进同一场景。
+  - 实测（5000,-5000）：24 格窗口 34,150 方块 / 7,297 面 / 装配 66ms；
+    32 格窗口 84,362 方块 / 12,376 面 / 装配 101ms。
+- **应用层** `BlockPreviewPanel`：`SwingWorker` 异步加载生产 tile；窗口 16/24/32 格（`-`/`=`）、
+  `WASD` 平移窗口、拖拽旋转、滚轮缩放、左键拾取（地表分类/表土/地下 depth/岩性/水面/树）、
+  右键两点剖切、`O` 正交、`C` 清除、`R` 重载；状态栏显示窗口坐标/方块/面/Y 范围/加载与渲染耗时。
+- **接入**：`TreePreviewWindow` 第三视图「方块地形」；`TerrainPreview` 底部「方块 3D」按钮
+  + **画布双击定位**（2D block 坐标 ÷ `horizontalScale` → wu，交给生产 tile 加载器）。
+  游戏内配置屏仍从「树木 3D」进入同一窗口切换视图，不新增 MC 主线程负载。
+- **探针**：`runBlockTerrainProbe -PprobeArgs="cx,cz,size,px"` 输出
+  `build/blockterrain/block_terrain{,_ortho,_cut}.png` + `summary.txt`；自检 pickCenter 命中、
+  剖切面数必须低于全量面数，否则非零退出。
+
+### 8.7 2D 俯视渲染升级（2026-12-15，对齐 2026-11-03 定稿渲染器）
+
+> 起因：此前误用 `TerrainStripePngProbe.hillshade` 的 `hypoColor`（e 归一化、浅蓝岸线），
+> 不是用户定稿的「青色水面色带渲染器」。定稿见
+> [`handoff/GeoGenesis-20261103-final.md`](../handoff/GeoGenesis-20261103-final.md) §4.1
+> 与 `tools/cmp-render-versions.py`。
+
+- **唯一配色** `HypsoPalette`（主源集）：
+  - 按**世界高度 Y（方块）绝对分档**：`STOPS = [-64, 0, 50, 62.999, 63, 95, 150, 220, 320]`，
+    `COLORS = [(12,37,72), (24,64,102), (42,103,135), (90,175,182) ← 62.999 青色浅滩,
+    (73,123,69), (119,150,85), (148,128,93), (153,150,140), (245,245,245)]`；
+  - `Y=62.999` 青色 `(90,175,182)` 是定稿视觉签名，`Y=63` 立刻切陆地绿；
+    海岸线由色阶硬切换表达，**不另画暗色描边**；
+  - 探针、2D 地图渲染、`GeoPalette` 图例 LUT 全部调用它。
+- **唯一渲染器** `TerrainMapRenderer`（纯 Java，零 MC 依赖）：
+  - 游戏内 `PlanePainter` 与独立 `TerrainPreview` 都调用同一 `paint(...)`；
+    两者只提供像素源（chunk 缓存 / `ProgressiveSampler` 网格）、可选叠加层和写入目标；
+  - 颜色、光照全部在渲染器内部完成；游戏内只保留过滤/选中/细胞边界/tile 边界叠加回调；
+  - `MapRelief` 与定稿同式：法线 `(−dh/dx, 1, −dh/dz)`、光源 `(−0.5,−0.35,1.0)`、
+    `lit = clip((−gx·Lx − gz·Lz + Lz)/sqrt(gx²+gz²+1),0,1)`、
+    亮度 `0.42 + 0.72·lit`；高度直接用 `c.height`（Y 方块）；
+    1:1 精确档**不平滑**，只有缩小视图（`blocksPerPixel > 1`）才做 3×3 抗锯齿；
+  - 大范围档与精确档只是像素源不同，**输出同源**；原先大范围档无阴影的问题一并消失。
+- **验证**：`runPreviewMapProbe` 直接调用 `TerrainMapRenderer`：
+  - `build/previewmap/elevation.png`（大范围 `ProgressiveSampler`，2048 格）：
+    出现定稿的青色浅滩环 + 深蓝海 + 绿/褐陆地 + 地形阴影；
+  - `build/previewmap-precise/elevation.png`（`precise` 参数，游戏内同一 `getChunkCells` 链，
+    256 格）：平滑无阶梯/无横纹；
+  - 探针进程无 Forge Bootstrap 时 BIOME 图层跳过（依赖 MC 注册表），其余图层 PASS。
+
+
+### 8.8 配置面板完善（2026-12-15，参考 yardsite / FreeTerraForged / wegener）
+
+- **说明页签（wegener 手册式）**：新增 `GuidePanel` + `PanelLayout.Tab.GUIDE`，4 页分页正文
+  （总览 / 参数页导览 / 预览操作 / 数据与缓存），页底「前往：<页签>」按钮直接跳转；
+  不新增配置键，`ConfigPanelCoverageProbe` 保持 PASS。
+- **群系调色（yardsite 式）**：`BiomesPanel` 选中群系后显示调色编辑器——原色/现色 swatch、
+  R/G/B 三条可拖条、「恢复原色 / 全部恢复」；颜色实时写 `GeoPalette.biomeColorOverrides`
+  并 `forceRefresh`；`BiomeColorStore` 按 ordinal 持久化到
+  `config/geogenesis/biome_colors.json`（开发环境 `run/config/...`），只影响预览/沙盘。
+  `BiomeEntryWidget` 改为渲染时读实时颜色；`GeoPalette.discrete/colorForBiome` 优先取覆盖色。
+- **重置视角（yardsite 式）**：`PreviewDisplay.resetView()` 回中心/1:1，沙盘同时复位相机；
+  「显示与色带」页新增按钮行（`ROW_COUNT 9→10`）。
+- **语言键补漏**：扫描 `client/**` 引用的 168 个 `geogenesis.*` 键，补上此前缺失的
+  `display.tree3d(.tooltip)`（旧版界面会直接显示 key）与新增 `display.reset_view(.tooltip)`。
+- 验证：`compileJava compileDiagnosticsJava` 通过；`runConfigPanelCoverageProbe` PASS。
+
+### 8.9 后处理预览补全：悬停信息 / 风场 / 树木生成配置（2026-12-15）
+
+> 起因：用户指出「预览画面的悬停信息显示功能呢？」并进一步要求预览温度、湿度、风向等
+> 后处理内容，以及树木生成配置 + 3D 预览。核查发现悬停并非没写，而是**在配置屏里从未被调用**。
+
+- **悬停信息丢失的根因（真实 bug）**：`PreviewDisplay.drawHoverInfo` 只在
+  `if (standaloneHud)` 块内调用；配置屏 `setStandaloneHud(false)` 后平面视图不再画悬停。
+  ⇒ 新增 `PreviewDisplay.drawPlaneHover(...)` 公开出口，由 `GeoGenesisConfigScreen`
+  在「未被导航栏/内容面板盖住」的地图区域调用；沙盘常驻浮层继续走 `SandboxHud`。
+- **悬停内容补全**（`HoverLines`）：坐标/群系/地形类型、温/湿/大陆性、**降水**、纬度、起伏、
+  **风向/风速**（八方位 + 归一化风速）、湖泊；Cell 尚未入缓存时也显示坐标（Y=—）与风场，
+  不再整块消失。`PlanePainter`/`SandboxHud` 共用同一 `HoverLines`。
+- **风场预览**（不另造风场）：
+  - `CellGenerator.windAt(wu)` 转调 `BaseWorldSampler.windAt → PrecipField.windAt`；
+    `GeoGenesisTerrain.windAtBlock(block)` 做块→wu 换算。与降水/侵蚀读同一份 `WindField`。
+  - 游戏内「显示与色带」页新增「风向箭头」开关（`PreviewDisplay.showWindArrows`）：
+    按屏幕网格采样，箭头指向**风的去向**，长度/颜色随风速；不改变底色与图层。
+  - 独立预览（Swing）按 `W` 切换同一箭头叠加，状态栏显示 `风=ON/OFF`；两边都是叠加层，
+    不是第二条风场实现。
+- **树木生成配置（生产链）**：
+  - 新增 4 个 `[BOTH]` 键：`customTreesEnabled` / `treeDensityMul` /
+    `treeLineOffsetE` / `treeSlopeLimit`，归入新 `Domain.TREES` 与「树木生成」页签。
+  - 核心 `TreeTuning`（纯 Java）持有快照；应用层 `GeoGenesisGenerator.refreshCustomTrees`
+    从 `GeoGenesisConfig` 灌入，并在世界加载/点「应用」时刷新。
+  - `TreeSpecies` 消费：密度乘倍率（clamp 1）、树线加偏移、坡度上限替换硬编码 0.55；
+    默认值（1 / 0 / 0.55）与旧产出逐位等价。
+  - `TreesPanel` 由目录驱动渲染 4 行 + 「打开树木 / 方块地形 3D 预览」按钮，
+    与「显示与色带」页的树木窗口是同一实现。
+- **验证**：`compileJava compileDiagnosticsJava` 通过；`runConfigPanelCoverageProbe` PASS
+  （TREES 4 键）；`runConfigKeyGuardProbe` PASS（74 LIVE / 0 UNREAD）；
+  `runNavRailLayoutProbe` 13/13 页签 PASS；`verifyBaseCore` PASS（164 文件，TreeTuning 纯 Java）。
+
+### 8.10 配置面板本地化与控制有效性修正（2026-12-15）
+
+> 用户反馈：悬停读数仍是 `temp/hum/cont/precip/lat/relief` 英文缩写；配置面板还有控件没有实际效果（死配置）。
+
+- **悬停文案本地化**：`HoverLines` 改为从语言文件取标签（温度/湿度/大陆性/降水/纬度/起伏），
+  英文缩写不再直接暴露；新增风/水体/八方位语言键，末行由裸 `—` 改为「水体：无/河流/湖泊」。
+  语言缺失时回退中文，保证界面不会显示裸 key。
+- **色带选择恢复有效**：2D 定稿渲染器此前只调用 `HypsoPalette.colorY`，导致「色带」页的科学色带
+  选择只改图例、不改地图（死控件）。现在默认仍走定稿 `HypsoPalette` 逐像素精确式；
+  用户显式选择其它科学色带时才走 `GeoPalette.colorElevationY` 的当前 LUT，图例与地图同源。
+- **色带「重置为默认」**：原实现只触发重绘（几何/色带都不变）。现在真正恢复定稿默认色带
+  （`elevation`，青色水面 62.999），并同步列表选中态和预览重画；tooltip 同步改为真实语义。
+- **预览标尺三键接通**：`seaLevel/minY/maxY` 原只驱动本面板高度条，`PreviewDisplay` 仍用
+  HeightProfile 的字段。新增 `PreviewDisplay.setPreviewHeightScale`，在滑块/标记变化时同步
+  预览高度条/图例；仍明确标注「不驱动世界生成」。
+- **显示帧时间**：配置屏 `standaloneHud=false` 时该开关此前无消费者；新增非独立 HUD 路径的
+  帧时间绘制，开关恢复有效。
+- **文案/细节**：诊断页删掉已不存在的高海拔/高起伏阈值警告，改为准确的 profiler 说明；
+  缓存统计的 `cells` 改为本地化「格」；`resetHeightBounds` 由空操作改为真正回到 profile 高度界。
+- 验证：`compileJava compileDiagnosticsJava` 通过；语言键扫描（客户端 `geogenesis.*` 具体键）
+  `zh_cn/en_us` 缺失 0；`runConfigPanelCoverageProbe`、`runConfigKeyGuardProbe`、
+  `runNavRailLayoutProbe`（13/13）、`verifyBaseCore` 全 PASS。
+
+### 8.11 高程光照与预设页控件修正（2026-12-15）
+
+> 用户反馈：高程效果与定稿仍有偏差；预设页控件也有 bug。
+
+- **高程光照归一化（根因）**：定稿 `tools/cmp-render-versions.py` 的光向量是
+  `(-0.5,-0.35,1.0) / norm`；旧 `MapRelief` 直接用未归一化分量点积 ⇒ 平坦地
+  `lit=1.0`（定稿 `0.853`），整体偏亮、山影变浅。
+  - 已改为归一化 `LX/LY/LZ`，并按定稿 `np.uint8` 的截断取整；
+  - **逐像素验证**：用定稿 `morph-coastal.f64be` 生成图像与
+    `height-morph-coastal-d47de74.png` 对比，公式 MAE=0；Java 取整路径 MAE=0.24、
+    最大 1 级（肉眼不可辨）。
+- **高程图水域叠色**：定稿 PNG 只有 Hypso 色带 + 光照，旧实现额外叠亮蓝河湖线 ⇒ 色差。
+  现在默认关闭，并在「显示与色带」页提供「高程图叠加水域」开关（游戏内/独立预览共用
+  `GeoPalette.isHydrologyOnElevation`，不再各一套）；需要看水系时可打开。
+- **缩小视图平滑**：`TerrainMapRenderer` 不再对 `blocksPerPixel > 1` 自动做 3×3 平滑，
+  避免磨钝定稿的沟谷梯度；`MapRelief.smooth` 参数保留给显式调用。
+- **预设页种子输入（真实控件 bug）**：
+  - 旧实现每帧用当前种子回写输入框，清空/改写时被立刻重置（像“输入框卡死”）；
+  - 增加 `lastSeedForBox`：用户编辑时不回写；↻ 随机或收藏行等**外部换种子**时强制同步；
+  - `EditBox` 加过滤器，只接受整数（含负号），最长 20 位；
+  - **UI 控件**：↻ / ★ 由原生 MC 方块按钮改为面板自绘圆角图标按钮，种子框与按钮间距
+    2px→6px（长种子不再贴边）；
+  - **输入防抖**：种子值先落字段，停顿 350ms 再重建地形实例（旧实现每敲一位就同步
+    `rebuildPreview`，输入长种子会连续卡顿/丢焦点）；「应用/完成」前强制 flush；
+  - 参考 FTF：用户预设卡片点击后进入选中态，标题行出现「重命名 / 复制 / 删除」；
+    卡片内易误触的 ✕ 已移除。重命名拒绝空名/重名；复制自动避让重名。
+- 验证：`compileJava compileDiagnosticsJava` 通过；配置覆盖/键守卫/核心纯度见最终门禁；
+  `runPreviewMapProbe` 陆地窗口（`-5000,3000`）仍能出图，青色浅滩/海岸/光照与定稿同式。
+
+### 8.12 配置内容补全：风场页（对照 FTF Climate 分页，2026-12-15）
+
+> 用户指出此前只是在修控件，没有按参考项目补配置内容。本轮按
+> `参考/survey/FreeTerraForged-1.21.1/.../PresetEditorPage.java` 的
+> 「气候/风与降水同域、每控件有说明」思路，新增真实配置域；不是只加界面。
+
+- **新页「风场」**：6 个键全部 `[BOTH]`，由 `BaseWorldConfigAdapter → WindField.Params`
+  注入 `BaseWorldSampler → PrecipField`；降水、侵蚀风蚀、预览风向箭头共用同一份参数：
+  | 键 | 默认 | 作用 |
+  |---|---|---|
+  | `windCoriolisF` | 1.0 | 科氏力，越大风越贴等压线 |
+  | `windFrictionAngleDeg` | 25 | 近地面摩擦偏转角 |
+  | `windSpeedGain` | 1.0 | 风速增益 |
+  | `windItczHalfWidth` | 0.12 | ITCZ 梯度风→地转风过渡半宽 |
+  | `windAnomalyAmp` | 0.15 | 天气系统气压异常振幅 |
+  | `windAnomalyScale` | 900 | 天气系统空间尺度（频率=1/scale） |
+- **默认值不变**：`WindField.Params.defaults()` 的 6 个值与上表完全一致；不拖滑块时
+  生产输出逐位不变。预览风向箭头/悬停风速随配置实时变化。
+- **参考映射（本轮实际读过的文件）**：
+  - FTF `PresetListPage.java`：预设选择/创建/重命名/复制/删除 → 预设页已有选中 +
+    重命名/复制/删除；保存当前配置走左侧「保存」；未加 FTF 的 datapack 导出（本项目无产物）。
+  - FTF `PresetEditorPage.java` / `Preview2D.java`：种子+随机、缩放、渲染模式、控件 tooltip
+    → 种子/随机/滚轮缩放/图层切换/KeyText 已对应。
+  - wegener `GeologyHandbookScreen.java`：分页手册 + 目录跳页 → `GuidePanel` 已对应。
+  - **不照搬** FTF 的 Surface/Structure/Underground/Island 分页：这些在原项目有独立生产
+    消费者，我们的生成器没有相应可配置链；照搬会变成项目明令禁止的假配置。
+- **验证**：`compileJava compileDiagnosticsJava` PASS；`runConfigPanelCoverageProbe`
+  PASS（WIND 6 键）；`runConfigKeyGuardProbe` PASS（80 LIVE / 0 UNREAD）；
+  `runNavRailLayoutProbe` PASS；`verifyBaseCore` PASS。
+
+#### 8.12.1 预览类别补全（对照 FTF Surface/Climate 预览模式）
+
+- 新增两个真实预览图层（不是配置假键）：
+  - `SURFACE`「地表风化层」：`Cell.material.dominantGrain()` → 裸岩/砂/粉砂/黏土/砾石 5 类；
+  - `SNOW`「积雪」：`Cell.isSnow` → 无雪/积雪 2 类。
+- 两者进入 `GeoPalette.PreviewLayer`、离散调色板、图例、`PreviewMapProbe` 与 `PaletteProbe`
+  （新增 `[7] SURFACE 5/5 SNOW 2/2` 自检）；游戏内图层循环与独立预览 `[ ]` 都能选到。
+- 风场配置页的 6 个键与风向箭头/悬停风速同源；预览类别现在覆盖高程、温度、湿度、降水、
+  大陆性、起伏、纬度、气候带、群系、地表风化层、积雪、地形类型、河流/流量、岩层/岩性、矿脉。
+
+#### 8.12.2 矿脉图与图层类别选择（2026-12-15）
+
+- **`VEIN_MAP` 死图层修复**：此前无颜色、无 id 映射（恒品红/0），等于摆设。
+  现在用生产 `OreVeins.columnProspective(wx,wz)` 的 2D 成矿带门控，显示
+  「非成矿带 / 成矿带」两色（真实数据，不伪造矿种；矿种由 3D 脉体判定）。
+  图例、英文回退与 `PaletteProbe` 的 `VEIN 2/2` 自检已接入。
+- **`LayerPanel` 图层类别面板**（参考 FTF `PresetEditorPage` 的 render mode 列表）：
+  按「地表 / 地形与地质 / 气候 / 水文」分组，直接列出全部 17 个预览图层并高亮当前项；
+  点击即切换（替代只能靠导航栏 `< >` 逐个翻）。接入「显示与色带」页的 CompositePanel。
+- **预览类别现状**：高程、温度、湿度、降水、大陆性、起伏、纬度、气候带、群系、
+  地表风化层、积雪、地形类型、成矿带、河流/流量、河流类型、岩层、岩性（+风场箭头/悬停）。
+- 验证：`compileJava compileDiagnosticsJava` PASS；`runPaletteProbe` ALL PASS
+  （SURFACE 5/5、SNOW 2/2、VEIN 2/2）；配置覆盖/键守卫/导航栏 PASS。
+
+#### 8.12.3 wegener 参考图对齐（2026-12-15，含用户批注修正）
+
+> 用户批注明确：① 海洋也要显示气候数据（参考图只是没画海洋）；② “合并类别”指合并
+> 预览类目，不是把群系枚举合并成 10 类；③ 未要求图层标题横幅。
+
+- **气候图**：海洋与陆地使用同一套数据色带，不再强制深蓝；`S_PRECIPITATION`
+  改为干端橙黄→湿端绿/青/蓝。**所有专题类别恢复“地形底图 + 颜色叠加”**：
+  `TerrainUnderlay.SHADE` 下气候/离散类别都叠 `MapRelief` 地形阴影，地形起伏透出；
+  需要纯数据图时可在「显示」页切到 OFF。
+- **群系**：保留原始 35 类，撤销 `BIOME_ZONE` 合并；详细群系仍可在群系页查看/调色。
+- **预览类目合并**：`LayerPanel` 合并为 7 个类目 —— 地形 / 气候 / 群系 / 地表 /
+  水文 / 地质 / 成矿；点击类目在其子图层间循环，当前子图层显示在类目名后。
+- **VEIN_MAP**：真实 `OreVeins.columnProspective` 成矿带图；不再是无色死图层。
+- **无标题横幅**：按用户批注已移除（未要求）。
+- 验证：`compileJava compileDiagnosticsJava` PASS；`runPaletteProbe` PASS
+  （SURFACE 5/5、SNOW 2/2、VEIN 2/2）；`runPreviewMapProbe` 降水图保留连续色带。
+
+#### 8.12.4 配置屏 HUD 与种子框修复（2026-12-15）
+
+- **种子框浮现地图**：`PresetsPanel.setWidgetsVisible` 原先只在 `panelOpen` 分支调用；
+  收起面板/切页后 `seedBox` 仍 `visible=true`，浮在蓝色地图上。现在配置屏每帧按
+  `panelOpen && !dialogActive && tab==PRESETS` 强制同步可见性，隐藏时同时 `setFocused(false)`。
+- **提示卡跳位/重叠**：「平面视图操作」原先定位在 `legendCardRect()` 下方，图例高度随层类别
+  变化 ⇒ 提示卡上下跳。现固定在地图区左上角（面板展开时避开内容面板，收起时避开按钮列）。
+- **帧时间压图例**：配置屏不再在 `x+w,y+64` 画 `0 ms`；帧时间改画在提示卡/进度条下方的固定位置
+  （`PreviewDisplay.drawFrameTimeAt`），不再与图例重叠。

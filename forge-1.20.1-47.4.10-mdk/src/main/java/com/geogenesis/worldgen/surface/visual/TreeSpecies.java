@@ -70,7 +70,7 @@ public enum TreeSpecies {
     public static double density(SurfaceVisualInput in, double treeLineE) {
         if (!in.land() || in.aboveSnowLine()) return 0.0;
         if (in.groundE() > treeLineE) return 0.0;
-        if (in.slope() > 0.55) return 0.0;
+        if (in.slope() > TreeTuning.slopeLimit()) return 0.0;
         if (in.waterDepth() > 0.2) return 0.0;
         double wet = SurfaceBlockClassifier.smoothstep(-0.55, 0.45, in.humidity());
         double cover = 0.010 + 0.075 * wet;
@@ -78,12 +78,12 @@ public enum TreeSpecies {
         cover *= SurfaceBlockClassifier.smoothstep(0.0, 0.55, in.regolithBlocks());
         // 极干旱区几乎不成林
         cover *= 0.15 + 0.85 * SurfaceBlockClassifier.smoothstep(-0.60, -0.10, in.humidity());
-        return cover;
+        return Math.min(1.0, cover * TreeTuning.densityMul());
     }
 
-    /** 树线：雪线下方一段；温度极低再压一档。 */
+    /** 树线：雪线下方一段；温度极低再压一档；可在「树木生成」页配置偏移。 */
     public static double treeLineE(SurfaceVisualInput in) {
-        return in.snowLineE() - 0.08;
+        return in.snowLineE() - 0.08 + TreeTuning.treeLineOffsetE();
     }
 
     // ==================== 生长阶段参数 ====================

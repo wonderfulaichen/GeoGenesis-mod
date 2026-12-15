@@ -30,7 +30,7 @@ public final class SpawnPolicies {
 
     /**
      * 厚风化层分层：Phase 0 实测（4 tile）风化层 &gt;{@code THICK_E} 的滴占 54% 笔刷格、
-     * 只贡献 30% 毛侵蚀，效率约为薄层的 1/2.7（C/M/F 一致）。只对 C/M/F 生效，XS 不动。
+     * 只贡献 30% 毛侵蚀，效率约为薄层的 1/2.7（C/M/F 一致）。
      *
      * @param thickKeep 厚层保留概率 (0,1)；1 = 直通
      */

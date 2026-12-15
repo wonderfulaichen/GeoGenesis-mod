@@ -13,7 +13,7 @@ public final class ProcessRuntimeLifecycleProbe {
     private static final ProcessContext CONTEXT = new ProcessContext(new ProcessContext.Definition(
             9139912035078620160L, "P1-frozen-20261105", TerrainParams.defaults(),
             BaseWorldSettings.defaults(), -64, 320, ProcessContext.Mode.PARTICLE,
-            new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true, "spec-loaded=.5"));
+            new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true, "spec-loaded=.5"));
 
     private static void require(boolean value, String message) {
         if (!value) throw new AssertionError(message);
@@ -95,7 +95,7 @@ public final class ProcessRuntimeLifecycleProbe {
         var definition = CONTEXT.definition();
         var off = new ProcessContext(new ProcessContext.Definition(definition.seed(), definition.baseAlgorithm(),
                 definition.terrain(), definition.settings(), -64, 320, ProcessContext.Mode.OFF,
-                definition.particle(), false, 1, true, definition.parameterSource()));
+                definition.particle(), 1, true, definition.parameterSource()));
         var caller = Executors.newSingleThreadExecutor();
         try (var runtime = new ProcessRuntime(off, new ProcessRuntime.Budget(1, 4, 8), new ProcessRuntime.Observer() {
             public void beforeAssemble() { entered.countDown(); uninterruptible(resume); }

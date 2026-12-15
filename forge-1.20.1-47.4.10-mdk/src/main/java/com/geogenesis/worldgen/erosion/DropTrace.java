@@ -21,7 +21,7 @@ public interface DropTrace {
     /**
      * 一颗门控通过并已跑完的液滴。
      *
-     * @param scale             0=C 1=M 2=F 3=XS
+     * @param scale             0=C 1=M 2=F
      * @param iteration         SH 轮次（默认 2 轮）
      * @param gx/gz             出生单元的世界整数坐标（wu）
      * @param slopeE            出生点物理坡度（e/块，已 ×horizontalScale）

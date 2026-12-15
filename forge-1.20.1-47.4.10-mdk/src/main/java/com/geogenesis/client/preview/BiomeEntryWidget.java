@@ -11,7 +11,6 @@ import net.minecraft.client.gui.GuiGraphics;
 public class BiomeEntryWidget {
 
     final BiomeClassifier.BiomeClass biome;
-    private final int color;
     private final String label;
     boolean visible = false;
     private int x, y, w;
@@ -20,7 +19,6 @@ public class BiomeEntryWidget {
 
     public BiomeEntryWidget(BiomeClassifier.BiomeClass biome, int color, String label) {
         this.biome = biome;
-        this.color = color;
         this.label = label;
     }
 
@@ -50,7 +48,8 @@ public class BiomeEntryWidget {
         } else if (hover) {
             UiKit.roundRect(g, x, y, x + w, y + H, UiKit.RADIUS_FIELD, 0x14FFFFFF);
         }
-        // 色块（2px 圆角，去掉旧的顶部亮线）
+        // 色块（2px 圆角，去掉旧的顶部亮线）；颜色实时取调色后的值
+        int color = GeoPalette.colorForBiome(biome.ordinal());
         UiKit.roundRect(g, x + 6, y + 2, x + 16, y + 12, 2, 0xFF000000 | color);
         g.drawString(Minecraft.getInstance().font, label, x + 22,
                 y + (H - Minecraft.getInstance().font.lineHeight) / 2,

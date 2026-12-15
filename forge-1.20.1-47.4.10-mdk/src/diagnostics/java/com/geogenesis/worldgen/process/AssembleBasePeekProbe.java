@@ -27,7 +27,7 @@ public final class AssembleBasePeekProbe {
     static ProcessContext context(long seed, double hs, boolean material, ProcessContext.Mode mode) throws Exception {
         return new ProcessContext(new ProcessContext.Definition(seed, "peek-exact-baseline", terrain(hs),
                 BaseWorldSettings.defaults(), -64, 320, mode,
-                new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, material, "explicit-original-budget"));
+                new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, material, "explicit-original-budget"));
     }
     static long[] fields(ProcessRuntime.Sample p) {
         double[] v = {p.base().eB(), p.base().yB(), p.eP(), p.yP(), p.deltaE(), p.deltaY()};

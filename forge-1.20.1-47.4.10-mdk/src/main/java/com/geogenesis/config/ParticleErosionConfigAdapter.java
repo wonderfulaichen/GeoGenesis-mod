@@ -1,6 +1,5 @@
 package com.geogenesis.config;
 
-import com.geogenesis.worldgen.erosion.ErosionEngine;
 import com.geogenesis.worldgen.erosion.ParticleErosionParams;
 import net.minecraftforge.common.ForgeConfigSpec;
 
@@ -18,19 +17,6 @@ public final class ParticleErosionConfigAdapter {
                 cfgDbl(c.erosionMomentumTransfer, 1.0),
                 cfgInt(c.erosionIterations, 2),
                 cfgDbl(c.erosionLrate, 0.1));
-    }
-
-    /** Explicit XS constructor input; six numeric values are captured afresh at each run. */
-    public static ErosionEngine create(boolean xsEnabled, int smoothingParallelism) {
-        return new ErosionEngine(xsEnabled, ParticleErosionConfigAdapter::snapshot, smoothingParallelism);
-    }
-
-    /** Cell's historical constructor reads retain ConfigSafe's null/fallback semantics. */
-    public static ErosionEngine createForCell(int smoothingParallelism) {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        double unusedDropsMul = cfg != null ? ConfigSafe.dbl(cfg.erosionDropsMul, 1.0) : 1.0;
-        boolean xsEnabled = cfg != null && ConfigSafe.bool(cfg.erosionXSEnabled, false);
-        return create(xsEnabled, smoothingParallelism);
     }
 
     private static double cfgDbl(ForgeConfigSpec.DoubleValue v, double fallback) {

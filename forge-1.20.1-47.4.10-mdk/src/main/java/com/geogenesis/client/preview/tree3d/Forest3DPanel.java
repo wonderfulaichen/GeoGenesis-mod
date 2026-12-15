@@ -235,14 +235,12 @@ public final class Forest3DPanel extends JPanel {
 
     /** 应用层自行装配运行上下文（Forge 配置只在这里读取，核心/运行层不依赖）。 */
     private ProcessContext context() {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         HeightProfile profile = HeightProfile.v2();
         var def = new ProcessContext.Definition(seed, "surface-preview-window", params,
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "preview:surface-window", profile);
         return new ProcessContext(def);
     }

@@ -11,7 +11,7 @@ import java.util.concurrent.CancellationException;
  *
  * <p><b>升级概要（相对备份基线）</b>：
  * <ul>
- *   <li><b>多尺度层叠</b>（C/M/F/XS，半径/寿命/密度不同）：宏观山谷→中脊→微冲沟→微纹理。</li>
+ *   <li><b>多尺度层叠</b>（C/M/F，半径/寿命/密度不同）：宏观山谷→中脊→微冲沟。</li>
  *   <li><b>容量公式</b>：当前实际为 {@code c_eq=(1+ENTRAINMENT·flowGate)·heightDrop+depthBoost}，
  *       其中 {@code flowGate=ld/(ld+4)}；<b>不存在 localCharge 正反馈</b>
  *       （该键 2026-11-07 已删除，旧注释不得再引用）。</li>
@@ -41,8 +41,8 @@ public class ErosionEngine {
     public long diagGridNs, diagSpawnNs, diagSmoothNs, diagBrushNs, diagCascadeNs;
     public long diagZeroDeltaLoops, diagBrushCells, diagCascadeCalls, diagCascadeSteps;
     public long diagBrushLoops;
-    public final long[] diagBrushNsByScale = new long[4];
-    public final long[] diagBrushCellsByScale = new long[4];
+    public final long[] diagBrushNsByScale = new long[3];
+    public final long[] diagBrushCellsByScale = new long[3];
 
     private static final float INERTIA = 0.005f, GRAVITY = 2.5f, EVAP_RATE = 0.001f;
     /**
@@ -136,23 +136,8 @@ public class ErosionEngine {
     private static final int R_F = 2, DROPS_F = 40, LIFE_F = 20;
     private static final float ERODE_F = 0.150f, DEPOSIT_F = 0.020f;
 
-    // XS 尺度 (微侵蚀纹理，2026-08-12)：半径 1wu 十字笔刷（中心+4 邻，5 格）。
-    // 目的：填补最小特征尺度空洞——C/M/F 最小笔刷 r2wu=4 块直径，无 1-2 块级细节。
-    // HS=2 时 1wu=2 块、HS=1 时=1 块。微步长 SPDCAP_XS=0.6wu → 轨迹细密连贯；
-    // ERODE_XS 幅度小（防 r1 单格椒盐）。独立种子流 d*137+3（与 C/M/F 错开）；
-    // STALL 阈值按微尺度缩窄（微笔刷单步 delta 天然小，防误判平衡态提前终止）。
-    // ★ 2026-08-13 目检回调：小圆坑（用户反馈）——微步长让液滴在 r1 五格内反复打转，
-    //   单点重复侵蚀挖出直径 2-4 块浅坑。修复：ERODE_XS 0.045→0.02（挖得浅）、
-    //   DEPOSIT_XS 0.01→0.015（填得快，比 4.5:1 → 1.3:1）、DROPS_XS 70→40（覆盖稀疏）。
-    // ★ 2026-08-13 二次回调：用户目检"还行"，要求侵蚀略强一点 → ERODE_XS 0.02→0.03；
-    //   SPDCAP_XS 0.6→0.8（步长略增，减少原地打转概率，纹理略粗但更自然）。
-    private static final int R_XS = 1, DROPS_XS = 40, LIFE_XS = 14;
-    private static final float ERODE_XS = 0.030f, DEPOSIT_XS = 0.015f;
-    private static final float SPDCAP_XS = 0.8f;
-    private static final float STALL_SPEED_XS = 0.12f, STALL_DELTA_XS = 1e-5f;
-
     /** 最大笔刷半径（pad = R_MAX + 2 = 9），相邻 tile 各 pad 9 + 中心区域重叠 2*9=18 块无缝 */
-    private static final int R_MAX = Math.max(R_XS, Math.max(R_C, Math.max(R_M, R_F))); // =7
+    private static final int R_MAX = Math.max(R_C, Math.max(R_M, R_F)); // =7
 
     // ★ 2026-08-09 优化（光追 RIS 式重要性重采样 / Russian roulette 剪枝）：
     //   SLOPE_MIN_SKIP — 撒点前 1 格差分坡度阈值：低于则跳过该液滴（平坦区侵蚀≈0，纯无效功）。
@@ -174,25 +159,11 @@ public class ErosionEngine {
      * 液滴跑满整个 tile（含两侧超区）——超区是相邻 tile 的 blend 数据源（extractFromTile 四边缘
      * 对称读邻居 delta 渐变），不能裁剪。跨 tile 连续性由 extractFromTile 的边缘 blend 保证。
      */
-    public ErosionEngine(double dropsMul, int seed) {
-        this(dropsMul, seed, false); // 兼容签名：XS 默认关
-    }
-
-    /** Compatibility entry: dropsMul/seed remain unused; config-aware callers use the adapter. */
-    public ErosionEngine(double dropsMul, int seed, boolean xsEnabled) {
-        this(xsEnabled, ParticleErosionParams::unloadedDefaults, 8);
-    }
-
     /** The caller supplies one immutable snapshot per run, after the historical early return. */
-    public ErosionEngine(boolean xsEnabled, Supplier<ParticleErosionParams> runParams,
-                         int smoothingParallelism) {
-        this.xsEnabled = xsEnabled;
+    public ErosionEngine(Supplier<ParticleErosionParams> runParams, int smoothingParallelism) {
         this.runParams = runParams;
         this.smoothingParallelism = smoothingParallelism;
     }
-
-    /** 细纹理微侵蚀层开关（2026-08-12，配置 erosionXSEnabled） */
-    private boolean xsEnabled;
 
     /**
      * W0.5 实验：液滴终止时把剩余悬浮沙就地放回地图（默认关 = 现状丢弃）。
@@ -225,7 +196,7 @@ public class ErosionEngine {
      * P1 平坦覆盖（诊断，不跨 tile）：陆地全撒点下限 + 梯度≈0 直接落回。
      * 仍受原有无缝约束：寿命保持 20/30/20，液滴行程不超出 40wu halo。
      */
-    private final float[] flatSpawnFloor = {0.20f, 0.30f, 0.45f, 0.50f};
+    private final float[] flatSpawnFloor = {0.20f, 0.30f, 0.45f};
     private boolean spawnAllLand;
     private boolean flatDeposit;
     public ErosionEngine setSpawnAllLand(boolean enabled) {
@@ -618,10 +589,6 @@ public class ErosionEngine {
         int[] bOffF = new int[maxBF]; float[] bWgtF = new float[maxBF];
         int bnF = buildBrush(bOffF, bWgtF, R_F, r2F, bufSize);
 
-        // XS 微笔刷（中心+十字 4 邻，d2≤1，独立构建——不动 C/M/F 笔刷的 d2<r2 语义）
-        int[] bOffXS = new int[5]; float[] bWgtXS = new float[5];
-        int bnXS = buildMicroBrush(bOffXS, bWgtXS, bufSize);
-
         float[][] savedLocked = null;
         if (locked != null) {
             savedLocked = new float[sz][sz];
@@ -638,11 +605,10 @@ public class ErosionEngine {
         // 每单元按世界坐标 hash 判定出生 + 单元内连续偏移 → 任何 tile 看到同一区域 =
         // 同一出生集合 → delta 场全局连续，无缝。密度对齐旧值：每 chunk 256wu² 撒
         // DROPS 个 → 每 wu² 密度 = DROPS/256。
-        // 四个尺度用不同 hash 盐错开（C/M/F/XS 独立出生集合）。
+        // 三个尺度用不同 hash 盐错开（C/M/F 独立出生集合）。
         final float densC = DROPS_C / 256f * (float) dropsMul;
         final float densM = DROPS_M / 256f * (float) dropsMul;
         final float densF = DROPS_F / 256f * (float) dropsMul;
-        final float densXS = DROPS_XS / 256f * (float) dropsMul;
 
         // 避免每次级联分配两个小数组；只在本次调用内复用，不改变液滴和级联顺序。
         final CascadeScratch cas = new CascadeScratch();
@@ -685,18 +651,6 @@ public class ErosionEngine {
                                 momX, momY, momXT, momYT, momTransfer,
                                 ERODE_F * strE, DEPOSIT_F, LIFE_F, 0, 0, ox, oz, hard, cas,
                                 (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith, supplyOut, it, trace);
-                    }
-                    if (xsEnabled) {
-                        long hXS = hash(gx * 131 + 7, gz * 131 + 11) * 131L + 41L;
-                        if (((hXS >>> 16) & 0xFFFF) / 65536f < densXS) {
-                            spawnAt(flat, bufSize,
-                                    pad + (gx - ox) + ((hXS >>> 32) & 0xFFFF) / 65536f,
-                                    pad + (gz - oz) + ((hXS >>> 48) & 0xFFFF) / 65536f,
-                                    pad, gx, gz, bOffXS, bWgtXS, bnXS, locked, sz, dis, disT,
-                                    momX, momY, momXT, momYT, momTransfer,
-                                    ERODE_XS * strE, DEPOSIT_XS, LIFE_XS, 0, 0, ox, oz, hard, cas,
-                                    (float) casStr, seaNorm, hs, SPDCAP_XS, STALL_SPEED_XS, STALL_DELTA_XS, ledger, 3, reg, regolith, supplyOut, it, trace);
-                        }
                     }
                 }
             }
@@ -836,28 +790,6 @@ public class ErosionEngine {
         return bn;
     }
 
-    /** XS 微笔刷（2026-08-12，2026-08-13 圆化）：中心 + 十字 4 邻（d2≤1，5 格），
-     *  权重二次曲线 w = 1 - d2/2（中心 1.0、十字邻 0.5），归一化后中心≈0.4、十字各≈0.15。
-     *  ★ 2026-08-13 修复：旧权重 1-d 使十字邻权重=0（归一化后纯单格笔刷）→ 液滴打转时
-     *  单点反复侵蚀挖尖坑（用户反馈"尖笔刷"）。圆化后侵蚀向 5 格扩散，单点权重降 60%，
-     *  尖坑变平滑微凹。r=1wu 给 1-2 块级微侵蚀纹理；独立构建——不动 C/M/F 的 d2<r2 语义。 */
-    private static int buildMicroBrush(int[] bOff, float[] bWgt, int bufSize) {
-        int bn = 0;
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++) {
-                float d2 = dx * dx + dy * dy;
-                if (d2 <= 1f) {
-                    bOff[bn] = dy * bufSize + dx;
-                    bWgt[bn] = 1f - d2 * 0.5f;
-                    bn++;
-                }
-            }
-        float s = 0;
-        for (int i = 0; i < bn; i++) s += bWgt[i];
-        for (int i = 0; i < bn; i++) bWgt[i] /= s;
-        return bn;
-    }
-
     // ===== 播种与下落 =====
 
     /** 世界坐标连续播种的单滴入口（2026-08-13 重写）。
@@ -907,7 +839,7 @@ public class ErosionEngine {
         if (spawnAllLand) {
             float t = Math.max(0f, Math.min(1f, (slopeE - sLo) / (sHi - sLo)));
             float smooth = t * t * (3f - 2f * t);
-            prob = Math.max(flatSpawnFloor[Math.max(0, Math.min(3, scale))], smooth);
+            prob = Math.max(flatSpawnFloor[Math.max(0, Math.min(2, scale))], smooth);
         } else if (slopeE <= sLo) {
             prob = 0f;
         } else if (slopeE >= sHi) {

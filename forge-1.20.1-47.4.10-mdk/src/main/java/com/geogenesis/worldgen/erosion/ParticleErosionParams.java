@@ -1,6 +1,6 @@
 package com.geogenesis.worldgen.erosion;
 
-/** Six values captured once per particle run; XS remains a constructor input. */
+/** Six values captured once per particle run. */
 public record ParticleErosionParams(double dropsMul, double erodeMul, double cascadeStrength,
                                     double momentumTransfer, int iterations, double lrate) {
     /** Historical unloaded-config fallbacks, deliberately not the Forge spec defaults. */

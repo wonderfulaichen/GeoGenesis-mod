@@ -13,7 +13,7 @@ public final class BaseCacheScopeProbe {
     public static void main(String[] args) throws Exception {
         var ctx = new ProcessContext(new ProcessContext.Definition(9139, "probe", TerrainParams.defaults(),
                 BaseWorldSettings.defaults(), -64, 320, ProcessContext.Mode.PARTICLE,
-                new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true, "probe"));
+                new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true, "probe"));
         require(!WorldGenProfiler.stutterEnabled(), "requires default-disabled JVM");
         var field = ProcessContext.class.getDeclaredField("baseCacheDiag");
         field.setAccessible(true);

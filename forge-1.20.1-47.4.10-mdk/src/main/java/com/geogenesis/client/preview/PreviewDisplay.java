@@ -223,6 +223,8 @@ public class PreviewDisplay extends AbstractWidget {
     /** 图例是否展开（false 时只显示标题条） */
     boolean legendExpanded = true;
     int hoverX = -1, hoverZ = -1;
+    /** 风向箭头叠加（显示与色带页开关）：箭头指向风的去向，长度/颜色随风速。 */
+    boolean showWindArrows = false;
 
     // ====== 交互增强 ======
     /** 帧时间统计（最近 30 帧的毫秒数） */
@@ -325,7 +327,8 @@ public class PreviewDisplay extends AbstractWidget {
         // 使地形最高处触顶雪白、最深触底深蓝，而非世界的绝对高度上下限。
         double[] er = params.elevationERange();
         this.elevEMin = er[0]; this.elevEMax = er[1];
-        GeoPalette.setElevationERange(er[0], er[1]);
+        GeoPalette.setElevationYRange(previewHeightCurve.heightFromE(er[0]),
+                previewHeightCurve.heightFromE(er[1]));
         GeoPalette.setSeaLevel(seaLevel);
         // 渲染分辨率 = 预览窗口显示分辨率（逻辑像素 × renderScale），类比电脑显示器：
         // 无论源地形多精细，屏幕只按自身分辨率渲染，GPU 负责 DPI/超采样上采样，
@@ -1251,20 +1254,15 @@ public class PreviewDisplay extends AbstractWidget {
             // ★ v59：这张图即将被整幅重画 ⇒ 旧快照作废（否则以后会拿过期像素去遮罩）
             planeMasked = false;
             planeSnapshot = null;
+            // 真实性地形阴影与颜色一起由共用 TerrainMapRenderer 完成（精确/大范围同一份）。
+            // 拖拽中按 dragSimplify 开关跳过；松手后 needsClear 补画。
+            boolean shade = (!dragging || !dragSimplify)
+                    && (activeLayer == GeoPalette.PreviewLayer.ELEVATION
+                    || GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE);
             if (largeArea) {
-                paintLargeArea(originWx, originWz, blocksWide, blocksHigh);
+                paintLargeArea(originWx, originWz, blocksWide, blocksHigh, shade);
             } else {
-                paintAvailableChunks(originWx, originWz, blocksWide, blocksHigh);
-            }
-
-            // 真实性地形阴影（逐像素高度梯度法线 · 光源点乘）：由 TerrainUnderlay 全局控制，
-            // 对图层无关（气候/地形数据均可披真实地形明暗）。
-            // 拖拽中按 dragSimplify 开关跳过（最贵的一步：全图 3 遍 + 每像素缓存查找），
-            // 松手后 needsClear 补画。false = 拖动也画完整阴影（接受掉帧）。
-            // ★ 大范围模式跳过：坡度阴影从 cellCache 取高度，而大范围模式不走 chunk 缓存（会是空数据）
-            if (!largeArea && (!dragging || !dragSimplify)
-                    && GeoPalette.getTerrainUnderlay() == GeoPalette.TerrainUnderlay.SHADE) {
-                applySlopeShading(image, originWx, originWz);
+                paintAvailableChunks(originWx, originWz, blocksWide, blocksHigh, shade);
             }
 
             texture.upload();
@@ -1279,6 +1277,9 @@ public class PreviewDisplay extends AbstractWidget {
         blitPlaneOnly(g, x, y, w, h, 1f, 1f);
 
         drawMapMarkers(g, mx, my, x, y, w, h, originWx, originWz, blocksWide, blocksHigh);
+        if (showWindArrows) {
+            drawWindArrows(g, x, y, w, h, originWx, originWz, cam.windowX, cam.windowZ);
+        }
 
         // ★ v7【修"切视图 GUI 重叠"】：以下全部是 HUD —— 只在独立窗口里画。
         //   配置屏内由 GeoGenesisConfigScreen 统一负责（导航栏/图例/右下状态栏），
@@ -1302,7 +1303,6 @@ public class PreviewDisplay extends AbstractWidget {
 
             drawHoverInfo(g, mx, my);
         }
-
         // 帧时间统计
         long elapsed = (System.nanoTime() - frameStart) / 1_000_000L; // ms
         frameTimes.add(elapsed);
@@ -2562,7 +2562,8 @@ public class PreviewDisplay extends AbstractWidget {
         this.horizontalScale = params.horizontalScale();
         double[] er = params.elevationERange();
         this.elevEMin = er[0]; this.elevEMax = er[1];
-        GeoPalette.setElevationERange(er[0], er[1]);
+        GeoPalette.setElevationYRange(previewHeightCurve.heightFromE(er[0]),
+                previewHeightCurve.heightFromE(er[1]));
         GeoPalette.setSeaLevel(seaLevel);
         cellCache.invalidateAll();
         pool.cancelAll();
@@ -2696,6 +2697,21 @@ public class PreviewDisplay extends AbstractWidget {
         queue.resetViewport();
     }
 
+    /** 重置视角（参考 yardsite resetView）：回中心/1:1，沙盘同时复位相机。 */
+    public void resetView() {
+        centerX = 0;
+        centerZ = 0;
+        totalDragX = 0;
+        totalDragZ = 0;
+        if (sandboxMode) sandboxRasterizer.resetView();
+        if (scaleBlockPos != 1) {
+            scaleBlockPos = 1;
+            rebuildQueue();
+        }
+        needsClear = true;
+        queue.resetViewport();
+    }
+
     /**
      * 注入结构检测上下文（创建世界界面：WorldCreationContext；游戏内：mc.level）。
      * seed 变化时由 setTerrain 重建 scanner。无法创建 → null（无结构标记，不崩）。
@@ -2706,9 +2722,25 @@ public class PreviewDisplay extends AbstractWidget {
         this.structureScanner = com.geogenesis.client.preview.chunk.StructureScanner.create(registryAccess, generator, seed);
     }
 
-    /** 重置高度边界到默认值 */
+    /** 重置高度边界到默认值（预览标尺，不驱动世界生成）。 */
     public void resetHeightBounds() {
-        // 高度边界由 GeoGenesisConfig 管理，仅触发重绘
+        this.seaLevel = (int) Math.round(previewHeightCurve.seaLevelY());
+        this.minY = previewHeightCurve.profile().surfaceMinY();
+        this.maxY = previewHeightCurve.profile().surfaceMaxY();
+        GeoPalette.setSeaLevel(seaLevel);
+        needsClear = true;
+        queue.resetViewport();
+    }
+
+    /**
+     * 「预览标尺」面板的三个 PREVIEW_ONLY 键真正驱动预览的高度条/图例。
+     * 不改变世界生成，也不改定稿 Hypso 高程色阶（绝对 Y 分档）。
+     */
+    public void setPreviewHeightScale(int seaLevelY, int minYY, int maxYY) {
+        this.seaLevel = seaLevelY;
+        this.minY = Math.min(minYY, maxYY - 1);
+        this.maxY = Math.max(maxYY, this.minY + 1);
+        GeoPalette.setSeaLevel(this.seaLevel);
         needsClear = true;
         queue.resetViewport();
     }
@@ -2989,7 +3021,74 @@ public class PreviewDisplay extends AbstractWidget {
         }
     }
 
-    /** 读取 hover 位置 Cell（只读缓存，绝不触发地形采样——主线程采样会卡死渲染）。 */
+    /**
+     * 风场箭头叠加：在平面地图上按屏幕网格采样生产风场，箭头指向<b>风的去向</b>。
+     *
+     * <p>风场来自 {@code BaseWorldSampler → PrecipField.windAt}，与降水/侵蚀同一份，
+     * 不是预览自造。颜色由风速决定（慢=浅灰，快=橙黄），长度也随风速增长。</p>
+     */
+    private void drawWindArrows(GuiGraphics g, int x, int y, int w, int h,
+                                int originWx, int originWz, int blocksWide, int blocksHigh) {
+        if (terrain == null || w <= 0 || h <= 0) return;
+        int step = 44;
+        for (int py = step / 2; py < h; py += step) {
+            for (int px = step / 2; px < w; px += step) {
+                int bx = originWx + (int) (px / (double) w * blocksWide);
+                int bz = originWz + (int) (py / (double) h * blocksHigh);
+                var wind = windAtBlock(bx, bz);
+                if (wind == null || wind.speed() <= 0.02) continue;
+                double len = 6.0 + 14.0 * Math.min(1.0, wind.speed());
+                double dx = wind.x() * len;
+                double dz = wind.z() * len;
+                int cx = x + px;
+                int cy = y + py;
+                int sx = cx - (int) Math.round(dx * 0.5);
+                int sy = cy - (int) Math.round(dz * 0.5);
+                int ex = cx + (int) Math.round(dx * 0.5);
+                int ey = cy + (int) Math.round(dz * 0.5);
+                int col = wind.speed() > 0.60 ? 0xFFFFB030
+                        : wind.speed() > 0.30 ? 0xFFE8E0A0 : 0xFFB8C8D0;
+                line(g, sx + 1, sy + 1, ex + 1, ey + 1, 0xB0000000);
+                line(g, sx, sy, ex, ey, col);
+                // 箭头两翼：指向 (ex,ey)，相对方向左右偏 150°。
+                double ang = Math.atan2(dz, dx);
+                for (int side = -1; side <= 1; side += 2) {
+                    double a = ang + Math.PI + side * 0.45;
+                    int hx = ex + (int) Math.round(Math.cos(a) * 4.5);
+                    int hy = ey + (int) Math.round(Math.sin(a) * 4.5);
+                    line(g, ex, ey, hx, hy, col);
+                }
+            }
+        }
+    }
+
+    /** 像素细线（1px Bresenham；GuiGraphics 没有画线 API）。 */
+    private static void line(GuiGraphics g, int x0, int y0, int x1, int y1, int argb) {
+        int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+        int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy;
+        while (true) {
+            g.fill(x0, y0, x0 + 1, y0 + 1, argb);
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = err * 2;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    /** 读取生产风场（MC 方块坐标）。 */
+    com.geogenesis.worldgen.climate.WindField.Wind windAtBlock(int blockX, int blockZ) {
+        return terrain != null
+                ? terrain.windAtBlock(blockX, blockZ)
+                : new com.geogenesis.worldgen.climate.WindField.Wind(0.0, 0.0, 0.0);
+    }
+
+    /** 配置屏/HUD 外部的悬停提示出口：由 {@code GeoGenesisConfigScreen} 在地图区域调用。 */
+    public void drawPlaneHover(GuiGraphics g, int mx, int my) {
+        if (!sandboxMode) plane.drawHoverInfo(g, mx, my);
+    }
+
+
 
 
     private List<GeoPalette.LegendEntry> getSortedEntries(GeoPalette.PreviewLayer layer) {
@@ -3304,6 +3403,7 @@ public class PreviewDisplay extends AbstractWidget {
             // ★ v68：把该格 Cell 一并交给 HUD —— 悬停文案与平面共用 HoverLines，
             //   所以沙盘里也能看到群系/地形/气候（此前只有两行坐标）。
             d.cell = sampleHoverCell(d.hoverWorldX, d.hoverWorldZ);
+            d.wind = windAtBlock(d.hoverWorldX, d.hoverWorldZ);
         }
         com.geogenesis.client.preview.raster.SandboxHud.render(g, x, y, w, h, d);
     }
@@ -3323,21 +3423,23 @@ public class PreviewDisplay extends AbstractWidget {
         plane.drawFrameTime(g, rightX, topY);
     }
 
+    /** 配置屏专用：把帧时间画到屏幕 HUD 的固定位置（不再与图例重叠）。 */
+    public void drawFrameTimeAt(GuiGraphics g, int rightX, int topY) {
+        if (showFrameTime) plane.drawFrameTime(g, rightX, topY);
+    }
+
     private void drawCopiedToast(GuiGraphics g, int px, int py, int pw, int ph) {
         plane.drawCopiedToast(g, px, py, pw, ph);
     }
 
-    private void paintLargeArea(int originWx, int originWz, int blocksWide, int blocksHigh) {
-        plane.paintLargeArea(originWx, originWz, blocksWide, blocksHigh);
+    private void paintLargeArea(int originWx, int originWz, int blocksWide, int blocksHigh,
+                                boolean shade) {
+        plane.paintLargeArea(originWx, originWz, blocksWide, blocksHigh, shade);
     }
 
-    private void paintAvailableChunks(int originWx, int originWz, int blocksWide, int blocksHigh) {
-        plane.paintAvailableChunks(originWx, originWz, blocksWide, blocksHigh);
-    }
-
-    private void applySlopeShading(com.mojang.blaze3d.platform.NativeImage img,
-                                   int originWx, int originWz) {
-        plane.applySlopeShading(img, originWx, originWz);
+    private void paintAvailableChunks(int originWx, int originWz, int blocksWide, int blocksHigh,
+                                      boolean shade) {
+        plane.paintAvailableChunks(originWx, originWz, blocksWide, blocksHigh, shade);
     }
 
     private void drawSpawnMarker(GuiGraphics g) {

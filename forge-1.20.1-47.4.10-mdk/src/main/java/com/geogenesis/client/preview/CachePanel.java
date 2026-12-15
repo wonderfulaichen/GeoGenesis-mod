@@ -42,7 +42,8 @@ public class CachePanel extends ConfigPanel {
         int statsY = dy + STATS_OFF;
         // ★ v13：统计区底色彻底去掉（实心块会显出矩形边界），靠左右分栏对齐表达层级
         g.drawString(font(), "已缓存区块", x + 2, statsY, UiKit.C_TXT_SUB, false);
-        String num = count + "  (" + (count * 256) + " cells)";
+        String cells = I18n.get("geogenesis.settings.cache.cells");
+        String num = count + "  (" + (count * 256) + " " + cells + ")";
         g.drawString(font(), num, x + w - 2 - font().width(num), statsY, UiKit.C_TXT, false);
 
         int by = dy + BTN_OFF;

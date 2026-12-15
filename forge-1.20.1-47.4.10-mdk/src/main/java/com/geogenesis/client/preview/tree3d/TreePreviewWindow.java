@@ -40,20 +40,24 @@ public final class TreePreviewWindow {
     private final JPanel cardsPanel = new JPanel(cards);
     private final Tree3DPanel treePanel;
     private final Forest3DPanel forestPanel;
+    private final BlockPreviewPanel blockPanel;
 
     private TreePreviewWindow(long seed, TerrainParams params) {
-        frame = new JFrame("GeoGenesis Tree 3D Preview");
+        frame = new JFrame("GeoGenesis 3D Preview");
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setLayout(new BorderLayout());
         JLabel status = new JLabel();
         treePanel = new Tree3DPanel(status);
         forestPanel = new Forest3DPanel(status, seed, params);
+        blockPanel = new BlockPreviewPanel(status, seed, params);
         cardsPanel.add(treePanel, "tree");
         cardsPanel.add(forestPanel, "forest");
+        cardsPanel.add(blockPanel, "block");
 
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         JButton treeBtn = new JButton("单树");
         JButton forestBtn = new JButton("小片林");
+        JButton blockBtn = new JButton("方块地形");
         treeBtn.addActionListener(e -> {
             cards.show(cardsPanel, "tree");
             treePanel.requestFocusInWindow();
@@ -63,8 +67,14 @@ public final class TreePreviewWindow {
             forestPanel.loadDefault();
             forestPanel.requestFocusInWindow();
         });
+        blockBtn.addActionListener(e -> {
+            cards.show(cardsPanel, "block");
+            blockPanel.loadDefault();
+            blockPanel.requestFocusInWindow();
+        });
         bar.add(treeBtn);
         bar.add(forestBtn);
+        bar.add(blockBtn);
 
         frame.add(bar, BorderLayout.NORTH);
         frame.add(cardsPanel, BorderLayout.CENTER);
@@ -84,6 +94,20 @@ public final class TreePreviewWindow {
         instance.frame.setVisible(true);
         instance.frame.toFront();
         instance.treePanel.requestFocusInWindow();
+    }
+
+    /** 2D 俯视联动：打开方块地形视图并定位到指定 wu 坐标。 */
+    public static void showBlock(long seed, TerrainParams params, int wx, int wz) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> showBlock(seed, params, wx, wz));
+            return;
+        }
+        if (instance == null) instance = new TreePreviewWindow(seed, params);
+        instance.frame.setVisible(true);
+        instance.frame.toFront();
+        instance.cards.show(instance.cardsPanel, "block");
+        instance.blockPanel.focus(wx, wz);
+        instance.blockPanel.requestFocusInWindow();
     }
 
     private static final class Tree3DPanel extends JPanel {

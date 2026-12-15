@@ -87,6 +87,19 @@ final class KeyText {
         put("climateRegionSize", "气候区尺寸",
                 "气候区（温湿在区内恒定的抖动网格）的边长（wu）。\n"
                 + "越大 ⇒ 气候斑块越大、群系越成片；越小 ⇒ 群系越碎、过渡越频繁。");
+        // ---- 风场（FTF ClimateSettingsPage 思路：风/降水/温度同域）----
+        put("windCoriolisF", "科氏力系数",
+                "地转风系数：越大，风向越贴近等压线；越小，风越直接流向低压。");
+        put("windFrictionAngleDeg", "近地面摩擦角",
+                "近地面风斜穿等压线的角度（度）。越大，风越偏向低压中心。");
+        put("windSpeedGain", "风速增益",
+                "整体风速倍率。风参与地形雨、上风向海域回灌与风蚀。");
+        put("windItczHalfWidth", "ITCZ 过渡宽度",
+                "赤道辐合带（梯度风）到地转风的过渡半宽（纬度 0..1）。越小过渡越窄。");
+        put("windAnomalyAmp", "天气扰动振幅",
+                "局地气压异常（天气系统）的强度。越大，风向/风速越不规则。");
+        put("windAnomalyScale", "天气扰动尺度",
+                "天气系统的空间尺度（wu）。越大，天气系统越大、变化越缓。");
         put("tempFrozenThreshold", "温度·极寒分界",
                 "温度轴上的分段边界。移动它只改「哪些地方算极寒」，不改地形高度。");
         put("tempColdThreshold", "温度·寒冷分界", "温度轴上的分段边界（只改群系分布）。");
@@ -136,9 +149,6 @@ final class KeyText {
         put("erosionYieldToRiver", "侵蚀让位于河床",
                 "河床按到河心距离衰减侵蚀增量，使河床与计划水面同源。\n"
                 + "关闭 ⇒ 回到「河床全量跟随侵蚀」，容易出现阶梯状河道与干滩。");
-        put("erosionXSEnabled", "细纹理微侵蚀",
-                "额外的十字微笔刷层，在陡坡加极细纹理。\n"
-                + "实测会加剧 chunk 边界的脊状伪影，默认关闭。");
         put("erosionDropsMul", "水滴数量倍率",
                 "每轮撒下的液滴数倍率。★ 这是【预览提速】手段：调小 ⇒ 预览/加载明显更快，代价是沟壑细节变粗。");
         put("erosionErodeMul", "侵蚀速率倍率",
@@ -180,6 +190,14 @@ final class KeyText {
                 "按「宿主岩 + 深度带」成矿：煤在砂岩/页岩、钻石在片麻岩深处。叠加在原版矿之上。");
         put("oreOverrideVanilla", "接管原版矿",
                 "移除原版金属矿，地下矿改由自研地质矿脉独占。只影响原版矿，其它模组的矿不受影响。");
+        put("customTreesEnabled", "自研树木",
+                "在最终地形上按气候/坡度/树线放树；关闭后保留原版树。需 surfaceTile 与侵蚀可用。");
+        put("treeDensityMul", "树木密度倍率",
+                "乘在每格成树概率上：0 = 无树，1 = 默认，越大越密。");
+        put("treeLineOffsetE", "树线偏移",
+                "相对雪线的偏移（e 单位）：正值让树长到更高处，负值压低树线。");
+        put("treeSlopeLimit", "可生长坡度上限",
+                "超过该坡度的格子不再放树；数值越大，树越能上陡坡。");
 
         // ---- 诊断 ----
         put("worldgenProfilerEnabled", "世界生成全流程诊断",

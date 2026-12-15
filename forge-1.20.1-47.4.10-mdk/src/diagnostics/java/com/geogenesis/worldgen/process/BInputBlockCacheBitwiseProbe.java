@@ -17,7 +17,7 @@ public final class BInputBlockCacheBitwiseProbe {
         return new ProcessContext(new ProcessContext.Definition(seed, "cache-bitwise",
                 terrain, BaseWorldSettings.defaults(), -64, 320,
                 ProcessContext.Mode.PARTICLE, new ParticleErosionParams(1,1,.5,1,2,.1),
-                false, 1, material, "probe explicit original parameters"));
+                1, material, "probe explicit original parameters"));
     }
     private static TerrainParams terrain(double hs) throws Exception {
         var components = TerrainParams.class.getRecordComponents();

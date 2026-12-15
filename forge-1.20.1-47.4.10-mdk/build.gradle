@@ -3655,6 +3655,30 @@ tasks.register('runForest3DProbe', JavaExec) {
     }
 }
 
+// R004 V2C：方块级地形 3D 预览（1 方块柱 + 地下分层 + 水面 + 树）。
+//   gradlew runBlockTerrainProbe -PprobeArgs="cx,cz,size,px"
+tasks.register('runBlockTerrainProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.BlockTerrainProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 2D 预览配色/光照：各图层 PNG（走预览大范围同一 ProgressiveSampler）。
+//   gradlew runPreviewMapProbe -PprobeArgs="seed,cx,cz,size"
+tasks.register('runPreviewMapProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.client.preview.PreviewMapProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // W1 水文气候 A/B：固定 Climate vs region 粗采空间降水（生产 ModelHydrologyProvider）。
 //   gradlew runHydrologyClimateProbe -PprobeArgs="cx,cz,size,tag"
 tasks.register('runHydrologyClimateProbe', JavaExec) {

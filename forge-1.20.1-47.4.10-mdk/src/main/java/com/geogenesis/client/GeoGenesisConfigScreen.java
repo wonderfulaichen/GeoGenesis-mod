@@ -11,6 +11,9 @@ import com.geogenesis.client.preview.ConfigPanel;
 import com.geogenesis.client.preview.DiagnosticPanel;
 import com.geogenesis.client.preview.DisplayPanel;
 import com.geogenesis.client.preview.DomainPanel;
+import com.geogenesis.client.preview.GuidePanel;
+import com.geogenesis.client.preview.LayerPanel;
+import com.geogenesis.client.preview.TreesPanel;
 import com.geogenesis.client.preview.OrePanel;
 import com.geogenesis.client.preview.ParameterConfigPanel;
 import com.geogenesis.client.preview.Preset;
@@ -95,6 +98,10 @@ public class GeoGenesisConfigScreen extends Screen {
             new DomainPanel(PanelLayout.Tab.EROSION, "侵蚀与河流",
                     "粒子侵蚀是本项目唯一的侵蚀实现；河流由同一份汇流场雕刻。");
     private final ClimateConfigPanel climatePanel = new ClimateConfigPanel();
+    /** 风场动力学（FTF ClimateSettingsPage 思路）：6 个键全部进入 WindField.Params。 */
+    private final DomainPanel windPanel =
+            new DomainPanel(PanelLayout.Tab.WIND, "风场",
+                    "气压梯度风驱动降水/侵蚀与预览风向；改完点「应用」重建预览。");
     /** ★ 2026-11-07：原 TerrainConfigPanel（高度图控制点 + 陆地类型 lo/hi 滑块）随样条链删除。
      *  本页现在只承载海洋样条键（{@code HeightCurve} 真实消费），改用目录驱动的通用面板。 */
     private final DomainPanel terrainPanel =
@@ -107,10 +114,13 @@ public class GeoGenesisConfigScreen extends Screen {
 
     // 设置类页签面板（运行时显示状态，懒构造以保留列表滚动位置）
     private DisplayPanel displayPanel;
+    private LayerPanel layerPanel;
     private SamplingPanel samplingPanel;
     private ColormapPanel colormapPanel;
     private CachePanel cachePanel;
     private BiomesPanel biomesPanel;
+    private GuidePanel guidePanel;
+    private TreesPanel treesPanel;
     private PresetsPanel presetsPanel;
 
     /** 当前可见页签。 */
@@ -294,16 +304,37 @@ public class GeoGenesisConfigScreen extends Screen {
             case PRESETS -> presetsPanel;
             case WORLD_SCALE -> worldScalePanel;
             case CLIMATE -> climatePanel;
+            case WIND -> windPanel;
             case TERRAIN_SHAPE -> terrainPanel;
             case EROSION -> erosionPanel;
             case CAVE -> cavePanel;
             case ORE -> orePanel;
+            case TREES -> treesPanel;
             case DIAGNOSTIC -> diagnosticPanel;
             // ★「显示与色带」= 预览标尺（目录驱动，明确标注"不驱动世界"）+ 显示 + 采样 + 色带
-            case DISPLAY -> new CompositePanel(paramPanel, displayPanel, samplingPanel, colormapPanel);
+            case DISPLAY -> new CompositePanel(paramPanel, displayPanel, layerPanel, samplingPanel, colormapPanel);
             case CACHE -> cachePanel;
             case BIOMES -> biomesPanel;
+            case GUIDE -> guidePanel;
         };
+    }
+
+    /** 「说明」页的跳转：切到对应页签并复位滚动。 */
+    private void applyPreviewScaleConfig() {
+        if (preview == null) return;
+        preview.setPreviewHeightScale(
+                com.geogenesis.config.ConfigSpecRanges.getInt("seaLevel", 63),
+                com.geogenesis.config.ConfigSpecRanges.getInt("minY", -64),
+                com.geogenesis.config.ConfigSpecRanges.getInt("maxY", 320));
+    }
+
+    private void jumpToTab(PanelLayout.Tab t) {
+        int idx = visibleTabs.indexOf(t);
+        if (idx >= 0 && idx != tab) {
+            tab = idx;
+            scroll = 0;
+            pushScrollToPanels();
+        }
     }
 
     /**
@@ -448,8 +479,9 @@ public class GeoGenesisConfigScreen extends Screen {
             case ORE -> "矿脉按岩性与深度带分布；仅影响地下";
             case DISPLAY -> "显示与色带只影响预览外观，不改世界生成";
             case CACHE -> "缓存按 schema 版本失效；参数改动会自动重采样";
-            case BIOMES -> "群系由气候与地形共同判定；此处可查看分布";
+            case BIOMES -> "群系由气候与地形共同判定；此处可查看分布并调色";
             case DIAGNOSTIC -> "诊断项用于排查性能与产出一致性";
+            case GUIDE -> "说明页：分页查看配置与预览操作，可点击跳转到对应页签";
             default -> null;
         };
     }
@@ -523,9 +555,14 @@ public class GeoGenesisConfigScreen extends Screen {
         erosionPanel.buildFromConfig();
         climatePanel.setOnMarkDirty(markDirty);
         climatePanel.buildClimateFactors();
+        windPanel.setOnMarkDirty(markDirty);
+        windPanel.buildFromConfig();
         terrainPanel.setOnMarkDirty(markDirty);
         terrainPanel.buildFromConfig();
         paramPanel.setOnMarkDirty(markDirty);
+        // ★ 2026-12-15：三个 PREVIEW_ONLY 标尺键此前只改本面板的高度条，预览/图例不读
+        //   ⇒ 改值后画面无变化（死控件）。现在变化时同步给 PreviewDisplay。
+        paramPanel.setOnScaleChanged(this::applyPreviewScaleConfig);
         paramPanel.buildFromConfig();
         cavePanel.setOnMarkDirty(markDirty);
         cavePanel.buildFromConfig();
@@ -552,11 +589,13 @@ public class GeoGenesisConfigScreen extends Screen {
 
         if (presetsPanel == null) presetsPanel = new PresetsPanel(
             () -> seed,
-            s -> { seed = s; rebuildPreview(); },
+            s -> { seed = s; scheduleSeedRebuild(); },
             () -> { seed = (long) (Math.random() * Long.MAX_VALUE); rebuildPreview(); },
             this::showApplyPresetConfirm,
             this::addRenderableWidget,
-            this::applyUserPreset);
+            this::applyUserPreset,
+            this::renameUserPreset,
+            this::copyUserPreset);
         // ★★ v70【修"种子输入框在 resize / 折叠一次后消失"】★★
         //
         //   MC 的 {@code Screen.resize} 会重跑 {@code init()}，而本方法开头
@@ -567,10 +606,13 @@ public class GeoGenesisConfigScreen extends Screen {
         //   ⇒ 与面板是否刚构造无关，每次 init 都必须重新登记。
         if (presetsPanel != null) presetsPanel.ensureWidgetsRegistered();
         if (displayPanel == null) displayPanel = new DisplayPanel(preview);
+        if (layerPanel == null) layerPanel = new LayerPanel(preview);
         if (samplingPanel == null) samplingPanel = new SamplingPanel(preview);
         if (colormapPanel == null) colormapPanel = new ColormapPanel(preview);
         if (cachePanel == null) cachePanel = new CachePanel(preview);
         if (biomesPanel == null) biomesPanel = new BiomesPanel(preview);
+        if (guidePanel == null) guidePanel = new GuidePanel(this::jumpToTab);
+        if (treesPanel == null) treesPanel = new TreesPanel();
 
         rebuildTabs(currentTab());
         LOGGER.info("DIAG-GCS: init done, tabs={} previewRegistered={}",
@@ -741,6 +783,10 @@ public class GeoGenesisConfigScreen extends Screen {
      */
     private void doApply() {
         GeoGenesisConfig.SPEC.save();
+        // 种子防抖未到点就应用/完成：先强制重建，避免“参数已保存但预览还是旧种子”。
+        flushSeedRebuildNow();
+        // 树木页/显示页的配置立即灌入核心快照；否则要等下次世界加载才生效。
+        com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
         saved = true;
         dirty = false;
         // 预览重建：这里是<b>唯一</b>入口（拖动期间不重建，见 tick() 的说明）
@@ -860,6 +906,31 @@ public class GeoGenesisConfigScreen extends Screen {
         try { GeoGenesisConfig.SPEC.save(); } catch (Exception ignored) { }
     }
 
+    /** 重命名用户预设（参考 FTF：输入新名，空/重名拒绝）。 */
+    private void renameUserPreset(UserPresetsStore.UserPreset p) {
+        if (p == null || readOnly) return;
+        nameDialog.show("重命名预设", "为「" + p.name() + "」输入新名称：", p.name(),
+                name -> {
+                    if (!UserPresetsStore.getInstance().rename(p.id(), name)) {
+                        toast("名称无效或已存在");
+                    }
+                    if (presetsPanel != null) presetsPanel.refreshUserPresets();
+                },
+                () -> {});
+    }
+
+    /** 复制用户预设（参考 FTF：自动避让重名）。 */
+    private void copyUserPreset(UserPresetsStore.UserPreset p) {
+        if (p == null || readOnly) return;
+        nameDialog.show("复制预设", "为副本输入名称（留空自动命名）：", p.name(),
+                name -> {
+                    String created = UserPresetsStore.getInstance().duplicate(p.id(), name);
+                    if (created == null) toast("复制失败");
+                    if (presetsPanel != null) presetsPanel.refreshUserPresets();
+                },
+                () -> {});
+    }
+
     private void doReset() {
         if (readOnly) return;
         try {
@@ -875,6 +946,7 @@ public class GeoGenesisConfigScreen extends Screen {
     /** 全屏统一回读：任何"外部改了配置"的入口（预设/重置/用户预设）都走这里。 */
     private void rebuildAllPanelsFromConfig() {
         terrainPanel.buildFromConfig();
+        windPanel.buildFromConfig();
         climatePanel.buildClimateFactors();
         worldScalePanel.buildFromConfig();
         erosionPanel.buildFromConfig();
@@ -928,7 +1000,33 @@ public class GeoGenesisConfigScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        // 有意留空：预览重建只在 doApply() 里发生。
+        // ★ 2026-12-15：种子输入不再每敲一个数字就重建整份地形实例。
+        //   旧实现 setSeed→rebuildPreview 同步执行，输入 19 位种子时会连续卡死/丢焦点。
+        //   现在先更新 seed 字段，停顿 350ms 再重建；应用/完成前会强制 flush。
+        flushSeedRebuildIfDue();
+    }
+
+    /** 种子输入防抖：值先落字段，预览在停顿后重建。 */
+    private long seedRebuildDueAt = 0L;
+    private boolean seedRebuildPending = false;
+
+    private void scheduleSeedRebuild() {
+        seedRebuildPending = true;
+        seedRebuildDueAt = System.currentTimeMillis() + 350L;
+    }
+
+    private void flushSeedRebuildIfDue() {
+        if (seedRebuildPending && System.currentTimeMillis() >= seedRebuildDueAt) {
+            seedRebuildPending = false;
+            rebuildPreview();
+        }
+    }
+
+    private void flushSeedRebuildNow() {
+        if (seedRebuildPending) {
+            seedRebuildPending = false;
+            rebuildPreview();
+        }
     }
 
     /** 侵蚀/河流开关指纹：开关不在 TerrainParams 里，rebuild 判断必须单独比较。 */
@@ -1032,11 +1130,15 @@ public class GeoGenesisConfigScreen extends Screen {
         }
 
         // ---------------- 第 3 层：右侧内容面板（底板 + 内容）----------------
+        // ★ 2026-12-15【修种子框浮在地图上的 bug】：widget 可见性必须每帧按
+        //   「面板展开 && 非弹窗 && 当前预设页」强制同步；旧代码只在 panelOpen 分支里
+        //   调 setWidgetsVisible，收起面板后 seedBox 保持 visible=true，直接盖在蓝色地图上。
+        if (presetsPanel != null) {
+            boolean showPresetWidgets = panelOpen && !dialogActive
+                    && tab == visibleTabs.indexOf(PanelLayout.Tab.PRESETS);
+            presetsPanel.setWidgetsVisible(showPresetWidgets);
+        }
         if (panelOpen && !dialogActive) {
-            if (presetsPanel != null) {
-                presetsPanel.setWidgetsVisible(tab == visibleTabs.indexOf(PanelLayout.Tab.PRESETS));
-                // ★ v72：不再注入视口高度 —— 预设页已改为单滚轮（内容全高、由本屏滚动兜住）
-            }
             panelHost.render(g, mx, my, pt, null);
         }
 
@@ -1061,6 +1163,13 @@ public class GeoGenesisConfigScreen extends Screen {
         if (!dialogActive) {
             drawViewHints(g);
             if (preview != null) preview.drawLegendAt(g, mx, my);
+            // ★ 2026-12-15【补回配置屏丢失的悬停信息】：
+            //   PreviewDisplay 的 drawHoverInfo 原先只在 standaloneHud 分支调用，
+            //   配置屏把 standaloneHud 关掉后，平面视图再不显示坐标/群系/温湿/风场。
+            //   这里在「没有被导航栏/内容面板盖住」的地图区域统一出口。
+            if (preview != null && (!panelOpen || !isCoveredByPanel(mx, my))) {
+                preview.drawPlaneHover(g, mx, my);
+            }
         }
 
         // ---------------- 第 7 层：悬停提示（★ 唯一出口）----------------
@@ -1263,25 +1372,10 @@ public class GeoGenesisConfigScreen extends Screen {
         int cardW = Math.max(keyW + 10 + descW, this.font.width(title));
         int cardH = this.font.lineHeight + 4 + rows.length * rowH;
 
-        // ---- 位置：图例卡正下方；图例不可用时退回右侧底部 ----
-        int cardX, cardY;
-        int[] legend = preview != null ? preview.legendCardRect() : null;
-        if (legend != null) {
-            // ★ v12【修"提示卡压着色带下沿"】：间距 8 → 14。
-            //   上一版加 8px 时，色带底部的刻度数字（如 19）比色带低 4~6px，
-            //   提示卡标题正好贴上去。现在留足一行的呼吸空间。
-            cardX = Math.max(cfgX + cfgW + 8, legend[0]);
-            cardY = legend[1] + legend[3] + 14;
-            // 硬约束：无论如何不得进入图例矩形（宁可整体上移）
-            if (cardY < legend[1] + legend[3] + 6) {
-                cardY = legend[1] + legend[3] + 6;
-            }
-        } else {
-            cardX = this.width - cardW - 12;
-            cardY = this.height - cardH - 12;
-        }
-        // 夹在屏幕内（底部贴边 8px，不贴死）
-        cardX = Math.max(4, Math.min(cardX, this.width - cardW - 4));
+        // ---- 位置：固定在地图区左上角（不再跟随图例高度变化/跳位）----
+        int mapLeft = panelOpen ? cfgX + cfgW + 12 : Math.max(156, navW + 12);
+        int cardX = Math.max(4, Math.min(mapLeft, this.width - cardW - 4));
+        int cardY = 10;
         cardY = Math.max(4, Math.min(cardY, this.height - cardH - 8));
 
         // ---- ★ v11【无框】：用户明确要求"无框的设计" ----
@@ -1318,6 +1412,8 @@ public class GeoGenesisConfigScreen extends Screen {
             if (frac100 > 0) {
                 g.fill(cardX, lineY, cardX + (int) (cardW * frac100 / 100f), lineY + 1, 0xFF48DE56);
             }
+            // 帧时间不再画在 x+w,y+64（会压在图例上）；固定放在提示卡下方。
+            preview.drawFrameTimeAt(g, cardX + cardW, lineY + 8);
         }
     }
 

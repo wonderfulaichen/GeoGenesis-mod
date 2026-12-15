@@ -39,8 +39,7 @@ public final class ParticleErosionProbe {
             String settings = "dropsMul=" + c.erosionDropsMul.get() + " erodeMul=" + c.erosionErodeMul.get()
                     + " cascadeStrength=" + c.erosionCascadeStrength.get()
                     + " momentumTransfer=" + c.erosionMomentumTransfer.get()
-                    + " iterations=" + c.erosionIterations.get() + " lrate=" + c.erosionLrate.get()
-                    + " xs=" + c.erosionXSEnabled.get();
+                    + " iterations=" + c.erosionIterations.get() + " lrate=" + c.erosionLrate.get();
             config.save();
             Files.writeString(run.resolve("config-provenance.txt"), settings + "\nloaded=true\ncorrectedByForge="
                     + corrected + "\nfingerprint=" + GeoGenesisConfig.configFingerprint() + "\nsha256=" + sha);
@@ -59,7 +58,7 @@ public final class ParticleErosionProbe {
                     throw new IllegalStateException("Loader isolation/shared config check failed");
                 float[] discharge = new float[n * n];
                 long start = System.nanoTime();
-                first.pub10.invoke(first.newEngine(c.erosionXSEnabled.get()), flat, flat.clone(), n, size,
+                first.pub10.invoke(first.newEngine(false), flat, flat.clone(), n, size,
                         (int) Math.round(ox), (int) Math.round(oz), 0f, 1f, discharge, hs);
                 double seconds = (System.nanoTime() - start) / 1e9;
                 writeCenter(output, flat, size, n);

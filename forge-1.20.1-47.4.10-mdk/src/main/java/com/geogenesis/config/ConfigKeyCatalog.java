@@ -22,7 +22,8 @@ import java.util.Map;
  * 整条样条链（{@code UnifiedSpline} / {@code SplineConfig} / {@code OceanSplineConfig} /
  * {@code MidSplineConfig}）已整体删除，随之删除约 100 个配置键；
  * {@code Domain.LEGACY} 现在是空域，{@code Axis.LEGACY_ONLY} 枚举仅保留为历史兼容常量。
- * 当前 {@code GeoGenesisConfig} 共 70 个键，全部 {@code LIVE}（守卫实测 {@code UNREAD=0}）。</p>
+ * 当前 {@code GeoGenesisConfig} 的键全部 {@code LIVE}（键数以 {@code runConfigKeyGuardProbe}
+ * 实测为准，2026-12-15 为 74，{@code UNREAD=0}）。</p>
  * <p>⇒ 本轮把"注释里的轴"提升为"代码里的数据"，由
  * {@code ConfigPanelCoverageProbe} 做静态交叉校验（注释标记 ↔ 本表 ↔ 面板实际引用）。
  * 任一处不一致即 FAIL。</p>
@@ -90,6 +91,8 @@ public final class ConfigKeyCatalog {
         WORLD_SCALE("世界与尺度"),
         /** 温/湿/大陆性阈值 + 气候场尺度 —— 只改群系，不改地形高度。 */
         CLIMATE("气候"),
+        /** 风场动力学（科氏力/摩擦/ITCZ/天气扰动）；降水与侵蚀共用。 */
+        WIND("风场"),
         /** 海洋样条 / 类型高度区间 / 雪线 —— 改地形形态本身。 */
         TERRAIN_SHAPE("地形形态"),
         /** 粒子侵蚀全套 + 向河让步 + 河流总开关 —— 消费点都在 GeoGenesisTerrain / ProcessContext。 */
@@ -98,6 +101,8 @@ public final class ConfigKeyCatalog {
         CAVE("洞穴"),
         /** 矿脉开关（挂在 fillFromNoise + 装饰过滤）。 */
         ORE("矿物"),
+        /** 自研树木（applyBiomeDecoration 之后，读最终地形/气候）。 */
+        TREES("树木生成"),
         /** 全流程诊断与只读阈值 —— 默认折叠。 */
         DIAGNOSTIC("诊断"),
         /** 仅预览标尺（不驱动世界）。 */
@@ -190,6 +195,13 @@ public final class ConfigKeyCatalog {
         put(m, "tempWarpScale", Axis.BOTH, Domain.CLIMATE);
         put(m, "humidityScale", Axis.BOTH, Domain.CLIMATE);
         put(m, "climateRegionSize", Axis.BOTH, Domain.CLIMATE);
+        // ---- WIND ----
+        put(m, "windCoriolisF", Axis.BOTH, Domain.WIND);
+        put(m, "windFrictionAngleDeg", Axis.BOTH, Domain.WIND);
+        put(m, "windSpeedGain", Axis.BOTH, Domain.WIND);
+        put(m, "windItczHalfWidth", Axis.BOTH, Domain.WIND);
+        put(m, "windAnomalyAmp", Axis.BOTH, Domain.WIND);
+        put(m, "windAnomalyScale", Axis.BOTH, Domain.WIND);
         // ---- TERRAIN_SHAPE ----
         put(m, "deepOceanLoc", Axis.BOTH, Domain.TERRAIN_SHAPE);
         put(m, "shelfLoc", Axis.BOTH, Domain.TERRAIN_SHAPE);
@@ -208,7 +220,6 @@ public final class ConfigKeyCatalog {
         put(m, "riverEnabled", Axis.BOTH, Domain.EROSION);
         put(m, "erosionEnabled", Axis.BOTH, Domain.EROSION);
         put(m, "erosionYieldToRiver", Axis.BOTH, Domain.EROSION);
-        put(m, "erosionXSEnabled", Axis.BOTH, Domain.EROSION);
         put(m, "erosionStrength", Axis.BOTH, Domain.EROSION);
         put(m, "erosionDropsMul", Axis.BOTH, Domain.EROSION);
         put(m, "erosionErodeMul", Axis.BOTH, Domain.EROSION);
@@ -231,6 +242,11 @@ public final class ConfigKeyCatalog {
         // ---- ORE ----
         put(m, "oreVeinsEnabled", Axis.BOTH, Domain.ORE);
         put(m, "oreOverrideVanilla", Axis.BOTH, Domain.ORE);
+        // ---- TREES ----
+        put(m, "customTreesEnabled", Axis.BOTH, Domain.TREES);
+        put(m, "treeDensityMul", Axis.BOTH, Domain.TREES);
+        put(m, "treeLineOffsetE", Axis.BOTH, Domain.TREES);
+        put(m, "treeSlopeLimit", Axis.BOTH, Domain.TREES);
         // ---- DIAGNOSTIC ----
         put(m, "worldgenProfilerEnabled", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
         put(m, "worldgenProfilerEveryChunks", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);

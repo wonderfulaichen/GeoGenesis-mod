@@ -77,7 +77,12 @@ public class ColormapPanel extends ConfigPanel {
         if (listPanel.mouseClicked(mx, my, btn)) return true;
         int by = top() + LIST_OFF + listH + BTN_OFF;
         if (hit(x, by, 150, UiKit.H_CONTROL, mx, my)) {
+            // ★ 2026-12-15：这个按钮此前只触发重绘（几何/色带都不变）⇒ 死控件。
+            //   现在真正恢复定稿默认色带，并同步列表选中态。
+            GeoPalette.resetElevationColormap();
+            for (ColormapOption o : options) o.setActive("elevation".equals(o.entry.name()));
             preview.resetHeightBounds();
+            preview.forceRefresh();
             playClick();
             return true;
         }

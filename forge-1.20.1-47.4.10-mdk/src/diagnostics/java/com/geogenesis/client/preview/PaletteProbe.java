@@ -100,7 +100,11 @@ public final class PaletteProbe {
                 GeoPalette.PreviewLayer.RIVER_TYPE,
                 // ★ 2026-09-12 地质 Phase T4：新填充的两个图层也须纳入自检
                 GeoPalette.PreviewLayer.ROCK_TYPE,
-                GeoPalette.PreviewLayer.ROCK_LAYER}) {
+                GeoPalette.PreviewLayer.ROCK_LAYER,
+                // ★ 2026-12-15：新增地表风化层 / 积雪也纳入图例 key 自检
+                GeoPalette.PreviewLayer.SURFACE,
+                GeoPalette.PreviewLayer.SNOW,
+                GeoPalette.PreviewLayer.VEIN_MAP}) {
             for (GeoPalette.LegendEntry e : GeoPalette.discreteEntries(layer)) {
                 if (GeoPalette.englishLabel(e.labelKey).equals(e.labelKey)) {
                     p6 = false;
@@ -112,6 +116,15 @@ public final class PaletteProbe {
         all &= p6;
         System.out.printf("[6] 图例 key 英文回退覆盖: unresolved=%d %s%n",
             unresolved, p6 ? "PASS" : "FAIL");
+
+        // ---- [7] 新增预览类别的图例条目数（颜色/标签/枚举三方由 [6] 与长度检查覆盖）
+        int surfaceEntries = GeoPalette.discreteEntries(GeoPalette.PreviewLayer.SURFACE).size();
+        int snowEntries = GeoPalette.discreteEntries(GeoPalette.PreviewLayer.SNOW).size();
+        int veinEntries = GeoPalette.discreteEntries(GeoPalette.PreviewLayer.VEIN_MAP).size();
+        boolean p7 = surfaceEntries == 5 && snowEntries == 2 && veinEntries == 2;
+        all &= p7;
+        System.out.printf("[7] SURFACE 图例=%d/5 SNOW 图例=%d/2 VEIN 图例=%d/2 %s%n",
+                surfaceEntries, snowEntries, veinEntries, p7 ? "PASS" : "FAIL");
 
         System.out.println(all ? "=== ALL PASS ===" : "=== FAILURES PRESENT ===");
         if (!all) System.exit(1);

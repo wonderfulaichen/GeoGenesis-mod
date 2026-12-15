@@ -2,7 +2,6 @@ package com.geogenesis.client.preview;
 
 import com.geogenesis.worldgen.climate.BiomeClassifier;
 import com.geogenesis.worldgen.terrain.Cell;
-import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
@@ -39,7 +38,7 @@ public final class PlanePainter {
 
 
     // ---- paintLargeArea ----
-    void paintLargeArea(int originWx, int originWz, int blocksWide, int blocksHigh) {
+    void paintLargeArea(int originWx, int originWz, int blocksWide, int blocksHigh, boolean shade) {
         long id = (long) originWx * 31L + originWz;
         id = id * 131L + blocksWide;
         id = id * 131L + blocksHigh;
@@ -55,174 +54,66 @@ public final class PlanePainter {
         if (d == null) return;
         int gw = d.gridW, gh = d.gridH;
         Cell reuse = host.paintedCell;                 // 复用同一实例，避免每像素 new
-        for (int py = 0; py < host.texH; py++) {
-            int gz = Math.min(gh - 1, py * gh / host.texH);
-            int wz = originWz + py * host.scaleBlockPos;
-            for (int px = 0; px < host.texW; px++) {
-                int gx = Math.min(gw - 1, px * gw / host.texW);
-                Cell c = d.toDisplayCell(gx, gz, reuse);
-                int color = 0;
-                if (c != null) {
-                    int wx = originWx + px * host.scaleBlockPos;   // 真实世界坐标（供纬度/坐标类图层）
-                    color = GeoPalette.color(host.activeLayer, c, wx, wz, host.minY, host.maxY, true);
-                }
-                host.image.setPixelRGBA(px, py, GeoPalette.toABGR(color));
-            }
-        }
-    }
-
-    // ---- applySlopeShading ----
-    void applySlopeShading(NativeImage img, int originWx, int originWz) {
-        // 标准地图学光源：屏幕左上方（lx<0 左、lz<0 屏幕上方），符合人眼"光从左上来"的直觉，
-        // 避免旧 (0.5,1,0.3)=右下方光源造成的"陆地凹陷/海洋突出"错觉。
-        float lx = -0.5f, ly = 1.0f, lz = -0.3f;
-        float len = (float) Math.sqrt(lx * lx + ly * ly + lz * lz);
-        lx /= len; ly /= len; lz /= len;
-
-        int w = img.getWidth(), h = img.getHeight();
-        int total = w * h;
-        int[] effH = new int[total];       // 有效高度：水域填海平面，陆地填 worldY
-        boolean[] valid = new boolean[total];
-        // 水下掩码：e<0 为海平面以下（海洋）。水面是平的，海底起伏不应被 hillshade 雕出浮雕，
-        // 否则在左上方光源下仍会显"海洋突出"的错觉。水域像素保留纯色带（按深度渐变），不做明暗调制。
-        boolean[] water = new boolean[total];
-
-        // 1. 提取高度（必须与着色层同一世界坐标映射：纹理像素 px → 世界块 originWx + px*host.scaleBlockPos，
-        //    否则缩放后阴影层相对着色层产生线性位移 → 视差/剪切错位）
-        for (int py = 0; py < h; py++) {
-            for (int px = 0; px < w; px++) {
-                int wx = originWx + px * host.scaleBlockPos;
-                int wz = originWz + py * host.scaleBlockPos;
-                int cx = wx >> 4, cz = wz >> 4;
-                int lx2 = wx & 15, lz2 = wz & 15;
-                Cell c = host.cellCache.getCell(cx, cz, lx2, lz2);
-                if (c != null) {
-                    boolean isWater = c.e < 0.0;
-                    water[py * w + px] = isWater;
-                    // 水域用海平面高度代替海床：海岸处 陆地(≈seaLevel)−水域(seaLevel)≈0，
-                    // 消除海底深度在海岸线陆地投下的伪阴影"悬崖"（海岸阴影截断）。
-                    effH[py * w + px] = isWater ? host.seaLevel : (int) c.height;
-                    valid[py * w + px] = true;
-                }
-            }
-        }
-
-        // 2. 3×3 盒型平滑（消除块边界跳变）；水域以 effH=seaLevel 参与模糊，
-        //    使海岸处 陆地(≈seaLevel)−水域(seaLevel)≈0，海岸阴影从岸边平滑过渡到内陆起伏（不再截断）。
-        int[] smooth = effH.clone();
-        for (int py = 1; py < h - 1; py++) {
-            for (int px = 1; px < w - 1; px++) {
-                if (!valid[py * w + px]) continue;
-                long sum = 0; int cnt = 0;
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int idx = (py + dy) * w + (px + dx);
-                        if (valid[idx]) { sum += effH[idx]; cnt++; }
-                    }
-                }
-                if (cnt >= 3) smooth[py * w + px] = (int) (sum / cnt);
-            }
-        }
-
-        // 3. 坡度计算 + 亮度修正（跳过水域像素，海面保持平涂）
-        for (int py = 1; py < h - 1; py++) {
-            for (int px = 1; px < w - 1; px++) {
-                int idx = py * w + px;
-                if (water[idx] || !valid[idx] || !valid[idx - 1] || !valid[idx + 1]
-                        || !valid[idx - w] || !valid[idx + w]) continue;
-                // 斜率按 host.scaleBlockPos 归一化到「每世界块」，使缩放各级阴影强度一致
-                // （相邻纹理像素实际间隔 host.scaleBlockPos 个世界块）
-                float inv = 0.5f / host.scaleBlockPos;
-                float dhdx = (smooth[idx + 1] - smooth[idx - 1]) * inv;
-                float dhdz = (smooth[idx + w] - smooth[idx - w]) * inv;
-                float nx = -dhdx, ny = 1.0f, nz = -dhdz;
-                float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-                if (nLen < 0.001f) continue;
-                nx /= nLen; ny /= nLen; nz /= nLen;
-                float diff = Math.max(0, nx * lx + ny * ly + nz * lz) * 0.6f + 0.4f;
-
-                int abgr = img.getPixelRGBA(px, py);
-                int a = (abgr >> 24) & 0xFF;
-                int b = (abgr >> 16) & 0xFF;
-                int g2 = (abgr >> 8) & 0xFF;
-                int r = abgr & 0xFF;
-                img.setPixelRGBA(px, py, (a << 24) | (Math.min(255, (int)(b * diff)) << 16)
-                        | (Math.min(255, (int)(g2 * diff)) << 8) | Math.min(255, (int)(r * diff)));
-            }
-        }
+        TerrainMapRenderer.paint(host.texW, host.texH, originWx, originWz,
+                host.scaleBlockPos, host.activeLayer, host.minY, host.maxY, shade, true,
+                (px, py, wx, wz) -> d.toDisplayCell(
+                        Math.min(gw - 1, px * gw / host.texW),
+                        Math.min(gh - 1, py * gh / host.texH), reuse),
+                null,
+                (px, py, rgb) -> host.image.setPixelRGBA(px, py, GeoPalette.toABGR(rgb)));
     }
 
     // ---- paintAvailableChunks ----
-    int paintAvailableChunks(int originWx, int originWz, int blocksWide, int blocksHigh) {
-        int minCX = originWx >> 4;
-        int maxCX = (originWx + blocksWide) >> 4;
-        int minCZ = originWz >> 4;
-        int maxCZ = (originWz + blocksHigh) >> 4;
+    int paintAvailableChunks(int originWx, int originWz, int blocksWide, int blocksHigh,
+                             boolean shade) {
+        return TerrainMapRenderer.paint(host.texW, host.texH, originWx, originWz,
+                host.scaleBlockPos, host.activeLayer, host.minY, host.maxY, shade, true,
+                (px, py, wx, wz) ->
+                        host.cellCache.getCell(wx >> 4, wz >> 4, wx & 15, wz & 15),
+                this::overlay,
+                (px, py, rgb) -> host.image.setPixelRGBA(px, py, GeoPalette.toABGR(rgb)));
+    }
 
-        int step = Math.min(16, Math.max(1, host.scaleBlockPos));
-        int paintedCount = 0;
-        for (int cx = minCX; cx <= maxCX; cx++) {
-            for (int cz = minCZ; cz <= maxCZ; cz++) {
-                Cell[] cells = host.cellCache.get(cx, cz);
-                if (cells == null) continue;
-
-                for (int lx = 0; lx < 16; lx += step) {
-                    for (int lz = 0; lz < 16; lz += step) {
-                        int wx = (cx << 4) + lx;
-                        int wz = (cz << 4) + lz;
-                        int tx = (wx - originWx) / host.scaleBlockPos;
-                        int tz = (wz - originWz) / host.scaleBlockPos;
-                        if (tx < 0 || tx >= host.texW || tz < 0 || tz >= host.texH) continue;
-                        // ★ 2026-08-08：修复索引转置——generateChunk 写 cells[lx*16+lz]（X 行 Z 列），
-                        //   此处必须同约定读，否则 chunk 内 X/Z 交换 → 16 块间距网格（19df17e 后引入）。
-                        Cell cell = cells[lx * 16 + lz];
-                        if (cell == null) continue;
-                        int color = GeoPalette.color(host.activeLayer, cell, wx, wz, host.minY, host.maxY, true);
-                        // 离散图层：过滤模式 → 未勾选压暗；否则选中高亮其余压暗（每帧重绘，实时生效）
-                        if (host.activeLayer.kind == GeoPalette.Kind.DISCRETE) {
-                            int id = GeoPalette.discreteIdForCell(host.activeLayer, cell);
-                            if (host.filterMode) {
-                                if (!host.filterIds.contains(id)) color = grayTint(color);
-                            } else if (host.selectedLayer == host.activeLayer && host.selectedId >= 0 && id != host.selectedId) {
-                                color = grayTint(color);
-                            }
-                        }
-                        // ★ 细胞边界叠加（诊断子图层）：与左/上邻居主导地形类型不同处画深色线。
-                        //   对齐阴影等叠加层的表现方式——不改变数据色，仅压暗边界像素。
-                        if (host.showCellBorders) {
-                            int cxc = wx >> 4, czc = wz >> 4;
-                            int lxc = wx & 15, lzc = wz & 15;
-                            // X 主序：cells[lx*16+lz]（与 generateChunk 一致）
-                            Cell left = (lxc > 0) ? cells[(lxc - 1) * 16 + lzc]
-                                    : host.cellCache.getCell(cxc - 1, czc, 15, lzc);
-                            Cell up = (lzc > 0) ? cells[lxc * 16 + (lzc - 1)]
-                                    : host.cellCache.getCell(cxc, czc - 1, lxc, 15);
-                            boolean leftDiff = left != null && left.terrainType != cell.terrainType;
-                            boolean upDiff = up != null && up.terrainType != cell.terrainType;
-                            if (leftDiff || upDiff) {
-                                int r = (color >> 16) & 0xFF, gg = (color >> 8) & 0xFF, b = color & 0xFF;
-                                r = r * 3 / 10; gg = gg * 3 / 10; b = b * 3 / 10;
-                                color = (r << 16) | (gg << 8) | b;
-                            }
-                        }
-                        // ★ 2026-08-14 tile 边界叠加（诊断侵蚀 tile 网格/边缘错位用）：
-                        //   线在块坐标 % (48×host.horizontalScale) == 0 处（ERODE_TILE_CENTER=48wu）。
-                        //   用比细胞边界更暗的压暗（×2/10），一眼可辨 48wu 网格线。
-                        if (host.showTileBorders) {
-                            int tb = (int) Math.round(48 * host.horizontalScale);
-                            if (tb > 0 && (wx % tb == 0 || wz % tb == 0)) {
-                                int r = (color >> 16) & 0xFF, gg = (color >> 8) & 0xFF, b = color & 0xFF;
-                                r = r * 2 / 10; gg = gg * 2 / 10; b = b * 2 / 10;
-                                color = (r << 16) | (gg << 8) | b;
-                            }
-                        }
-                        host.image.setPixelRGBA(tx, tz, GeoPalette.toABGR(color));
-                        paintedCount++;
-                    }
-                }
+    /** 游戏内特有叠加：过滤/选中压暗、细胞边界、tile 边界。 */
+    private int overlay(int color, Cell cell, int px, int py, int wx, int wz) {
+        // 离散图层：过滤模式 → 未勾选压暗；否则选中高亮其余压暗（每帧重绘，实时生效）
+        if (host.activeLayer.kind == GeoPalette.Kind.DISCRETE) {
+            int id = GeoPalette.discreteIdForCell(host.activeLayer, cell);
+            if (host.filterMode) {
+                if (!host.filterIds.contains(id)) color = grayTint(color);
+            } else if (host.selectedLayer == host.activeLayer && host.selectedId >= 0 && id != host.selectedId) {
+                color = grayTint(color);
             }
         }
-        return paintedCount;
+        // ★ 细胞边界叠加（诊断子图层）：与左/上邻居主导地形类型不同处画深色线。
+        //   对齐阴影等叠加层的表现方式——不改变数据色，仅压暗边界像素。
+        if (host.showCellBorders) {
+            int cxc = wx >> 4, czc = wz >> 4;
+            int lxc = wx & 15, lzc = wz & 15;
+            Cell left = host.cellCache.getCell(cxc - 1 + (lxc > 0 ? 1 : 0), czc,
+                    lxc > 0 ? lxc - 1 : 15, lzc);
+            Cell up = host.cellCache.getCell(cxc, czc - 1 + (lzc > 0 ? 1 : 0),
+                    lxc, lzc > 0 ? lzc - 1 : 15);
+            boolean leftDiff = left != null && left.terrainType != cell.terrainType;
+            boolean upDiff = up != null && up.terrainType != cell.terrainType;
+            if (leftDiff || upDiff) {
+                int r = (color >> 16) & 0xFF, gg = (color >> 8) & 0xFF, b = color & 0xFF;
+                r = r * 3 / 10; gg = gg * 3 / 10; b = b * 3 / 10;
+                color = (r << 16) | (gg << 8) | b;
+            }
+        }
+        // ★ 2026-08-14 tile 边界叠加（诊断侵蚀 tile 网格/边缘错位用）：
+        //   线在块坐标 % (48×host.horizontalScale) == 0 处（ERODE_TILE_CENTER=48wu）。
+        //   用比细胞边界更暗的压暗（×2/10），一眼可辨 48wu 网格线。
+        if (host.showTileBorders) {
+            int tb = (int) Math.round(48 * host.horizontalScale);
+            if (tb > 0 && (wx % tb == 0 || wz % tb == 0)) {
+                int r = (color >> 16) & 0xFF, gg = (color >> 8) & 0xFF, b = color & 0xFF;
+                r = r * 2 / 10; gg = gg * 2 / 10; b = b * 2 / 10;
+                color = (r << 16) | (gg << 8) | b;
+            }
+        }
+        return color;
     }
 
     // ---- grayTint ----
@@ -426,7 +317,7 @@ public final class PlanePainter {
     void drawHoverInfo(GuiGraphics g, int mx, int my) {
         if (!overWidget(mx, my)) return;
         Cell c = sampleHoverCell(host.hoverX, host.hoverZ);
-        if (c == null) return;
+        var wind = host.windAtBlock(host.hoverX, host.hoverZ);
 
         // 跟随光标 tooltip（偏移 14px，夹取在屏幕内避免越界）
         int screenW = Minecraft.getInstance().getWindow().getGuiScaledWidth();
@@ -435,7 +326,9 @@ public final class PlanePainter {
         int ly = (int) my + 14;
         // ★ v68：文案由 HoverLines 生成（与沙盘常驻浮层同一实现），
         //   本方法只负责"跟随光标"的排布与配色。
-        String[] body = HoverLines.forWorld(host.hoverX, host.hoverZ, c.height, c);
+        // ★ 2026-12-15：即使 Cell 尚未进入缓存，也显示坐标 + 风场，不再整块消失。
+        double hy = c != null ? c.height : Double.NaN;
+        String[] body = HoverLines.forWorld(host.hoverX, host.hoverZ, hy, c, wind);
         String line5 = HoverLines.hint(host.activeLayer.kind == GeoPalette.Kind.DISCRETE);
         String[] lines = new String[body.length + 1];
         System.arraycopy(body, 0, lines, 0, body.length);

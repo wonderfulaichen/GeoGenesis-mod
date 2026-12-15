@@ -45,6 +45,10 @@ public class ParameterConfigPanel extends ConfigPanel {
 
     private final List<ParamSlider> sliders = new ArrayList<>();
     private final WorldHeightBar heightBar = new WorldHeightBar();
+    /** 三个标尺值变化时同步给预览（高度条/图例）；世界生成不受影响。 */
+    private Runnable onScaleChanged = () -> {};
+
+    public void setOnScaleChanged(Runnable r) { if (r != null) onScaleChanged = r; }
 
     public ParameterConfigPanel() {
         // ★ v16：示意图只读 ⇒ 不再需要 onMarkDirty 回调（改值只走上方的滑块）
@@ -54,13 +58,13 @@ public class ParameterConfigPanel extends ConfigPanel {
         heightBar.setMarks(List.of(
             new WorldHeightBar.Mark(MARK_LABELS[0], MARK_COLORS[0],
                 () -> ConfigSpecRanges.getInt("maxY", 320),
-                v -> { ConfigSpecRanges.setInt("maxY", v); onMarkDirty.run(); }),
+                v -> { ConfigSpecRanges.setInt("maxY", v); onScaleChanged.run(); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[1], MARK_COLORS[1],
                 () -> ConfigSpecRanges.getInt("seaLevel", 63),
-                v -> { ConfigSpecRanges.setInt("seaLevel", v); onMarkDirty.run(); }),
+                v -> { ConfigSpecRanges.setInt("seaLevel", v); onScaleChanged.run(); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[2], MARK_COLORS[2],
                 () -> ConfigSpecRanges.getInt("minY", -64),
-                v -> { ConfigSpecRanges.setInt("minY", v); onMarkDirty.run(); })
+                v -> { ConfigSpecRanges.setInt("minY", v); onScaleChanged.run(); onMarkDirty.run(); })
         ));
     }
 
@@ -76,12 +80,13 @@ public class ParameterConfigPanel extends ConfigPanel {
             ConfigSpecRanges.setInt(key, val);
             holder[0].setCurrentValue(val);
             heightBar.refreshFromConfig();
+            onScaleChanged.run();
             onMarkDirty.run();
         }, (Function<Double, String>) v -> String.valueOf((int) Math.round(v)));
         holder[0].setDefaultValue(meta != null ? Math.round(parse(meta.defaultText(), cur)) : cur);
         holder[0].setTooltipText(KeyText.tooltip(key)
-                + "\n这是滑块本身的范围；它只影响预览的色阶与高度条。");
-        holder[0].setOnReset(() -> { heightBar.refreshFromConfig(); onMarkDirty.run(); });
+                + "\n这是滑块本身的范围；它只影响预览的图例/高度条，不驱动世界生成。");
+        holder[0].setOnReset(() -> { heightBar.refreshFromConfig(); onScaleChanged.run(); onMarkDirty.run(); });
         return holder[0];
     }
 

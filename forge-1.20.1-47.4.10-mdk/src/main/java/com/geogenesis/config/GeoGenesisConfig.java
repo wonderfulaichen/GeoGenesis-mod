@@ -186,6 +186,20 @@ public final class GeoGenesisConfig {
     /** [BOTH] 气候区尺寸（wu）：区内温湿恒定的抖动 Voronoi 网格边长。默认 256。同上。 */
     public final ForgeConfigSpec.DoubleValue climateRegionSize;
 
+    // ===== 风场（气压梯度 → 地转风；降水/侵蚀/预览共用）=====
+    /** [BOTH] 科氏力系数；越大风向越贴近等压线。默认 1.0。 */
+    public final ForgeConfigSpec.DoubleValue windCoriolisF;
+    /** [BOTH] 近地面摩擦偏转角（度）；越大风越斜穿等压线指向低压。默认 25。 */
+    public final ForgeConfigSpec.DoubleValue windFrictionAngleDeg;
+    /** [BOTH] 风速增益；越大风场越强。默认 1.0。 */
+    public final ForgeConfigSpec.DoubleValue windSpeedGain;
+    /** [BOTH] ITCZ（梯度风→地转风）过渡半宽（lat01）。默认 0.12。 */
+    public final ForgeConfigSpec.DoubleValue windItczHalfWidth;
+    /** [BOTH] 天气系统（局地气压异常）振幅。默认 0.15。 */
+    public final ForgeConfigSpec.DoubleValue windAnomalyAmp;
+    /** [BOTH] 天气系统尺度（wu）；频率 = 1/scale。默认 900。 */
+    public final ForgeConfigSpec.DoubleValue windAnomalyScale;
+
     // ===== 旧版预览兼容高度（生产高度由世界生成器中的 HeightProfile 决定） =====
     /** [PREVIEW_ONLY] 旧版预览兼容海平面 Y。生产 profile 固定使用 Y=63。 */
     public final ForgeConfigSpec.IntValue seaLevel;
@@ -228,8 +242,6 @@ public final class GeoGenesisConfig {
      * 读取点：{@code GeoGenesisTerrain}。
      */
     public final ForgeConfigSpec.BooleanValue erosionYieldToRiver;
-    /** [BOTH] 细纹理微侵蚀层（XS r1wu 十字笔刷，2026-08-12；默认关——实测加剧 chunk 边界脊）。 */
-    public final ForgeConfigSpec.BooleanValue erosionXSEnabled;
     /** [BOTH] 侵蚀强度倍率。 */
     public final ForgeConfigSpec.DoubleValue erosionStrength;
     /** [BOTH] 侵蚀水滴数量倍率。 */
@@ -268,6 +280,18 @@ public final class GeoGenesisConfig {
     public final ForgeConfigSpec.BooleanValue caveLithoGating;
     /** [BOTH] 地下洞穴群系（滴水石洞 / 繁茂洞穴）。 */
     public final ForgeConfigSpec.BooleanValue caveBiomesEnabled;
+
+    // ===================== ★ 2026-12-15 自研树木（地表后处理，可配置）====================
+    // 树木在 applyBiomeDecoration 之后放置，读最终高度图/气候；下面 4 个键由
+    // TreeTuning（纯 Java）消费，GeoGenesisGenerator 在世界加载/应用配置时灌入。
+    /** [BOTH] 自研树木总开关（false = 恢复原版树；需 surfaceTile 可用）。 */
+    public final ForgeConfigSpec.BooleanValue customTreesEnabled;
+    /** [BOTH] 树木密度倍率（乘在每格概率上，0 = 无树，越大越密）。 */
+    public final ForgeConfigSpec.DoubleValue treeDensityMul;
+    /** [BOTH] 树线相对雪线的偏移（e 单位；正=树更高，负=树线更低）。 */
+    public final ForgeConfigSpec.DoubleValue treeLineOffsetE;
+    /** [BOTH] 可生长最大坡度（超过则不放树；越大树越能上陡坡）。 */
+    public final ForgeConfigSpec.DoubleValue treeSlopeLimit;
 
     // ===================== ★ 2026-09-16 矿脉（游戏性优先，可开关）=====================
     // 矿脉挂在 GeoGenesisGenerator.fillFromNoise + VanillaDecorationFilter 上，地形链无关 ⇒ [BOTH]。
@@ -527,6 +551,34 @@ public final class GeoGenesisConfig {
             .defineInRange("climateRegionSize", 256.0, 64.0, 2048.0);
         builder.pop();
 
+        // ===================== 风场（真实生产消费：降水 + 侵蚀 + 预览） =====================
+        //   FTF 的 ClimateSettingsPage 把风/降水/温度放在同一气候域；这里同样独立分组，
+        //   但每个键都经 BaseWorldConfigAdapter → WindField.Params 进入生产链，不是假开关。
+        builder.push("Wind");
+        windCoriolisF = builder.comment(
+                "Coriolis coefficient for the geostrophic wind. Larger = wind follows isobars more closely."
+                + " Default 1.0, range [0.1, 3.0].")
+            .defineInRange("windCoriolisF", 1.0, 0.1, 3.0);
+        windFrictionAngleDeg = builder.comment(
+                "Near-surface friction cross-isobar angle (degrees). Larger = wind turns more toward low pressure."
+                + " Default 25, range [0, 60].")
+            .defineInRange("windFrictionAngleDeg", 25.0, 0.0, 60.0);
+        windSpeedGain = builder.comment(
+                "Wind speed gain. Default 1.0, range [0, 2]. Wind feeds precipitation (orographic/upwind sea)"
+                + " and wind erosion.")
+            .defineInRange("windSpeedGain", 1.0, 0.0, 2.0);
+        windItczHalfWidth = builder.comment(
+                "ITCZ transition half-width in latitude01 units (gradient wind -> geostrophic wind)."
+                + " Default 0.12, range [0.02, 0.35].")
+            .defineInRange("windItczHalfWidth", 0.12, 0.02, 0.35);
+        windAnomalyAmp = builder.comment(
+                "Weather-system pressure-anomaly amplitude. Default 0.15, range [0, 0.5].")
+            .defineInRange("windAnomalyAmp", 0.15, 0.0, 0.5);
+        windAnomalyScale = builder.comment(
+                "Weather-system spatial scale (wu); anomaly frequency = 1/scale. Default 900, range [200, 5000].")
+            .defineInRange("windAnomalyScale", 900.0, 200.0, 5000.0);
+        builder.pop();
+
 
 
         builder.push("World Height");
@@ -561,8 +613,6 @@ public final class GeoGenesisConfig {
             .define("erosionEnabled", true);
         erosionYieldToRiver = builder.comment("Erosion yields to river channel (FreeTerraForged-style erosionMask): attenuate the erosion delta applied to the riverbed by distance to channel center (0 at center, 1 outside valley) so the bed stays coherent with the planned monotonic water surface. Fixes erosion-induced non-monotonic terraced waterfalls and dry sand bars poking through the water. Default true; set false to restore old full-follow behavior.")
             .define("erosionYieldToRiver", true);
-        erosionXSEnabled = builder.comment("Extra-fine (XS, r1wu cross-brush) micro-erosion detail layer. Adds 1-2 block textures on slopes, but amplifies cross-chunk birth-set discreteness into visible ridges near chunk borders (measured +1.6 blocks at tile borders). Default false (conservative).")
-            .define("erosionXSEnabled", false);
         erosionStrength = builder.comment("Erosion strength multiplier. Default 1.0, range [0, 4].")
             .defineInRange("erosionStrength", 1.0, 0.0, 4.0);
         erosionDropsMul = builder.comment("Erosion droplet count multiplier. Lower = faster (preview). Default 1.0, range [0.1, 4].")
@@ -665,6 +715,29 @@ public final class GeoGenesisConfig {
                 + " rock layers via the stone_ore_replaceables tag) -- use it to A/B compare ore volume."
                 + " Takes effect on world (re)load; already-generated chunks are unchanged.")
                 .define("oreOverrideVanilla", false);
+        builder.pop();
+
+        // ===================== ★ 2026-12-15 树木（后处理，可配置）====================
+        //   ⚠ 放独立段落：配置项必须放在语义相符的 section 里，否则用户按直觉找不到
+        //   （2026-09-18 曾把诊断键误塞进 Ores 段，导致"打开了但从未运行"）。
+        builder.push("Trees");
+        customTreesEnabled = builder.comment(
+                "Enable the self-developed tree system (placed after vanilla decoration,"
+                + " using the FINAL height/climate; vanilla trees are filtered only in pilot biomes)."
+                + " false = keep vanilla trees only. Requires surfaceTile; takes effect on world (re)load.")
+                .define("customTreesEnabled", true);
+        treeDensityMul = builder.comment(
+                "Tree density multiplier applied to per-cell placement probability."
+                + " 0 = no trees, 1 = default, >1 = denser. Default 1.0, range [0, 4].")
+                .defineInRange("treeDensityMul", 1.0, 0.0, 4.0);
+        treeLineOffsetE = builder.comment(
+                "Tree-line offset relative to snow line (e units). Positive = trees grow higher,"
+                + " negative = lower tree line. Default 0.0, range [-0.3, 0.3].")
+                .defineInRange("treeLineOffsetE", 0.0, -0.3, 0.3);
+        treeSlopeLimit = builder.comment(
+                "Maximum slope (0..1) where trees may grow. Lower = trees only on gentle ground."
+                + " Default 0.55, range [0.1, 1.0].")
+                .defineInRange("treeSlopeLimit", 0.55, 0.1, 1.0);
         builder.pop();
 
         // ===================== ★ 2026-11-07  Hydrology 段整体删除 =====================

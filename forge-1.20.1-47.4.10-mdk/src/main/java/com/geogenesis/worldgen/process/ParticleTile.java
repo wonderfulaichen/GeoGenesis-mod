@@ -39,8 +39,8 @@ final class ParticleTile {
     long diagGridNs, diagSpawnNs, diagSmoothNs, diagBrushNs, diagCascadeNs;
     long diagZeroDeltaLoops, diagBrushCells, diagCascadeCalls, diagCascadeSteps;
     long diagBrushLoops;
-    final long[] diagBrushNsByScale = new long[4];
-    final long[] diagBrushCellsByScale = new long[4];
+    final long[] diagBrushNsByScale = new long[3];
+    final long[] diagBrushCellsByScale = new long[3];
     private static long now(boolean timed) { return timed ? System.nanoTime() : 0; }
     private ParticleTile(TileGeometry.Owner owner, float[] delta, ErosionLedger ledger,
                          float[] supply, float[] discharge, float[] water,
@@ -177,7 +177,7 @@ final class ParticleTile {
         boolean needDis = collectDischarge || ProcessContext.windErosionDefault();
         float[] disBuf = needDis ? new float[146 * 146] : null;
         var d = ctx.definition();
-        var kernel = new ErosionEngine(d.xs(), d::particle, 8);
+        var kernel = new ErosionEngine(d::particle, 8);
         kernel.setTerminalDeposit(terminalDeposit);
         kernel.setTerminalSingleCell(terminalSingleCell);
         kernel.setShGate(shGate);
@@ -190,7 +190,6 @@ final class ParticleTile {
             kernel.setFlatSpawnFloor(0, 0.20f);
             kernel.setFlatSpawnFloor(1, 0.30f);
             kernel.setFlatSpawnFloor(2, 0.45f);
-            kernel.setFlatSpawnFloor(3, 0.50f);
         }
         if (waterLayer) kernel.setWaterLayer(true);
         if (d.material()) kernel.setHardnessProvider((x, z) -> {
@@ -280,8 +279,8 @@ final class ParticleTile {
             tile.diagCascadeCalls = kernel.diagCascadeCalls;
             tile.diagCascadeSteps = kernel.diagCascadeSteps;
             tile.diagBrushLoops = kernel.diagBrushLoops;
-            System.arraycopy(kernel.diagBrushNsByScale, 0, tile.diagBrushNsByScale, 0, 4);
-            System.arraycopy(kernel.diagBrushCellsByScale, 0, tile.diagBrushCellsByScale, 0, 4);
+            System.arraycopy(kernel.diagBrushNsByScale, 0, tile.diagBrushNsByScale, 0, 3);
+            System.arraycopy(kernel.diagBrushCellsByScale, 0, tile.diagBrushCellsByScale, 0, 3);
         }
         return tile;
     }

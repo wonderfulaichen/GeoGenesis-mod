@@ -108,14 +108,12 @@ public final class CellGenerator {
     private void initProcessErosion(long worldSeed) {
         if (processRuntime != null) processRuntime.close();
         var snap = com.geogenesis.config.ParticleErosionConfigAdapter.snapshot();
-        // XS / strength / hardness 来自 Forge 配置（不在 TerrainParams 上），读失败走默认值。
+        // strength / hardness 来自 Forge 配置（不在 TerrainParams 上），读失败走默认值。
         var cfg = com.geogenesis.config.GeoGenesisConfig.INSTANCE;
-        boolean xs = false;
         double strength = 1.0;
         boolean erosionOn = true;
         if (cfg != null) {
             try { erosionOn = cfg.erosionEnabled.get(); } catch (IllegalStateException ignored) { }
-            try { xs = cfg.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
             try { strength = cfg.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         }
         var mode = com.geogenesis.worldgen.process.ProcessContext.modeFor(erosionOn);
@@ -123,7 +121,7 @@ public final class CellGenerator {
                 worldSeed, "morphBase+processRuntime", params,
                 com.geogenesis.config.BaseWorldConfigAdapter.snapshot(),
                 (int) minWorldY, (int) maxWorldY,
-                mode, snap, xs, (float) strength,
+                mode, snap, (float) strength,
                 true, "geogenesis-common.toml", heightProfile);
         processContext = new com.geogenesis.worldgen.process.ProcessContext(def, baseWorld);
         // ★ 2026-11-06：队列 64 → 512。原 64 在实机里长期打满（一次会话 269,508 次拒绝），
@@ -203,6 +201,15 @@ public final class CellGenerator {
 
     /** 新 P 层运行时；model 侧据此绑定同一份 B/P。 */
     public com.geogenesis.worldgen.process.ProcessRuntime processRuntime() { return processRuntime; }
+
+    /**
+     * 风场查询（wu 坐标）：预览/悬停读取生产 {@code PrecipField#windAt}，
+     * 与侵蚀 {@code ProcessContext} 同源。baseWorld 未播种时返回零风。
+     */
+    public com.geogenesis.worldgen.climate.WindField.Wind windAt(double wuX, double wuZ) {
+        if (baseWorld == null) return new com.geogenesis.worldgen.climate.WindField.Wind(0.0, 0.0, 0.0);
+        return baseWorld.windAt(wuX, wuZ);
+    }
 
     /** 一次性播种所有噪声节点 */
     public void seed(long worldSeed) {

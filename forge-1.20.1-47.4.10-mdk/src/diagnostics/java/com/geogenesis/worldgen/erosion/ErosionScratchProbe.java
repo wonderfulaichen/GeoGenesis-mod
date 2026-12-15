@@ -69,7 +69,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <ul>
  *   <li>多 seed（地形场维度）+ hs ∈ {1.0, 2.0, 1.3} + 正/负 tile 原点；</li>
  *   <li>{@code locked}（私有重载，反射调）、{@code str=0} 早退、{@code str<1}；</li>
- *   <li>XS 微笔刷开关、{@code dischargeOut=null} 与 {@code !=null}、三个 public 重载；</li>
+ *   <li>{@code dischargeOut=null} 与 {@code !=null}、三个 public 重载；</li>
  *   <li>64² 与 128² 合成 flat（低成本，不启动生产全图 / 不重负载），外加 sz=16 临界与
  *       hs 归一化分支；</li>
  *   <li><b>并发同一 engine 实例</b>：多线程共享一个引擎、各自独立 buffer，结果须等于串行参考；
@@ -113,7 +113,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 同线程清位后用 fresh buffers 重试，要求各自 == 之前的正常结果且两臂逐位相同。
  * 不把耗时/取消发生阶段当判据；未命中取消时如实降级为「两臂一致 + retry 可恢复」。</p>
  *
- * <p>⚠ {@code ErosionEngine} 构造器<b>不消费</b> dropsMul/seed（只有 xsEnabled 被保存），
+ * <p>⚠ {@code ErosionEngine} 构造器<b>不消费</b> dropsMul/seed（运行参数由 Supplier 提供），
  * 所以"多 seed"通过<b>合成地形场</b>实现（液滴集合由地形坡度 + 世界坐标哈希决定）。</p>
  */
 public final class ErosionScratchProbe {
@@ -1042,6 +1042,11 @@ public final class ErosionScratchProbe {
 
         private static Constructor<?> pickCtor(Class<?> t) throws NoSuchMethodException {
             try {
+                return t.getConstructor(java.util.function.Supplier.class, int.class);
+            } catch (NoSuchMethodException current) {
+                // Frozen pre-XS-removal engines still take the boolean flag.
+            }
+            try {
                 return t.getConstructor(boolean.class, java.util.function.Supplier.class, int.class);
             } catch (NoSuchMethodException legacy) {
                 // Frozen pre-R0b engines still read Forge directly.
@@ -1080,6 +1085,13 @@ public final class ErosionScratchProbe {
 
         Object newEngine(boolean xs) {
             try {
+                if (ctor.getParameterTypes()[0] == java.util.function.Supplier.class
+                        && ctor.getParameterCount() == 2) {
+                    return ctor.newInstance(
+                            (java.util.function.Supplier<com.geogenesis.worldgen.erosion.ParticleErosionParams>)
+                                    com.geogenesis.config.ParticleErosionConfigAdapter::snapshot,
+                            8);
+                }
                 if (ctor.getParameterTypes()[0] == boolean.class) {
                     return ctor.newInstance(xs,
                             (java.util.function.Supplier<com.geogenesis.worldgen.erosion.ParticleErosionParams>)
@@ -1255,10 +1267,7 @@ public final class ErosionScratchProbe {
                 false, false, true, 12345L));
         l.add(new Case("str0.25", Entry.PUBLIC10, 64, 46, 0, 0, 0.35f, 0.25f, 2.0f,
                 false, false, true, 12345L));
-        // 6) XS 微笔刷（独立 seed 流 + r1 十字笔刷）
-        l.add(new Case("xs-hs2", Entry.PUBLIC10, 64, 46, 0, 0, 0.35f, 1.0f, 2.0f,
-                true, false, true, 12345L));
-        // 7) 其余 public 重载
+        // 6) 其余 public 重载
         l.add(new Case("public8-hs1", Entry.PUBLIC8, 64, 46, 0, 0, 0.35f, 1.0f, 1.0f,
                 false, false, false, 12345L));
         l.add(new Case("public9-nohs", Entry.PUBLIC9, 64, 46, 0, 0, 0.35f, 1.0f, 1.0f,

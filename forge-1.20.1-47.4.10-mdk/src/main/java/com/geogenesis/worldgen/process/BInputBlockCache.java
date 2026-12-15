@@ -152,8 +152,20 @@ final class BInputBlockCache implements AutoCloseable {
             for (int bx = bx0; bx <= bx1; bx++) {
                 final int fbx = bx, fbz = bz;
                 futures.add(executor.submit(() -> fillBlock(fbx, fbz, x0, z0, x1, z1, sampler, cancelled)));
+                // 大窗口的 block 数（1401² ≈ 1936）会超过调用方固定队列（512）：
+                // 分批提交并等完再下一批，避免 AbortPolicy 把整条预填拒掉。
+                if (futures.size() >= PREFETCH_BATCH) {
+                    awaitPrefetch(futures);
+                    futures.clear();
+                }
             }
         }
+        if (!futures.isEmpty()) awaitPrefetch(futures);
+    }
+
+    private static final int PREFETCH_BATCH = 64;
+
+    private static void awaitPrefetch(List<java.util.concurrent.Future<?>> futures) {
         for (java.util.concurrent.Future<?> f : futures) {
             try {
                 f.get();

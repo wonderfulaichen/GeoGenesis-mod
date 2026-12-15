@@ -38,7 +38,7 @@ public final class ProcessContext {
     public static boolean regolithErosionDefault() { return REGOLITH_EROSION_DEFAULT; }
 
     /**
-     * P1 生产升级臂：平坦区仍按概率撒点（C20/M30/F45/XS50），并在 footprint 内
+     * P1 生产升级臂：平坦区仍按概率撒点（C20/M30/F45），并在 footprint 内
      * 终止落回余沙。2026-12-12 用户目检接受，**默认开**；
      * {@code -Dgeogenesis.erosionFlatCoverage=false} 退回旧基线（坡度闸门 + 终止丢弃）。
      * identity 固定写入 {@code |flatCoverage=on|off}，两种策略不共用磁盘缓存。
@@ -120,14 +120,14 @@ public final class ProcessContext {
     }
     public record Definition(long seed, String baseAlgorithm, TerrainParams terrain,
                              BaseWorldSettings settings, int minY, int maxY,
-                             Mode mode, ParticleErosionParams particle, boolean xs,
+                             Mode mode, ParticleErosionParams particle,
                              float strength, boolean material, String parameterSource,
                              HeightProfile heightProfile) {
         public Definition(long seed, String baseAlgorithm, TerrainParams terrain,
                           BaseWorldSettings settings, int minY, int maxY,
-                          Mode mode, ParticleErosionParams particle, boolean xs,
+                          Mode mode, ParticleErosionParams particle,
                           float strength, boolean material, String parameterSource) {
-            this(seed, baseAlgorithm, terrain, settings, minY, maxY, mode, particle, xs,
+            this(seed, baseAlgorithm, terrain, settings, minY, maxY, mode, particle,
                     strength, material, parameterSource,
                     HeightProfile.legacy(minY, maxY, terrain.seaLevel()));
         }
@@ -213,7 +213,7 @@ public final class ProcessContext {
                 + "|basinSed=" + (BASIN_SEDIMENT_DEFAULT ? "on" : "off")
                 + "|drySand=" + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "on" : "off")
                 + "|" + definition.mode() + "|"
-                + definition.particle() + "|xs=" + definition.xs() + "|strength="
+                + definition.particle() + "|strength="
                 + Float.toHexString(definition.strength()) + "|material=" + definition.material()
                 + "|seaE=" + Float.toHexString((float) curve.seaE())
                 + "|source=" + definition.parameterSource();

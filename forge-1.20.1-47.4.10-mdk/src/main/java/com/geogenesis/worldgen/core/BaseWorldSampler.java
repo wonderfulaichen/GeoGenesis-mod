@@ -76,7 +76,7 @@ public final class BaseWorldSampler {
         regions = new ClimateRegion(regionSize);
         regions.seed(seed);
         precipitation = new PrecipField(seed, terrain::height, params.latitudeScale(),
-                PrecipField.Params.defaults(), WindField.Params.defaults(), terrain.heightCurve().seaLevelY());
+                PrecipField.Params.defaults(), settings.wind(), terrain.heightCurve().seaLevelY());
         sampleCache = SAMPLE_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CACHE_SIZE) : null;
     }

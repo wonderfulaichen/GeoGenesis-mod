@@ -21,7 +21,7 @@ public class DisplayPanel extends ConfigPanel {
     private int toggleY(int idx) { return top() + 6 + idx * (ROW_H + GAP); }
 
     /** 行数（★ v22：改为常量，供 getHeight 与渲染共用，避免加行忘改高度）。 */
-    private static final int ROW_COUNT = 9;
+    private static final int ROW_COUNT = 11;
 
     @Override
     public int getHeight() {
@@ -68,8 +68,16 @@ public class DisplayPanel extends ConfigPanel {
         if (h6) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.locate_spawn.tooltip"));
 
         boolean h7 = drawButton(g, x, toggleY(8), w, bh,
-            I18n.get("geogenesis.settings.display.tree3d"), false, mx, my);
-        if (h7) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.tree3d.tooltip"));
+            I18n.get("geogenesis.settings.display.reset_view"), false, mx, my);
+        if (h7) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.reset_view.tooltip"));
+
+        boolean h8 = drawToggleRow(g, x, toggleY(9), w, ROW_H,
+            I18n.get("geogenesis.settings.display.wind_arrows"), preview.showWindArrows, mx, my);
+        if (h8) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.wind_arrows.tooltip"));
+
+        boolean h9 = drawToggleRow(g, x, toggleY(10), w, ROW_H,
+            I18n.get("geogenesis.settings.display.elevation_water"), GeoPalette.isHydrologyOnElevation(), mx, my);
+        if (h9) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.display.elevation_water.tooltip"));
     }
 
     @Override
@@ -113,16 +121,20 @@ public class DisplayPanel extends ConfigPanel {
             playClick(); return true;
         }
         if (hit(x, toggleY(8), w, ROW_H, mx, my)) {
-            openTree3D();
+            preview.resetView();
+            playClick(); return true;
+        }
+        if (hit(x, toggleY(9), w, ROW_H, mx, my)) {
+            preview.showWindArrows = !preview.showWindArrows;
+            preview.needsClear = true;
+            playClick(); return true;
+        }
+        if (hit(x, toggleY(10), w, ROW_H, mx, my)) {
+            GeoPalette.toggleHydrologyOnElevation();
+            preview.needsClear = true;
             playClick(); return true;
         }
         return false;
-    }
-
-    /** 打开游戏内树木 3D 预览（与 runPreview 同一渲染器）。 */
-    private void openTree3D() {
-        Minecraft mc = Minecraft.getInstance();
-        mc.setScreen(new com.geogenesis.client.Tree3DPreviewScreen(mc.screen));
     }
 
     @Override

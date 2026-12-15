@@ -54,9 +54,12 @@ public final class GuideErosionBench {
             loader = new Loader(dir.toUri().toURL(), GuideErosionBench.class.getClassLoader(), className);
             type = Class.forName(className, true, loader);
             Constructor<?> selected;
-            try { selected = type.getConstructor(boolean.class, java.util.function.Supplier.class, int.class); }
-            catch (NoSuchMethodException legacy) {
-                selected = type.getConstructor(double.class, int.class, boolean.class);
+            try { selected = type.getConstructor(java.util.function.Supplier.class, int.class); }
+            catch (NoSuchMethodException current) {
+                try { selected = type.getConstructor(boolean.class, java.util.function.Supplier.class, int.class); }
+                catch (NoSuchMethodException legacy) {
+                    selected = type.getConstructor(double.class, int.class, boolean.class);
+                }
             }
             ctor = selected;
             run = type.getMethod("runErosionOnFlat", float[].class, float[].class, int.class, int.class,
@@ -66,6 +69,12 @@ public final class GuideErosionBench {
         }
         Object instance() {
             try {
+                if (ctor.getParameterTypes()[0] == java.util.function.Supplier.class) {
+                    return ctor.newInstance(
+                            (java.util.function.Supplier<ParticleErosionParams>)
+                                    com.geogenesis.config.ParticleErosionConfigAdapter::snapshot,
+                            8);
+                }
                 if (ctor.getParameterTypes()[0] == boolean.class) {
                     return ctor.newInstance(false,
                             (java.util.function.Supplier<ParticleErosionParams>)
@@ -103,7 +112,7 @@ public final class GuideErosionBench {
             System.out.println("config|dropsMul=" + c.erosionDropsMul.get() + "|erodeMul=" + c.erosionErodeMul.get()
                     + "|cascade=" + c.erosionCascadeStrength.get() + "|momentum=" + c.erosionMomentumTransfer.get()
                     + "|iterations=" + c.erosionIterations.get() + "|lrate=" + c.erosionLrate.get()
-                    + "|xs=" + c.erosionXSEnabled.get() + "|corrected=" + corrected
+                    + "|corrected=" + corrected
                     + "|fingerprint=" + GeoGenesisConfig.configFingerprint() + "|tomlSha=" + configSha);
             Map<String, Engine> cache = new LinkedHashMap<>();
             for (String raw : Files.readAllLines(spec, StandardCharsets.UTF_8)) {

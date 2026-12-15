@@ -213,13 +213,11 @@ public final class HydrologyRunoffProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config, HeightProfile profile) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         var def = new ProcessContext.Definition(SEED, "hydrology-runoff-probe", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:hydrology-runoff", profile);
         return new ProcessContext(def);
     }

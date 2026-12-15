@@ -64,14 +64,12 @@ public final class RegionCpuProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         HeightProfile profile = HeightProfile.v2();
         var def = new ProcessContext.Definition(SEED, "region-cpu", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:region-cpu", profile);
         return new ProcessContext(def);
     }

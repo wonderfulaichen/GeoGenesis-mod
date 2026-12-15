@@ -240,7 +240,7 @@ public final class HydrologyDeterminismProbe {
                 com.geogenesis.worldgen.core.BaseWorldSettings.defaults(),
                 (int) params.minY(), (int) params.maxY(), mode,
                 com.geogenesis.worldgen.erosion.ParticleErosionParams.unloadedDefaults(),
-                false, 1.0f, true, "probe-frozen"));
+                1.0f, true, "probe-frozen"));
     }
 
     /** 覆盖多个 48wu owner 及其对称 blend 边。 */

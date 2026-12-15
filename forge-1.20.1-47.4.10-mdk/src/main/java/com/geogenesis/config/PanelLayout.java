@@ -40,14 +40,17 @@ public final class PanelLayout {
         PRESETS("预设", "预设", null),
         WORLD_SCALE("世界与尺度", "尺度", ConfigKeyCatalog.Domain.WORLD_SCALE),
         CLIMATE("气候", "气候", ConfigKeyCatalog.Domain.CLIMATE),
+        WIND("风场", "风场", ConfigKeyCatalog.Domain.WIND),
         TERRAIN_SHAPE("地形形态", "地形", ConfigKeyCatalog.Domain.TERRAIN_SHAPE),
         EROSION("侵蚀与河流", "侵蚀", ConfigKeyCatalog.Domain.EROSION),
         CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE),
         ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE),
+        TREES("树木生成", "树木", ConfigKeyCatalog.Domain.TREES),
         DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC),
         DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY),
         CACHE("缓存", "缓存", null),
-        BIOMES("群系", "群系", null);
+        BIOMES("群系", "群系", null),
+        GUIDE("说明", "说明", null);
 
         private final String label;
         private final String shortLabel;

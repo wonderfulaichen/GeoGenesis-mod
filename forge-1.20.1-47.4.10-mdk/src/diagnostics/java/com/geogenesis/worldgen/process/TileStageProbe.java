@@ -60,11 +60,11 @@ public final class TileStageProbe {
                     System.out.printf(Locale.ROOT,
                             "owner=%d,%d wallMs=%d cpuMs=%d procCpuMs=%d gcMs=%d allocMb=%d "
                                     + "inputMs=%.1f kernelMs=%.1f buildMs=%.1f drops=%d "
-                                    + "byScale=[%d,%d,%d,%d] brushAbs=%.2f%n",
+                                    + "byScale=[%d,%d,%d] brushAbs=%.2f%n",
                             x, oz, ms, cpuMs, procCpuMs, gcMs, allocMb,
                             tile.inputNs / 1e6, tile.kernelNs / 1e6, tile.buildNs / 1e6,
                             ledger.dropsStarted, ledger.dropsByScale[0], ledger.dropsByScale[1],
-                            ledger.dropsByScale[2], ledger.dropsByScale[3], ledger.brushAbs);
+                            ledger.dropsByScale[2], ledger.brushAbs);
                     System.out.printf(Locale.ROOT,
                             "  diagMs grid=%.1f spawn=%.1f smooth=%.1f brush=%.1f cascade=%.1f "
                                     + "zeroLoops=%d brushLoops=%d brushCells=%d cascadeCalls=%d cascadeSteps=%d%n",
@@ -74,11 +74,11 @@ public final class TileStageProbe {
                             tile.diagBrushLoops, tile.diagBrushCells,
                             tile.diagCascadeCalls, tile.diagCascadeSteps);
                     System.out.printf(Locale.ROOT,
-                            "  brushByScaleMs=[%.1f,%.1f,%.1f,%.1f] cellsByScale=[%d,%d,%d,%d]%n",
+                            "  brushByScaleMs=[%.1f,%.1f,%.1f] cellsByScale=[%d,%d,%d]%n",
                             tile.diagBrushNsByScale[0] / 1e6, tile.diagBrushNsByScale[1] / 1e6,
-                            tile.diagBrushNsByScale[2] / 1e6, tile.diagBrushNsByScale[3] / 1e6,
+                            tile.diagBrushNsByScale[2] / 1e6,
                             tile.diagBrushCellsByScale[0], tile.diagBrushCellsByScale[1],
-                            tile.diagBrushCellsByScale[2], tile.diagBrushCellsByScale[3]);
+                            tile.diagBrushCellsByScale[2]);
                 }
                 System.out.printf(Locale.ROOT,
                         "tiles=%d avgInputMs=%.1f avgKernelMs=%.1f avgBuildMs=%.1f cache=%s%n",
@@ -88,14 +88,12 @@ public final class TileStageProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         HeightProfile profile = HeightProfile.v2();
         var def = new ProcessContext.Definition(SEED, "tile-stage", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:tile-stage", profile);
         return new ProcessContext(def);
     }

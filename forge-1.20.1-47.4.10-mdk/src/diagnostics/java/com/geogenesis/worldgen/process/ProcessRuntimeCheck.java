@@ -12,7 +12,7 @@ public final class ProcessRuntimeCheck {
     static ProcessContext context(ProcessContext.Mode mode) {
         return new ProcessContext(new ProcessContext.Definition(9139912035078620160L,
                 "P1-frozen-20261105", TerrainParams.defaults(), BaseWorldSettings.defaults(), -64, 320,
-                mode, new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true, "spec-loaded=.5"));
+                mode, new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true, "spec-loaded=.5"));
     }
 
     /** V2 活跃陆地窗口（45000,-4100 附近）；用于 real/nonzero negative control。 */
@@ -23,7 +23,7 @@ public final class ProcessRuntimeCheck {
                 "P1-frozen-v2-20261211", TerrainParams.defaults(),
                 com.geogenesis.config.BaseWorldConfigAdapter.snapshot(),
                 profile.worldMinY(), profile.worldMaxY(), mode,
-                new ParticleErosionParams(1, 1, .5, 1, 2, .1), false, 1, true,
+                new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true,
                 "spec-loaded=.5", profile));
     }
     static void require(boolean b, String message) { if (!b) throw new AssertionError(message); }
@@ -136,7 +136,8 @@ public final class ProcessRuntimeCheck {
             same(input[z * 146 + x], (float) Math.max(base.sampleE(owner.inputX()+x, owner.inputZ()+z), -.05), "true 146 input");
         }
         AtomicInteger hardReads = new AtomicInteger();
-        var kernel = new com.geogenesis.worldgen.erosion.ErosionEngine(false, () -> ctx.definition().particle(), 8);
+        var kernel = new com.geogenesis.worldgen.erosion.ErosionEngine(
+                () -> ctx.definition().particle(), 8);
         // S2.2 起 regolith 侵蚀默认开启；独立 kernel 必须与 ParticleTile 同策略，
         // 否则“kernel tile assembly”比较的是两条不同侵蚀路径（2026-12-11 修正）。
         kernel.setRegolithProvider((x, z, out2) -> ctx.sampleRegolith(x, z, out2));
@@ -186,7 +187,7 @@ public final class ProcessRuntimeCheck {
             TerrainParams terrain=TerrainParams.class.getDeclaredConstructor(types).newInstance(values);
             var ctx=new ProcessContext(new ProcessContext.Definition(9139912035078620160L,"P1-frozen-20261105",
                     terrain,BaseWorldSettings.defaults(),-64,320,ProcessContext.Mode.PARTICLE,
-                    new ParticleErosionParams(1,1,.5,1,2,.1),false,1,material,"test explicit HS/material"));
+                    new ParticleErosionParams(1,1,.5,1,2,.1),1,material,"test explicit HS/material"));
             try(var r=new ProcessRuntime(ctx,new ProcessRuntime.Budget(1,8,8))) {
                 result[index++]=r.exactP(-2137.5,-3165.5).eP();
             }

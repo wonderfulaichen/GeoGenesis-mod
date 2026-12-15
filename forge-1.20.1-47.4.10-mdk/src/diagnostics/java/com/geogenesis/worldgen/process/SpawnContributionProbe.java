@@ -143,7 +143,7 @@ public final class SpawnContributionProbe {
 
         System.out.println();
         System.out.println("-- 按尺度 --");
-        bucketBy(drops, 4, d -> d.scale(), new String[]{"C", "M", "F", "XS"});
+        bucketBy(drops, 3, d -> d.scale(), new String[]{"C", "M", "F"});
 
         System.out.println();
         System.out.printf(Locale.ROOT, "-- 按坡度桶 (e/block, 上界=%s) --%n",
@@ -325,10 +325,10 @@ public final class SpawnContributionProbe {
     /** 位移分位（总体 + 按尺度），并给出能覆盖 P99 的建议 halo 下界。 */
     private static void displacement(List<Drop> drops) {
         overallDisplacement(drops, "all");
-        for (int s = 0; s < 4; s++) {
+        for (int s = 0; s < 3; s++) {
             final int sc = s;
             List<Drop> sub = drops.stream().filter(d -> d.scale() == sc).toList();
-            if (!sub.isEmpty()) overallDisplacement(sub, new String[]{"C", "M", "F", "XS"}[s]);
+            if (!sub.isEmpty()) overallDisplacement(sub, new String[]{"C", "M", "F"}[s]);
         }
     }
 
@@ -360,14 +360,12 @@ public final class SpawnContributionProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config, long seed) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         HeightProfile profile = HeightProfile.v2();
         var def = new ProcessContext.Definition(seed, "spawn-contribution", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:spawn-contribution", profile);
         return new ProcessContext(def);
     }

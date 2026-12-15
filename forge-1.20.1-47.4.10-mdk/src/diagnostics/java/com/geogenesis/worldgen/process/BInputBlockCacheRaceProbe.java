@@ -89,7 +89,7 @@ public final class BInputBlockCacheRaceProbe {
         detached.close();require(callback.get(),"close did not finish subscriber");
         var def=ProcessRuntimeCheck.context(ProcessContext.Mode.PARTICLE).definition();
         var freshContext=new ProcessContext(new ProcessContext.Definition(9139,def.baseAlgorithm(),def.terrain(),
-                def.settings(),def.minY(),def.maxY(),def.mode(),def.particle(),def.xs(),def.strength(),def.material(),def.parameterSource()));
+                def.settings(),def.minY(),def.maxY(),def.mode(),def.particle(),def.strength(),def.material(),def.parameterSource()));
         try(var fresh=life.getOrBuild(seed->new ProcessRuntime(freshContext,new ProcessRuntime.Budget(1,2,8),
                 new ProcessRuntime.Observer(){},2))) {
             require(!life.matches(version,old),"stale identity accepted");

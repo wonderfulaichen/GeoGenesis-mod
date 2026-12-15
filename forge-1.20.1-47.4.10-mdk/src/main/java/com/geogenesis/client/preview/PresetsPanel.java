@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 
 import java.util.ArrayList;
@@ -56,11 +55,14 @@ public class PresetsPanel extends ConfigPanel {
     private final Runnable onRefresh;
     private final Consumer<Preset> onApply;
     private final Consumer<UserPresetsStore.UserPreset> onApplyUser;
+    private final Consumer<UserPresetsStore.UserPreset> onRenameUser;
+    private final Consumer<UserPresetsStore.UserPreset> onCopyUser;
     private final Consumer<AbstractWidget> addWidget;
 
     private final EditBox seedBox;
-    private final Button refreshBtn;
-    private final Button favBtn;
+    /** 自绘圆角图标按钮（↻ / ★），与面板风格一致；旧的 native Button 已移除。 */
+    private final int[] refreshRect = new int[4];
+    private final int[] favRect = new int[4];
 
     private final List<Integer> favRowY = new ArrayList<>();
     private final List<Long> favRowSeed = new ArrayList<>();
@@ -86,35 +88,43 @@ public class PresetsPanel extends ConfigPanel {
     private final List<UserPresetsStore.UserPreset> userPresets = new ArrayList<>();
     private final List<Integer> userCardY = new ArrayList<>();
     private final List<String> userCardId = new ArrayList<>();
+    /** 当前选中的用户预设（参考 FTF：先选中，再改名/复制/删除）。 */
+    private String selectedUserId;
+    private int[] userActionX = new int[3];
+    private int[] userActionW = new int[3];
+    private int userActionY;
 
     public PresetsPanel(LongSupplier getSeed, Consumer<Long> setSeed, Runnable onRefresh,
                         Consumer<Preset> onApply, Consumer<AbstractWidget> addWidget,
-                        Consumer<UserPresetsStore.UserPreset> onApplyUser) {
+                        Consumer<UserPresetsStore.UserPreset> onApplyUser,
+                        Consumer<UserPresetsStore.UserPreset> onRenameUser,
+                        Consumer<UserPresetsStore.UserPreset> onCopyUser) {
         this.getSeed = getSeed;
         this.setSeed = setSeed;
         this.onRefresh = onRefresh;
         this.onApply = onApply;
         this.addWidget = addWidget;
         this.onApplyUser = onApplyUser;
+        this.onRenameUser = onRenameUser;
+        this.onCopyUser = onCopyUser;
         refreshUserPresets();
         Font font = Minecraft.getInstance().font;
         SeedManager sm = SeedManager.getInstance();
-
         seedBox = new EditBox(font, 0, 0, 200, SEED_ROW_H, C("种子"));
+        seedBox.setMaxLength(20);
+        // 参考 FTF 的输入校验：只允许整数（含负号），字母/空格在输入阶段就被拒绝。
+        seedBox.setFilter(s -> s.isEmpty() || s.equals("-") || s.matches("-?\\d+"));
         seedBox.setValue(String.valueOf(getSeed.getAsLong()));
+        seedBox.moveCursorToEnd();
         seedBox.setResponder(s -> {
             String t = s.trim();
-            if (t.isEmpty()) return;
+            if (t.isEmpty() || t.equals("-")) return;
             try { setSeed.accept(Long.parseLong(t)); } catch (NumberFormatException ignored) {}
         });
         // ★ v70：登记放到 ensureWidgetsRegistered（屏幕每次 init 都会调），
         //   构造器里不再直接 add —— 否则"构造一次 = 登记一次"，resize 后就丢。
-        refreshBtn = Button.builder(C("↻"), b -> onRefresh.run())
-            .pos(0, 0).size(SEED_ROW_H, SEED_ROW_H).build();
-
-        favBtn = Button.builder(Star(sm.isFavorite(getSeed.getAsLong())), b -> toggleFavorite())
-            .pos(0, 0).size(SEED_ROW_H, SEED_ROW_H).build();
-
+        // ★ 2026-12-15：↻ / ★ 改为面板自绘圆角按钮（旧的 native Button 已删），
+        //   不再注册为 widget；命中区见 refreshRect/favRect。
         // ★ v7：内容高度改为按收藏条数算（每帧刷新）——
         //   写死 160 会让 2 条收藏也占满 160px，挤压下方卡片区。
         favSection.setContentHeight(Math.max(ROW_H, favScrollH()));
@@ -125,7 +135,6 @@ public class PresetsPanel extends ConfigPanel {
         SeedManager sm = SeedManager.getInstance();
         long s = getSeed.getAsLong();
         if (sm.isFavorite(s)) sm.removeFavorite(s); else sm.addFavorite(s, "Seed " + s);
-        favBtn.setMessage(Star(sm.isFavorite(s)));
     }
 
     /**
@@ -143,24 +152,22 @@ public class PresetsPanel extends ConfigPanel {
      */
     public void ensureWidgetsRegistered() {
         addWidget.accept(seedBox);
-        addWidget.accept(refreshBtn);
-        addWidget.accept(favBtn);
     }
 
     private boolean isTabActive = false;  // 当前标签是否预设标签
+    /** 上一次同步到输入框的种子；用于区分“外部换种子”和“用户正在编辑”。 */
+    private long lastSeedForBox = Long.MIN_VALUE;
 
     /** 主屏按 tab 切换时调用，设置预设标签是否活跃。活跃时 widgets 可见性由 render 根据滚动位置决定。 */
     public void setWidgetsVisible(boolean v) {
         this.isTabActive = v;
         if (!v) {
             seedBox.visible = false;
-            refreshBtn.visible = false;
-            favBtn.visible = false;
+            seedBox.setFocused(false);
         }
     }
 
     private static net.minecraft.network.chat.Component C(String s) { return net.minecraft.network.chat.Component.literal(s); }
-    private static net.minecraft.network.chat.Component Star(boolean on) { return C(on ? "★" : "☆"); }
 
     /**
      * ★ v72：内容高度<b>顺序累加</b>，不再按视口均摊。
@@ -213,6 +220,10 @@ public class PresetsPanel extends ConfigPanel {
     public void refreshUserPresets() {
         userPresets.clear();
         userPresets.addAll(UserPresetsStore.getInstance().list());
+        if (selectedUserId != null
+                && userPresets.stream().noneMatch(p -> selectedUserId.equals(p.id()))) {
+            selectedUserId = null;
+        }
     }
 
     private int favContentH() {
@@ -244,19 +255,35 @@ public class PresetsPanel extends ConfigPanel {
         g.drawString(font(), "种子:", x, sy + (SEED_ROW_H - font().lineHeight) / 2, C_TEXT_DIM);
         int btnSize = SEED_ROW_H;
         seedBox.visible = widgetsInView;
-        refreshBtn.visible = widgetsInView;
-        favBtn.visible = widgetsInView;
         if (widgetsInView) {
             seedBox.setX(x + labelW); seedBox.setY(sy);
-            seedBox.setWidth(w - labelW - btnSize * 2 - 8);
-            refreshBtn.setX(x + w - btnSize * 2 - 6); refreshBtn.setY(sy);
-            favBtn.setX(x + w - btnSize - 2); favBtn.setY(sy);
+            // 留 6px 与 ↻ 按钮的间隔（旧版只有 2px，长种子数字会贴到按钮边）。
+            seedBox.setWidth(w - labelW - btnSize * 2 - 20);
+            int rx = x + w - btnSize * 2 - 12;
+            int fx = x + w - btnSize - 8;
+            refreshRect[0] = rx; refreshRect[1] = sy; refreshRect[2] = btnSize; refreshRect[3] = btnSize;
+            favRect[0] = fx; favRect[1] = sy; favRect[2] = btnSize; favRect[3] = btnSize;
+            drawIconButton(g, mx, my, refreshRect, "↻", false);
+            SeedManager sm0 = SeedManager.getInstance();
+            drawIconButton(g, mx, my, favRect, sm0.isFavorite(getSeed.getAsLong()) ? "★" : "☆",
+                    sm0.isFavorite(getSeed.getAsLong()));
+        } else {
+            refreshRect[2] = 0; favRect[2] = 0;
         }
         long curSeed = getSeed.getAsLong();
         String curStr = String.valueOf(curSeed);
-        if (!curStr.equals(seedBox.getValue())) seedBox.setValue(curStr);
+        // 外部换种子（↻ / 收藏行）时即使输入框聚焦也要回写；用户自己编辑时则不能每帧覆盖。
+        if (curSeed != lastSeedForBox) {
+            lastSeedForBox = curSeed;
+            if (!curStr.equals(seedBox.getValue())) {
+                seedBox.setValue(curStr);
+                seedBox.moveCursorToEnd();
+            }
+        } else if (!seedBox.isFocused() && !curStr.equals(seedBox.getValue())) {
+            seedBox.setValue(curStr);
+            seedBox.moveCursorToEnd();
+        }
         SeedManager sm = SeedManager.getInstance();
-        favBtn.setMessage(Star(sm.isFavorite(curSeed)));
 
         // —— 收藏折叠面板（MixerPanel 可折叠容器）——
         //   ★ v7：每帧按当前收藏条数刷新内容高度（否则 2 条也会占 160px）
@@ -287,13 +314,53 @@ public class PresetsPanel extends ConfigPanel {
 
         // —— 用户预设标题 ——
         int uty = pinnedUserTitleY();
-        g.drawString(font(), "我的预设（点击加载 · ✕ 删除）", x, uty, C_TEXT_DIM);
+        g.drawString(font(), "我的预设（点击加载）", x, uty, C_TEXT_DIM);
+        drawUserActions(g, mx, my, uty);
 
         // ============ 用户自定义预设（顺序排布，全高）============
         int userTop = pinnedUserScrollTopY();
         int userBot = pinnedUserScrollBotY();
         UiKit.roundRect(g, x + 2, userTop, x + w - 2, userBot, UiKit.RADIUS_CARD, 0xFF1A1A1A);
         drawUserRegion(g, mx, my, userTop, userBot);
+    }
+
+    private void drawIconButton(GuiGraphics g, int mx, int my, int[] r, String icon, boolean active) {
+        if (r[2] <= 0) return;
+        boolean hover = mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+        UiKit.roundRect(g, r[0], r[1], r[0] + r[2], r[1] + r[3], 3,
+                hover ? 0xFF3A3A3A : 0xFF1E1E1E);
+        g.drawCenteredString(font(), icon, r[0] + r[2] / 2,
+                r[1] + (r[3] - font().lineHeight) / 2 + 1,
+                active ? C_ACCENT : C_TEXT_DIM);
+        if (hover) {
+            hoverTooltip = net.minecraft.network.chat.Component.literal(
+                    "↻".equals(icon) ? "随机一个种子" : (active ? "取消收藏当前种子" : "收藏当前种子"));
+        }
+    }
+
+    private void drawUserActions(GuiGraphics g, int mx, int my, int titleY) {
+        userActionY = titleY + 1;
+        if (selectedUser() == null) return;
+        String[] labels = {"重命名", "复制", "删除"};
+        int gap = 8;
+        int ax = x + w;
+        for (int i = labels.length - 1; i >= 0; i--) {
+            int tw = font().width(labels[i]) + 6;
+            ax -= tw;
+            userActionX[i] = ax;
+            userActionW[i] = tw;
+            boolean hover = mx >= ax && mx <= ax + tw && my >= userActionY && my <= userActionY + 12;
+            g.drawString(font(), labels[i], ax + 3, userActionY, hover ? C_ACCENT : C_TEXT_DIM);
+            ax -= gap;
+        }
+    }
+
+    private UserPresetsStore.UserPreset selectedUser() {
+        if (selectedUserId == null) return null;
+        for (UserPresetsStore.UserPreset p : userPresets) {
+            if (selectedUserId.equals(p.id())) return p;
+        }
+        return null;
     }
 
     private void drawScrollRegion(GuiGraphics g, int mx, int my,
@@ -355,17 +422,17 @@ public class PresetsPanel extends ConfigPanel {
         } else {
             for (UserPresetsStore.UserPreset p : userPresets) {
                 int py = y;
+                boolean selected = selectedUserId != null && selectedUserId.equals(p.id());
                 boolean hover = mx >= x && mx <= x + w && my >= py && my <= py + CARD_H;
                 UiKit.roundRect(g, x + 4, py, x + w - 4, py + CARD_H, 4,
-                        hover ? UiKit.C_CARD_HOVER : UiKit.C_CARD);
-                g.fill(x + 4, py + 6, x + 6, py + CARD_H - 6, UiKit.C_TEAL);
+                        (hover || selected) ? UiKit.C_CARD_HOVER : UiKit.C_CARD);
+                g.fill(x + 4, py + 6, x + 6, py + CARD_H - 6,
+                        selected ? UiKit.C_ACCENT : UiKit.C_TEAL);
                 g.drawString(font(), p.name(), x + 14, py + 10, UiKit.C_TXT, false);
                 String meta = "（" + p.values().size() + " 项参数）";
                 g.drawString(font(), meta, x + 14, py + 28, UiKit.C_TXT_DIM, false);
-                int delX = x + w - 18;
-                boolean delHover = mx >= delX - 4 && mx <= delX + 14 && my >= py && my <= py + CARD_H;
-                g.drawString(font(), "✕", delX, py + (CARD_H - font().lineHeight) / 2,
-                    delHover ? 0xFFFF7777 : UiKit.C_TXT_DIM, false);
+                // 删除入口已上移到标题行的「删除」（参考 FTF：先选中再操作），
+                // 卡片内不再放容易误触的 ✕。
                 userCardY.add(py); userCardId.add(p.id());
                 y += CARD_H + CARD_GAP;
             }
@@ -374,6 +441,33 @@ public class PresetsPanel extends ConfigPanel {
 
     @Override
     public boolean mouseClicked(double mx, double my, int btn) {
+        // 自绘 ↻ / ★ 图标按钮（不再是 native widget）
+        if (refreshRect[2] > 0 && hit(refreshRect[0], refreshRect[1], refreshRect[2], refreshRect[3], mx, my)) {
+            onRefresh.run();
+            playClick();
+            return true;
+        }
+        if (favRect[2] > 0 && hit(favRect[0], favRect[1], favRect[2], favRect[3], mx, my)) {
+            toggleFavorite();
+            playClick();
+            return true;
+        }
+        // 用户预设操作链接（参考 FTF：先选中，再改名/复制/删除）
+        if (selectedUser() != null && my >= userActionY && my <= userActionY + 12) {
+            UserPresetsStore.UserPreset target = selectedUser();
+            for (int i = 0; i < userActionX.length; i++) {
+                if (mx >= userActionX[i] && mx <= userActionX[i] + userActionW[i]) {
+                    if (i == 0 && onRenameUser != null) onRenameUser.accept(target);
+                    if (i == 1 && onCopyUser != null) onCopyUser.accept(target);
+                    if (i == 2) {
+                        UserPresetsStore.getInstance().delete(target.id());
+                        refreshUserPresets();
+                    }
+                    playClick();
+                    return true;
+                }
+            }
+        }
         // 收藏折叠面板头点击（展开/折叠切换）
         if (favSection.hitTestHeader((int) mx, (int) my)) {
             return favSection.mouseClicked(mx, my, btn);
@@ -393,23 +487,17 @@ public class PresetsPanel extends ConfigPanel {
                 return true;
             }
         }
-        // 用户预设卡片点击（✕ 删除，其余加载）
+        // 用户预设卡片点击：选中并加载（选中后标题行出现「重命名/复制/删除」）
         if (!userCardY.isEmpty()) {
-            int delX = x + w - 18;
             for (int i = 0; i < userCardY.size(); i++) {
                 if (hit(x, userCardY.get(i), w, CARD_H, mx, my)) {
                     String id = userCardId.get(i);
-                    if (mx >= delX - 4 && mx <= delX + 14) {
-                        UserPresetsStore.getInstance().delete(id);
-                        refreshUserPresets();
+                    selectedUserId = id;
+                    UserPresetsStore.UserPreset p = userPresets.stream()
+                        .filter(q -> q.id().equals(id)).findFirst().orElse(null);
+                    if (p != null) {
+                        onApplyUser.accept(p);
                         playClick();
-                    } else {
-                        UserPresetsStore.UserPreset p = userPresets.stream()
-                            .filter(q -> q.id().equals(id)).findFirst().orElse(null);
-                        if (p != null) {
-                            onApplyUser.accept(p);
-                            playClick();
-                        }
                     }
                     return true;
                 }

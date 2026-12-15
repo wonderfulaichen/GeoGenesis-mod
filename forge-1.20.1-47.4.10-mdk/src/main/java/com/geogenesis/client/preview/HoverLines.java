@@ -41,20 +41,74 @@ public final class HoverLines {
      * @return 至少一行、永不为 null
      */
     public static String[] forWorld(int worldX, int worldZ, double heightY, Cell c) {
+        return forWorld(worldX, worldZ, heightY, c, null);
+    }
+
+    /** 带风场版本的悬停行：风与气候同属后处理结果，和温/湿一起显示。 */
+    public static String[] forWorld(int worldX, int worldZ, double heightY, Cell c,
+                                    com.geogenesis.worldgen.climate.WindField.Wind wind) {
+        String windText = wind == null
+                ? label("geogenesis.preview.wind", "风") + " —"
+                : windLineLocalized(wind);
         if (c == null) {
-            return new String[]{coordLine(worldX, worldZ, heightY)};
+            return new String[]{coordLine(worldX, worldZ, heightY), windText};
         }
         return new String[]{
                 coordLine(worldX, worldZ, heightY),
                 biomeLine(c) + "  " + typeLine(c),
-                String.format(java.util.Locale.ROOT,
-                        "temp=%.2f  hum=%.2f  cont=%.2f",
-                        c.temperature, c.humidity, c.continentNoise),
-                String.format(java.util.Locale.ROOT,
-                        "lat=%.2f  relief=%.2f",
-                        Latitude.latitude01(worldZ), (c.shape + 1) * 0.5),
-                c.lakeMask ? I18n.get("geogenesis.preview.lake") : "—"
+                String.format(java.util.Locale.ROOT, "%s %.2f  %s %.2f  %s %.2f",
+                        label("geogenesis.layer.temperature", "温度"), c.temperature,
+                        label("geogenesis.layer.humidity", "湿度"), c.humidity,
+                        label("geogenesis.layer.continentality", "大陆性"), c.continentNoise),
+                String.format(java.util.Locale.ROOT, "%s %.2f  %s %.2f  %s %.2f",
+                        label("geogenesis.layer.precipitation", "降水"), c.precipitation,
+                        label("geogenesis.layer.latitude", "纬度"), Latitude.latitude01(worldZ),
+                        label("geogenesis.layer.relief", "起伏"), (c.shape + 1) * 0.5),
+                windText,
+                waterLine(c)
         };
+    }
+
+    /** 水体状态：湖泊 / 河流 / 无（不再显示裸「—」）。 */
+    private static String waterLine(Cell c) {
+        String water = label("geogenesis.preview.water", "水体");
+        if (c.lakeMask) return water + ": " + label("geogenesis.preview.lake", "湖泊");
+        if (c.riverType != 0) return water + ": " + label("geogenesis.preview.river", "河流");
+        return water + ": " + label("geogenesis.river_type.none", "无");
+    }
+
+    /** 本地化标签；缺失时回退到传入的中文，避免界面出现裸 key。 */
+    private static String label(String key, String fallback) {
+        String s = I18n.get(key);
+        return s.equals(key) ? fallback : s;
+    }
+
+    /** 风：八方位 + 归一化风速（供游戏内 UI，走语言文件）。 */
+    private static String windLineLocalized(com.geogenesis.worldgen.climate.WindField.Wind w) {
+        if (w == null || w.speed() <= 1e-6) {
+            return label("geogenesis.preview.wind", "风") + " "
+                    + label("geogenesis.preview.wind.calm", "无风");
+        }
+        String[] keys = {"north", "northeast", "east", "southeast",
+                "south", "southwest", "west", "northwest"};
+        String[] fallback = {"北", "东北", "东", "东南", "南", "西南", "西", "西北"};
+        double bearing = Math.toDegrees(Math.atan2(w.x(), -w.z()));
+        if (bearing < 0) bearing += 360.0;
+        int idx = (int) Math.floor((bearing + 22.5) / 45.0) % 8;
+        return label("geogenesis.preview.wind", "风") + " "
+                + label("geogenesis.preview.wind.toward", "吹向")
+                + label("geogenesis.direction." + keys[idx], fallback[idx])
+                + String.format(java.util.Locale.ROOT, " %.2f", w.speed());
+    }
+
+    /** 风：八方位 + 归一化风速（独立 Swing 预览使用；不依赖 MC 语言管理器）。 */
+    public static String windLine(com.geogenesis.worldgen.climate.WindField.Wind w) {
+        if (w == null || w.speed() <= 1e-6) return "风 无风";
+        double bearing = Math.toDegrees(Math.atan2(w.x(), -w.z()));
+        if (bearing < 0) bearing += 360.0;
+        String[] names = {"北", "东北", "东", "东南", "南", "西南", "西", "西北"};
+        int idx = (int) Math.floor((bearing + 22.5) / 45.0) % 8;
+        return String.format(java.util.Locale.ROOT, "风 吹向%s %.2f", names[idx], w.speed());
     }
 
     /** 最后一行（操作提示）—— 两种视图触发方式相同，用同一文案。 */
@@ -65,8 +119,8 @@ public final class HoverLines {
     }
 
     private static String coordLine(int worldX, int worldZ, double heightY) {
-        return String.format(java.util.Locale.ROOT, "X=%d  Z=%d  Y=%d",
-                worldX, worldZ, (int) Math.round(heightY));
+        String y = Double.isNaN(heightY) ? "—" : String.valueOf((int) Math.round(heightY));
+        return String.format(java.util.Locale.ROOT, "X=%d  Z=%d  Y=%s", worldX, worldZ, y);
     }
 
     /** 群系名（有本地化用本地化，否则用枚举名）。 */

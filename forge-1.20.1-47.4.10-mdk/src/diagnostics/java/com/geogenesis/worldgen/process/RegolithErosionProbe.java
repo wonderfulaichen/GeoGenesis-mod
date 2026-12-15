@@ -54,13 +54,11 @@ public final class RegolithErosionProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config, HeightProfile profile) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         var def = new ProcessContext.Definition(SEED, "s22-regolith-probe", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:s22", profile);
         return new ProcessContext(def);
     }
@@ -77,7 +75,7 @@ public final class RegolithErosionProbe {
         double seaY = ctx.height(0);
 
         double erodedOff = 0, erodedOn = 0, regolith = 0, mapDelta = 0;
-        double[] regByScale = new double[4];
+        double[] regByScale = new double[3];
         int changed = 0, cells = 0;
         double maxBlocks = 0;
 
@@ -113,7 +111,7 @@ public final class RegolithErosionProbe {
             erodedOff += offL.eroded();
             erodedOn += onL.eroded();
             regolith += onL.regolithEroded;
-            for (int k = 0; k < 4; k++) regByScale[k] += onL.regolithErodedByScale[k];
+            for (int k = 0; k < 3; k++) regByScale[k] += onL.regolithErodedByScale[k];
             mapDelta += onL.sumPostDrops - offL.sumPostDrops;
         }
 
@@ -130,8 +128,8 @@ public final class RegolithErosionProbe {
                         erodedOff, erodedOn, 100.0 * (erodedOn - erodedOff) / Math.max(1e-12, erodedOff),
                         regolith, 100.0 * regolith / Math.max(1e-12, erodedOn)))
                 .append(String.format(Locale.ROOT,
-                        "regolith by C/M/F/XS = %.6f / %.6f / %.6f / %.6f%n",
-                        regByScale[0], regByScale[1], regByScale[2], regByScale[3]))
+                        "regolith by C/M/F = %.6f / %.6f / %.6f%n",
+                        regByScale[0], regByScale[1], regByScale[2]))
                 .append(String.format(Locale.ROOT,
                         "changed cells=%d/%d (%.1f%%)  mapDelta=%.6f  maxAbsBlocks=%.3f%n",
                         changed, cells, 100.0 * changed / Math.max(1, cells), mapDelta, maxBlocks));

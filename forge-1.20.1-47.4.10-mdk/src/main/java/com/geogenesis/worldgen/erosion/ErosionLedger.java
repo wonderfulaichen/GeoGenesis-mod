@@ -21,8 +21,8 @@ public final class ErosionLedger {
     public long drops;
     /** 真正进入 {@code simulateDrop} 的液滴数。 */
     public long dropsStarted;
-    /** 按尺度：0=C，1=M，2=F，3=XS。 */
-    public final long[] dropsByScale = new long[4];
+    /** 按尺度：0=C，1=M，2=F。 */
+    public final long[] dropsByScale = new long[3];
 
     /** 笔刷实际施加量的带符号和（正=从地图取料，负=向地图放料）。 */
     public double brushNet;
@@ -31,9 +31,9 @@ public final class ErosionLedger {
     /** cascade 的毛输送量（每次 transfer 累加；邻域内净变化应为 0）。 */
     public double cascadeMoved;
 
-    /** S2.2：从 regolith 取走的厚度（e）；按尺度 0=C/1=M/2=F/3=XS。 */
+    /** S2.2：从 regolith 取走的厚度（e）；按尺度 0=C/1=M/2=F。 */
     public double regolithEroded;
-    public final double[] regolithErodedByScale = new double[4];
+    public final double[] regolithErodedByScale = new double[3];
 
     /** 液滴终止时仍携带的悬浮泥沙总量（已从地图取走）。 */
     public double terminalSed;

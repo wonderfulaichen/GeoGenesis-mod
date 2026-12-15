@@ -96,6 +96,57 @@ public final class UserPresetsStore {
         }
     }
 
+    /** 重命名（参考 FTF 的审慎命名：空名/重名拒绝，返回 false 由 UI 提示）。 */
+    public boolean rename(String id, String newName) {
+        String name = newName == null ? "" : newName.trim();
+        if (name.isEmpty()) return false;
+        for (UserPreset p : presets) {
+            if (p.id != null && p.id.equals(id)) continue;
+            if (p.name != null && p.name.equalsIgnoreCase(name)) return false;
+        }
+        for (UserPreset p : presets) {
+            if (p.id != null && p.id.equals(id)) {
+                p.name = name;
+                save();
+                LOGGER.info("Renamed user preset {} -> '{}'", id, name);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 复制一个预设（自动避让重名，返回新预设名；来源不存在返回 null）。 */
+    public String duplicate(String id, String requestedName) {
+        UserPreset src = null;
+        for (UserPreset p : presets) {
+            if (p.id != null && p.id.equals(id)) { src = p; break; }
+        }
+        if (src == null) return null;
+        String base = requestedName == null ? "" : requestedName.trim();
+        if (base.isEmpty()) base = src.name == null ? "preset" : src.name;
+        String name = uniqueName(base);
+        Map<String, String> copy = new LinkedHashMap<>(src.values == null ? Map.of() : src.values);
+        String newId = "user_" + System.currentTimeMillis() + "_" + presets.size();
+        presets.add(new UserPreset(newId, name, copy));
+        save();
+        LOGGER.info("Copied user preset {} -> '{}'", id, name);
+        return name;
+    }
+
+    private String uniqueName(String base) {
+        String candidate = base;
+        int n = 2;
+        while (hasName(candidate)) candidate = base + " (" + n++ + ")";
+        return candidate;
+    }
+
+    private boolean hasName(String name) {
+        for (UserPreset p : presets) {
+            if (p.name != null && p.name.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
     private void load() {
         if (!Files.exists(FILE)) return;
         try (FileReader r = new FileReader(FILE.toFile())) {

@@ -37,22 +37,23 @@ public final class NavRailLayoutProbe {
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.ROOT);
-        List<PanelLayout.Tab> all = PanelLayout.visibleTabs();   // legacy 页签已删除 ⇒ 11 个
+        List<PanelLayout.Tab> all = PanelLayout.visibleTabs();   // 页签数由 PanelLayout 决定（含说明页）
+        int n = all.size();
         System.out.printf("页签数：visibleTabs(false)=%d，visibleTabs(true)=%d%n",
                 PanelLayout.visibleTabs(false).size(), all.size());
 
         // ---- [1] 用户报的那个点 ----
-        System.out.println("\n[1] 480x270（1080p + Scale 4）/ navW=130 / 11 页签");
-        check(270, 130, 11, "1080p@4x");
+        System.out.println("\n[1] 480x270（1080p + Scale 4）/ navW=130 / " + n + " 页签");
+        check(270, 130, n, "1080p@4x");
 
         // ---- [2] 宽屏不退化 ----
         System.out.println("\n[2] 960x540（1080p + Scale 2）/ navW=125");
-        NavRailMetrics m = NavRailMetrics.compute(540, 125, 11);
+        NavRailMetrics m = NavRailMetrics.compute(540, 125, n);
         System.out.printf("    cols=%d rows=%d tabH=%d compact=%s tabTop=%d bottomLimit=%d%n",
                 m.cols, m.rows, m.tabH, m.compact, m.tabTop, m.bottomLimit);
         if (m.cols != 1) fail("[2] 540 高仍单列应放得下，却转了两列");
         if (m.tabH < 22 || m.tabH > NavRailMetrics.TAB_H_MAX) fail("[2] 行高越界：" + m.tabH);
-        check(540, 125, 11, "1080p@2x");
+        check(540, 125, n, "1080p@2x");
 
         // ---- [3]+[4] 扫描一批尺寸 ----
         System.out.println("\n[3][4] 几何自洽 + 标签可容纳（扫描）");
@@ -61,16 +62,14 @@ public final class NavRailLayoutProbe {
                 {200, 130}, {1440, 196}, {360, 130}
         };
         for (int[] s : sizes) {
-            for (int n : new int[]{11}) {
-                geometry("h=" + s[0] + " navW=" + s[1] + " n=" + n, s[0], s[1], n, all);
-            }
+            geometry("h=" + s[0] + " navW=" + s[1] + " n=" + n, s[0], s[1], n, all);
         }
 
         // ---- [5] 极端尺寸全部可见 ----
         System.out.println("\n[5] 极端尺寸");
-        check(200, 130, 11, "320x200 逻辑");
-        check(1440, 196, 11, "2560x1440");
-        check(480, 125, 11, "854x480");
+        check(200, 130, n, "320x200 逻辑");
+        check(1440, 196, n, "2560x1440");
+        check(480, 125, n, "854x480");
 
         System.out.println();
         System.out.println(fails == 0 ? "PASS" : "FAIL (" + fails + " 项)");

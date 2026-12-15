@@ -54,12 +54,16 @@ public final class GeoPalette {
         LATITUDE(Kind.CONTINUOUS, "geogenesis.layer.latitude", "latitude", Group.CLIMATE, false, false),
         CLIMATE_ZONE(Kind.DISCRETE, "geogenesis.layer.climate_zone", "climateZone", Group.CLIMATE, true, true),
         BIOME(Kind.DISCRETE, "geogenesis.layer.biome", "biome", Group.BASE, true, true),
+        /** 地表风化层主导粒度（FTF SurfaceSettingsPage 的 surface 预览对应项）。 */
+        SURFACE(Kind.DISCRETE, "geogenesis.layer.surface", "surface", Group.BASE, true, true),
+        /** 积雪覆盖（Cell.isSnow；山顶/高纬雪盖）。 */
+        SNOW(Kind.DISCRETE, "geogenesis.layer.snow", "snow", Group.CLIMATE, true, true),
         TERRAIN_TYPE(Kind.DISCRETE, "geogenesis.layer.terrain_type", "terrainType", Group.TERRAIN, true, true),
         RIVER_NETWORK(Kind.CONTINUOUS, "geogenesis.layer.river_network", "river_network", Group.WATER, true, true),
         RIVER_TYPE(Kind.DISCRETE, "geogenesis.layer.river_type", "riverType", Group.WATER, true, false),
         ROCK_LAYER(Kind.DISCRETE, "geogenesis.layer.rock_layer", "rockLayer", Group.TERRAIN, false, false),
         ROCK_TYPE(Kind.DISCRETE, "geogenesis.layer.rock_type", "rockType", Group.TERRAIN, false, false),
-        VEIN_MAP(Kind.DISCRETE, "geogenesis.layer.vein_map", "veinMap", Group.TERRAIN, false, false);
+        VEIN_MAP(Kind.DISCRETE, "geogenesis.layer.vein_map", "veinMap", Group.TERRAIN, true, false);
 
         public final Kind kind;
         public final String labelKey;
@@ -98,22 +102,9 @@ public final class GeoPalette {
     // 内置色带（停靠点 [pos,r,g,b]∈[0,1]）
     // ============================================================
 
-    // 高程色带按「语义 e 锚点」定义（非硬编码 pos）：e = HeightCurve 本征坐标，0 = 海平面。
-    // 运行时 buildElevationColormap(eMin, eMax) 把每个锚点的 e 换算为 pos = (e - eMin) / (eMax - eMin)，
-    // 使色带随地形配置（海床深度 = eMin / 最高峰 = eMax / 海平面 = e=0）自动适配，永不因范围变化而错位。
-    // 海平面 e=0 始终是蓝→绿分界，陆地（e>0）立刻显绿、海滩/平原不再泛蓝。
-    // 首锚点 e 取极小（≤任何 eMin）拉到 pos 0，末锚点 e 取极大（≥任何 eMax）拉到 pos 1。
-    private static final float[][] S_ELEVATION_E = {
-            {-1.20f, 0.04f, 0.08f, 0.26f},   // 海床最深处（拉到 pos 0）— 深暗蓝
-            {-0.35f, 0.10f, 0.24f, 0.52f},   // 深海 — 蓝
-            {-0.15f, 0.22f, 0.46f, 0.62f},   // 大陆架 — 浅蓝（海洋末端）
-            { 0.00f, 0.34f, 0.60f, 0.34f},   // 海平面 e=0 — 绿（海陆分界，始终对齐 e=0）
-            { 0.06f, 0.46f, 0.64f, 0.30f},   // 平原/海滩 — 黄绿
-            { 0.25f, 0.58f, 0.58f, 0.32f},   // 丘陵 — 橄榄绿
-            { 0.50f, 0.62f, 0.50f, 0.36f},   // 低山 — 棕绿
-            { 0.75f, 0.70f, 0.62f, 0.52f},   // 高山 — 浅棕
-            { 1.20f, 0.97f, 0.97f, 0.97f},   // 雪峰（拉到 pos 1）— 白
-    };
+    // 高程颜色不在这里定义：唯一实现在 {@link HypsoPalette}（与既定 hillshade 探针同源）。
+    // 本类只负责按当前 eMin/eMax 烘焙一条 LUT 供图例/科学色带切换使用；
+    // 地图像素由 {@link TerrainMapRenderer} 直接调用 HypsoPalette（可按视口极值归一化）。
     // 高对比渐变色带：相邻色阶明显区分（用户反馈「相近色阶变化不明显」）。
     private static final float[][] S_TEMPERATURE = {
             {0.00f, 0.13f, 0.22f, 0.58f},  // 极冷 深蓝
@@ -130,11 +121,12 @@ public final class GeoPalette {
      * {@code [0.545,0.353,0.196]} → 湿润 {@code [0.235,0.302,0.494]}），中段插绿以增强可读性。</p>
      */
     private static final float[][] S_PRECIPITATION = {
-            {0.00f, 0.545f, 0.353f, 0.196f},  // 极干 棕
-            {0.25f, 0.640f, 0.560f, 0.280f},  // 干 黄绿
-            {0.50f, 0.350f, 0.600f, 0.320f},  // 中 绿
-            {0.75f, 0.240f, 0.480f, 0.520f},  // 湿 青
-            {1.00f, 0.235f, 0.302f, 0.494f},  // 极湿 蓝
+            {0.00f, 0.86f, 0.48f, 0.18f},  // 极干 橙
+            {0.22f, 0.95f, 0.68f, 0.28f},  // 干 黄
+            {0.45f, 0.80f, 0.85f, 0.36f},  // 中 黄绿
+            {0.65f, 0.30f, 0.76f, 0.40f},  // 湿 绿
+            {0.85f, 0.15f, 0.65f, 0.60f},  // 很湿 青
+            {1.00f, 0.10f, 0.32f, 0.62f},  // 极湿 蓝
     };
     private static final float[][] S_HUMIDITY = {
             {0.00f, 0.80f, 0.62f, 0.30f},  // 干旱 土黄
@@ -212,13 +204,11 @@ public final class GeoPalette {
     private static final List<String> SCIENTIFIC = Arrays.asList(
             "inferno", "viridis", "plasma", "magma", "cividis", "grayscale", "ocean_depth");
 
-    private static double eMin = -0.35;
-    private static double eMax = 0.95;
+    private static double elevYMin = -64.0;
+    private static double elevYMax = 320.0;
     static {
-        // 高程色带按语义 e 锚点 + 默认范围 [-0.35,0.95] 构建；
-        // 运行时 setElevationERange 会以其传入范围重建，自动适配地形配置（海床/最高峰/海平面）。
-        eMin = -0.35; eMax = 0.95;
-        buildElevationColormap(eMin, eMax);
+        // 高程色带按定稿 Y 锚点（HypsoPalette）构建；运行时由 setElevationYRange 适配世界高度。
+        buildElevationColormap();
         register("temperature", S_TEMPERATURE);
         register("humidity", S_HUMIDITY);
         register("precipitation", S_PRECIPITATION);
@@ -251,55 +241,74 @@ public final class GeoPalette {
         return elevationColormapName;
     }
 
+    /** 恢复定稿默认高程色带（青色水面 + 绝对 Y 分档）。 */
+    public static void resetElevationColormap() {
+        elevationColormapName = "elevation";
+    }
+
+    /**
+     * 高程图是否额外叠河/湖水域色。
+     *
+     * <p>定稿渲染器（2026-11-03 定稿 PNG）只有 Hypso 色带 + 光照，河流以<b>下切谷地</b>
+     * 呈现。默认关闭以对齐定稿；需要突出水面时可在「显示与色带」页打开
+     * （游戏内与独立预览共用这一个开关，不再各有一套）。</p>
+     */
+    private static boolean hydrologyOnElevation = false;
+
+    public static boolean isHydrologyOnElevation() { return hydrologyOnElevation; }
+
+    public static void setHydrologyOnElevation(boolean v) { hydrologyOnElevation = v; }
+
+    public static void toggleHydrologyOnElevation() { hydrologyOnElevation = !hydrologyOnElevation; }
+
+    /**
+     * 高程图层按世界高度 Y 取色：默认色带仍走 {@link HypsoPalette} 的逐像素精确式；
+     * 用户在「色带」页选了其它科学色带时，才查当前 LUT（让该控件真正生效）。
+     */
+    public static int colorElevationY(double y) {
+        if ("elevation".equals(elevationColormapName)) return HypsoPalette.colorY(y);
+        double pos = clamp((y - elevYMin) / Math.max(1e-6, elevYMax - elevYMin), 0.0, 1.0);
+        return continuous(PreviewLayer.ELEVATION, pos);
+    }
+
     public static List<String> scientificColormaps() {
         return new ArrayList<>(SCIENTIFIC);
     }
 
     // ============================================================
-    // 高程色阶映射：直接按地形归一化高程 e ∈ [eMin, eMax] 映射，
-    // [eMin, eMax] 取地形实际可达 e 区间（由地形类型 e 界限换算，见 TerrainParams.elevationERange）。
-    // 这样地形最高处触顶雪白、最深触底深蓝，且不依赖世界绝对高度上下限。
+    // 高程色阶映射：按定稿 HypsoPalette 的 Y 绝对分档；图例与地图共用同一条 LUT。
     // ============================================================
 
     /** 海平面 Y，用于图例海陆分界标注。 */
     private static int seaLevel = 63;
 
     /**
-     * 用语义 e 锚点（S_ELEVATION_E）构建高程色带，并按当前 eMin/eMax 把每个锚点换算为 pos。
-     * 这样海平面(e=0)、海床(eMin)、最高峰(eMax) 随地形配置自动适配，色带永不因范围变化而错位。
-     * <p>【瑕疵修复 2026-08-03】两端锚点动态化：原固定 e=-1.2/1.2，当实际范围 eMin=-0.35
-     * （eMax≈0.95）时两端锚点被 clamp 到 pos 0/1 → 最深的「深暗蓝」与「深海蓝」在 pos 上
-     * 重合（永远只显示深海蓝）、雪白提前触顶 → 海底层次丢失、表现力不足。
-     * 现首锚点 e 取 emin（深暗蓝在海底最深处开始渐变）、末锚点 e 取 emax（雪白在最高峰），
-     * 色带全范围利用，海底深度层次完整恢复。
+     * 按定稿渲染器（{@link HypsoPalette}）把当前 Y 范围烘焙成 256 级 LUT（图例/科学色带切换用）。
+     * 地图像素不查这条 LUT，而由 {@link TerrainMapRenderer} 直接调用 HypsoPalette.colorY。
      */
-    private static void buildElevationColormap(double emin, double emax) {
-        double span = Math.max(1e-6, emax - emin);
-        float[][] stops = new float[S_ELEVATION_E.length][4];
-        for (int i = 0; i < S_ELEVATION_E.length; i++) {
-            // 两端锚点动态注入实际范围（i==0 → emin，i==last → emax），中间锚点保持语义 e 换算
-            double e;
-            if (i == 0) e = emin;
-            else if (i == S_ELEVATION_E.length - 1) e = emax;
-            else e = S_ELEVATION_E[i][0];
-            double pos = Math.max(0.0, Math.min(1.0, (e - emin) / span));
+    private static void buildElevationColormap() {
+        int n = 256;
+        float[][] stops = new float[n][4];
+        for (int i = 0; i < n; i++) {
+            double pos = i / (double) (n - 1);
+            double y = elevYMin + pos * (elevYMax - elevYMin);
+            int rgb = HypsoPalette.colorY(y);
             stops[i][0] = (float) pos;
-            stops[i][1] = S_ELEVATION_E[i][1];
-            stops[i][2] = S_ELEVATION_E[i][2];
-            stops[i][3] = S_ELEVATION_E[i][3];
+            stops[i][1] = ((rgb >> 16) & 0xFF) / 255.0f;
+            stops[i][2] = ((rgb >> 8) & 0xFF) / 255.0f;
+            stops[i][3] = (rgb & 0xFF) / 255.0f;
         }
         ColorMap cm = new ColorMap("elevation", stops);
-        cm.bake(256);
+        cm.bake(n);
         COLORMAPS.put("elevation", cm);
     }
 
-    /** 设置高程色阶的 e 范围（地形实际可达区间，见 TerrainParams.elevationERange）。
-     *  同时按新范围重建高程色带，使其随海床深度/最高峰/海平面自动适配。默认 [-0.35,0.95]。 */
-    public static void setElevationERange(double minE, double maxE) {
-        if (maxE > minE) {
-            eMin = minE;
-            eMax = maxE;
-            buildElevationColormap(eMin, eMax);
+    /** 设置高程色阶的 Y 范围（定稿色带按世界高度分档）。 */
+    public static void setElevationYRange(double minY, double maxY) {
+        if (maxY > minY) {
+            elevYMin = minY;
+            elevYMax = maxY;
+            buildElevationColormap();
         }
     }
 
@@ -489,18 +498,26 @@ public final class GeoPalette {
 
     private static final Map<PreviewLayer, int[]> discreteDefaults = new EnumMap<>(PreviewLayer.class);
     private static final Map<PreviewLayer, int[]> discreteOverrides = new EnumMap<>(PreviewLayer.class);
+    /** 群系调色（BiomeClass.ordinal → RGB）；只影响预览配色，不改世界数据。 */
+    private static final Map<Integer, Integer> biomeColorOverrides = new HashMap<>();
 
     static {
         discreteDefaults.put(PreviewLayer.TERRAIN_TYPE, T_TERRAIN_TYPE);
         discreteDefaults.put(PreviewLayer.CLIMATE_ZONE, T_CLIMATE_ZONE);
         discreteDefaults.put(PreviewLayer.BIOME, T_BIOME);
+        // 地表风化层：0 裸岩 / 1 sand / 2 silt / 3 clay / 4 gravel
+        discreteDefaults.put(PreviewLayer.SURFACE, new int[]{
+                0x8A7F70, 0xD8C08A, 0xB8A88A, 0xA66E5A, 0x9A9A9A});
+        // 积雪：0 无 / 1 有
+        discreteDefaults.put(PreviewLayer.SNOW, new int[]{0x5A6A70, 0xF2F6F8});
         // RIVER_TYPE：0 无 / 1 大河深蓝 / 2 中河蓝 / 3 小溪浅蓝（按河宽档）
         discreteDefaults.put(PreviewLayer.RIVER_TYPE, new int[]{
                 0x3A4A5A, 0x0B2A8C, 0x2E6FD6, 0x9AD8F0});
         // ★ 2026-09-12 地质 Phase T4：填充 ROCK_TYPE / ROCK_LAYER（此前为空占位）
         discreteDefaults.put(PreviewLayer.ROCK_TYPE, T_ROCK_TYPE);
         discreteDefaults.put(PreviewLayer.ROCK_LAYER, T_ROCK_LAYER);
-        // VEIN_MAP 仍无默认色——矿脉属独立的成矿系统，尚未建模
+        // 成矿带：0 非成矿带 / 1 成矿带（真实 OreVeins 2D 门控，不伪造矿种）
+        discreteDefaults.put(PreviewLayer.VEIN_MAP, new int[]{0x3A4A5A, 0xD8B34A});
     }
 
     // ============================================================
@@ -517,6 +534,10 @@ public final class GeoPalette {
 
     /** 离散图层按 id 查询 → RGB(0xRRGGBB)。覆盖优先于默认。 */
     public static int discrete(PreviewLayer layer, int id) {
+        if (layer == PreviewLayer.BIOME) {
+            Integer biomeOverride = biomeColorOverrides.get(id);
+            if (biomeOverride != null) return biomeOverride;
+        }
         int[] override = discreteOverrides.get(layer);
         if (override != null && id >= 0 && id < override.length) return override[id];
         int[] def = discreteDefaults.get(layer);
@@ -546,18 +567,18 @@ public final class GeoPalette {
     /** 统一入口：根据图层类型，从 Cell 计算连续位置或离散 id → RGB。 */
     public static int color(PreviewLayer layer, Cell c, int worldX, int worldZ, int minY, int maxY) {
         int base = 0;
-        if (layer.kind == Kind.DISCRETE) {
+        if (layer == PreviewLayer.ELEVATION) {
+            // 与 TerrainMapRenderer 共用唯一高程取色入口（Y 绝对分档），不再保留 e 归一化第二套。
+            base = colorElevationY(c.height);
+        } else if (layer == PreviewLayer.VEIN_MAP) {
+            // 真实生产 2D 门控：OreVeins 的成矿带（不伪造矿种/矿量；矿种由 3D 脉体决定）。
+            base = discrete(layer,
+                    com.geogenesis.worldgen.ore.OreVeins.columnProspective(worldX, worldZ) ? 1 : 0);
+        } else if (layer.kind == Kind.DISCRETE) {
             base = discrete(layer, discreteId(layer, c));
         } else {
             double pos = 0.0;
             switch (layer) {
-                case ELEVATION: {
-                    // 直接按地形归一化高程 e 映射（HeightCurve 本征坐标），
-                    // 范围取地形实际可达 e 区间 [eMin, eMax]，使地形最高触顶雪白、最深触底深蓝。
-                    // 海陆边界靠色带蓝→绿分界（e=0 处）体现，图例与像素完全一致。
-                    pos = clamp((c.e - eMin) / Math.max(1e-6, eMax - eMin), 0.0, 1.0);
-                    break;
-                }
                 case TEMPERATURE: pos = (c.temperature + 1.0) * 0.5; break;  // [-1,1] → [0,1]
                 case HUMIDITY:    pos = (c.humidity + 1.0) * 0.5; break;     // [-1,1] → [0,1]
                 // ★ 2026-09-11 Phase B：降水 ∈ [0,1.5]，实测全局均值 ≈0.27（右偏分布）。
@@ -587,6 +608,7 @@ public final class GeoPalette {
         // 与 ELEVATION 的色带错配属不同性质——后者是两套色带互不一致（真 bug）。
         if (layer.kind == Kind.CONTINUOUS && layer.group == Group.CLIMATE) {
             base = overlayTerrain(base, c, worldX, worldZ, minY, maxY);
+            // 海洋也按同一套气候数据着色（参考图只是没画海洋，不屏蔽海面数据）。
         }
         return base;
     }
@@ -721,10 +743,43 @@ public final class GeoPalette {
         elevationColormapName = entry.name();
     }
 
-    /** 获取 BiomeClass 的离散颜色（BIOME 图层） */
+    /** 获取 BiomeClass 的离散颜色（BIOME 图层；含用户在群系页调过的颜色）。 */
     public static int colorForBiome(int biomeId) {
+        Integer override = biomeColorOverrides.get(biomeId);
+        if (override != null) return override;
         if (biomeId >= 0 && biomeId < T_BIOME.length) return T_BIOME[biomeId];
         return 0x888888;
+    }
+
+    /** 群系默认色（不含用户调色；用于「恢复原色」对比）。 */
+    public static int defaultBiomeColor(int biomeId) {
+        if (biomeId >= 0 && biomeId < T_BIOME.length) return T_BIOME[biomeId];
+        return 0x888888;
+    }
+
+    /** 设置群系预览色（仅预览配色；持久化由 BiomeColorStore 负责）。 */
+    public static void setBiomeColor(int biomeId, int rgb) {
+        biomeColorOverrides.put(biomeId, rgb & 0xFFFFFF);
+    }
+
+    /** 恢复单个群系原色；返回是否真的有自定义色被移除。 */
+    public static boolean clearBiomeColor(int biomeId) {
+        return biomeColorOverrides.remove(biomeId) != null;
+    }
+
+    public static void clearAllBiomeColors() {
+        biomeColorOverrides.clear();
+    }
+
+    /** 当前群系自定义色；无自定义返回 -1。 */
+    public static int biomeColorOverride(int biomeId) {
+        Integer v = biomeColorOverrides.get(biomeId);
+        return v == null ? -1 : v;
+    }
+
+    /** 当前所有群系自定义色（ordinal → RGB）的只读快照，供持久化用。 */
+    public static Map<Integer, Integer> biomeColorOverridesSnapshot() {
+        return new HashMap<>(biomeColorOverrides);
     }
 
     // ============================================================
@@ -753,11 +808,14 @@ public final class GeoPalette {
         return switch (layer) {
             case CLIMATE_ZONE -> Zone.values().length;
             case BIOME -> BiomeClass.values().length;
+            case SURFACE -> 5;
+            case SNOW -> 2;
             case TERRAIN_TYPE -> TERRAIN_TYPE_NAMES.length;
             case RIVER_TYPE -> 4; // 0 无 / 1 主河 / 2 MOUTH / 3 支流
             // ★ T4：岩性 / 地层
             case ROCK_TYPE -> RockType.values().length;
             case ROCK_LAYER -> StratumField.LAYER_COUNT;
+            case VEIN_MAP -> 2;
             default -> Integer.MAX_VALUE;
         };
     }
@@ -784,6 +842,8 @@ public final class GeoPalette {
         switch (layer) {
             case CLIMATE_ZONE: return "geogenesis.zone." + zoneLabelName(Zone.values()[id]);
             case BIOME:        return "geogenesis.biome." + BiomeClass.values()[id].name();
+            case SURFACE:     return "geogenesis.surface." + id;
+            case SNOW:        return "geogenesis.snow." + id;
             case TERRAIN_TYPE: return "geogenesis.terrain_type." + TERRAIN_TYPE_NAMES[id];
             case RIVER_TYPE: return switch (id) {
                 case 1 -> "geogenesis.river_type.main";
@@ -794,6 +854,7 @@ public final class GeoPalette {
             // ★ T4：岩性 / 地层
             case ROCK_TYPE:  return "geogenesis.rock." + RockType.values()[id].name();
             case ROCK_LAYER: return "geogenesis.rock_layer." + id;
+            case VEIN_MAP:   return "geogenesis.vein." + id;
             default: return layer.labelKey + "." + id;
         }
     }
@@ -836,6 +897,15 @@ public final class GeoPalette {
         ENGLISH.put("geogenesis.layer.latitude", "Latitude");
         ENGLISH.put("geogenesis.layer.climate_zone", "Climate Zone");
         ENGLISH.put("geogenesis.layer.biome", "Biome");
+        ENGLISH.put("geogenesis.layer.surface", "Surface Material");
+        ENGLISH.put("geogenesis.layer.snow", "Snow Cover");
+        ENGLISH.put("geogenesis.surface.0", "Bare Rock");
+        ENGLISH.put("geogenesis.surface.1", "Sand");
+        ENGLISH.put("geogenesis.surface.2", "Silt");
+        ENGLISH.put("geogenesis.surface.3", "Clay");
+        ENGLISH.put("geogenesis.surface.4", "Gravel");
+        ENGLISH.put("geogenesis.snow.0", "No Snow");
+        ENGLISH.put("geogenesis.snow.1", "Snow");
         ENGLISH.put("geogenesis.layer.terrain_type", "Terrain Type");
         ENGLISH.put("geogenesis.layer.river_network", "Flow Accumulation");
         ENGLISH.put("geogenesis.layer.river_type", "River Type");
@@ -873,7 +943,9 @@ public final class GeoPalette {
         // 地质图层（预留）
         ENGLISH.put("geogenesis.layer.rock_layer", "Rock Layer");
         ENGLISH.put("geogenesis.layer.rock_type", "Rock Type");
-        ENGLISH.put("geogenesis.layer.vein_map", "Vein Map");
+        ENGLISH.put("geogenesis.layer.vein_map", "Ore Belt");
+        ENGLISH.put("geogenesis.vein.0", "Outside Belt");
+        ENGLISH.put("geogenesis.vein.1", "Ore Belt");
         // ★ 2026-09-12 地质 Phase T4：岩性名（8 种）
         ENGLISH.put("geogenesis.rock.GNEISS", "Gneiss");
         ENGLISH.put("geogenesis.rock.SCHIST", "Schist");
@@ -960,6 +1032,12 @@ public final class GeoPalette {
         switch (layer) {
             case CLIMATE_ZONE: return ClimateZone.classify(c).ordinal();
             case BIOME:        return BiomeClassifier.classify(c).ordinal();
+            case SURFACE: {
+                if (c.material == null || !c.material.hasRegolith()) return 0;
+                int grain = c.material.dominantGrain();
+                return grain < 0 ? 0 : grain + 1;
+            }
+            case SNOW:         return c.isSnow ? 1 : 0;
             case TERRAIN_TYPE: return terrainTypeId(c);
             case RIVER_TYPE:   return c.riverType; // 0 无 / 1 主河 / 2 MOUTH / 3 支流
             // ★ 2026-09-12 地质 Phase T4：地层/岩性（此前落 default -> 0，无数据）

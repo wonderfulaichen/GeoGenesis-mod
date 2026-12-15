@@ -61,13 +61,11 @@ public final class ErosionLedgerProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config, HeightProfile profile) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         var def = new ProcessContext.Definition(SEED, "w0-ledger-probe", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:w0", profile);
         return new ProcessContext(def);
     }
@@ -79,7 +77,7 @@ public final class ErosionLedgerProbe {
         int n = Math.max(1, (int) Math.ceil(size / 48.0));
         List<Row> rows = new ArrayList<>();
         StringBuilder csv = new StringBuilder(
-                "ownerX,ownerZ,drops,dropsStarted,c0,c1,c2,c3,eroded,deposited,cascadeMoved,"
+                "ownerX,ownerZ,drops,dropsStarted,c0,c1,c2,eroded,deposited,cascadeMoved,"
                         + "terminalSed,terminalBoundary,direction,speed,end,segmentReset,"
                         + "sumPre,sumPostDrops,sumSmoothErosion,sumSmoothDeposit,limitRaw,limitApplied,closure\n");
         for (int oz = 0; oz < n; oz++) for (int ox = 0; ox < n; ox++) {
@@ -98,7 +96,7 @@ public final class ErosionLedgerProbe {
             csv.append(owner.x()).append(',').append(owner.z()).append(',')
                     .append(ledger.drops).append(',').append(ledger.dropsStarted).append(',')
                     .append(ledger.dropsByScale[0]).append(',').append(ledger.dropsByScale[1]).append(',')
-                    .append(ledger.dropsByScale[2]).append(',').append(ledger.dropsByScale[3]).append(',')
+                    .append(ledger.dropsByScale[2]).append(',')
                     .append(ledger.eroded()).append(',').append(ledger.deposited()).append(',')
                     .append(ledger.cascadeMoved).append(',').append(ledger.terminalSed).append(',')
                     .append(ledger.terminalBoundarySed).append(',').append(ledger.terminalDirectionSed)
@@ -154,7 +152,7 @@ public final class ErosionLedgerProbe {
     private static boolean sameLedger(ErosionLedger a, ErosionLedger b) {
         if (a.drops != b.drops || a.dropsStarted != b.dropsStarted || a.terminalDrops != b.terminalDrops
                 || a.limitCells != b.limitCells) return false;
-        for (int i = 0; i < 4; i++) if (a.dropsByScale[i] != b.dropsByScale[i]) return false;
+        for (int i = 0; i < 3; i++) if (a.dropsByScale[i] != b.dropsByScale[i]) return false;
         return same(a.brushNet, b.brushNet) && same(a.brushAbs, b.brushAbs)
                 && same(a.cascadeMoved, b.cascadeMoved) && same(a.terminalSed, b.terminalSed)
                 && same(a.terminalBoundarySed, b.terminalBoundarySed)

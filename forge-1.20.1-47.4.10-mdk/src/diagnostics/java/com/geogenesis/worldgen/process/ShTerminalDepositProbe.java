@@ -71,13 +71,11 @@ public final class ShTerminalDepositProbe {
     }
 
     private static ProcessContext context(TerrainProbeConfig config, HeightProfile profile) {
-        boolean xs = false;
         double strength = 1.0;
-        try { xs = GeoGenesisConfig.INSTANCE.erosionXSEnabled.get(); } catch (IllegalStateException ignored) { }
         try { strength = GeoGenesisConfig.INSTANCE.erosionStrength.get(); } catch (IllegalStateException ignored) { }
         var def = new ProcessContext.Definition(SEED, "sh-terminal-probe", config.params(),
                 BaseWorldConfigAdapter.snapshot(), profile.worldMinY(), profile.worldMaxY(),
-                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(), xs,
+                ProcessContext.Mode.PARTICLE, ParticleErosionConfigAdapter.snapshot(),
                 (float) strength, true, "probe:sh-terminal", profile);
         return new ProcessContext(def);
     }
@@ -260,7 +258,7 @@ public final class ShTerminalDepositProbe {
         java.util.Arrays.fill(rock, (byte) 4);
         ShRender.save(ShRender.overview(bY, shY, rock, rock, noWater, noFlow, ctx.seaE(),
                 bE, shE, size, 8, new String[]{"baseline (terminal discarded)",
-                        "P1 floors C20/M30/F45/XS50 + terminal (halo-safe)", "change: red=fill / blue=incision"}),
+                        "P1 floors C20/M30/F45 + terminal (halo-safe)", "change: red=fill / blue=incision"}),
                 file);
     }
 

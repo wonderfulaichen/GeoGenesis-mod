@@ -91,17 +91,26 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         if ("false".equals(System.getProperty("geogenesis.customTrees"))) return false;
         if (!com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile")) return false;
         try {
-            return com.geogenesis.config.GeoGenesisConfig.INSTANCE.erosionEnabled.get();
+            var cfg = com.geogenesis.config.GeoGenesisConfig.INSTANCE;
+            if (!cfg.customTreesEnabled.get()) return false;
+            return cfg.erosionEnabled.get();
         } catch (IllegalStateException ignored) {
             return true; // 配置尚未加载（探针/早期初始化）：按默认开
         }
     }
 
-    /** 世界加载/重配时刷新开关；过滤器缓存只在值变化时失效。 */
-    private static void refreshCustomTrees() {
+    /** 世界加载/重配/应用配置时刷新开关与树木调参；过滤器缓存只在值变化时失效。 */
+    public static void refreshCustomTrees() {
         boolean next = computeCustomTrees();
         customTreesEnabled = next;
         VanillaDecorationFilter.setCustomTreesEnabled(next);
+        try {
+            var cfg = com.geogenesis.config.GeoGenesisConfig.INSTANCE;
+            com.geogenesis.worldgen.surface.visual.TreeTuning.configure(
+                    cfg.treeDensityMul.get(), cfg.treeLineOffsetE.get(), cfg.treeSlopeLimit.get());
+        } catch (IllegalStateException ignored) {
+            // 预览/探针进程无 Forge 配置：保持 TreeTuning 默认值（与旧行为等价）
+        }
     }
 
     /** block id|axis|distance → BlockState（树方块状态是静态的，逐块查注册表太浪费）。 */

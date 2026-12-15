@@ -17,7 +17,7 @@ public class DiagnosticPanel extends DomainPanel {
     }
 
     /** 底部警示文字（独立成常量，供 extraHeight 与绘制共用同一份）。 */
-    private static final String NOTE = "「高海拔/高起伏阈值」只被诊断类读取，改它不会改变地形。";
+    private static final String NOTE = "诊断只影响日志与耗时统计，不改变地形产出；默认关闭，关闭时零开销。";
 
     @Override
     protected int extraHeight() {

@@ -1,5 +1,6 @@
 package com.geogenesis.config;
 
+import com.geogenesis.worldgen.climate.WindField;
 import com.geogenesis.worldgen.core.BaseWorldSettings;
 
 /** Forge配置到纯Java参数快照；核心不读取全局配置。 */
@@ -9,8 +10,18 @@ public final class BaseWorldConfigAdapter {
     public static BaseWorldSettings snapshot() {
         GeoGenesisConfig c = GeoGenesisConfig.INSTANCE;
         if (c == null) return BaseWorldSettings.defaults();
+        WindField.Params d = WindField.Params.defaults();
+        double anomalyScale = ConfigSafe.dbl(c.windAnomalyScale, 900.0);
+        WindField.Params wind = new WindField.Params(
+                ConfigSafe.dbl(c.windCoriolisF, d.coriolisF()),
+                ConfigSafe.dbl(c.windFrictionAngleDeg, d.frictionAngleDeg()),
+                ConfigSafe.dbl(c.windSpeedGain, d.speedGain()),
+                ConfigSafe.dbl(c.windItczHalfWidth, d.itczHalfWidth()),
+                ConfigSafe.dbl(c.windAnomalyAmp, d.anomalyAmp()),
+                anomalyScale > 1.0 ? 1.0 / anomalyScale : d.anomalyFreq());
         return new BaseWorldSettings(ConfigSafe.dbl(c.tempInfluence, 1.0),
                 ConfigSafe.dbl(c.humidityInfluence, 1.0),
-                ConfigSafe.dbl(c.continentInfluence, 1.0));
+                ConfigSafe.dbl(c.continentInfluence, 1.0),
+                wind);
     }
 }
