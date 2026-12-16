@@ -22,6 +22,26 @@ public final class BaseWorldConfigAdapter {
         return new BaseWorldSettings(ConfigSafe.dbl(c.tempInfluence, 1.0),
                 ConfigSafe.dbl(c.humidityInfluence, 1.0),
                 ConfigSafe.dbl(c.continentInfluence, 1.0),
-                wind);
+                wind, precip(),
+                ConfigSafe.dbl(c.biomeLocalWeight, 0.45),
+                ConfigSafe.dbl(c.biomeWindVariantThreshold, 0.62));
+    }
+
+    /** 降水地形调制参数（PrecipField 生产消费：地形雨/雨影/焚风/海域回湿）。 */
+    public static com.geogenesis.worldgen.climate.PrecipField.Params precip() {
+        GeoGenesisConfig c = GeoGenesisConfig.INSTANCE;
+        var d = com.geogenesis.worldgen.climate.PrecipField.Params.defaults();
+        if (c == null) return d;
+        return new com.geogenesis.worldgen.climate.PrecipField.Params(
+                ConfigSafe.dbl(c.precipOroGain, d.oroGain()),
+                d.oroRefRise(),
+                ConfigSafe.dbl(c.precipShadowLoss, d.shadowMax()),
+                d.shadowRef(),
+                d.foehnK(),
+                d.lapseDiff(),
+                ConfigSafe.dbl(c.precipFoehnWarm, d.foehnMax()),
+                ConfigSafe.dbl(c.precipSeaMoisture, d.moistGain()),
+                d.upwindCells(),
+                ConfigSafe.dbl(c.precipCellSize, d.cellSize()));
     }
 }

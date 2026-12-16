@@ -954,9 +954,19 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private static CaveConfig resolveCaveConfig() {
         CaveConfig.Preset preset = ConfigSafe.enumOf(GeoGenesisConfig.INSTANCE.cavePreset,
                 CaveConfig.Preset.REALISTIC);
-        CaveConfig base = CaveConfig.fromPreset(preset);
-        boolean enabled = ConfigSafe.bool(GeoGenesisConfig.INSTANCE.caveEnabled, base.enabled);
+        // ★ 2026-12-16 修半断链。语义与参考项目（FTF 预设页）一致：<b>档位权威</b>。
+        //   ① caveEnabled=false ⇒ 无洞（最高优先）；
+        //   ② 档位 ≠ CUSTOM ⇒ 以该档推荐值为准；
+        //   ③ CUSTOM ⇒ 逐旋钮读取。
+        //   手改旋钮时 UI 会自动把档位切成 CUSTOM（CavePanel.onManualChange），
+        //   所以"点档位"和"调旋钮"两个入口都有效、且不会互相静默覆盖。
+        //   ⚠ 直接改 TOML 的旋钮，请同时把 cavePreset 设为 CUSTOM，否则会被档位覆盖。
+        boolean enabled = ConfigSafe.bool(GeoGenesisConfig.INSTANCE.caveEnabled, true);
         if (!enabled) return CaveConfig.fromPreset(CaveConfig.Preset.OFF);
+        if (preset != CaveConfig.Preset.CUSTOM) {
+            return CaveConfig.fromPreset(preset);
+        }
+        CaveConfig base = CaveConfig.fromPreset(CaveConfig.Preset.REALISTIC);
         return CaveConfig.custom(
                 true,
                 ConfigSafe.bool(GeoGenesisConfig.INSTANCE.caveTunnelEnabled, base.tunnelEnabled),

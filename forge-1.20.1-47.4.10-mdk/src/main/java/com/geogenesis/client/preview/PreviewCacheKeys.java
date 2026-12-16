@@ -19,9 +19,10 @@ import com.geogenesis.worldgen.terrain.TerrainParams;
 public final class PreviewCacheKeys {
     /**
      * 预览缓存 schema。改动地形/水文/后处理默认产出时必须递增。
-     * 现值与 {@link PreviewDisplay} 调用处一致（2026-12-13 = 222）。
+     * <p>223（2026-12-16）：v2 高度曲线改 512 预算（surfaceMaxY 400→496、陆地斜率不再沿用 320）；
+     * 风场改为纬向带方向 + 气压调速度；群系气候改为区域/局地混合并加入强风变体。</p>
      */
-    public static final int SCHEMA_VERSION = 222;
+    public static final int SCHEMA_VERSION = 223;
 
     private PreviewCacheKeys() { }
 

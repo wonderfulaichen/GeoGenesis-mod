@@ -11,6 +11,13 @@ public final class BaseColumn {
     public double[] typeWeights;
     public TerrainClass terrainType, variantTerrain;
     public double temperature, humidity, climateContinentality, precipitation, snowLineE, oasisNoise;
+    /**
+     * 盛行风强度 [0,1]（★ 2026-12-16）：取纬度风带基准速度，不含天气扰动。
+     * 供群系强风变体（风袭丘陵/森林/稀树草原）使用；不改地形。
+     */
+    public double windStrength;
+    /** 强风变体阈值（配置注入；0.62 默认）。{@code windStrength} 超过它才切风袭群系。 */
+    public double windVariantThreshold = 0.62;
     public WhittakerType biomeType;
     public boolean snow;
     public int rockLayer, rockTypeId, rockSeqPacked;

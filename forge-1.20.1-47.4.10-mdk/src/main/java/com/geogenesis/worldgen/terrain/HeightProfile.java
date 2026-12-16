@@ -22,8 +22,13 @@ public record HeightProfile(
 
     private static final HeightProfile LEGACY_DEFAULT =
             new HeightProfile(LEGACY_ID, -64, 320, 63, -64, 320, false);
+    /**
+     * v2：世界 -64..512；自然地表上限 496（留 16 格构建余量）。
+     * <p>★ 2026-12-16：陆地斜率改用 512 预算（旧版仍用 legacy 320 预算，
+     * 导致 v2 实际峰顶只有约 200–270，与“512 世界 / 峰顶 300+”口径冲突）。</p>
+     */
     private static final HeightProfile V2_DEFAULT =
-            new HeightProfile(V2_ID, -64, 512, 63, 20, 400, true);
+            new HeightProfile(V2_ID, -64, 512, 63, 20, 496, true);
 
     public HeightProfile {
         Objects.requireNonNull(id, "id");

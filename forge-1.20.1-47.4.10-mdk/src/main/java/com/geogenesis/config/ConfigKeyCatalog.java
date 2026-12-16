@@ -174,6 +174,10 @@ public final class ConfigKeyCatalog {
         put(m, "peakHeightFraction", Axis.BOTH, Domain.WORLD_SCALE);
         put(m, "verticalScale", Axis.BOTH, Domain.WORLD_SCALE);
         put(m, "horizontalScale", Axis.BOTH, Domain.WORLD_SCALE);
+        // 预览标尺三键：与世界纵向尺度同域（同消费点），轴仍为 PREVIEW_ONLY。
+        put(m, "seaLevel", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
+        put(m, "minY", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
+        put(m, "maxY", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
         // ---- CLIMATE ----
         put(m, "tempFrozenThreshold", Axis.BOTH, Domain.CLIMATE);
         put(m, "tempColdThreshold", Axis.BOTH, Domain.CLIMATE);
@@ -202,6 +206,15 @@ public final class ConfigKeyCatalog {
         put(m, "windItczHalfWidth", Axis.BOTH, Domain.WIND);
         put(m, "windAnomalyAmp", Axis.BOTH, Domain.WIND);
         put(m, "windAnomalyScale", Axis.BOTH, Domain.WIND);
+        // ---- PRECIP（降水地形调制，与风场同域：风驱动地形雨/雨影/焚风/海域回湿）----
+        put(m, "precipOroGain", Axis.BOTH, Domain.WIND);
+        put(m, "precipShadowLoss", Axis.BOTH, Domain.WIND);
+        put(m, "precipFoehnWarm", Axis.BOTH, Domain.WIND);
+        put(m, "precipSeaMoisture", Axis.BOTH, Domain.WIND);
+        put(m, "precipCellSize", Axis.BOTH, Domain.WIND);
+        // ---- BIOMES（群系分布：气候混合权重 + 强风变体阈值）----
+        put(m, "biomeLocalWeight", Axis.BOTH, Domain.CLIMATE);
+        put(m, "biomeWindVariantThreshold", Axis.BOTH, Domain.CLIMATE);
         // ---- TERRAIN_SHAPE ----
         put(m, "deepOceanLoc", Axis.BOTH, Domain.TERRAIN_SHAPE);
         put(m, "shelfLoc", Axis.BOTH, Domain.TERRAIN_SHAPE);
@@ -219,7 +232,6 @@ public final class ConfigKeyCatalog {
         // ---- EROSION ----
         put(m, "riverEnabled", Axis.BOTH, Domain.EROSION);
         put(m, "erosionEnabled", Axis.BOTH, Domain.EROSION);
-        put(m, "erosionYieldToRiver", Axis.BOTH, Domain.EROSION);
         put(m, "erosionStrength", Axis.BOTH, Domain.EROSION);
         put(m, "erosionDropsMul", Axis.BOTH, Domain.EROSION);
         put(m, "erosionErodeMul", Axis.BOTH, Domain.EROSION);
@@ -251,9 +263,11 @@ public final class ConfigKeyCatalog {
         put(m, "worldgenProfilerEnabled", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
         put(m, "worldgenProfilerEveryChunks", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
         // ---- DISPLAY ----
-        put(m, "seaLevel", Axis.PREVIEW_ONLY, Domain.DISPLAY);
-        put(m, "minY", Axis.PREVIEW_ONLY, Domain.DISPLAY);
-        put(m, "maxY", Axis.PREVIEW_ONLY, Domain.DISPLAY);
+        // ★ 2026-12-16：seaLevel/minY/maxY 从 DISPLAY 迁到 WORLD_SCALE。
+        //   它们量的是「世界高度标尺」，与 峰高比例/垂直缩放 是同一个消费点（世界纵向尺度），
+        //   摆在「显示与色带」页属于按历史堆积分类 —— 用户实测："这三个为什么在这个标签页里"。
+        //   参考 FTF：世界高度/海深/海平面同在 World 页。
+        //   轴仍是 PREVIEW_ONLY（不驱动 generator），页内必须保留「仅预览标尺」警示。
         // ---- LEGACY ----
     }
 

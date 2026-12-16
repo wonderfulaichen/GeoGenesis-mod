@@ -115,15 +115,27 @@ public final class PanelLayout {
     private static final Set<String> SPECIALIZED_ORE = setOf("oreVeinsEnabled", "oreOverrideVanilla");
 
     /**
-     * 「显示与色带」页的 {@code PREVIEW_ONLY} 三键 —— 由 {@code ParameterConfigPanel}（预览标尺）
-     * 手工渲染，因为它必须配高度条图形，并且每一行都要写「仅预览标尺，不驱动世界」。
+     * 「世界与尺度」页的 {@code PREVIEW_ONLY} 三键 —— 由 {@code WorldScalePanel} 内的
+     * 预览标尺子面板手工渲染：它必须配高度条图形，且每一行都要写「仅预览标尺，不驱动世界」。
+     *
+     * <p>★ 2026-12-16：从「显示与色带」迁来。它们量的是<b>世界纵向尺度</b>，
+     * 与 {@code peakHeightFraction}/{@code verticalScale} 同一消费点；
+     * 参考 FTF 也把世界高度/海平面放在 World 页。轴仍是 PREVIEW_ONLY。</p>
      */
-    private static final Set<String> SPECIALIZED_DISPLAY = setOf("seaLevel", "minY", "maxY");
+    private static final Set<String> SPECIALIZED_WORLD_SCALE = setOf("seaLevel", "minY", "maxY");
+
+    /**
+     * 「显示与色带」页的专门键（★ 2026-12-16 已清空）。
+     * <p>原先挂在这里的 {@code seaLevel/minY/maxY} 已迁到 {@link #SPECIALIZED_WORLD_SCALE}；
+     * 本页现在只剩纯显示项（图层/采样/色带），不再混入世界参数。</p>
+     */
+    private static final Set<String> SPECIALIZED_DISPLAY = Set.of();
 
     /** 该页由专门 UI 渲染的键集合（目录驱动的部分 = 域内键 − 本集合）。 */
     public static Set<String> specializedKeys(Tab tab) {
         return switch (tab) {
             case CLIMATE -> SPECIALIZED_CLIMATE;
+            case WORLD_SCALE -> SPECIALIZED_WORLD_SCALE;
             case TERRAIN_SHAPE -> SPECIALIZED_TERRAIN;
             case CAVE -> SPECIALIZED_CAVE;
             case ORE -> SPECIALIZED_ORE;

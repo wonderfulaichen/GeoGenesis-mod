@@ -186,19 +186,37 @@ public final class GeoGenesisConfig {
     /** [BOTH] 气候区尺寸（wu）：区内温湿恒定的抖动 Voronoi 网格边长。默认 256。同上。 */
     public final ForgeConfigSpec.DoubleValue climateRegionSize;
 
-    // ===== 风场（气压梯度 → 地转风；降水/侵蚀/预览共用）=====
-    /** [BOTH] 科氏力系数；越大风向越贴近等压线。默认 1.0。 */
+    // ===== 风场（纬向风带方向 + 气压调速度；降水/侵蚀/预览共用）=====
+    /** [BOTH] 风带准直度（越大越贴近纯东西向）。默认 1.0。 */
     public final ForgeConfigSpec.DoubleValue windCoriolisF;
-    /** [BOTH] 近地面摩擦偏转角（度）；越大风越斜穿等压线指向低压。默认 25。 */
+    /** [BOTH] 风带倾角（度）：信风偏赤道、西风偏极地。默认 25。 */
     public final ForgeConfigSpec.DoubleValue windFrictionAngleDeg;
     /** [BOTH] 风速增益；越大风场越强。默认 1.0。 */
     public final ForgeConfigSpec.DoubleValue windSpeedGain;
-    /** [BOTH] ITCZ（梯度风→地转风）过渡半宽（lat01）。默认 0.12。 */
+    /** [BOTH] ITCZ 赤道无风带半宽（lat01）。默认 0.12。 */
     public final ForgeConfigSpec.DoubleValue windItczHalfWidth;
-    /** [BOTH] 天气系统（局地气压异常）振幅。默认 0.15。 */
+    /** [BOTH] 天气系统速度扰动振幅（不改方向）。默认 0.15。 */
     public final ForgeConfigSpec.DoubleValue windAnomalyAmp;
     /** [BOTH] 天气系统尺度（wu）；频率 = 1/scale。默认 900。 */
     public final ForgeConfigSpec.DoubleValue windAnomalyScale;
+
+    // ===== 降水地形调制（PrecipField：地形雨/雨影/焚风/海域回湿）=====
+    /** [BOTH] 地形雨增益：迎风抬升最多增加这么多降水。默认 0.85。 */
+    public final ForgeConfigSpec.DoubleValue precipOroGain;
+    /** [BOTH] 雨影最大削弱比例。默认 0.70。 */
+    public final ForgeConfigSpec.DoubleValue precipShadowLoss;
+    /** [BOTH] 焚风增温上限（温度轴单位，1 单位 = 40°C）。默认 3.0。 */
+    public final ForgeConfigSpec.DoubleValue precipFoehnWarm;
+    /** [BOTH] 上风海域回湿增益（下风向陆地湿度增量）。默认 0.25。 */
+    public final ForgeConfigSpec.DoubleValue precipSeaMoisture;
+    /** [BOTH] 上风向扫描格边长（wu）。越小越精细也越慢。默认 96。 */
+    public final ForgeConfigSpec.DoubleValue precipCellSize;
+
+    // ===== 群系分布（Whittaker 气候混合 + 强风变体）=====
+    /** [BOTH] 群系气候的局地权重：0 = 只用气候区值（成片但无视地形），1 = 只用局地值。默认 0.45。 */
+    public final ForgeConfigSpec.DoubleValue biomeLocalWeight;
+    /** [BOTH] 强风变体阈值（风带基准速度 0..1）。默认 0.62。 */
+    public final ForgeConfigSpec.DoubleValue biomeWindVariantThreshold;
 
     // ===== 旧版预览兼容高度（生产高度由世界生成器中的 HeightProfile 决定） =====
     /** [PREVIEW_ONLY] 旧版预览兼容海平面 Y。生产 profile 固定使用 Y=63。 */
@@ -235,13 +253,11 @@ public final class GeoGenesisConfig {
     /** [BOTH] 是否启用本地粒子侵蚀。经 {@code ProcessContext.modeFor} 映射到
      *  OFF/PARTICLE，两条链的落块增量共用同一 ProcessRuntime。 */
     public final ForgeConfigSpec.BooleanValue erosionEnabled;
-    /**
-     * [BOTH] 侵蚀向河道软让步（方案 A，2026-09-09）：默认 true。河床按到河心距离衰减侵蚀 delta
-     * （河心→0、谷外→1），使河床与"无侵蚀计划水面"重新同源 → 根治侵蚀导致的河道非单调
-     * 阶梯（图1）与填水脱离地形的干滩（图2）。设 false 回退到旧"河床全量跟随侵蚀"行为。
-     * 读取点：{@code GeoGenesisTerrain}。
-     */
-    public final ForgeConfigSpec.BooleanValue erosionYieldToRiver;
+    // ★ 2026-12-16 删除 erosionYieldToRiver（假旋钮）：它的语义绑定在已退役的 legacy carver
+    //   （河心 mask→0），而现行 model 链按设计恒发布 erosionMask=1.0
+    //   （见 ModelHydrologyProvider 类注释"列语义"推导：placed = eroded − depth）。
+    //   ⇒ `mask = erosionYieldToRiver ? column.erosionMask() : 1.0` 两支恒等，改它不改变产出。
+    //   真正产生非 1.0 mask 的 HydrologyBlockCarver 只在 diagnostics 里，生产不引用。
     /** [BOTH] 侵蚀强度倍率。 */
     public final ForgeConfigSpec.DoubleValue erosionStrength;
     /** [BOTH] 侵蚀水滴数量倍率。 */
@@ -556,11 +572,12 @@ public final class GeoGenesisConfig {
         //   但每个键都经 BaseWorldConfigAdapter → WindField.Params 进入生产链，不是假开关。
         builder.push("Wind");
         windCoriolisF = builder.comment(
-                "Coriolis coefficient for the geostrophic wind. Larger = wind follows isobars more closely."
-                + " Default 1.0, range [0.1, 3.0].")
+                "Zonal-band collimation (0.1..3). Larger = the prevailing direction stays closer to pure"
+                + " east-west; smaller = the latitude-band tilt (friction angle) is stronger."
+                + " Default 1.0.")
             .defineInRange("windCoriolisF", 1.0, 0.1, 3.0);
         windFrictionAngleDeg = builder.comment(
-                "Near-surface friction cross-isobar angle (degrees). Larger = wind turns more toward low pressure."
+                "Latitude-band tilt (degrees): trade winds veer equatorward and westerlies veer poleward."
                 + " Default 25, range [0, 60].")
             .defineInRange("windFrictionAngleDeg", 25.0, 0.0, 60.0);
         windSpeedGain = builder.comment(
@@ -568,18 +585,58 @@ public final class GeoGenesisConfig {
                 + " and wind erosion.")
             .defineInRange("windSpeedGain", 1.0, 0.0, 2.0);
         windItczHalfWidth = builder.comment(
-                "ITCZ transition half-width in latitude01 units (gradient wind -> geostrophic wind)."
+                "ITCZ calm-belt half-width in latitude01 units: winds weaken near the equator over this band."
                 + " Default 0.12, range [0.02, 0.35].")
             .defineInRange("windItczHalfWidth", 0.12, 0.02, 0.35);
         windAnomalyAmp = builder.comment(
-                "Weather-system pressure-anomaly amplitude. Default 0.15, range [0, 0.5].")
+                "Weather-system speed-perturbation amplitude (does not flip wind direction)."
+                + " Default 0.15, range [0, 0.5].")
             .defineInRange("windAnomalyAmp", 0.15, 0.0, 0.5);
         windAnomalyScale = builder.comment(
                 "Weather-system spatial scale (wu); anomaly frequency = 1/scale. Default 900, range [200, 5000].")
             .defineInRange("windAnomalyScale", 900.0, 200.0, 5000.0);
         builder.pop();
 
+        // ===================== 降水地形调制（PrecipField 生产消费） =====================
+        //   参考 wegener MacroClimate：水汽沿上风向行进 —— 迎风坡增雨、背风雨影、
+        //   背风焚风、上风海域回湿。每个键都进 PrecipField.Params，不是展示项。
+        builder.push("Precipitation");
+        precipOroGain = builder.comment(
+                "Orographic rain gain: upwind slope lifts moist air, adding up to this much precipitation."
+                + " 0 = no terrain-driven rain. Default 0.85, range [0, 2].")
+            .defineInRange("precipOroGain", 0.85, 0.0, 2.0);
+        precipShadowLoss = builder.comment(
+                "Rain-shadow loss: leeward of a barrier, precipitation drops by up to this fraction."
+                + " Default 0.70, range [0, 1].")
+            .defineInRange("precipShadowLoss", 0.70, 0.0, 1.0);
+        precipFoehnWarm = builder.comment(
+                "Foehn warming cap on lee slopes, in the temperature axis unit (1 unit = 40 C)."
+                + " Default 3.0, range [0, 8].")
+            .defineInRange("precipFoehnWarm", 3.0, 0.0, 8.0);
+        precipSeaMoisture = builder.comment(
+                "Onshore moisture: an upwind sea surface adds up to this much humidity to the downwind land."
+                + " Default 0.25, range [0, 1].")
+            .defineInRange("precipSeaMoisture", 0.25, 0.0, 1.0);
+        precipCellSize = builder.comment(
+                "Upwind scan cell size (wu). Smaller = finer orographic detail but slower; larger = coarser."
+                + " Default 96, range [32, 512].")
+            .defineInRange("precipCellSize", 96.0, 32.0, 512.0);
+        builder.pop();
 
+        // ===================== 群系分布（Whittaker 气候混合 + 强风变体） =====================
+        //   参考 wegener ClimateZone：气候决定基础群系，风/地形只做同族内变体。
+        builder.push("Biomes");
+        biomeLocalWeight = builder.comment(
+                "Weight of LOCAL climate (elevation drop, orographic rain, rain shadow, foehn) in the"
+                + " biome climate, vs the 256wu climate-region value. 0 = large uniform patches,"
+                + " 1 = fully terrain-driven. Default 0.45, range [0, 0.9].")
+            .defineInRange("biomeLocalWeight", 0.45, 0.0, 0.9);
+        biomeWindVariantThreshold = builder.comment(
+                "Prevailing-wind strength (0..1) above which lowland biomes switch to their windswept"
+                + " variant (plains->windswept hills, forest->windswept forest, savanna->windswept savanna)."
+                + " Default 0.62, range [0.3, 1.0].")
+            .defineInRange("biomeWindVariantThreshold", 0.62, 0.3, 1.0);
+        builder.pop();
 
         builder.push("World Height");
         seaLevel = builder.comment("Sea level (world Y).")
@@ -611,8 +668,6 @@ public final class GeoGenesisConfig {
         builder.push("Erosion");
         erosionEnabled = builder.comment("Enable local particle erosion (seamless, margin-filled with true neighbour heights). Default true.")
             .define("erosionEnabled", true);
-        erosionYieldToRiver = builder.comment("Erosion yields to river channel (FreeTerraForged-style erosionMask): attenuate the erosion delta applied to the riverbed by distance to channel center (0 at center, 1 outside valley) so the bed stays coherent with the planned monotonic water surface. Fixes erosion-induced non-monotonic terraced waterfalls and dry sand bars poking through the water. Default true; set false to restore old full-follow behavior.")
-            .define("erosionYieldToRiver", true);
         erosionStrength = builder.comment("Erosion strength multiplier. Default 1.0, range [0, 4].")
             .defineInRange("erosionStrength", 1.0, 0.0, 4.0);
         erosionDropsMul = builder.comment("Erosion droplet count multiplier. Lower = faster (preview). Default 1.0, range [0.1, 4].")
@@ -822,7 +877,6 @@ public final class GeoGenesisConfig {
         try {
             long h = 1;
             h = h * 31 + (INSTANCE.erosionEnabled.get() ? 1 : 0);
-            h = h * 31 + (INSTANCE.erosionYieldToRiver.get() ? 1 : 0);
             h = h * 31 + Double.doubleToLongBits(INSTANCE.erosionStrength.get());
             h = h * 31 + Double.doubleToLongBits(INSTANCE.erosionDropsMul.get());
             // 2026-08-06：海岸线 warp 参数（侵蚀采样依赖地形含海岸线，改动须清侵蚀 tile 缓存）

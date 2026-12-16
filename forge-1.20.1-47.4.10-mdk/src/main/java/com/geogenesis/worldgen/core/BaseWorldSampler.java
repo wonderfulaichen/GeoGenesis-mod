@@ -76,7 +76,7 @@ public final class BaseWorldSampler {
         regions = new ClimateRegion(regionSize);
         regions.seed(seed);
         precipitation = new PrecipField(seed, terrain::height, params.latitudeScale(),
-                PrecipField.Params.defaults(), settings.wind(), terrain.heightCurve().seaLevelY());
+                settings.precip(), settings.wind(), terrain.heightCurve().seaLevelY());
         sampleCache = SAMPLE_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CACHE_SIZE) : null;
     }
@@ -143,6 +143,11 @@ public final class BaseWorldSampler {
         return precipitation.windAt(x, z);
     }
 
+    /** 降水地形调制（地形雨/雨影/焚风/海域回湿）；诊断探针用于验证配置键有效性。 */
+    public com.geogenesis.worldgen.climate.PrecipField.Mod precipAt(double x, double z) {
+        return precipitation.at(x, z);
+    }
+
     /** 只生成地貌与地层元数据，不触发气候回扫。 */
     public BaseColumn sampleTerrain(double x, double z) {
         BaseColumn c = terrain.sampleColumn(x, z);
@@ -170,10 +175,11 @@ public final class BaseWorldSampler {
     public BaseColumn sample(double x, double z) {
         BaseColumn c = sampleTerrain(x, z);
         ClimateRegion.Sample reg = regions.sample(x + warpOffset(x, z), z + warpOffset(z, x));
+        double lat01 = Latitude.latitude01(z, params.latitudeScale());
         double moist01 = clamp(regionMoisture(reg) * 0.5 + 0.5, 0.0, 1.0);
-        double regionPrecip = clamp(moist01 * LatPrecipProfile.at(Latitude.latitude01(z, params.latitudeScale()))
-                / 0.70, 0.0, 1.0);
-        c.biomeType = WhittakerType.classify(clamp(regionTemperature(reg) * 0.5 + 0.5, 0.0, 1.0), regionPrecip);
+        double regionTemp01 = clamp(regionTemperature(reg) * 0.5 + 0.5, 0.0, 1.0);
+        double regionPrecip = clamp(moist01 * LatPrecipProfile.at(lat01) / 0.70, 0.0, 1.0);
+
         double temp = temperatureAt(x, z);
         temp *= 0.85 + 0.15 * clamp(c.continent * 1.5, 0.0, 1.0);
         temp -= elevationTempDrop(c.e);
@@ -188,8 +194,23 @@ public final class BaseWorldSampler {
         c.temperature = clamp(temp * settings.temperatureInfluence(), -1.0, 1.0);
         c.humidity = clamp(hum * settings.humidityInfluence(), -1.0, 1.0);
         c.climateContinentality = clamp(c.continent * settings.continentInfluence(), -1.0, 1.0);
-        c.precipitation = precipitationFrom(c.humidity, c.temperature,
-                Latitude.latitude01(z, params.latitudeScale()), pm);
+        c.precipitation = precipitationFrom(c.humidity, c.temperature, lat01, pm);
+
+        // ★ 2026-12-16 群系气候：区域值（成片）与局地值（地形雨/雨影/焚风/海拔）混合。
+        //   旧版只用区域值 ⇒ 风向、温湿、地形雨再合理也改变不了群系分布。
+        //   权重由 biomeLocalWeight 控制（默认 0.45 局地）：保住气候区成片感，同时让
+        //   迎风坡更湿、背风坡更干、高处更冷。两项都来自同一条连续场 ⇒ 不引入邻接跳变。
+        double localTemp01 = clamp(c.temperature * 0.5 + 0.5, 0.0, 1.0);
+        double localMoist01 = clamp(c.precipitation / 1.5, 0.0, 1.0);
+        double localW = clamp(settings.biomeLocalWeight(), 0.0, 0.9);
+        double regionW = 1.0 - localW;
+        double biomeTemp01 = clamp(regionW * regionTemp01 + localW * localTemp01, 0.0, 1.0);
+        double biomeMoist01 = clamp(regionW * regionPrecip + localW * localMoist01, 0.0, 1.0);
+        c.biomeType = WhittakerType.classify(biomeTemp01, biomeMoist01);
+        // 盛行风强度（只读风带基准，不额外采样气压场）：供强风群系变体使用。
+        c.windStrength = WindField.bandSpeed(lat01);
+        c.windVariantThreshold = settings.biomeWindVariantThreshold();
+
         c.snowLineE = snowLineE(c.temperature, c.humidity);
         c.snow = isSnow(c.e, c.snowLineE, c.temperature);
         c.oasisNoise = oasisNoise.compute(x, z);

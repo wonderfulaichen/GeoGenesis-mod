@@ -17,8 +17,13 @@ package com.geogenesis.client.preview;
  */
 public final class HypsoPalette {
 
-    /** 定稿色阶锚点（Y 方块）。 */
-    private static final double[] STOPS = {-64, 0, 50, 62.999, 63, 95, 150, 220, 320};
+    /**
+     * 定稿色阶锚点（Y 方块）。
+     * <p>★ 2026-12-16：v2 世界改为 512 预算后自然峰顶可达 340+，原表在 320 封顶
+     * ⇒ 320 以上全被压成同一片雪白。新增 400/496 两个锚点，320 及以下逐值不变
+     * （定稿视觉签名保留），只把上半段拉开层次。</p>
+     */
+    private static final double[] STOPS = {-64, 0, 50, 62.999, 63, 95, 150, 220, 320, 400, 496};
     /** 与 STOPS 一一对应的 RGB。 */
     private static final int[][] COLORS = {
             {12, 37, 72},     // -64 深海底
@@ -30,6 +35,8 @@ public final class HypsoPalette {
             {148, 128, 93},   // 150 高地褐
             {153, 150, 140},  // 220 山地灰
             {245, 245, 245},  // 320 雪
+            {252, 252, 252},  // 400 高位雪原
+            {255, 255, 255},  // 496 峰顶冰盖
     };
 
     private HypsoPalette() {

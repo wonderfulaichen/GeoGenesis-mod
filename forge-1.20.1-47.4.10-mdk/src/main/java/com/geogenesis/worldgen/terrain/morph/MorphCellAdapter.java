@@ -25,6 +25,8 @@ public final class MorphCellAdapter {
                 c.temperature, c.humidity, c.climateContinentality, c.precipitation);
         if (c.biomeType != null) cell.biomeType = c.biomeType;
         cell.snowLineE = c.snowLineE; cell.isSnow = c.snow; cell.oasisNoise = c.oasisNoise;
+        cell.windStrength = c.windStrength;
+        cell.windVariantThreshold = c.windVariantThreshold;
         cell.rockLayer = c.rockLayer; cell.rockTypeId = c.rockTypeId;
         cell.rockSeqPacked = c.rockSeqPacked; cell.rockTilt = c.rockTilt;
         cell.material = c.material;

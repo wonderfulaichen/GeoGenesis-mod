@@ -553,7 +553,12 @@ coast=1、structIdx=1、interior=1、activity=1、radius=6400）。
 - **`TectonicField` 参数化**：新增 `Parameters(plateSpacingWu, seedJitter, warpAmplitudeWu, warpWavelengthWu, angularFraction, searchRadius, layoutMode)`（`DEFAULT` = 2400wu / 0.7 / 500 / 1000 / 0 / 1 / PRODUCTION）；两参构造仍走默认，`sample()` 代码路径未改。新增只读 `PlateRef` / `PairSample` / `samplePair(wx,wz)`（最近两板种子、查询点速度、法向/切向、有符号法向率/剪切、`distRawWu`、**精确中垂线距离 `boundaryDistanceWu`**）；`V2_REFERENCE` 布局模式逐位复刻 `V2PlateField` 的种子哈希/半幅抖动/随机速度/刚性旋转，生产默认布局不受影响。`MOTION_SPEED_MIN/MAX` 改为 public 供 V2 契约使用。
 - **V2 改接**：`V2InfiniteUpliftField` 构造改为 `(TectonicField, V2InfiniteCrustField, worldSeed, horizontalScale)`；块坐标 `block/HS` 转 wu，响应距离用 `boundaryDistanceWu*HS`（旧 V2 的精确中垂线口径）；两板陆性仍在 V2 连续地壳的种子处采样；V2 基线 warp 保留（生产 warp 在 V2 实例中关闭，避免双重扭曲）。`V2InfiniteTerrain` / `V2InfiniteTileTerrain` 新增注入构造；一参构造默认 `V2_REFERENCE` 布局、1300 格、jitter 0.45、旋转 0.6、5×5 搜索。
 - **★ 观感基线优先，不重新调观感**：2026-12-02 用户指出 `build/v2-preview/infinite-full-v3/elev.png` 的大致效果早已认可。此前我尝试把响应宽度从 `4000/360≈11.11 格/度`改成 500 格/度、并把板块尺度做成 1400/2600/4800 A/B，改变了已认可观感，**该实验被撤回**。最终恢复基线口径：响应 11.11 格/度；统一骨架以复现基线为目标，而不是重调外观。
-- **★ 高度上限与单位（用户 2026-12-02 重申）**：1wu = 2 MC 格；游戏世界高度上限应默认 **512**，山体峰顶到 **300+ 格**是允许的。当前生产维度仍是 `GeoGenesisGenerator.WORLD_MAX_Y=320`（`GeoGenesisGenerator.java:95`），改 512 属接入阶段；V2 预览按 512 预算折算（海平面 63、`peakFraction` 0.60 ⇒ 峰顶约 **Y=332**），只作诊断口径，不代表生产维度已切换。
+- **★ 高度上限与单位（用户 2026-12-02 重申）**：1wu = 2 MC 格；游戏世界高度上限应默认 **512**，山体峰顶到 **300+ 格**是允许的。
+  - **2026-12-16 已落地**：生产维度走 `HeightProfile.v2()` = 世界 `[-64,512)`、自然地表上限 `496`；
+    `HeightCurve` 的 v2 陆地斜率改为按 **512 预算**（`(512−63)×peakFraction×VS`），不再沿用 legacy 320 预算。
+    实测（seed 12345，`peakFraction=0.92`）峰顶 **Y≈344**；旧口径下只有 ~270（`peakFraction=0.6` 时约 200）。
+  - `surfaceMaxY` 由 400 提到 496，`HypsoPalette` 色阶补 400/496 两个锚点（320 以下逐值不变）。
+  - 本段下文“按 Y@512 折算”的历史表格仍是 2026-12-02 的诊断口径，其 `peakFraction=0.60` 数值已不是当前默认。
 - **★ 板块尺度：用户明确「1300 格偏小」，尚未裁定**。此前“2600 格已裁定”是我误读，已撤回。三档候选（V2 基线口径、30,000 格窗口、点函数）：
 
   | 间距 | 陆地占比（窗口） | 边界像素 | 山带 p99 / 峰（按 Y@512 折算） |

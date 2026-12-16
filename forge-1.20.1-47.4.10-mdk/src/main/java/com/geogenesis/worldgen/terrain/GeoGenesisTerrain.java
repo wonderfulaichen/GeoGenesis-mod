@@ -98,8 +98,6 @@ public final class GeoGenesisTerrain {
     //   ⇒ 连带影响：P2（水位收敛）与 P3（湖语义）的**前提被推翻**，不必再为它动刀。
     //   2026-10-20：lakeNode 随 legacy 链退役 ⇒ 该诊断与 lakeLevelSplitDiag 一并删除。
 
-    /** 侵蚀向河道软让步（方案 A，config erosionYieldToRiver，默认 true）。 */
-    private final boolean erosionYieldToRiver;
 
     /**
      * ★★★ 2026-10【铁律：只下挖，placed ≤ eroded】—— 修"河道比原地形高" ★★★
@@ -151,10 +149,8 @@ public final class GeoGenesisTerrain {
         //   try-catch 兜底 → 默认值（对齐 CellGenerator 的 cfg 空保护惯例）。
         double hs = generator.params().horizontalScale();
         boolean riversEnabled = true;
-        boolean erosionYieldToRiver = true;
         try {
             riversEnabled = GeoGenesisConfig.INSTANCE.riverEnabled.get();
-            erosionYieldToRiver = GeoGenesisConfig.INSTANCE.erosionYieldToRiver.get();
         } catch (IllegalStateException e) {
             // 预览进程：配置未加载，保持默认值
         }
@@ -162,7 +158,6 @@ public final class GeoGenesisTerrain {
         //   物理侵蚀（ProcessRuntime）现在是生产唯一侵蚀实现，水位/河网读它的同一份 B/P
         //   （见 HydrologyChunkEngine.model()），不再存在"morphBase 下无侵蚀可读"的缺口。
         this.riversEnabled = riversEnabled;
-        this.erosionYieldToRiver = erosionYieldToRiver;
         this.hydrologyExperiment = new HydrologyChunkEngine(generator, 0L);
         // ★ 2026-08-14 启动诊断：确认游戏内河网 + discharge 是否启用（用户"跑新版没变化"排查）
         LOGGER.info("[RIVER] terrain init: riversEnabled={} hs={}",
@@ -795,7 +790,9 @@ public final class GeoGenesisTerrain {
             }
             double rawDelta = cell.height - column.originalGroundY(); // 本列侵蚀增量（全量）
             // ★ 方案 A：河心 mask→0（河床不吃侵蚀，回归计划 carved），谷外→1（全量侵蚀）
-            double mask = erosionYieldToRiver ? column.erosionMask() : 1.0;
+            // ★ 2026-12-16：开关 erosionYieldToRiver 已删除（假旋钮）。model 链恒发布
+            //   mask=1.0，两支原本恒等；保留直接读列值，语义与"开关=true"逐位相同。
+            double mask = column.erosionMask();
             // ★ 2026-09-09 终修：去掉 0.5 沉积钳幅（历史残留，用户实测截图"岸坡过渡
             //   结束边缘的垂直断面"）：min(rawDelta·mask, 0.5) 会在谷外缘（mask→1）把
             //   本应全额补回的侵蚀截成 +0.5，而隔壁未命中列吃全额 rawDelta →

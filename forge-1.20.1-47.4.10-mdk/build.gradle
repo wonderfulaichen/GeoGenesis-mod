@@ -3679,6 +3679,35 @@ tasks.register('runPreviewMapProbe', JavaExec) {
     }
 }
 
+// 一次性工具：用 Forge spec 校正 run/config 的 TOML（删残留键 + 补齐注释）。
+//   gradlew runConfigAlign
+tasks.register('runConfigAlign', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.config.ConfigAlignProbe'
+}
+
+// 配置键有效性：逐键改值 → 真实重采样 → 比对产出指纹（抓"接了但没效果"的假配置）。
+//   gradlew runConfigEffectProbe [-PprobeArgs="--verbose"]
+tasks.register('runConfigEffectProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.config.ConfigEffectProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 风场审计：纬度带风向/风速 + 赤道与区域平滑性（只读，不启动 MC）。
+//   gradlew runWindFieldAuditProbe [-PprobeArgs="latScale seed"]
+tasks.register('runWindFieldAuditProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.climate.WindFieldAuditProbe'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // W1 水文气候 A/B：固定 Climate vs region 粗采空间降水（生产 ModelHydrologyProvider）。
 //   gradlew runHydrologyClimateProbe -PprobeArgs="cx,cz,size,tag"
 tasks.register('runHydrologyClimateProbe', JavaExec) {

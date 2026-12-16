@@ -11,7 +11,9 @@ public final class BaseCoreCheck {
                     BaseWorldSettings.defaults());
             BaseWorldSampler adjusted = new BaseWorldSampler(seed, TerrainParams.defaults(), -64, 320,
                     new BaseWorldSettings(0, 0, 0,
-                            com.geogenesis.worldgen.climate.WindField.Params.defaults()));
+                            com.geogenesis.worldgen.climate.WindField.Params.defaults(),
+                            com.geogenesis.worldgen.climate.PrecipField.Params.defaults(),
+                            0.45, 0.62));
             for (double[] p : new double[][]{{0.5, -0.5}, {-3642.5, -3365.5}, {1657.5, 2289.5},
                     {1875000.5, 1875000.5}}) {
                 BaseColumn c = a.sample(p[0], p[1]);

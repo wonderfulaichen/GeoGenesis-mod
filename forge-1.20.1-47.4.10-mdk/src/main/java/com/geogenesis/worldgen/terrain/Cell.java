@@ -120,6 +120,13 @@ public class Cell {
     /** 绿洲斑块噪声 ∈[-1,1]：让河流绿洲成断续斑块而非连续绿带（RTG SurfaceRiverOasis 范式）。 */
     public double oasisNoise;
     /**
+     * 盛行风强度 [0,1]（★ 2026-12-16）：纬度风带基准速度，不含天气扰动。
+     * 群系用它选“风袭”变体（风袭丘陵/森林/稀树草原），不改地形高度。
+     */
+    public double windStrength;
+    /** 强风变体阈值（配置注入；默认 0.62）。 */
+    public double windVariantThreshold = 0.62;
+    /**
      * 坡度（无量纲：每世界块的抬升 = tan(坡角)）。0 = 平地，1 ≈ 45°。
      *
      * <p><b>仅在完整管线（{@code applyTileDelta}）中计算</b>：它取自侵蚀 tile 的高度网格

@@ -26,9 +26,11 @@ public final class HeightCurve {
     private final double peakFraction;
 
     /**
-     * v2 预设沿用旧斜率所需的两个基准（★ 不读预览滑块 minY/maxY —— 那三个键不驱动世界）：
-     * 旧世界顶 320 / 旧世界底 −64。默认参数下与 legacy 曲线逐值同斜率：
-     * 陆侧 257×0.92 ≈ 236.44 格/e，海侧 127 格/e。
+     * v2 预设的陆地斜率基准（★ 2026-12-16 口径修正）：
+     * 旧版复用了 legacy 320 世界的斜率，导致 512 世界实际峰顶只有约 200–270。
+     * 现在直接按 {@code worldMaxY=512} 的高度预算缩放，e=1 处的理论峰顶
+     * = 海平面 + (512−63)×peakFraction（默认 0.92 ≈ 476，0.60 ≈ 332）。
+     * 接近地表上限 496 时仍用指数渐近收束，不触顶、不平顶。
      */
     private static final double LEGACY_REFERENCE_MAX_Y = 320.0;
     private static final double LEGACY_REFERENCE_MIN_Y = -64.0;
@@ -92,9 +94,8 @@ public final class HeightCurve {
      * <p><b>legacy 预设</b>（非对称映射，带垂直缩放）：e ∈ [-1,0] → [minY, seaLevel]；
      * e ∈ [0,+1] → [seaLevel, maxY]。海洋侧不受 VS 影响，陆地侧 e 乘以 VS 后钳位到 [0,1]。</p>
      *
-     * <p><b>v2 预设</b>（{@link #naturalSurfaceFromE}）：普通高度沿用旧斜率，
-     * 只在接近海床下限 / 峰顶上界时连续收束 —— 线性拉伸会把陆地整体变陡 43%、
-     * 把深海压到只剩 15 格深，那不是「给出上下界」的本意。</p>
+     * <p><b>v2 预设</b>（{@link #naturalSurfaceFromE}）：海侧沿用旧斜率，
+     * 陆侧按 512 世界高度预算；只在接近海床下限 / 峰顶上界时连续收束。</p>
      */
     public double heightFromE(double e) {
         if (profile.naturalSurfaceBounds()) return naturalSurfaceFromE(e);
@@ -113,12 +114,13 @@ public final class HeightCurve {
      * <ul>
      *   <li><b>海侧</b>：海平面 → 海床下限，斜率 = 旧海侧（127 格/e）；
      *       接近下限处用 smoothMin 软收束 ⇒ 深海落在 Y≈21~22，永不低于下限。</li>
-     *   <li><b>陆侧</b>：斜率 = 旧陆侧（(320−海平面)×峰顶比例×VS，默认 236.44 格/e）；
-     *       超过旧峰顶（e=1.0 处的旧曲线高度，默认 Y≈299）后按 {@code 1−e^(−x)} 渐近逼近
-     *       上界 ⇒ 构造带里的高山能继续往上长，但永不触顶、没有平顶。</li>
+     *   <li><b>陆侧</b>：斜率 = {@code (worldMaxY − 海平面) × peakFraction × VS}
+     *       （★ 2026-12-16 从 legacy 320 预算改为 512 预算；默认 ≈413 格/e，
+     *       e=0.88 的自然峰顶约 Y=427）。接近 496 上界后按 {@code 1−e^(−x)} 渐近，
+     *       构造带里的高山能继续往上长，但永不触顶、没有平顶。</li>
      * </ul>
-     * <p>因为普通段与 legacy 同斜率，所有按 e 标定的量（雪线 0.70e ≈ Y 229、侵蚀 ±0.22e…）
-     * 在新预设下的<b>格数含义不变</b>。</p>
+     * <p>⚠ 改口径后，按 e 标定的雪线/侵蚀格数含义会被拉伸；这是“512 世界 + 300+
+     * 峰顶”口径的预期结果，需同步升缓存版本并重出图。</p>
      */
     /**
      * ★ 2026-12-08（用户口径：海陆交界也要像类型过渡一样自然）：
@@ -133,7 +135,7 @@ public final class HeightCurve {
             double t = (e + band) / (2.0 * band);
             double w = t * t * (3.0 - 2.0 * t);
             double slope = legacySeaSlope()
-                    + (legacyLandSlope() - legacySeaSlope()) * w;
+                    + (landSlope() - legacySeaSlope()) * w;
             return seaLevelY + e * slope;
         }
         if (e <= -band) {
@@ -142,7 +144,7 @@ public final class HeightCurve {
             double knee = Math.min(SEA_FLOOR_KNEE_BLOCKS, 0.5 * Math.max(1.0e-9, maxDepth));
             return seaLevelY - TectonicField.smoothMin(depth, maxDepth, knee);
         }
-        double linear = e * legacyLandSlope();
+        double linear = e * landSlope();
         double knee = landKneeBlocks();
         if (linear <= knee) return seaLevelY + linear;
         double room = profile.surfaceMaxY() - (seaLevelY + knee);
@@ -157,25 +159,39 @@ public final class HeightCurve {
         return Math.max(1.0e-9, seaLevelY - LEGACY_REFERENCE_MIN_Y);
     }
 
-    /** 旧陆侧斜率（格/e）：与 legacy 曲线同式（峰顶比例与 VS 仍是真实参数）。 */
+    /** 旧陆侧斜率（格/e）：legacy 320 曲线用；v2 已改用 {@link #landSlope()}。 */
     private double legacyLandSlope() {
         return verticalScale * (LEGACY_REFERENCE_MAX_Y - seaLevelY) * peakFraction;
     }
 
     /**
-     * 陆侧开始向上界收束的高度（格）：取「旧理论峰顶」= e=1.0 处的线性高度
-     * （默认 ≈ Y 299）。旧世界在 e=1.0 触顶 320（乘峰顶比例后 ≈299）；v2 把这一段
-     * 当作「余量起点」，超过它之后按指数渐近逼近新上界 400。
-     * VS 调大到旧峰顶顶穿新上界时，退让到上界余量的 80%。
+     * 当前 profile 的陆地斜率（格/e）。
+     * <p>legacy：沿用 320 预算（旧存档逐位不变）。v2：按 {@code worldMaxY} 预算
+     * （★ 2026-12-16 口径修正，见 {@link #naturalSurfaceFromE}）。</p>
+     */
+    private double landSlope() {
+        if (!profile.naturalSurfaceBounds()) return legacyLandSlope();
+        return verticalScale * (maxY - seaLevelY) * peakFraction;
+    }
+
+    /**
+     * 陆侧开始向上界收束的高度（格）：取「理论峰顶」= e=1.0 处的线性高度，
+     * 但至少给地表上界留 {@link #PEAK_RESERVE_BLOCKS} 格渐近余量。
+     * <p>默认（0.92）理论峰顶 ≈ 476，而 496−63−32 = 401 ⇒ 收束从 e≈0.82 开始；
+     * 自然地貌峰值 e≈0.88 处仍在线性段（Y≈426），只有构造带里的极端抬升才进入渐近段。</p>
      */
     private double landKneeBlocks() {
-        double legacyPeak = legacyLandSlope(); // e=1.0 处的线性高度（默认 ≈ 236 格）
-        return Math.min(legacyPeak, 0.8 * Math.max(1.0, profile.surfaceMaxY() - seaLevelY));
+        double peak = landSlope();
+        double reserve = Math.min(PEAK_RESERVE_BLOCKS, 0.5 * Math.max(1.0, profile.surfaceMaxY() - seaLevelY));
+        return Math.min(peak, Math.max(1.0, profile.surfaceMaxY() - seaLevelY - reserve));
     }
+
+    /** 峰顶渐近余量（格）：只压缩极端构造抬升，不动自然地貌。 */
+    private static final double PEAK_RESERVE_BLOCKS = 32.0;
 
     /** v2 逆映射的上端点：曲线渐近上界，取距上界 {@value #NATURAL_TOP_EPSILON} 格处的 e。 */
     private double naturalTopE() {
-        double slope = legacyLandSlope();
+        double slope = landSlope();
         if (!(slope > 1.0e-9)) return TerrainParams.MAX_LAND_HI_E;
         double knee = landKneeBlocks();
         double room = Math.max(NATURAL_TOP_EPSILON, profile.surfaceMaxY() - (seaLevelY + knee));

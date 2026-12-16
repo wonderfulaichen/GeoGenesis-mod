@@ -302,7 +302,7 @@ public class GeoGenesisConfigScreen extends Screen {
     private ConfigPanel panelFor(PanelLayout.Tab t) {
         return switch (t) {
             case PRESETS -> presetsPanel;
-            case WORLD_SCALE -> worldScalePanel;
+            case WORLD_SCALE -> new CompositePanel(worldScalePanel, paramPanel);
             case CLIMATE -> climatePanel;
             case WIND -> windPanel;
             case TERRAIN_SHAPE -> terrainPanel;
@@ -311,8 +311,8 @@ public class GeoGenesisConfigScreen extends Screen {
             case ORE -> orePanel;
             case TREES -> treesPanel;
             case DIAGNOSTIC -> diagnosticPanel;
-            // ★「显示与色带」= 预览标尺（目录驱动，明确标注"不驱动世界"）+ 显示 + 采样 + 色带
-            case DISPLAY -> new CompositePanel(paramPanel, displayPanel, layerPanel, samplingPanel, colormapPanel);
+            // ★「显示与色带」= 显示 + 图层 + 采样 + 色带（世界高度标尺已迁到「世界与尺度」）
+            case DISPLAY -> new CompositePanel(displayPanel, layerPanel, samplingPanel, colormapPanel);
             case CACHE -> cachePanel;
             case BIOMES -> biomesPanel;
             case GUIDE -> guidePanel;

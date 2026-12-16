@@ -184,7 +184,11 @@ public final class BiomeClassifier {
      *
      * <p>带谱由<b>温度相关的雪线</b>驱动（热带 ≈0.77、寒带 ≈0.45）：
      * 同一座山在赤道是「雨林 → 草甸 → 石峰」，在寒带是「针叶林 → 雪坡 → 冰峰」。
-     * 这是群系真正"看地形"的关键。
+     * 这是群系真正"看地形"的关键。</p>
+     *
+     * <p>★ 2026-12-16：低地追加<b>强风变体</b>（{@link #windVariant}）——盛行风强度
+     * 来自生产风场（{@code Cell#windStrength}）。只映射到原版既有的风袭群系，
+     * 且只在气候等价的同族内切换，不引入新的邻接对。</p>
      */
     private static ResourceKey<Biome> pickLandKey(Cell cell, Climate climate) {
         WhittakerType wt = cell.biomeType;   // 区域层群区（区内恒定）
@@ -200,11 +204,38 @@ public final class BiomeClassifier {
             // ★ 2026-09-14 Phase T12：管道末端追加【成土母质变体】（地质 → 群系）。
             //   管道顺序 = 基础气候群系 → 河流绿洲 → 地形形态变体 → 岩性变体
             //   （岩性放最后：它是"在既定气候与形态之上的母质修正"，语义上最外层）。
+            // ★ 2026-12-16：地形形态变体之后再加【强风变体】，仍保持在气候等价族内。
             case LOWLAND   -> soilVariant(cell,
-                landVariant(riverOasis(cell, lowlandBiome(wt)),
-                    cell.variantTerrain != null ? cell.variantTerrain : cell.terrainType));
+                windVariant(cell, riverOasis(cell, landVariant(lowlandBiome(wt),
+                    cell.variantTerrain != null ? cell.variantTerrain : cell.terrainType))));
         };
     }
+
+    /**
+     * 强风变体（★ 2026-12-16）：盛行风越强，越倾向于原版「风袭」群系。
+     *
+     * <p>阈值 {@link #WIND_STRONG} = 0.62 对应西风带主体（基准速度 0.55→0.90 的中上段），
+     * 信风带与极地东风带基本不触发，避免整片低地都被改名。</p>
+     *
+     * <p><b>只使用气候等价映射</b>（同 Whittaker 群区内的植被变体）：
+     * <ul>
+     *   <li>PLAINS → WINDSWEPT_HILLS（温带草原在强风下变成起伏风袭丘陵）</li>
+     *   <li>FOREST → WINDSWEPT_FOREST</li>
+     *   <li>SAVANNA → WINDSWEPT_SAVANNA</li>
+     * </ul>
+     * 三条都已有 {@code landVariant} 的等价映射，故结构上不会产生
+     * “热带草原旁边就是丛林”那类违例。</p>
+     */
+    private static ResourceKey<Biome> windVariant(Cell cell, ResourceKey<Biome> base) {
+        if (cell.windStrength < cell.windVariantThreshold) return base;
+        if (base.equals(Biomes.PLAINS)) return Biomes.WINDSWEPT_HILLS;
+        if (base.equals(Biomes.FOREST)) return Biomes.WINDSWEPT_FOREST;
+        if (base.equals(Biomes.SAVANNA)) return Biomes.WINDSWEPT_SAVANNA;
+        return base;
+    }
+
+    /** 强风变体默认阈值（风带基准速度，0..1）；实际值由配置 {@code biomeWindVariantThreshold} 注入。 */
+    static final double WIND_STRONG_DEFAULT = 0.62;
 
     /** 河流绿洲走廊半宽（wu）：超出此距离的干旱地不受河流补水影响。 */
     private static final double OASIS_REACH = 24.0;
