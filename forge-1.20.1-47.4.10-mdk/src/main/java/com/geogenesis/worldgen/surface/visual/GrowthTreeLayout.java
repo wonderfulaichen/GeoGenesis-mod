@@ -94,12 +94,14 @@ public final class GrowthTreeLayout implements TreeLayout {
         return new int[]{cx, groundY + height, cz};
     }
 
-    /** 阔叶/针阔混交的冠层：主枝 + 二级枝 + 顶部球冠；老树部分枝为枯枝（不挂叶）。 */
+    /** 阔叶/针阔混交的冠层：主枝 + 递归二叉分裂 + 末梢叶簇；老树部分枝为枯枝（不挂叶）。 */
     private static void branchCrown(List<TreeBlock> raw, int cx, int by, int topY, int cz,
                                     int height, double radius, TreeSpecies species,
                                     TreeStage stage, double gap, Random rnd) {
         int primary = species.branchesFor(stage);
         double dead = species.deadBranchChance(stage);
+        // 冠幅大的树多分裂一层，小树少分裂一层，避免幼树/老树冠幅失控。
+        int maxDepth = radius >= 4.0 ? 2 : 1;
         for (int b = 0; b < primary; b++) {
             // TinyEngine feed：主枝按顺序递减（第一根最长，后几根短）。
             double feed = 1.0 - 0.18 * b;
@@ -114,25 +116,23 @@ public final class GrowthTreeLayout implements TreeLayout {
             int len = Math.max(2,
                     (int) Math.round(radius * (0.55 + 0.35 * rnd.nextDouble()) * feed));
             boolean leafy = rnd.nextDouble() >= dead;
-            growLimb(raw, cx, ny, cz, dx, dz, len, species, rnd, 0, leafy, gap, feed);
-            if (rnd.nextDouble() < 0.75) {
-                int mx = cx + dx * (len / 2);
-                int mz = cz + dz * (len / 2);
-                int my = ny + (len / 2);
-                int sdx = -dz;
-                int sdz = dx;
-                if (sdx == 0 && sdz == 0) { sdx = 1; sdz = 0; }
-                growLimb(raw, mx, my, mz, sdx, sdz, Math.max(2, len / 2),
-                        species, rnd, 1, leafy, gap, 0.55 * feed);
-            }
+            growBranch(raw, cx, ny, cz, dx, dz, len, species, rnd, 0, maxDepth,
+                    leafy, gap, feed, radius);
         }
-        ballCrown(raw, cx, topY, cz, radius, species, gap, rnd);
+        // 顶部叶簇收尖（替代整颗椭球冠，避免树冠变成实心球）。
+        double topR = Math.max(2.0, radius * 0.55);
+        CrownShapes.ball(raw, cx, topY, cz, topR, species, rnd, 0.10 + gap * 1.5);
     }
 
-    /** 一条枝：垂直/水平分步交替（每步都 6 邻接），末端叶簇（叶球大小随 feed 主次变化）。 */
-    private static void growLimb(List<TreeBlock> raw, int x, int y, int z,
-                                 int dx, int dz, int len, TreeSpecies species,
-                                 Random rnd, int depth, boolean leafy, double gap, double feed) {
+    /**
+     * 递归二叉分裂枝（TinyEngine 生长模型的方块离散版）：
+     * 斜向 6 邻接生长；未到最大深度就分叉（一根沿原方向、一根转 90°），
+     * 末梢挂叶簇（叶球随当前冠幅缩放）。
+     */
+    private static void growBranch(List<TreeBlock> raw, int x, int y, int z,
+                                   int dx, int dz, int len, TreeSpecies species, Random rnd,
+                                   int depth, int maxDepth, boolean leafy, double gap,
+                                   double feed, double crownRadius) {
         for (int s = 1; s <= len; s++) {
             if (s % 2 == 1) {
                 y++;
@@ -147,26 +147,22 @@ public final class GrowthTreeLayout implements TreeLayout {
                 raw.add(new TreeBlock(x, y, z, species.log, "z", 0));
             }
         }
-        if (!leafy) return;
-        double base = depth == 0 ? 2.0 : 1.3;
-        double r = base * (0.70 + 0.40 * feed) + 0.3 * rnd.nextDouble();
-        CrownShapes.ball(raw, x, y + 1, z, r, species, rnd, 0.30 + gap * 2);
-    }
-
-    /** 顶部球冠：垂直压扁椭球；老树用更大 gap 稀疏化。 */
-    private static void ballCrown(List<TreeBlock> raw, int cx, int topY, int cz,
-                                  double radius, TreeSpecies species, double gap, Random rnd) {
-        int half = Math.max(1, (int) Math.round(radius * 0.42));
-        for (int dy = -half; dy <= half; dy++) {
-            double v = dy * 1.5;
-            double rr = Math.sqrt(Math.max(0.0, radius * radius - v * v));
-            if (rr < 0.7) continue;
-            CrownShapes.layer(raw, cx, topY + dy, cz, rr, species, rnd, 0.30, gap);
+        if (leafy && depth < maxDepth && len >= 2) {
+            // 二叉分裂：A 沿原方向继续，B 转 90° 展开；子枝长度随深度衰减。
+            int sign = rnd.nextBoolean() ? 1 : -1;
+            int sdx = -dz * sign;
+            int sdz = dx * sign;
+            if (sdx == 0 && sdz == 0) { sdx = 1; sdz = 0; }
+            int childLen = Math.max(1, len - 1);
+            growBranch(raw, x, y, z, dx, dz, childLen, species, rnd, depth + 1, maxDepth,
+                    leafy, gap, feed * 0.85, crownRadius);
+            growBranch(raw, x, y, z, sdx, sdz, childLen, species, rnd, depth + 1, maxDepth,
+                    leafy, gap, feed * 0.70, crownRadius);
+        } else if (leafy) {
+            double base = (depth == 0 ? 2.4 : 2.1) * Math.min(1.0, crownRadius / 3.5);
+            double r = base * (0.75 + 0.45 * feed) + 0.4 * rnd.nextDouble();
+            CrownShapes.ball(raw, x, y + 1, z, r, species, rnd, 0.08 + gap * 1.5);
         }
-        raw.add(new TreeBlock(cx, topY + half + 1, cz, species.leaves, "", 0));
-        raw.add(new TreeBlock(cx + 1, topY + half + 1, cz, species.leaves, "", 0));
-        raw.add(new TreeBlock(cx, topY + half + 1, cz + 1, species.leaves, "", 0));
-        raw.add(new TreeBlock(cx + 1, topY + half + 1, cz + 1, species.leaves, "", 0));
     }
 
     /** 云杉：阶梯式层状锥冠（每 2 格一层 + 裙边），顶部叶球收尖。 */

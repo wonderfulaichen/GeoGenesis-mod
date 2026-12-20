@@ -55,9 +55,41 @@ public record HeightProfile(
         return V2_DEFAULT;
     }
 
+    /**
+     * 自定义世界纵向设置（新建世界的世界底/顶/海平面/自然地表范围）。
+     *
+     * <p>与 {@code v2-512} 相同语义：{@code naturalSurfaceBounds=true}，海侧用软收束、
+     * 陆侧按当前世界顶部预算；如果数值恰好等于内置 profile，返回规范内置实例，
+     * 以保持默认世界的缓存键/产出完全一致。</p>
+     */
+    public static HeightProfile custom(int worldMinY, int worldMaxY, int seaLevelY,
+                                       int surfaceMinY, int surfaceMaxY) {
+        if (worldMinY == V2_DEFAULT.worldMinY && worldMaxY == V2_DEFAULT.worldMaxY
+                && seaLevelY == V2_DEFAULT.seaLevelY
+                && surfaceMinY == V2_DEFAULT.surfaceMinY
+                && surfaceMaxY == V2_DEFAULT.surfaceMaxY) {
+            return V2_DEFAULT;
+        }
+        String id = "custom:" + worldMinY + ":" + worldMaxY + ":" + seaLevelY
+                + ":" + surfaceMinY + ":" + surfaceMaxY;
+        return new HeightProfile(id, worldMinY, worldMaxY, seaLevelY,
+                surfaceMinY, surfaceMaxY, true);
+    }
+
     public static HeightProfile fromId(String id) {
         if (V2_ID.equals(id)) return V2_DEFAULT;
         if (LEGACY_ID.equals(id) || id == null || id.isBlank()) return LEGACY_DEFAULT;
+        if (id.startsWith("custom:")) {
+            String[] p = id.split(":", -1);
+            if (p.length == 6) {
+                try {
+                    return custom(Integer.parseInt(p[1]), Integer.parseInt(p[2]),
+                            Integer.parseInt(p[3]), Integer.parseInt(p[4]), Integer.parseInt(p[5]));
+                } catch (NumberFormatException ignored) {
+                    // fall through to explicit error
+                }
+            }
+        }
         throw new IllegalArgumentException("Unknown GeoGenesis height profile: " + id);
     }
 

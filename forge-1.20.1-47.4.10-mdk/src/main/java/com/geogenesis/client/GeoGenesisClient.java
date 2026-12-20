@@ -107,7 +107,13 @@ public final class GeoGenesisClient {
     public static long readSeedFromCreateWorld(CreateWorldScreen screen) {
         try {
             String s = screen.getUiState().getSeed();
-            if (s != null && !s.isBlank()) return Long.parseLong(s.trim());
+            if (s != null && !s.isBlank()) {
+                // ★ 2026-12-16：与 MC 同口径 —— 非数字文本种子也按 hashCode 解析，
+                //   不要在这里只认数字，否则文字种子会退回随机数而和落地世界不一致。
+                java.util.OptionalLong parsed =
+                        net.minecraft.world.level.levelgen.WorldOptions.parseSeed(s.trim());
+                if (parsed.isPresent()) return parsed.getAsLong();
+            }
         } catch (Exception e) {
             LOGGER.debug("readSeedFromCreateWorld failed: {}", e.toString());
         }

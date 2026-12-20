@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 色带设置面板（「色带」页签）：可滚动色带列表（带缩略图）+ 重置高度按钮。
+ * 色带设置面板（「显示与色带」页内的色带子面板）：可滚动色带列表（带缩略图）+ 重置高度按钮。
  * 选中色带直接调用 {@link GeoPalette#setActiveColormap}；重置高度调用 {@link PreviewDisplay#resetHeightBounds}。
  */
 public class ColormapPanel extends ConfigPanel {
@@ -61,7 +61,8 @@ public class ColormapPanel extends ConfigPanel {
     @Override
     public void render(GuiGraphics g, int mx, int my) {
         // ★ v15：标题由 ConfigPanelHost 统一画（drawHeader 已空实现）
-        int ly = top() + LIST_OFF;
+        UiKit.card(g, x + 2, top() + 2, w - 4, getHeight() - 6, "高程色带", null);
+        int ly = top() + LIST_OFF + 4;
         listH = listHeightFor();
         listPanel.setRect(x, ly, w, listH);
         listPanel.render(g, mx, my);
@@ -75,7 +76,7 @@ public class ColormapPanel extends ConfigPanel {
     @Override
     public boolean mouseClicked(double mx, double my, int btn) {
         if (listPanel.mouseClicked(mx, my, btn)) return true;
-        int by = top() + LIST_OFF + listH + BTN_OFF;
+        int by = top() + LIST_OFF + 4 + listH + BTN_OFF;
         if (hit(x, by, 150, UiKit.H_CONTROL, mx, my)) {
             // ★ 2026-12-15：这个按钮此前只触发重绘（几何/色带都不变）⇒ 死控件。
             //   现在真正恢复定稿默认色带，并同步列表选中态。

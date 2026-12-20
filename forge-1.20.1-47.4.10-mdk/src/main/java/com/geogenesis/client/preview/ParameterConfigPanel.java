@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * 「预览标尺」面板 —— {@code seaLevel} / {@code minY} / {@code maxY} 三个 <b>{@code PREVIEW_ONLY}</b> 键。
+ * 世界纵向设置面板 —— {@code seaLevel} / {@code minY} / {@code maxY} 三个新建世界键。
  *
  * <h2>★ 2026-11-07 重构：这个类的职责被大幅收窄（459 行 → 本文件）</h2>
  * <p>它以前叫「参数」页，塞了四类互不相干的东西：</p>
@@ -23,24 +23,24 @@ import java.util.function.Function;
  *   <li>大陆 FBM / 峰高比例 / 水平垂直缩放（已迁到「世界与尺度」页，且现在有真实上下限）；</li>
  *   <li>世界高度标尺（{@code seaLevel/minY/maxY}）。</li>
  * </ol>
- * <p>前三类的共同病根是<b>页签按历史堆积而不是按消费点划分</b>。现在域由
- * {@link ConfigKeyCatalog.Domain} 定义、页由 {@code PanelLayout} 派生，
- * 这个类只剩第 4 类 —— 而那三个键恰恰是<b>最容易误导用户</b>的一类：
- * 它们只改本面板的标尺示意图，<b>不驱动游戏世界</b>（世界高度由存档里生成器的
- * 高度预设 {@code HeightProfile} 决定：新建 GeoGenesis 世界 {@code v2-512}、
- * 旧存档 {@code legacy-320}；预览上色同样走该预设的 {@code HeightCurve}，不读本面板）。</p>
- *
- * <p>所以本面板的标题、副标题、每个滑块的 tooltip 都必须写明「仅预览」。新世界实际生成范围固定由 generator profile 决定。</p>
+ * <p>★ 2026-12-17：这三个键已从 {@code PREVIEW_ONLY} 升级为真实世界纵向设置
+ * （{@code [MORPH_ONLY]}）：新建世界时由 {@code WorldHeightSettings} 生成
+ * {@code HeightProfile}，并通过 {@code WorldProfileDatapack} 写入
+ * {@code dimension_type} 与 generator 数据包；预览与生成共用同一 profile。
+ * 已有世界使用存档持久化的 profile，游戏内打开本页只读。</p>
  */
 public class ParameterConfigPanel extends ConfigPanel {
 
     // ★ v14：行高统一引用 UiKit
     private static final int ROW_H = UiKit.SLIDER_H;
-    private static final int BAR_H = 132;
+    private static final int BAR_H = 92;
+    private static final int CARD_HEAD = 22;
+    private static final int CARD_PAD = 8;
+    private boolean readOnly = false;
 
-    /** 预览标尺三键（顺序即 WorldHeightBar 的标记顺序：最高 / 海面 / 底）。 */
+    /** 世界纵向设置三键（顺序即 WorldHeightBar 的标记顺序：顶 / 海面 / 底）。 */
     private static final String[] MARK_KEYS = {"maxY", "seaLevel", "minY"};
-    private static final String[] MARK_LABELS = {"最高点", "海平面", "世界底"};
+    private static final String[] MARK_LABELS = {"世界顶", "海平面", "世界底"};
     private static final int[] MARK_COLORS = {0xFFFF4444, 0xFF4488FF, 0xFF888888};
 
     private final List<ParamSlider> sliders = new ArrayList<>();
@@ -57,14 +57,14 @@ public class ParameterConfigPanel extends ConfigPanel {
         }
         heightBar.setMarks(List.of(
             new WorldHeightBar.Mark(MARK_LABELS[0], MARK_COLORS[0],
-                () -> ConfigSpecRanges.getInt("maxY", 320),
-                v -> { ConfigSpecRanges.setInt("maxY", v); onScaleChanged.run(); onMarkDirty.run(); }),
+                () -> ConfigSpecRanges.getInt("maxY", 512),
+                v -> { ConfigSpecRanges.setInt("maxY", snap16(v)); onScaleChanged.run(); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[1], MARK_COLORS[1],
                 () -> ConfigSpecRanges.getInt("seaLevel", 63),
                 v -> { ConfigSpecRanges.setInt("seaLevel", v); onScaleChanged.run(); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[2], MARK_COLORS[2],
                 () -> ConfigSpecRanges.getInt("minY", -64),
-                v -> { ConfigSpecRanges.setInt("minY", v); onScaleChanged.run(); onMarkDirty.run(); })
+                v -> { ConfigSpecRanges.setInt("minY", snap16(v)); onScaleChanged.run(); onMarkDirty.run(); })
         ));
     }
 
@@ -85,21 +85,31 @@ public class ParameterConfigPanel extends ConfigPanel {
         }, (Function<Double, String>) v -> String.valueOf((int) Math.round(v)));
         holder[0].setDefaultValue(meta != null ? Math.round(parse(meta.defaultText(), cur)) : cur);
         holder[0].setTooltipText(KeyText.tooltip(key)
-                + "\n这是滑块本身的范围；它只影响预览的图例/高度条，不驱动世界生成。");
+                + "\n新建世界写入 dimension_type 与生成器 height_profile；已有世界只读。");
         holder[0].setOnReset(() -> { heightBar.refreshFromConfig(); onScaleChanged.run(); onMarkDirty.run(); });
         return holder[0];
     }
 
-    /** 高度顺序约束：最高点 > 海平面 > 世界底（沿用旧实现的不变量，避免颠倒后 Y 轴重复标签）。 */
+    /** 高度顺序约束 + 16 格对齐：世界顶 > 海平面 > 世界底；世界顶/底按维度高度要求 16 对齐。 */
     private static int clampOrder(int idx, int val) {
-        int maxY = ConfigSpecRanges.getInt("maxY", 320);
+        int maxY = ConfigSpecRanges.getInt("maxY", 512);
         int sea = ConfigSpecRanges.getInt("seaLevel", 63);
         int minY = ConfigSpecRanges.getInt("minY", -64);
         return switch (idx) {
-            case 0 -> Math.max(sea + 1, val);
-            case 1 -> Math.max(minY + 1, Math.min(maxY - 1, val));
-            default -> Math.min(sea - 1, val);
+            case 0 -> {
+                int v = Math.max(snap16(sea + 16), snap16(val));
+                yield Math.max(v, snap16(minY) + 64);
+            }
+            case 1 -> Math.max(minY + 8, Math.min(maxY - 17, val));
+            default -> {
+                int v = Math.min(snap16(sea - 1), snap16(val));
+                yield Math.min(v, snap16(maxY) - 64);
+            }
         };
+    }
+
+    private static int snap16(int v) {
+        return Math.floorDiv(v + 8, 16) * 16;
     }
 
     private static double parse(String s, double fallback) {
@@ -112,23 +122,31 @@ public class ParameterConfigPanel extends ConfigPanel {
 
     @Override
     public int getHeight() {
-        // ★ v8：按折行后的真实高度算（原来写死 14/26/12 等，警示折行后会多出两行被裁）
         int[] geo = layoutRows();
-        int barBottom = geo[1] + BAR_H;
-        return barBottom - top() + 20;
+        int bottom = geo[0] + sliders.size() * ROW_H + CARD_PAD;
+        return bottom - top() + 10;
     }
+
+    /** 底栏固定区绘制：世界高度剖面移到下方，与尺度示意并排，不占配置滚动区。 */
+    public void renderPinnedChart(GuiGraphics g, int mx, int my, int px, int py, int pw, int ph) {
+        heightBar.setBounds(px, py, pw, ph);
+        heightBar.render(g, mx, my);
+    }
+
+    private int contentX() { return x + CARD_PAD; }
+    private int contentW() { return Math.max(60, w - CARD_PAD * 2); }
 
     @Override
     public void render(GuiGraphics g, int mx, int my) {
         // ★ v8：标题由 ConfigPanelHost 统一画；行区几何来自 layoutRows()
         int[] geo = layoutRows();
-        int curY = top() + 2;
+        UiKit.card(g, x + 2, top() + 2, w - 4, getHeight() - 6,
+                "世界纵向设置", readOnly ? "当前世界只读" : "新世界生效");
+        int curY = top() + 2 + CARD_HEAD;
 
-        // ★ 必须显式写在界面上：这三个键不驱动世界。旧版把它们称作"世界高度"，
-        //   用户拖完以为世界变高，实际只有本面板的标尺示意图动（真实误导；
-        //   预览地图的上色走 HeightProfile 的 HeightCurve，也不读这三个键）。
-        //   ★ v8：改为<b>折行</b>（这句 40+ 字，单行必被面板右缘裁掉）
-        UiKit.drawWrapped(g, WARN, x, curY, Math.max(60, w), 0xFFFFAA00);
+        // 世界纵向设置：新建世界写入 dimension_type 与生成器 height_profile；
+        // 已有世界只读。说明折行绘制，避免被面板右缘裁掉。
+        UiKit.drawWrapped(g, WARN, contentX(), curY, contentW(), 0xFFFFAA00);
 
         curY = geo[0];
         // ★★ v9【修"控件右侧大片空白"】★★
@@ -136,14 +154,14 @@ public class ParameterConfigPanel extends ConfigPanel {
         //   滑块右端距面板右缘还剩一大截（用户截图里半行都是空的）。
         //   现在按「标签列 → 滑块吃满剩余」算，数值胶囊由 ParamSlider 内部再扣。
         int[] sl = sliderLayout();
-        int labelW = sl[0] - x;
+        int labelW = sl[0] - contentX();
         for (int i = 0; i < sliders.size(); i++) {
             ParamSlider ps = sliders.get(i);
             int rowY = curY + i * ROW_H;
             // ★ v13：悬停底色彻底去掉，改用文字提亮
-            boolean hoverRow = mx >= x && mx < x + w && my >= rowY && my < rowY + ROW_H;
+            boolean hoverRow = mx >= contentX() && mx < contentX() + contentW() && my >= rowY && my < rowY + ROW_H;
             g.drawString(font(), UiKit.clip(MARK_LABELS[i], labelW - 8),
-                    x + 8, rowY + (ROW_H - font().lineHeight) / 2,
+                    contentX() + 4, rowY + (ROW_H - font().lineHeight) / 2,
                     hoverRow ? UiKit.C_TXT : UiKit.C_TXT_SUB, false);
             ps.setX(sl[0]);
             ps.setY(rowY + 2);
@@ -151,17 +169,6 @@ public class ParameterConfigPanel extends ConfigPanel {
             ps.render(g, mx, my, 0);
         }
         for (ParamSlider ps : sliders) ps.renderTooltip(g, mx, my);
-        curY += sliders.size() * ROW_H + 8;
-
-        g.fill(x, curY, x + w, curY + 1, UiKit.C_DIVIDER);
-        curY += 5;
-        // ★ v16：示意图已改为只读 —— 文案不能再写"拖动标记"
-        g.drawString(font(), UiKit.clip("标尺示意（用上方滑块调整）", w),
-                x + 2, curY, UiKit.C_TXT_DIM, false);
-        curY += 14;
-        heightBar.setBounds(x + 4, curY, w - 8, BAR_H);
-        heightBar.render(g, mx, my);
-        heightBar.renderTooltips(g, mx, my);
     }
 
     @Override
@@ -170,7 +177,6 @@ public class ParameterConfigPanel extends ConfigPanel {
         // ★ v8/v9：与 render 共用 layoutRows() + 同一套滑块几何（labelW/slW）
         int[] geo = layoutRows();
         int curY = geo[0];
-        int barY = geo[1];
         for (int i = 0; i < sliders.size(); i++) {
             ParamSlider ps = sliders.get(i);
             int[] sl = sliderLayout();
@@ -182,12 +188,11 @@ public class ParameterConfigPanel extends ConfigPanel {
             if (ps.isHoveringReset((int) mx, (int) my)) { ps.resetToDefault(); return true; }
             if (ps.isMouseOver(mx, my)) {
                 boolean h = ps.mouseClicked(mx, my, btn);
-                if (h) requestValueEdit(ps, "预览标尺", onMarkDirty);
+                if (h) requestValueEdit(ps, "世界纵向设置", onMarkDirty);
                 return h;
             }
         }
-        heightBar.setBounds(x + 4, barY, w - 8, BAR_H);
-        return heightBar.mouseClicked(mx, my, btn);
+        return false;
     }
 
     /**
@@ -197,12 +202,12 @@ public class ParameterConfigPanel extends ConfigPanel {
      */
     private int[] sliderLayout() {
         int labelW = 62;
-        return new int[]{x + labelW, Math.max(60, w - labelW - 6)};
+        return new int[]{contentX() + labelW, Math.max(60, contentW() - labelW - 6)};
     }
 
     /** 顶部警示文字（render 与 layoutRows 共用同一份）。 */
     private static final String WARN =
-            "仅预览标尺：不驱动游戏世界（世界高度由生成器的高度预设决定）。";
+            "世界纵向范围：新建世界生效（写入 dimension_type 与生成器 height_profile）；已有世界只读。";
 
     /**
      * 行区与标尺栏的 y（★ v8 单一来源，render 与 mouseClicked 共用）。
@@ -210,10 +215,9 @@ public class ParameterConfigPanel extends ConfigPanel {
      * @return {@code {滑块区起点 y, 标尺栏 y}}
      */
     private int[] layoutRows() {
-        int warnH = UiKit.wrappedHeight(WARN, Math.max(60, w)) + 4;
-        int curY = top() + 2 + warnH;
-        int barY = curY + sliders.size() * ROW_H + 8 + 5 + 14;
-        return new int[]{curY, barY};
+        int warnH = UiKit.wrappedHeight(WARN, contentW()) + 4;
+        int curY = top() + 2 + CARD_HEAD + warnH;
+        return new int[]{curY};
     }
 
     @Override
@@ -244,6 +248,7 @@ public class ParameterConfigPanel extends ConfigPanel {
 
     /** 只读模式下禁用（游戏内不改配置）。 */
     public void setReadOnly(boolean ro) {
+        this.readOnly = ro;
         for (ParamSlider ps : sliders) ps.active = !ro;
     }
 

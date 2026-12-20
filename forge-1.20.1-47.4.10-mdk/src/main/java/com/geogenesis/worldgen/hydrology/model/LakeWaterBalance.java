@@ -621,10 +621,10 @@ public final class LakeWaterBalance {
      * 内流盆也按满湖发布 ⇒ 干燥区出现湖。这里有空间产流倍率（干燥度的代理）后，
      * 极旱 + 不溢流的盆可以直接判成干盐滩。</p>
      *
-     * <p><b>组合臂</b>：盐滩需要 {@code -Dgeogenesis.hydrologyRunoff=true}
+     * <p><b>组合臂</b>：盐滩需要空间产流倍率（{@code hydrologyRunoff}）同时启用
      * （否则 {@code runoffWeight==null}，判据不成立、盆地按旧口径发布）。
-     * {@code -Dgeogenesis.dryPlayas=true} 单独打开不产生效果是<b>有意的</b>：
-     * 没有空间干燥度就没有盐滩。</p>
+     * 自 2026-12-13 起两者默认随 {@code PostProcess.on} 开启；仅
+     * {@code -Dgeogenesis.<name>=false} 用于 A/B 关闭。</p>
      */
     private static final boolean PLAYAS =
             com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.dryPlayas");
@@ -650,8 +650,8 @@ public final class LakeWaterBalance {
      *
      * <p>水位 = {@code min(水量平衡水位, 盆底 + TARN_DEPTH)}（<b>只降不升</b>，
      * 天然干盆不会被抬成水），并且<b>不产生地表溢流</b>（surplus 走地下 ⇒ 不注入下游，
-     * 不造假溢流）。默认关；{@code -Dgeogenesis.karstTarn=true} 打开。需要 provider
-     * 传入碳酸盐标记（{@code -Dgeogenesis.hydrologyRunoff} 无关）。</p>
+     * 不造假溢流）。默认随 {@code PostProcess.on} 开启；仅 {@code -Dgeogenesis.karstTarn=false}
+     * 用于 A/B 关闭。需要 provider 传入碳酸盐标记（与 {@code hydrologyRunoff} 无关）。</p>
      */
     private static final boolean KARST_TARNS =
             com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.karstTarn");

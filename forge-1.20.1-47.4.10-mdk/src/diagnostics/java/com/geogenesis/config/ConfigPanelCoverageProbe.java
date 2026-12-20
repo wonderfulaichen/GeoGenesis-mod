@@ -61,7 +61,7 @@ public final class ConfigPanelCoverageProbe {
     private static final Pattern DECL = Pattern.compile(
             "public final ForgeConfigSpec\\.(\\w+)(?:\\s*<([^;{]*?)>)?\\s+(\\w+)\\s*;");
     private static final Pattern TAG = Pattern.compile(
-            "\\[(MORPH_ONLY|LEGACY_ONLY|BOTH|DIAGNOSTIC|PREVIEW_ONLY)\\]");
+            "\\[(MORPH_ONLY|LEGACY_ONLY|BOTH|DIAGNOSTIC|RUNTIME|PREVIEW_ONLY)\\]");
 
     private final List<String> violations = new ArrayList<>();
     private final List<String> warnings = new ArrayList<>();
@@ -364,7 +364,9 @@ public final class ConfigPanelCoverageProbe {
             return;
         }
         String src = ConfigKeyGuardProbe.stripComments(Files.readString(lib, StandardCharsets.UTF_8));
-        Matcher m = Pattern.compile("\"([A-Za-z][A-Za-z0-9]*)\"\\s*,\\s*(-?[0-9.]+)").matcher(src);
+        // ★ 2026-12-16：覆盖值已支持 数值 / true|false / "枚举常量名" 三类
+        Matcher m = Pattern.compile(
+                "\"([A-Za-z][A-Za-z0-9]*)\"\\s*,\\s*(-?[0-9.]+|true|false|\"[^\"]*\")").matcher(src);
         Map<String, List<String>> byKey = new TreeMap<>();
         while (m.find()) {
             String key = m.group(1);

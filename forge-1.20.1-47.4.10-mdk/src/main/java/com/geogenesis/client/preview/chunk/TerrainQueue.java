@@ -30,14 +30,16 @@ public class TerrainQueue {
 
     private static final Logger LOGGER = LogManager.getLogger("geogenesis");
 
-    /** 每批最大 chunk 数（对齐参考模组 maxBatchSize，4 线程顺序消费）。 */
+    /** 每批最大 chunk 数（对齐参考模组 maxBatchSize，线程数来自 ComputeBudget.previewWorkers()）。 */
     private static final int MAX_BATCH_SIZE = 64;
 
     // 2026-08-07 OOM 修复（用户预览崩溃：363×318 视口排队 10 万 chunk → 堆爆炸无 crash report）：
     // 1) 单次提交硬顶——记忆铁律"队列型架构必须设单次提交硬顶"。旧实现"一次全提无上限"
-    //    （注释估 21 万 chunks≈1GB 安全）在低 stride 大视口下不成立；洗牌后取前 1024，
+    //    （注释估 21 万 chunks≈1GB 安全）在低 stride 大视口下不成立；洗牌后取前 previewChunksPerScan（默认 128），
     //    超出的 chunk 由 isBusy 串行 + 视口未变再扫自然渐进补采（随机渐进，无圆圈/条状）。
-    private static final int MAX_CHUNKS_PER_SCAN = 1024;
+    private static int maxChunksPerScan() {
+        return com.geogenesis.worldgen.process.ComputeBudget.previewChunksPerScan();
+    }
     /** 2) CellCache 容量兜底封顶：trimToRect 的 trimCap 不能再"随视口无上限增长"
      *    （363×318=11.5 万条目 OOM）；超出部分边缘 chunk 会被淘汰，缩放回看时
      *    needsResample 自动重采补上（渐进填充语义不变）。 */
@@ -56,7 +58,7 @@ public class TerrainQueue {
     private int lastMaxCX = Integer.MAX_VALUE, lastMaxCZ = Integer.MAX_VALUE;
     private boolean firstQueue = true;
 
-    /** pool 上一帧是否 busy：busy→idle 转换时强制重扫（修复：大视口首次提交 1024 后剩余 chunks
+    /** pool 上一帧是否 busy：busy→idle 转换时强制重扫（修复：大视口首次提交 previewChunksPerScan 后剩余 chunks
      *  永远不被重扫，需移动窗口才继续加载的 bug）。 */
     private boolean poolWasBusy = false;
 
@@ -92,7 +94,7 @@ public class TerrainQueue {
         int maxCZ = (centerZ + halfH) >> 4;
 
         // ★ 对齐参考项目 WorkManager.queueRange：视口未变 → 整个流程跳过（firstQueue 除外）。
-        //   这是"不雷达闪动"的关键——任务跑完后不会主动重扫，避免 4 线程批量完成一"环"
+        //   这是"不雷达闪动"的关键——任务跑完后不会主动重扫，避免后台线程批量完成一"环"
         //   立即被 paint 出来的视觉副作用。视口下次变化（或 resetViewport/缩放）才再次入队。
         //
         //   例外：pool 从 busy→idle（上一轮任务刚完成）时强制重扫——修复大视口首次提交
@@ -130,7 +132,7 @@ public class TerrainQueue {
         if (pending.isEmpty()) return;
 
         // ★ 首屏优先（2026-12-13）：前 MAX_BATCH_SIZE 个按视口中心最近优先，其余仍随机洗牌。
-        //   整视口一次提交 1024 chunk 时，纯随机会让首屏同时依赖多个水文 region 的冷求解；
+        //   整视口一次提交 previewChunksPerScan（默认 128）chunk 时，纯随机会让首屏同时依赖多个水文 region 的冷求解；
         //   中心优先让首屏只等中心 region，画面更早出现；外围仍随机渐进，不产生环状/条状伪影。
         //   仅改提交顺序，不改任何值。
         pending.sort(java.util.Comparator.comparingLong(p -> {
@@ -147,13 +149,13 @@ public class TerrainQueue {
         pending = ordered;
 
         // ★ 单次提交硬顶（2026-08-07 OOM 修复）：洗牌后取前 MAX_CHUNKS_PER_SCAN 个。
-        //   超出的 pending 由"isBusy 串行 + 视口未变再扫"自然渐进补采（每轮 1024，4 线程
+        //   超出的 pending 由"isBusy 串行 + 视口未变再扫"自然渐进补采（每轮 previewChunksPerScan（默认 128），线程数来自 ComputeBudget
         //   处理完 → 哨兵 → 下轮再扫剩余）→ 随机渐进填充语义不变，但内存峰值可控
         //   （旧实现 363×318 视口一次提交 10 万 chunk → 堆爆炸 OOM 无 crash report）。
         int chunksWide = maxCX - minCX + 1;
         int chunksHigh = maxCZ - minCZ + 1;
         int viewportChunks = chunksWide * chunksHigh;
-        int submitCount = Math.min(pending.size(), MAX_CHUNKS_PER_SCAN);
+        int submitCount = Math.min(pending.size(), maxChunksPerScan());
 
         List<WorkBatch> batches = new ArrayList<>();
         for (int i = 0; i < submitCount; i += MAX_BATCH_SIZE) {

@@ -35,7 +35,7 @@ public class GuidePanel extends ConfigPanel {
                     new PanelLayout.Tab[]{PanelLayout.Tab.PRESETS, PanelLayout.Tab.WORLD_SCALE}),
             new Page("参数页导览",
                     new String[]{
-                            "每个页签只负责一个域：世界与尺度（大小/高低）、气候（温度/湿度/降水）、"
+                            "每个页签只负责一个域：世界与尺度（大小/高低）、气候（温度/湿度/群系分布/气候缩放）、"
                                     + "风场（科氏力/摩擦/ITCZ/天气扰动）、地形形态、侵蚀与河流、洞穴、矿物、树木生成。",
                             "滑块可拖动；右侧数值胶囊可点击直接输入；每行末尾的重置键恢复默认值。"
                     },
@@ -48,8 +48,8 @@ public class GuidePanel extends ConfigPanel {
                     new String[]{
                             "平面视图：左键拖动平移、滚轮缩放、右键复制坐标、L 折叠图例；悬停显示坐标/群系/温湿/降水/风向。",
                             "沙盘视图：左键拖动旋转、右键拖动平移、右键单击设出生点、滚轮推近/拉远、R 重置视角。",
-                            "显示与色带页可打开风向箭头、树木 3D / 方块地形预览，也可定位出生点、重置视角；",
-                            "树木生成页可调密度/树线/坡度，并直接打开同一个 3D 预览；底部栏可切换平面/沙盘。"
+                            "显示与色带页可打开风向箭头、色带/图层/采样，也可定位出生点、重置视角；",
+                            "树木生成页可调密度/树线/坡度，并打开面板内缩略图或同源全屏 3D 预览；底部栏可切换平面/沙盘。"
                     },
                     new PanelLayout.Tab[]{PanelLayout.Tab.DISPLAY, PanelLayout.Tab.BIOMES}),
             new Page("数据与缓存",

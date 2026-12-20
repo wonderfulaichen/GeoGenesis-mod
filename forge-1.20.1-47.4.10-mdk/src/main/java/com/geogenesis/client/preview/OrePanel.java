@@ -122,7 +122,7 @@ public class OrePanel extends ConfigPanel {
      */
     private int[] rowYs() {
         int[] out = new int[toggles.size()];
-        int cur = top() + 2 + UiKit.wrappedHeight(INTRO, Math.max(60, w - 4));
+        int cur = top() + 2 + UiKit.wrappedHeight(INTRO, Math.max(60, w - 16));
         for (int i = 0; i < toggles.size(); i++) {
             out[i] = cur + 4;
             int tipH = UiKit.wrappedHeight(toggles.get(i).tip(), Math.max(60, w - 16));
@@ -166,8 +166,9 @@ public class OrePanel extends ConfigPanel {
     public void render(GuiGraphics g, int mx, int my) {
         // ★ v8：标题由 ConfigPanelHost 统一画；说明改为<b>折行</b>
         //   （旧版 4 处单行文字全部超出面板右缘被裁）
+        UiKit.card(g, x + 2, top() + 2, w - 4, getHeight() - 6, "矿脉与接管", null);
         int curY = top() + 2;
-        curY += UiKit.drawWrapped(g, INTRO, x + 2, curY, Math.max(60, w - 4), UiKit.C_TXT_DIM);
+        curY += UiKit.drawWrapped(g, INTRO, x + 8, curY, Math.max(60, w - 16), UiKit.C_TXT_DIM);
 
         int[] ys = rowYs();
         for (int i = 0; i < toggles.size(); i++) {

@@ -37,12 +37,13 @@ public class WorldHeightBar {
     }
 
     public void setBounds(int x, int y, int w, int h) {
-        // 左侧留 34px 给刻度值（右对齐到柱左缘），右侧留 96px 给标记标签。
-        int padLeft = 34, padRight = 96;
+        // 左侧留给刻度值，右侧留给标记标签；底栏半宽时自适应压缩。
+        int padLeft = 30;
+        int padRight = Math.max(46, Math.min(96, w - padLeft - 20));
         barX = x + padLeft;
-        barY = y + 12;
+        barY = y + 8;
         barW = Math.max(20, w - padLeft - padRight);
-        barH = Math.max(80, h - 28);
+        barH = Math.max(64, h - 20);
     }
     public int getHeight() { return barH + 20; }
     /** 保留以兼容调用方（配置变化后无需重排，因为位置是按 getter 现算的）。 */

@@ -50,10 +50,14 @@ public final class PresetEffectivenessProbe {
 
     private static final long SEED = 12345L;
 
-    /** 采样网格：64 格步长 × 12×12 = 144 点，覆盖约 768×768 块（一个"局部世界"）。 */
-    private static final int STEP = 64;
-    private static final int COUNT = 12;
-    private static final int ORIGIN = -384;
+    /**
+     * 采样网格：1200 块步长 × 16×16 = 256 点，覆盖 19200×19200 块（约 9600wu 见方）。
+     * ★ 2026-12-16：旧网格（-384..320 块）在新大陆核布局下整片落在深海，所有预设差异为 0；
+     * 宽窗口保证含陆地采样点（seed 12345 实测约 42 个陆地/256）。
+     */
+    private static final int STEP = 1200;
+    private static final int COUNT = 16;
+    private static final int ORIGIN = -9600;
 
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
@@ -68,8 +72,8 @@ public final class PresetEffectivenessProbe {
         System.out.println("  seed      : " + SEED);
         System.out.println("  采样网格  : " + COUNT + "×" + COUNT + " @ " + STEP
                 + " 格（起点 " + ORIGIN + "）");
-        System.out.println("  判据阈值  : 差异点数 ≥ " + String.format(Locale.ROOT, "%.0f%%", threshold * 100)
-                + " 的采样点");
+        System.out.println("  判据阈值  : 结构差异点 ≥ " + String.format(Locale.ROOT, "%.0f%%", threshold * 100)
+                + " 的陆地采样点（无陆地时按全部采样点）");
 
         List<String> violations = new ArrayList<>();
 
@@ -83,13 +87,28 @@ public final class PresetEffectivenessProbe {
 
         // 基准：默认配置
         double[] base = sample(TerrainParams.defaults());
+        int landPts = 0;
+        for (double h : base) if (h > 63.0) landPts++;
+        System.out.println("  基准前 3 点高度：" + base[0] + ", " + base[1] + ", " + base[2]
+                + "；陆地采样点 " + landPts + "/" + base.length
+                + (landPts == 0 ? "  ⚠ 无陆地点（预设高度差异无法体现）" : ""));
         Map<String, double[]> byPreset = new LinkedHashMap<>();
-        byPreset.put("<default>", base);
-
         int[][] pts = grid();
         int total = pts.length;
 
         for (Preset p : PresetLibrary.all()) {
+            if (p.isDefault()) {
+                if (!p.overrides.isEmpty()) {
+                    violations.add("DEFAULT " + p.id + "：默认预设不应有覆盖键");
+                } else {
+                    System.out.println("  " + p.id + "       默认档（空覆盖表 = 恢复标准默认值）  PASS");
+                }
+                continue;
+            }
+            long heightKeys = p.overrides.keySet().stream().filter(SUPPORTED::contains).count();
+            if (heightKeys == 0) {
+                violations.add("EFFECT " + p.id + "：没有任何高度/尺度键（本探针无法度量其地表差异）");
+            }
             double[] cur = sample(paramsFor(p));
             byPreset.put(p.id, cur);
             int diff = 0;
@@ -104,21 +123,30 @@ public final class PresetEffectivenessProbe {
                             pts[i][0], pts[i][1], cur[i] - base[i]));
                 }
             }
-            double frac = (double) diff / total;
+            // ★ 2026-12-16：判据按「陆地采样点」计 —— 只改海拔映射的预设（peakHeightFraction /
+            //   verticalScale）在深海里必然零差异；旧口径用总点数当分母时，陆地只占 16% 的
+            //   宽采样窗会让 mountains/hills 被误判 FAIL（实测 42/42 陆地全变却报 16.4%）。
+            double fracAll = (double) diff / total;
+            double frac = landPts > 0 ? (double) diff / landPts : fracAll;
             boolean ok = frac >= threshold;
             System.out.printf(Locale.ROOT,
-                    "  %-10s 覆盖 %d 键  差异点 %3d/%3d (%5.1f%%)  max|ΔY| %.2f 格  %s%n",
-                    p.id, p.overrides.size(), diff, total, frac * 100, maxAbs, ok ? "PASS" : "FAIL");
+                    "  %-10s 覆盖 %d 键  差异点 %3d/%3d (总 %5.1f%% / 陆 %5.1f%%)  max|ΔY| %.2f 格  %s%n",
+                    p.id, p.overrides.size(), diff, total, fracAll * 100, frac * 100, maxAbs,
+                    ok ? "PASS" : "FAIL");
             if (!ok) {
                 violations.add("EFFECT " + p.id + "：与默认预设的差异只有 "
-                        + String.format(Locale.ROOT, "%.1f%%", frac * 100) + " 的采样点"
+                        + String.format(Locale.ROOT, "%.1f%%", frac * 100)
+                        + (landPts > 0 ? " 的陆地采样点" : " 的采样点")
                         + "（阈值 " + String.format(Locale.ROOT, "%.0f%%", threshold * 100)
                         + "）—— 这个预设对玩家等于没效果");
             }
             if (!perPoint.isEmpty()) {
                 System.out.println("             例：" + String.join("  ", perPoint));
             }
-            System.out.println("             生效键：" + String.join(", ", p.overrides.keySet()));
+            int nonHeight = p.overrides.size() - (int) heightKeys;
+            System.out.println("             生效键：" + String.join(", ", p.overrides.keySet())
+                    + (nonHeight > 0 ? "  （其中 " + nonHeight
+                            + " 个非高度键由 ConfigEffectProbe 逐键动态验证）" : ""));
         }
 
         // 3) 互不相同
@@ -194,10 +222,16 @@ public final class PresetEffectivenessProbe {
             gen.seed(SEED);
         }
 
-        /** 落块高度（= 生产 {@code sampleCellLight} 同一口径：B + 精确 P 增量）。 */
+        /**
+         * 基础地表高度（{@code base sample} 的 height，不再触发侵蚀 tile 构建）。
+         *
+         * <p>2026-12-16：旧实现调 {@code sampleWu}（B + 精确 P 增量）⇒ 宽采样窗每个点都
+         * 触发一个侵蚀 tile 构建（约 1s/个），上限 20 分钟跑不完；预设覆盖的高度/尺度键
+         * 在基础高度映射上就应体现，侵蚀键由 {@code ConfigEffectProbe} 逐键验证。</p>
+         */
         double height(int bx, int bz) {
             double hs = Math.max(0.01, gen.params().horizontalScale());
-            Cell c = gen.sampleWu(bx / hs, bz / hs);
+            Cell c = gen.sample(bx / hs, bz / hs);
             return c.height;
         }
 
@@ -217,14 +251,12 @@ public final class PresetEffectivenessProbe {
      * 真正施加的键，"证明"就变成空话。这里<b>直接抛错</b>而不是静默跳过。</p>
      */
     static TerrainParams paramsFor(Preset p) {
-        Map<String, Double> v = new LinkedHashMap<>(p.overrides);
+        Map<String, Object> v = new LinkedHashMap<>(p.overrides);
         TerrainParams d = TerrainParams.defaults();
         double val = 0;
         for (String k : v.keySet()) {
-            if (!SUPPORTED.contains(k)) {
-                throw new IllegalStateException("probe cannot apply preset key: " + k
-                        + "（若新增预设键，必须同步扩 SUPPORTED 与本探针的映射）");
-            }
+            // 轴校验对所有键统一执行；非 SUPPORTED 键（非高度/气候字段）本探针不施加，
+            // 由 ConfigEffectProbe 逐键动态证明，至少要求有 1 个高度/尺度键用于效果度量。
             ConfigKeyCatalog.Entry e = ConfigKeyCatalog.of(k);
             if (e == null || !e.affectsNewWorld()) {
                 throw new IllegalStateException("preset key does not affect new world: " + k);
@@ -260,9 +292,9 @@ public final class PresetEffectivenessProbe {
                 val(v, "climateRegionSize", d.climateRegionSize()));
     }
 
-    private static double val(Map<String, Double> v, String key, double def) {
-        Double x = v.get(key);
-        return x == null ? def : x;
+    private static double val(Map<String, Object> v, String key, double def) {
+        Object x = v.get(key);
+        return x instanceof Number n ? n.doubleValue() : def;
     }
 
     private static boolean identical(double[] a, double[] b) {

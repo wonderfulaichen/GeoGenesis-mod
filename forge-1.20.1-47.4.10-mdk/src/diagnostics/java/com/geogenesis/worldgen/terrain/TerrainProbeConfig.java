@@ -1,9 +1,14 @@
 package com.geogenesis.worldgen.terrain;
 
+import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+import com.electronwill.nightconfig.toml.TomlFormat;
 import com.geogenesis.config.GameConfigSnapshot;
+import com.geogenesis.config.GeoGenesisConfig;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /** 读取当前游戏配置的只读快照，供地形诊断使用。 */
 public final class TerrainProbeConfig implements AutoCloseable {
@@ -24,7 +29,20 @@ public final class TerrainProbeConfig implements AutoCloseable {
     }
 
     public static TerrainProbeConfig openDefault() throws IOException {
-        return new TerrainProbeConfig(GameConfigSnapshot.open(CONFIG_PATH));
+        try {
+            return new TerrainProbeConfig(GameConfigSnapshot.open(CONFIG_PATH));
+        } catch (IOException mismatch) {
+            // 用户 toml 的注释/值可能与当前 SPEC 不一致（常见：改过配置注释后未重新生成）。
+            // 复制到临时文件并用 Forge 自身校正，绝不改动用户配置；探针仍读到用户的实际数值。
+            Path tmp = Files.createTempFile("geogenesis-probe-", ".toml");
+            Files.copy(CONFIG_PATH, tmp, StandardCopyOption.REPLACE_EXISTING);
+            try (CommentedFileConfig cfg = CommentedFileConfig.of(tmp, TomlFormat.instance())) {
+                cfg.load();
+                GeoGenesisConfig.SPEC.correct(cfg, (a, p, o, n) -> { }, (a, p, o, n) -> { });
+                cfg.save();
+            }
+            return new TerrainProbeConfig(GameConfigSnapshot.open(tmp));
+        }
     }
 
     public TerrainParams params() { return params; }

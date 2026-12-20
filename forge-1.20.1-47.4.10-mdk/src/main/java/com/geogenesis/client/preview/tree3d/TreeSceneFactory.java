@@ -11,7 +11,7 @@ import com.geogenesis.worldgen.surface.visual.TreeStage;
  * 3D 树预览的场景工厂：单树（合成地表）+ 地面平板 + 包围盒。
  *
  * <p>只做「预览装配」，不生成第二套树逻辑：树布局一律走
- * {@link StaticTreeLayout}（生产/预览共用的 {@code TreeLayout}）。</p>
+ * {@link com.geogenesis.worldgen.surface.visual.TreeLayouts#defaultLayout()}（生产/预览共用；默认生长式，static 仅 A/B 回退）。</p>
  */
 public final class TreeSceneFactory {
 
@@ -44,16 +44,21 @@ public final class TreeSceneFactory {
 
     /** 体素场景：树 + 地面平板 + 地面投影阴影（先铺地，再阴影，最后叠树）。 */
     public static VoxelScene scene(TreePlacement tree) {
+        return scene(tree, true);
+    }
+
+    /** 无标签模式供面板缩略图使用：不分配拾取标签字符串。 */
+    public static VoxelScene scene(TreePlacement tree, boolean withTags) {
         int radius = (int) Math.ceil(tree.stats().canopyRadius()) + 2;
         VoxelScene scene = new VoxelScene();
-        scene.groundPlane(tree.baseY(), -radius, -radius, radius, radius, GROUND_RGB);
-        shadow(scene, tree);
-        scene.merge(VoxelScene.from(tree));
+        scene.groundPlane(tree.baseY(), -radius, -radius, radius, radius, GROUND_RGB, withTags);
+        shadow(scene, tree, withTags);
+        scene.merge(VoxelScene.from(tree, withTags));
         return scene;
     }
 
     /** 地面投影阴影（TinyEngine shadow map 的软渲染简化版）：沿固定光向投影到地面层。 */
-    private static void shadow(VoxelScene scene, TreePlacement tree) {
+    private static void shadow(VoxelScene scene, TreePlacement tree, boolean withTags) {
         double dx = 0.25;
         double dz = 0.25;
         for (com.geogenesis.worldgen.surface.visual.TreeBlock b : tree.blocks()) {
@@ -62,7 +67,7 @@ public final class TreeSceneFactory {
             int sx = (int) Math.round(b.x() + dx * h);
             int sz = (int) Math.round(b.z() + dz * h);
             scene.add(sx, tree.baseY(), sz, SHADOW_RGB);
-            scene.setTag(sx, tree.baseY(), sz, "阴影");
+            if (withTags) scene.setTag(sx, tree.baseY(), sz, "阴影");
         }
     }
 

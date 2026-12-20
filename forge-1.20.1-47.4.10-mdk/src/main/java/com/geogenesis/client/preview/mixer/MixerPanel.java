@@ -23,6 +23,8 @@ public class MixerPanel {
     private int titleColor = 0xFFF2F2F2;
     private boolean collapsed = false;
     private boolean hovered = false;
+    /** 统一卡片边框模式（气候页等设置页启用；预设页收藏折叠头保持轻量）。 */
+    private boolean cardStyle = false;
 
     /** 点击折叠标题栏后的回调 */
     private Runnable onCollapseChanged = () -> {};
@@ -37,6 +39,8 @@ public class MixerPanel {
     public MixerPanel(String title) {
         this.title = title;
     }
+
+    public void setCardStyle(boolean v) { this.cardStyle = v; }
 
     public void setTitleColor(int c) { this.titleColor = c; }
     public void setOnCollapseChanged(Runnable r) { this.onCollapseChanged = r; }
@@ -65,6 +69,14 @@ public class MixerPanel {
         var f = Minecraft.getInstance().font;
         hovered = mx >= x && mx <= x + w && my >= y && my <= y + TITLE_H;
 
+        if (cardStyle) {
+            UiKit.card(g, x, y, w, getFullHeight(), null, null);
+            g.fill(x + 6, y + 5, x + 8, y + 14, UiKit.C_ACCENT);
+            String icon = collapsed ? ">" : "v";
+            g.drawString(f, icon, x + 12, y + (TITLE_H - f.lineHeight) / 2, UiKit.C_TXT_DIM, false);
+            g.drawString(f, title, x + 22, y + (TITLE_H - f.lineHeight) / 2, titleColor, false);
+            return;
+        }
         // ★ v12：悬停底 0x10FFFFFF → 0x0CFFFFFF（标题栏不再出现可辨的圆角框）
         int bg = 0x00000000;
         if (hovered) bg = 0x0CFFFFFF;

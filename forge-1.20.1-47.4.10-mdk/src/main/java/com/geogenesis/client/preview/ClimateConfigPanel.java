@@ -36,6 +36,10 @@ public class ClimateConfigPanel extends ConfigPanel {
     private final MixerPanel scalePanel = new MixerPanel("气候缩放");
     private final List<ScaleSpec> scaleSpecs = new ArrayList<>();
     private final List<ParamSlider> scaleSliders = new ArrayList<>();
+    /** 群系分布：局地气候权重 + 强风变体阈值（同一消费点，单独卡片）。 */
+    private final MixerPanel biomePanel = new MixerPanel("群系分布");
+    private final List<ScaleSpec> biomeSpecs = new ArrayList<>();
+    private final List<ParamSlider> biomeSliders = new ArrayList<>();
 
     private static final int SECTION_GAP = 4;
     private static final int INFLUENCE_W = 64;
@@ -51,8 +55,13 @@ public class ClimateConfigPanel extends ConfigPanel {
     private static final String KEY_TEMP_WARP = "tempWarpScale";
     private static final String KEY_HUMIDITY = "humidityScale";
     private static final String KEY_REGION = "climateRegionSize";
+    private static final String KEY_BIOME_LOCAL = "biomeLocalWeight";
+    private static final String KEY_BIOME_WIND = "biomeWindVariantThreshold";
 
-    public ClimateConfigPanel() {}
+    public ClimateConfigPanel() {
+        scalePanel.setCardStyle(true);
+        biomePanel.setCardStyle(true);
+    }
     public void buildClimateFactors() {
         GeoGenesisConfig c = GeoGenesisConfig.INSTANCE;
         factors.clear();
@@ -95,6 +104,33 @@ public class ClimateConfigPanel extends ConfigPanel {
         // 气候缩放（纬度/温度/湿度 xz 坐标缩放）
         buildScaleSliders(c);
         scalePanel.setContentHeight(scaleSpecs.size() * SCALE_ROW_H + 10);
+        buildBiomeSliders();
+        biomePanel.setContentHeight(biomeSpecs.size() * SCALE_ROW_H + 10);
+    }
+
+    /** 群系分布键：从目录/配置现取范围与默认值。 */
+    private void buildBiomeSliders() {
+        biomeSpecs.clear(); biomeSliders.clear();
+        addBiome("局地气候权重", KEY_BIOME_LOCAL);
+        addBiome("强风变体阈值", KEY_BIOME_WIND);
+        Function<Double, String> fmt = v -> String.format(Locale.ROOT, "%.2f", v);
+        for (ScaleSpec sp : biomeSpecs) {
+            ParamSlider ps = new ParamSlider(0, 0, 100,
+                    sp.meta.min(), sp.meta.max(),
+                    ConfigSpecRanges.getDouble(sp.key, sp.meta.min()), v -> {
+                ConfigSpecRanges.setDouble(sp.key, v);
+                onMarkDirty.run();
+            }, fmt);
+            ps.setDefaultValue(parseDefault(sp.meta));
+            ps.setTooltipText(KeyText.tooltip(sp.key));
+            biomeSliders.add(ps);
+        }
+    }
+
+    private void addBiome(String label, String key) {
+        ConfigSpecRanges.Meta meta = ConfigSpecRanges.metaOf(key);
+        if (meta == null) throw new IllegalStateException("climate biome key missing from config: " + key);
+        biomeSpecs.add(new ScaleSpec(label, key, meta));
     }
 
     /** 构建气候缩放滑块（纬度/温度/湿度/气候区），独立于分类色条 */
@@ -172,6 +208,7 @@ public class ClimateConfigPanel extends ConfigPanel {
         influence.setDefaultValue(influenceCfg.getDefault());
 
         MixerPanel panel = new MixerPanel(title); // 折叠图标由 MixerPanel 自己渲染
+        panel.setCardStyle(true);
         // ★ v9：内容高度 = 控制点数值(16) + 色条(BAR_H) + 端点刻度(10)
         //          + 间距(12) + 影响滑块行(22) + 底部间距(4)
         //   旧值没算影响滑块那一行 —— 改成上下两行后必须补上，否则下一组会压上来。
@@ -187,6 +224,7 @@ public class ClimateConfigPanel extends ConfigPanel {
         int h = 4;
         for (FactorSection f : factors) h += f.panel.getFullHeight() + SECTION_GAP;
         h += scalePanel.getFullHeight() + SECTION_GAP;
+        h += biomePanel.getFullHeight() + SECTION_GAP;
         // ★ v22【修"滚动到底还差一截"】：给底部留一行呼吸空间。
         //   旧实现刚好算到最后一行底边，滚到 max 时最后一项仍被下边界裁掉半个胶囊。
         h += 18;
@@ -290,6 +328,30 @@ public class ClimateConfigPanel extends ConfigPanel {
         scalePanel.renderTooltip(g, mx, my);
         curY += scalePanel.getFullHeight() + SECTION_GAP;
         for (ParamSlider ps : scaleSliders) ps.renderTooltip(g, mx, my);
+
+        // 群系分布卡片
+        biomePanel.setBounds(x + 4, curY, w - 8);
+        biomePanel.renderHeader(g, mx, my);
+        if (!biomePanel.isCollapsed()) {
+            int contentLeft = x + 4;
+            int slW = w - 16 - SCALE_LABEL_W - SCALE_VAL_W - 8;
+            int panelContentY = biomePanel.getY() + HEADER_H;
+            for (int i = 0; i < biomeSliders.size(); i++) {
+                String label = biomeSpecs.get(i).label;
+                ParamSlider ps = biomeSliders.get(i);
+                int rowY = panelContentY + i * SCALE_ROW_H;
+                boolean hoverRow = mx >= contentLeft && mx < x + w - 8
+                        && my >= rowY && my < rowY + SCALE_ROW_H;
+                g.drawString(f, UiKit.clip(label, SCALE_LABEL_W - 6), contentLeft + 2,
+                        rowY + (SCALE_ROW_H - f.lineHeight) / 2,
+                        hoverRow ? UiKit.C_TXT : UiKit.C_TXT_SUB, false);
+                int slX = contentLeft + SCALE_LABEL_W;
+                ps.setX(slX); ps.setY(rowY + 2); ps.setWidth(slW);
+                ps.render(g, mx, my, 0);
+            }
+        }
+        biomePanel.renderTooltip(g, mx, my);
+        for (ParamSlider ps : biomeSliders) ps.renderTooltip(g, mx, my);
     }
 
     // ---- 鼠标 ----
@@ -355,6 +417,29 @@ public class ClimateConfigPanel extends ConfigPanel {
                 }
             }
         }
+        curY += scalePanel.getFullHeight() + SECTION_GAP;
+
+        biomePanel.setBounds(x + 4, curY, w - 8);
+        if (biomePanel.hitTestHeader((int) mx, (int) my)) {
+            return biomePanel.mouseClicked(mx, my, btn);
+        }
+        if (!biomePanel.isCollapsed()) {
+            int slW = w - 16 - SCALE_LABEL_W - SCALE_VAL_W - 8;
+            int panelContentY = biomePanel.getY() + HEADER_H;
+            for (int i = 0; i < biomeSliders.size(); i++) {
+                ParamSlider ps = biomeSliders.get(i);
+                int rowY = panelContentY + i * SCALE_ROW_H;
+                ps.setX(x + 4 + SCALE_LABEL_W); ps.setY(rowY + 2); ps.setWidth(slW);
+            }
+            for (ParamSlider s : biomeSliders) {
+                if (s.isHoveringReset((int) mx, (int) my)) { s.resetToDefault(); return true; }
+                if (s.isMouseOver(mx, my)) {
+                    boolean h = s.mouseClicked(mx, my, btn);
+                    if (h) requestValueEdit(s, "群系分布", onMarkDirty);
+                    return h;
+                }
+            }
+        }
         return false;
     }
 
@@ -364,6 +449,7 @@ public class ClimateConfigPanel extends ConfigPanel {
             if (sec.influence.isFocused()) { sec.influence.mouseDragged(mx, my, btn, dx, dy); return true; }
         }
         for (ParamSlider s : scaleSliders) if (s.isFocused()) { s.mouseDragged(mx, my, btn, dx, dy); return true; }
+        for (ParamSlider s : biomeSliders) if (s.isFocused()) { s.mouseDragged(mx, my, btn, dx, dy); return true; }
         return false;
     }
 
@@ -373,6 +459,7 @@ public class ClimateConfigPanel extends ConfigPanel {
             if (sec.influence.isFocused()) sec.influence.mouseReleased(mx, my, btn);
         }
         for (ParamSlider s : scaleSliders) if (s.isFocused()) s.mouseReleased(mx, my, btn);
+        for (ParamSlider s : biomeSliders) if (s.isFocused()) s.mouseReleased(mx, my, btn);
         return false;
     }
 

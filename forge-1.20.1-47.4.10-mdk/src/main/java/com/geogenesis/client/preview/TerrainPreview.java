@@ -128,8 +128,8 @@ public final class TerrainPreview {
 
         this.cacheKey = PreviewCacheKeys.of(params, terrain);
         // 预览池与 B-P-tile 共用 CPU：超过收益拐点只会抢内存带宽（见 CellGenerator.processWorkers）。
-        int cores = Runtime.getRuntime().availableProcessors();
-        this.pool = new TerrainPool(Math.max(2, Math.min(8, cores - 2)));
+        this.pool = new TerrainPool(
+                com.geogenesis.worldgen.process.ComputeBudget.previewWorkers());
         this.queueStride = effectiveStride();
         this.queue = new TerrainQueue(cellCache, pool, terrain, queueStride, null);
         loadDiskHistory();

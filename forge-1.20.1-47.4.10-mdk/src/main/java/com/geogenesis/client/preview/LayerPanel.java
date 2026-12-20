@@ -51,8 +51,9 @@ public class LayerPanel extends ConfigPanel {
 
     @Override
     public void render(GuiGraphics g, int mx, int my) {
-        int y = top() + 2;
-        g.drawString(font(), "预览类别（点击切换子图层）", x + 2, y, UiKit.C_TXT_DIM, false);
+        UiKit.card(g, x + 2, top() + 2, w - 4, getHeight() - 6, "预览图层", null);
+        int y = top() + 8;
+        g.drawString(font(), "预览类别（点击切换子图层）", x + 8, y, UiKit.C_TXT_DIM, false);
         y += HEADER_H;
         GeoPalette.PreviewLayer active = preview.getLayer();
         for (int i = 0; i < categories.size(); i++) {

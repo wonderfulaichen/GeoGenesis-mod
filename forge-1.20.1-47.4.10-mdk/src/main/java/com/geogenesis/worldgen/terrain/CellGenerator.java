@@ -102,10 +102,12 @@ public final class CellGenerator {
      * 现在关闭时走 {@link com.geogenesis.worldgen.process.ProcessContext.Mode#OFF}：
      * {@code eP == eB}、零 tile 构建，整个 P 层退化为纯 B 地形。</p>
      *
-     * <p>预算按可用核数自适应（{@code processWorkers()}），队列 512、完成槽 1024。
+     * <p>预算由 {@code ComputeBudget.processWorkers()} 统一：默认
+     * {@code max(2,min(4,cores/2-1))}，队列 512、完成槽 1024；{@code -Dgeogenesis.processWorkers=N} 可覆盖。
      * tile 是纯函数 ⇒ 预算只影响时序，不进语义身份。</p>
      */
     private void initProcessErosion(long worldSeed) {
+        com.geogenesis.config.PerformanceSettings.sync();
         if (processRuntime != null) processRuntime.close();
         var snap = com.geogenesis.config.ParticleErosionConfigAdapter.snapshot();
         // strength / hardness 来自 Forge 配置（不在 TerrainParams 上），读失败走默认值。
@@ -147,10 +149,7 @@ public final class CellGenerator {
      * <p>{@code -Dgeogenesis.processWorkers=N} 可覆盖，便于 A/B 计时。</p>
      */
     private static int processWorkers() {
-        int override = Integer.getInteger("geogenesis.processWorkers", 0);
-        if (override > 0) return Math.max(1, Math.min(64, override));
-        int cores = Runtime.getRuntime().availableProcessors();
-        return Math.max(2, Math.min(8, cores - 2));
+        return com.geogenesis.worldgen.process.ComputeBudget.processWorkers();
     }
 
     /**

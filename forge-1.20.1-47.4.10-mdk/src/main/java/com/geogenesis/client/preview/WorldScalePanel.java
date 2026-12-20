@@ -9,12 +9,11 @@ import net.minecraft.client.gui.GuiGraphics;
  * 「世界与尺度」页签：目录驱动的滑块行 + <b>尺度示意图</b>（{@link ScalePreview}）。
  *
  * <h2>为什么把尺度图挂在这一页</h2>
- * <p>用户对"世界多高/多宽"的直觉来自图形，不是数字。旧实现把它埋在
- * {@code ParameterConfigPanel} 的「世界高度」折叠段里，与"世界高度标尺（仅预览）"
- * 混在一起 —— 于是用户拖动那些标尺以为在改世界，其实只改了预览色阶
- * （{@code seaLevel/minY/maxY} 是 {@code PREVIEW_ONLY}，见 {@code ConfigKeyCatalog}）。</p>
- * <p>现在：<b>真正驱动世界的垂直/水平缩放</b>在本页（目录驱动滑块 + 尺度图联动），
- * <b>仅预览标尺</b>被挪到「显示与色带」页并明确标注「不驱动世界」。</p>
+ * <p>用户对"世界多高/多宽"的直觉来自图形，不是数字。2026-12-17 起
+ * seaLevel/minY/maxY 已升级为新建世界纵向设置（见 ConfigKeyCatalog）。</p>
+ * <p>★ 2026-12-17：世界底/海平面/世界顶也已升级为真实新建世界设置（见
+ * {@code ParameterConfigPanel}），不再存在「仅预览标尺」。本页负责世界尺度非纵向参数 +
+ * 固定区剖面图；图只占固定小条，不挤占配置滚动区。</p>
  *
  * <h2>★ 尺度图的读写口径</h2>
  * <p>{@link ScalePreview} 的水平轴固定 0.5–8.0、垂直轴固定 1.0–8.0（硬编码在它内部）。
@@ -25,7 +24,7 @@ import net.minecraft.client.gui.GuiGraphics;
  */
 public class WorldScalePanel extends DomainPanel {
 
-    private static final int CHART_H = 132;
+    private static final int CHART_H = 84;
 
     private final ScalePreview scalePreview = new ScalePreview();
 
@@ -106,8 +105,8 @@ public class WorldScalePanel extends DomainPanel {
         scalePreview.setBounds(pinnedX, pinnedY, pinnedW, CHART_H);
         scalePreview.render(g, mx, my);
         // 底部一行说明（统一字色）——也让本类保持对 UiKit 的唯一视觉来源
-        g.drawString(font(), UiKit.clip("拖动上方滑块可实时看到地形起伏与采样密度的变化", pinnedW),
-                pinnedX, pinnedY + CHART_H + 16, UiKit.C_TXT_DIM, false);
+        g.drawString(font(), UiKit.clip("随上方滑块实时更新", pinnedW),
+                pinnedX, pinnedY + CHART_H + 8, UiKit.C_TXT_DIM, false);
     }
 
     /** 固定区示意图的命中检测（只有重置键可点）。 */

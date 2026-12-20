@@ -85,6 +85,17 @@ public final class ConfigSpecRanges {
         return new Meta(field, kind, min, max, defaultTextOf(cv));
     }
 
+    /** 默认值的原始对象（Double/Integer/Boolean/Enum 等；不依赖配置加载）。未知键返回 null。 */
+    public static Object defaultValueOf(String field) {
+        ForgeConfigSpec.ConfigValue<?> cv = valueOf(field);
+        if (cv == null) return null;
+        try {
+            return cv.getDefault();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** 默认值的展示文本（枚举取 {@code name()}，其余 {@code toString()}）。 */
     public static String defaultTextOf(ForgeConfigSpec.ConfigValue<?> cv) {
         try {
@@ -148,6 +159,46 @@ public final class ConfigSpecRanges {
     public static void setBool(String field, boolean v) {
         ForgeConfigSpec.ConfigValue<?> cv = valueOf(field);
         if (cv instanceof ForgeConfigSpec.BooleanValue bv) bv.set(v);
+    }
+
+    /**
+     * 枚举键的合法常量名判定（只读 spec 默认值推断枚举类，不依赖配置加载）。
+     *
+     * <p>供 {@code Preset.of} 在构造期校验预设覆盖值，也供界面提示合法取值。</p>
+     */
+    public static boolean isValidEnumConstant(String field, String constant) {
+        if (constant == null) return false;
+        ForgeConfigSpec.ConfigValue<?> cv = valueOf(field);
+        if (!(cv instanceof ForgeConfigSpec.EnumValue<?>)) return false;
+        Object def;
+        try {
+            def = cv.getDefault();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!(def instanceof Enum<?> de)) return false;
+        for (Object c : de.getDeclaringClass().getEnumConstants()) {
+            if (((Enum<?>) c).name().equals(constant)) return true;
+        }
+        return false;
+    }
+
+    /** 枚举键写入：按常量名解析后 {@code set}。非法名静默忽略。 */
+    public static void setEnum(String field, String constant) {
+        if (constant == null) return;
+        ForgeConfigSpec.ConfigValue<?> cv = valueOf(field);
+        if (!(cv instanceof ForgeConfigSpec.EnumValue<?>)) return;
+        try {
+            Object def = cv.getDefault();
+            if (!(def instanceof Enum<?> de)) return;
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object parsed = Enum.valueOf((Class) de.getDeclaringClass(), constant);
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            ForgeConfigSpec.EnumValue ev = (ForgeConfigSpec.EnumValue) cv;
+            ev.set((Enum) parsed);
+        } catch (RuntimeException ignored) {
+            // 非法枚举常量/类型不符：忽略
+        }
     }
 
     private ConfigSpecRanges() { }

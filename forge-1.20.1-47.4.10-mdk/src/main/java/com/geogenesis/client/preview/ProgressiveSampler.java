@@ -219,7 +219,7 @@ public final class ProgressiveSampler {
         int[] order = centerOutOrder(grid);
 
         // ★ 线程数 = 核数 ÷ 2（yardsite SiteThreadBudget），留一半给渲染线程
-        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        int threads = com.geogenesis.worldgen.process.ComputeBudget.previewWorkers();
         AtomicInteger cursor = new AtomicInteger();
         AtomicBoolean cancel = new AtomicBoolean(false);
         running.set(true);

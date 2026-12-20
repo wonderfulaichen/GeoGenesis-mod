@@ -188,7 +188,7 @@
   "geogenesis.settings.display.wind_arrows": "Wind Arrows",
   "geogenesis.settings.display.wind_arrows.tooltip": "Overlay production wind-field arrows on the plane map (direction of flow, length/color by speed); hover info also shows wind bearing and speed",
   "geogenesis.settings.trees.open_preview": "Open Tree / Block-Terrain 3D Preview",
-  "geogenesis.settings.trees.open_preview.tooltip": "Open the shared 3D preview window (single tree / forest / block terrain)",
+  "geogenesis.settings.trees.open_preview.tooltip": "Open the full-screen 3D preview (single tree / forest / block terrain); same renderer as the inline thumbnail",
   "geogenesis.settings.biomes.title": "Biomes",
   "geogenesis.settings.biomes.head": "GeoGenesis Biome Classes",
   "geogenesis.settings.biomes.filter_all": "All",

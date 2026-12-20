@@ -355,6 +355,19 @@ public class CavePanel extends ConfigPanel {
         UiKit.drawWrapped(g, "选择档位即可一键切换，也可逐项微调下方的开关与参数。",
                 x, y + DESC_Y, Math.max(60, w), C_TEXT_DIM);
 
+        // ---- 三组控件统一装入圆角卡片（与其它设置页一致）----
+        int presetCardTop = presetLabelY() - 4;
+        int presetCardH = summaryY() + 12 - presetCardTop;
+        UiKit.card(g, x + 2, presetCardTop, w - 4, presetCardH, null, null);
+        int togCardTop = togglesLabelY() - 4;
+        int togCardBottom = toggles.isEmpty() ? togCardTop + 28
+                : toggleY(toggles.size() - 1) + ROW_H + 4;
+        UiKit.card(g, x + 2, togCardTop, w - 4, togCardBottom - togCardTop, null, null);
+        int knobCardTop = knobsLabelY() - 4;
+        int knobCardBottom = knobs.isEmpty() ? knobCardTop + 28
+                : knobY(knobs.size() - 1) + SLIDER_ROW_H + 4;
+        UiKit.card(g, x + 2, knobCardTop, w - 4, knobCardBottom - knobCardTop, null, null);
+
         // ---- 档位 ----
         g.drawString(f, "档位（一键切换）", x, presetLabelY(), C_TEXT_DIM);
         int n = PRESETS.length;

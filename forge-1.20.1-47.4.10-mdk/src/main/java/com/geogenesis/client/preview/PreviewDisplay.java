@@ -32,6 +32,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 地形预览（参考 World-Preview-TFC 重构版）。
@@ -40,11 +43,22 @@ import java.util.Queue;
  * 纹理始终上传和 blit，有数据就有画面，无数据显示底色。
  */
 public class PreviewDisplay extends AbstractWidget {
+    /** 清理走 DISK_IO 单线程后台；历史加载用独立低优先级 daemon；独立 TerrainPreview 同步落盘是刻意例外。 */
+    private static final ExecutorService DISK_IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GeoGenesis-PreviewDiskIO");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+    /** 异步磁盘历史加载世代号：切种子/清空后丢弃过期结果。 */
+    private final AtomicLong diskLoadSeq = new AtomicLong();
+
 
     private static final Logger LOGGER = LogManager.getLogger("geogenesis");
 
     // ====== 存储 & 采样 ======
-    private final TerrainPool pool = new TerrainPool(4);
+    private final TerrainPool pool = new TerrainPool(
+            com.geogenesis.worldgen.process.ComputeBudget.previewWorkers());
     /**
      * 平面精确管线（★ 2026-11-09 B4b：从本类剪切出去）。
      *
@@ -1076,17 +1090,27 @@ public class PreviewDisplay extends AbstractWidget {
      *  直接放入历史层而非渲染层：内存 = 紧凑采样点（≈磁盘文件量级），且当前视口
      *  经 queueGeneration → needsResample 命中历史层回填 → 首帧秒显。 */
     private void loadDiskHistory() {
-        try {
-            var chunks = com.geogenesis.client.preview.chunk.PreviewDiskCache.readCached(diskSeed, diskConfigHash);
-            for (var e : chunks.entrySet()) {
-                cellCache.importHistory(e.getKey(), e.getValue());
+        long seq = diskLoadSeq.incrementAndGet();
+        long seedSnapshot = diskSeed;
+        long hashSnapshot = diskConfigHash;
+        Thread t = new Thread(() -> {
+            try {
+                var chunks = com.geogenesis.client.preview.chunk.PreviewDiskCache.readCached(seedSnapshot, hashSnapshot);
+                if (seq != diskLoadSeq.get() || seedSnapshot != diskSeed || hashSnapshot != diskConfigHash) return;
+                for (var e : chunks.entrySet()) {
+                    cellCache.importHistory(e.getKey(), e.getValue());
+                }
+                if (!chunks.isEmpty()) {
+                    needsClear = true;
+                    LOGGER.info("[PreviewCache] loaded {} chunks from disk for seed {}", chunks.size(), seedSnapshot);
+                }
+            } catch (Throwable err) {
+                LOGGER.warn("[PreviewCache] disk load failed, ignoring", err);
             }
-            if (!chunks.isEmpty()) {
-                LOGGER.info("[PreviewCache] loaded {} chunks from disk for seed {}", chunks.size(), diskSeed);
-            }
-        } catch (Throwable t) {
-            LOGGER.warn("[PreviewCache] disk load failed, ignoring", t);
-        }
+        }, "GeoGenesis-PreviewDiskLoad");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
     }
 
     // ================================================================
@@ -2670,12 +2694,41 @@ public class PreviewDisplay extends AbstractWidget {
         queue.resetViewport();
     }
 
-    /** 清除全部缓存（运行时 + 当前 seed 的磁盘缓存），对齐参考模组 clearCache。 */
-    public void clearAllCaches() {
-        cellCache.invalidateAll();
-        if (diskSeed != Long.MIN_VALUE) {
-            com.geogenesis.client.preview.chunk.PreviewDiskCache.clearFor(diskSeed);
+    /** 配置页「应用」时重新读取性能预算：线程数变化立即重建预览采样池。 */
+    public void reconfigurePerformance() {
+        int want = com.geogenesis.worldgen.process.ComputeBudget.previewWorkers();
+        if (pool.threadCount() != want && !pool.isShutdown()) {
+            pool.resize(want);
+            queue.resetViewport();
+            needsClear = true;
+            LOGGER.info("[Preview] 性能配置生效：采样线程数 -> {}", pool.threadCount());
         }
+    }
+
+    /** 清除预览缓存（内存 + 所有 seed 的预览磁盘缓存）；保留水文磁盘缓存。磁盘删除走后台。 */
+    public void clearPreviewCaches() {
+        // 先停掉仍在跑的采样任务，避免清空后立刻被旧任务回填。
+        pool.cancelAll();
+        diskLoadSeq.incrementAndGet();
+        cellCache.invalidateAll();
+        DISK_IO.execute(com.geogenesis.client.preview.chunk.PreviewDiskCache::clearAll);
+        forceRefresh();
+    }
+
+    /** 仅清除水文磁盘缓存；不影响当前内存预览。 */
+    public void clearHydrologyCaches() {
+        DISK_IO.execute(com.geogenesis.worldgen.hydrology.HydrologyColumnDiskCache::clearAll);
+    }
+
+    /** 清除全部缓存（运行时 + 所有 seed 的预览磁盘缓存 + 水文磁盘缓存）。 */
+    public void clearAllCaches() {
+        pool.cancelAll();
+        diskLoadSeq.incrementAndGet();
+        cellCache.invalidateAll();
+        DISK_IO.execute(() -> {
+            com.geogenesis.client.preview.chunk.PreviewDiskCache.clearAll();
+            com.geogenesis.worldgen.hydrology.HydrologyColumnDiskCache.clearAll();
+        });
         forceRefresh();
     }
 
@@ -2733,8 +2786,7 @@ public class PreviewDisplay extends AbstractWidget {
     }
 
     /**
-     * 「预览标尺」面板的三个 PREVIEW_ONLY 键真正驱动预览的高度条/图例。
-     * 不改变世界生成，也不改定稿 Hypso 高程色阶（绝对 Y 分档）。
+     * 从当前世界 profile / 新建世界配置同步预览纵向显示；不修改存档，也不改定稿 Hypso 色阶。
      */
     public void setPreviewHeightScale(int seaLevelY, int minYY, int maxYY) {
         this.seaLevel = seaLevelY;

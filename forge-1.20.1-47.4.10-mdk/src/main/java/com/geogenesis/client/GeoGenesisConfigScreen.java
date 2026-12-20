@@ -23,6 +23,7 @@ import com.geogenesis.client.preview.SamplingPanel;
 import com.geogenesis.client.preview.GeoPalette;
 import com.geogenesis.client.preview.UiKit;
 import com.geogenesis.client.preview.WorldScalePanel;
+import com.geogenesis.config.ConfigKeyCatalog;
 import com.geogenesis.config.GeoGenesisConfig;
 import com.geogenesis.config.PanelLayout;
 import com.geogenesis.worldgen.terrain.CellGenerator;
@@ -56,8 +57,7 @@ import java.util.List;
  * <ul>
  *   <li>{@code BOTH} / {@code MORPH_ONLY} → 正常显示（这些真的驱动新世界）；</li>
  *   <li>{@code DIAGNOSTIC} → 归入「诊断」页，默认折叠语义；</li>
- *   <li>{@code PREVIEW_ONLY}（seaLevel/minY/maxY）→ 明示「仅预览标尺，不驱动世界」，
- *       不再放在任何冒充世界设置的分组里；</li>
+ *   <li>{@code MORPH_ONLY}（seaLevel/minY/maxY）→ 世界纵向设置，新建世界生效；</li>
  *   <li>{@code LEGACY_ONLY}（70 个）→ <b>默认整页隐藏</b>，只有「诊断」页打开
  *       「显示旧算法参数」才出现，且整页标注「仅旧存档生效」。</li>
  * </ul>
@@ -109,6 +109,10 @@ public class GeoGenesisConfigScreen extends Screen {
                     "海洋控制点由 HeightCurve 真实消费；陆地类型高度带已随样条链移除。");
     private final CavePanel cavePanel = new CavePanel();
     private final OrePanel orePanel = new OrePanel();
+    /** 性能与调度（线程预算 / 预览采样节奏）：配置页统一管理，避免只靠 -D 参数。 */
+    private final DomainPanel performancePanel =
+            new DomainPanel(PanelLayout.Tab.PERFORMANCE, "性能",
+                    "后台计算线程预算与预览采样节奏；线程数改动在重新进入世界/重建预览后生效。");
     private final DiagnosticPanel diagnosticPanel = new DiagnosticPanel();
     private final ParameterConfigPanel paramPanel = new ParameterConfigPanel();
 
@@ -310,8 +314,9 @@ public class GeoGenesisConfigScreen extends Screen {
             case CAVE -> cavePanel;
             case ORE -> orePanel;
             case TREES -> treesPanel;
+            case PERFORMANCE -> performancePanel;
             case DIAGNOSTIC -> diagnosticPanel;
-            // ★「显示与色带」= 显示 + 图层 + 采样 + 色带（世界高度标尺已迁到「世界与尺度」）
+            // ★「显示与色带」= 显示 + 图层 + 采样 + 色带（世界纵向设置已迁到「世界与尺度」）
             case DISPLAY -> new CompositePanel(displayPanel, layerPanel, samplingPanel, colormapPanel);
             case CACHE -> cachePanel;
             case BIOMES -> biomesPanel;
@@ -325,7 +330,7 @@ public class GeoGenesisConfigScreen extends Screen {
         preview.setPreviewHeightScale(
                 com.geogenesis.config.ConfigSpecRanges.getInt("seaLevel", 63),
                 com.geogenesis.config.ConfigSpecRanges.getInt("minY", -64),
-                com.geogenesis.config.ConfigSpecRanges.getInt("maxY", 320));
+                com.geogenesis.config.ConfigSpecRanges.getInt("maxY", 512));
     }
 
     private void jumpToTab(PanelLayout.Tab t) {
@@ -427,9 +432,10 @@ public class GeoGenesisConfigScreen extends Screen {
         panelHost.pinnedRenderer = pinned ? this::renderPinnedChart : null;
         panelHost.listBottom = cfgY + cfgH - 22 - panelHost.bottomReserved();
 
-        // 标题 + 项数（示意图顶部那行）
+        // 标题 + 项数（示意图顶部那行）；前缀分组名，明确当前页属于内容配置还是系统工具。
         if (tab >= 0 && tab < visibleTabs.size()) {
-            panelHost.titleText = visibleTabs.get(tab).label();
+            PanelLayout.Tab current = visibleTabs.get(tab);
+            panelHost.titleText = current.group().label() + " · " + current.label();
             panelHost.titleCount = countRowsForTab(visibleTabs.get(tab));
             panelHost.footerHint = footerHintFor(visibleTabs.get(tab));
         } else {
@@ -441,12 +447,12 @@ public class GeoGenesisConfigScreen extends Screen {
 
     /** 固定示意图区高度（含标题行）。 */
     /**
-     * 固定示意图区高度（★ v21：= 标题 14 + 画面 CHART_H 132 + 底部说明 18）。
+     * 固定示意图区高度（2026-12-17：= 标题 14 + 紧凑画面 CHART_H 84 + 底部说明 18）。
      *
      * <p>之前 168 刚好卡在"画面 + 底部读数行"，再算上新增的说明行就不够了
      * ⇒ 底部文字会被页脚挤掉。</p>
      */
-    private static final int PINNED_H = 176;
+    private static final int PINNED_H = 124;
 
     /** 当前页签是否有常驻示意图。 */
     private boolean isPinnedTab() {
@@ -461,16 +467,23 @@ public class GeoGenesisConfigScreen extends Screen {
      */
     private void renderPinnedChart(GuiGraphics g, int mx, int my, int topY) {
         UiKit.divider(g, panelX + 8, panelX + panelW - 8, topY - 5);
-        g.drawString(font, "尺度示意（随上方参数实时变化）", panelX + 10, topY,
-                UiKit.C_TXT_SUB, false);
-        worldScalePanel.setPinnedBounds(panelX + 10, topY + 14, panelW - 20);
+        int innerX = panelX + 10;
+        int innerW = panelW - 20;
+        int gap = 10;
+        int leftW = Math.max(90, Math.min(innerW - 112, Math.round((innerW - gap) * 0.46f)));
+        int rightW = Math.max(90, innerW - gap - leftW);
+        g.drawString(font, "尺度示意", innerX, topY, UiKit.C_TXT_SUB, false);
+        g.drawString(font, "世界高度剖面", innerX + leftW + gap, topY, UiKit.C_TXT_SUB, false);
+        worldScalePanel.setPinnedBounds(innerX, topY + 14, leftW);
         worldScalePanel.renderChart(g, mx, my);
+        paramPanel.renderPinnedChart(g, mx, my, innerX + leftW + gap, topY + 14, rightW,
+                Math.max(76, PINNED_H - 34));
     }
 
     /** 各页签底部的说明行（★ v7：示意图底部那行小字）。 */
     private String footerHintFor(PanelLayout.Tab t) {
         return switch (t) {
-            case PRESETS -> "点击预设立即应用；改动需点「应用」才会写入世界生成";
+            case PRESETS -> "内置预设点击确认应用；用户预设选中后在动作条操作；改动需点「应用」写入世界生成";
             case WORLD_SCALE -> "数量级越大地形越壮阔，但采样与生成也越慢";
             case CLIMATE -> "气候决定群系分布；温度与湿度同时影响地表形态";
             case TERRAIN_SHAPE -> "类型场控制地貌骨架；改动后需重新采样才看得到";
@@ -480,6 +493,7 @@ public class GeoGenesisConfigScreen extends Screen {
             case DISPLAY -> "显示与色带只影响预览外观，不改世界生成";
             case CACHE -> "缓存按 schema 版本失效；参数改动会自动重采样";
             case BIOMES -> "群系由气候与地形共同判定；此处可查看分布并调色";
+            case PERFORMANCE -> "性能页控制后台线程数与预览采样节奏；调大线程数会更快但更吃 CPU";
             case DIAGNOSTIC -> "诊断项用于排查性能与产出一致性";
             case GUIDE -> "说明页：分页查看配置与预览操作，可点击跳转到对应页签";
             default -> null;
@@ -560,12 +574,13 @@ public class GeoGenesisConfigScreen extends Screen {
         terrainPanel.setOnMarkDirty(markDirty);
         terrainPanel.buildFromConfig();
         paramPanel.setOnMarkDirty(markDirty);
-        // ★ 2026-12-15：三个 PREVIEW_ONLY 标尺键此前只改本面板的高度条，预览/图例不读
-        //   ⇒ 改值后画面无变化（死控件）。现在变化时同步给 PreviewDisplay。
+        // 世界纵向设置变化时同步给 PreviewDisplay；真正的新世界生效在 doDone 写数据包。
         paramPanel.setOnScaleChanged(this::applyPreviewScaleConfig);
         paramPanel.buildFromConfig();
         cavePanel.setOnMarkDirty(markDirty);
         cavePanel.buildFromConfig();
+        performancePanel.setOnMarkDirty(markDirty);
+        performancePanel.buildFromConfig();
         orePanel.setOnMarkDirty(markDirty);
         orePanel.buildFromConfig();
         diagnosticPanel.setOnMarkDirty(markDirty);
@@ -593,9 +608,18 @@ public class GeoGenesisConfigScreen extends Screen {
             () -> { seed = (long) (Math.random() * Long.MAX_VALUE); rebuildPreview(); },
             this::showApplyPresetConfirm,
             this::addRenderableWidget,
-            this::applyUserPreset,
-            this::renameUserPreset,
-            this::copyUserPreset);
+            new PresetsPanel.Actions() {
+                @Override public void applyUser(UserPresetsStore.UserPreset p) { showApplyUserPresetConfirm(p); }
+                @Override public void overwriteUser(UserPresetsStore.UserPreset p) { showOverwriteUserPresetConfirm(p); }
+                @Override public void renameUser(UserPresetsStore.UserPreset p) { renameUserPreset(p); }
+                @Override public void copyUser(UserPresetsStore.UserPreset p) { copyUserPreset(p); }
+                @Override public void deleteUser(UserPresetsStore.UserPreset p) { showDeleteUserPresetConfirm(p); }
+                @Override public void exportUser(UserPresetsStore.UserPreset p) { exportUserPreset(p); }
+                @Override public void saveCurrent() { onSavePreset(); }
+                @Override public void openPresetFolder() { GeoGenesisConfigScreen.this.openPresetFolder(); }
+                @Override public void reloadPresets() { reloadUserPresets(); }
+                @Override public void renameFavorite(long favSeed) { renameFavoriteSeed(favSeed); }
+            });
         // ★★ v70【修"种子输入框在 resize / 折叠一次后消失"】★★
         //
         //   MC 的 {@code Screen.resize} 会重跑 {@code init()}，而本方法开头
@@ -627,6 +651,7 @@ public class GeoGenesisConfigScreen extends Screen {
     // ------------------------------------------------------------------ 预览
 
     private void rebuildPreview() {
+        com.geogenesis.config.PerformanceSettings.sync();
         // ★ 2026-11-08【同源修复】：预览的 params / morphBase 必须与进游戏**同一判据**。
         //
         //   修复前：params 恒取 `GeoGenesisConfig.INSTANCE.buildParams()`（只读 toml），
@@ -783,6 +808,15 @@ public class GeoGenesisConfigScreen extends Screen {
      */
     private void doApply() {
         GeoGenesisConfig.SPEC.save();
+        com.geogenesis.config.PerformanceSettings.sync();
+        // ★ 2026-12-16【修"面板种子 ≠ 落地世界种子"】：
+        //   世界种子来自 CreateWorldScreen 的 uiState（getUiState().setSeed → WorldOptions.parseSeed）。
+        //   旧版在 doDone 里调 writeSeedToCreateWorld；59e47add 暂停落成动画时连同 onCreate 触发块
+        //   把写回一起删了 ⇒ 面板种子只改预览，MC 仍用空种子随机创建。
+        //   这里把写回放回 doApply（「应用」和「完成」都会经过），保证创建界面与面板同种子。
+        if (parent instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen cws) {
+            GeoGenesisClient.writeSeedToCreateWorld(cws, seed);
+        }
         // 种子防抖未到点就应用/完成：先强制重建，避免“参数已保存但预览还是旧种子”。
         flushSeedRebuildNow();
         // 树木页/显示页的配置立即灌入核心快照；否则要等下次世界加载才生效。
@@ -791,6 +825,7 @@ public class GeoGenesisConfigScreen extends Screen {
         dirty = false;
         // 预览重建：这里是<b>唯一</b>入口（拖动期间不重建，见 tick() 的说明）
         rebuildPreviewIfChanged();
+        if (preview != null) preview.reconfigurePerformance();
         toast("已应用");
     }
 
@@ -814,12 +849,22 @@ public class GeoGenesisConfigScreen extends Screen {
     private void doDone() {
         doApply();
         // ★★ 2026-11-09【预览 → 世界复用】
-        //   配置屏在 MC 之外用纯 Java 核心算好的 GeoGenesisTerrain
-        //   在这里登记；进世界时 bindWorld 三项全等就<b>直接接管</b>，不重算。
+        //   必须先登记再切换屏幕：applyPacks / setScreen 会同步触发 removed→closePreview，
+        //   晚登记会导致 closePreview 清掉待接管实例。
         offerTerrainForReuse();
-        // ★ v47：不再向落成动画交接数据（动画已暂停，见类注释）。
-        //   动画代码本身保留在 client/reveal/ 下，接回来只需恢复这三行。
-        Minecraft.getInstance().setScreen(parent);
+        // 新建世界：把当前世界纵向设置写成数据包并让 CreateWorldScreen 重载
+        // （dimension_type height/min_y 与 generator height_profile 必须同步，
+        // 否则世界高度仍被静态 576 格维度锁死）。
+        // 重载由 MC 的 loading screen 接管（成功后自动回到 CreateWorldScreen）；
+        // 仅当无法应用数据包时才直接 setScreen(parent)。
+        boolean packApplied = false;
+        if (parent instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen cws) {
+            packApplied = com.geogenesis.client.WorldPackApplier.apply(
+                    cws, com.geogenesis.worldgen.generator.WorldHeightSettings.current());
+        }
+        if (!packApplied) {
+            Minecraft.getInstance().setScreen(parent);
+        }
     }
 
     // ---- 轻量提示（★ v21：应用后给个反馈，否则用户不知道点没点上）----
@@ -862,11 +907,19 @@ public class GeoGenesisConfigScreen extends Screen {
     }
 
     private void onSavePreset() {
-        nameDialog.show("保存为预设", "为当前配置输入预设名称：",
+        if (readOnly) { showReadOnlyDialog(); return; }
+        nameDialog.show("保存为预设", "为当前配置输入预设名称（不可与已有预设重名）：", "",
+            name -> UserPresetsStore.getInstance().validateName(name, null),
             name -> {
-                UserPresetsStore.getInstance().savePreset(name, GeoGenesisConfig.INSTANCE.captureAllValues());
-                if (presetsPanel != null) presetsPanel.refreshUserPresets();
-                LOGGER.info("Saved current config as user preset '{}'", name);
+                try {
+                    UserPresetsStore.UserPreset p = UserPresetsStore.getInstance()
+                            .create(name, GeoGenesisConfig.INSTANCE.captureAllValues());
+                    if (presetsPanel != null) presetsPanel.refreshUserPresets();
+                    toast("已保存预设：" + p.name());
+                    LOGGER.info("Saved current config as user preset '{}'", p.name());
+                } catch (IllegalArgumentException ex) {
+                    toast("保存失败：" + ex.getMessage());
+                }
             },
             () -> {});
     }
@@ -890,29 +943,66 @@ public class GeoGenesisConfigScreen extends Screen {
                 () -> {});
     }
 
-    private void applyUserPreset(UserPresetsStore.UserPreset p) {
-        if (readOnly) {
-            confirmDialog.show("只读模式",
-                "游戏内不能修改地形配置（会导致已生成地形断裂）。",
-                List.of("请退出世界后在创建世界界面修改配置"),
-                () -> {}, () -> {});
-            return;
-        }
-        GeoGenesisConfig.INSTANCE.resetToDefault();
-        GeoGenesisConfig.INSTANCE.applyNamedValues(p.values());
-        rebuildAllPanelsFromConfig();
-        lastAppliedParams = null;
-        rebuildPreview();
-        try { GeoGenesisConfig.SPEC.save(); } catch (Exception ignored) { }
+    private void showReadOnlyDialog() {
+        confirmDialog.show("只读模式",
+            "游戏内不能修改地形配置（会导致已生成地形断裂）。",
+            List.of("请退出世界后在创建世界界面修改配置"),
+            () -> {}, () -> {});
     }
 
-    /** 重命名用户预设（参考 FTF：输入新名，空/重名拒绝）。 */
+    /** 用户预设应用确认（★ 2026-12-16：与内置预设统一走确认框，不再单击即覆盖）。 */
+    private void showApplyUserPresetConfirm(UserPresetsStore.UserPreset p) {
+        if (p == null) return;
+        if (readOnly) { showReadOnlyDialog(); return; }
+        int expired = 0;
+        for (String k : p.values().keySet()) {
+            if (ConfigKeyCatalog.of(k) == null) expired++;
+        }
+        String note = "将用「" + p.name() + "」覆盖当前全部配置（快照 " + p.values().size() + " 项）"
+                + (expired > 0 ? "；其中 " + expired + " 项已随版本移除，会被忽略" : "") + "。";
+        confirmDialog.show("应用预设：" + p.name(), "确定载入该用户预设？", List.of(note),
+                () -> applyUserPreset(p), () -> {});
+    }
+
+    private void applyUserPreset(UserPresetsStore.UserPreset p) {
+        if (readOnly) return;
+        applyPresetConfig("预设「" + p.name() + "」", () -> {
+            GeoGenesisConfig.INSTANCE.resetToDefault();
+            GeoGenesisConfig.INSTANCE.applyNamedValues(p.values());
+        });
+    }
+
+    /** 用当前配置覆盖选中用户预设（保留名称/id，确认后写入）。 */
+    private void showOverwriteUserPresetConfirm(UserPresetsStore.UserPreset p) {
+        if (p == null) return;
+        if (readOnly) { showReadOnlyDialog(); return; }
+        int n = GeoGenesisConfig.INSTANCE.captureAllValues().size();
+        confirmDialog.show("更新预设：" + p.name(),
+            "用当前配置覆盖预设「" + p.name() + "」？",
+            List.of("将写入当前全部 " + n + " 项参数，名称保持不变。"),
+            () -> {
+                if (UserPresetsStore.getInstance().overwrite(p.id(),
+                        GeoGenesisConfig.INSTANCE.captureAllValues())) {
+                    if (presetsPanel != null) presetsPanel.refreshUserPresets();
+                    toast("已更新预设：" + p.name());
+                } else {
+                    toast("更新失败：预设不存在");
+                }
+            },
+            () -> {});
+    }
+
+    /** 重命名用户预设（参考 FTF：输入新名，空/重名拒绝；带实时校验）。 */
     private void renameUserPreset(UserPresetsStore.UserPreset p) {
-        if (p == null || readOnly) return;
+        if (p == null) return;
+        if (readOnly) { showReadOnlyDialog(); return; }
         nameDialog.show("重命名预设", "为「" + p.name() + "」输入新名称：", p.name(),
+                name -> UserPresetsStore.getInstance().validateName(name, p.id()),
                 name -> {
                     if (!UserPresetsStore.getInstance().rename(p.id(), name)) {
                         toast("名称无效或已存在");
+                    } else {
+                        toast("已重命名：「" + name.trim() + "」");
                     }
                     if (presetsPanel != null) presetsPanel.refreshUserPresets();
                 },
@@ -921,26 +1011,99 @@ public class GeoGenesisConfigScreen extends Screen {
 
     /** 复制用户预设（参考 FTF：自动避让重名）。 */
     private void copyUserPreset(UserPresetsStore.UserPreset p) {
-        if (p == null || readOnly) return;
-        nameDialog.show("复制预设", "为副本输入名称（留空自动命名）：", p.name(),
+        if (p == null) return;
+        if (readOnly) { showReadOnlyDialog(); return; }
+        nameDialog.show("复制预设", "为副本输入名称（重名自动避让编号）：", p.name(),
                 name -> {
                     String created = UserPresetsStore.getInstance().duplicate(p.id(), name);
-                    if (created == null) toast("复制失败");
+                    if (created == null) {
+                        toast("复制失败");
+                    } else {
+                        toast("已复制为「" + created + "」");
+                    }
                     if (presetsPanel != null) presetsPanel.refreshUserPresets();
                 },
                 () -> {});
     }
 
+    /** 重命名收藏种子（★ 2026-12-16：以前只有存储 rename 没有 UI 入口）。 */
+    private void renameFavoriteSeed(long favSeed) {
+        SeedManager sm = SeedManager.getInstance();
+        nameDialog.show("重命名收藏种子", "为收藏种子 " + favSeed + " 输入名称：", sm.getName(favSeed),
+            name -> {
+                String t = name == null ? "" : name.trim();
+                if (t.isEmpty()) return "名称不能为空";
+                if (t.length() > 30) return "名称过长（最多 30 字符）";
+                return null;
+            },
+            name -> {
+                sm.rename(favSeed, name.trim());
+                toast("已重命名收藏种子");
+            },
+            () -> {});
+    }
+
+    /** 删除用户预设（★ 2026-12-16：先确认再删，删后 toast）。 */
+    private void showDeleteUserPresetConfirm(UserPresetsStore.UserPreset p) {
+        if (p == null) return;
+        if (readOnly) { showReadOnlyDialog(); return; }
+        confirmDialog.show("删除预设", "确定删除用户预设「" + p.name() + "」？",
+            List.of("将删除对应预设文件，此操作不可撤销。"),
+            () -> {
+                if (UserPresetsStore.getInstance().delete(p.id())) {
+                    if (presetsPanel != null) presetsPanel.refreshUserPresets();
+                    toast("已删除预设：" + p.name());
+                } else {
+                    toast("删除失败：预设不存在");
+                }
+            },
+            () -> {});
+    }
+
+    /** 导出选中用户预设到 config/geogenesis/exports/。 */
+    private void exportUserPreset(UserPresetsStore.UserPreset p) {
+        if (p == null) return;
+        java.nio.file.Path out = UserPresetsStore.getInstance().exportPreset(p.id());
+        toast(out != null ? "已导出：" + out.getFileName() : "导出失败");
+    }
+
+    /** 打开预设目录（用户可把 JSON 预设文件拷入后点「刷新」导入）。 */
+    private void openPresetFolder() {
+        try {
+            java.nio.file.Files.createDirectories(UserPresetsStore.presetsDir());
+            net.minecraft.Util.getPlatform().openUri(UserPresetsStore.presetsDir().toUri());
+        } catch (Exception e) {
+            toast("打开预设目录失败");
+        }
+    }
+
+    /** 重新扫描预设目录（导入外部 JSON 文件后使用）。 */
+    private void reloadUserPresets() {
+        UserPresetsStore.getInstance().reload();
+        if (presetsPanel != null) presetsPanel.refreshUserPresets();
+        toast("已刷新预设列表");
+    }
+
+    /** 预设应用唯一链路：改配置 → 回读所有面板 → 树配置 → 重建预览 → 存盘 → 反馈。 */
+    private void applyPresetConfig(String toastName, Runnable mutate) {
+        mutate.run();
+        rebuildAllPanelsFromConfig();
+        com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
+        lastAppliedParams = null;
+        rebuildPreview();
+        try { GeoGenesisConfig.SPEC.save(); } catch (Exception ignored) { }
+        saved = true;
+        dirty = false;
+        toast("已应用" + toastName);
+    }
+
     private void doReset() {
         if (readOnly) return;
         try {
-            GeoGenesisConfig.INSTANCE.resetToDefault();
+            applyPresetConfig("默认配置", () -> GeoGenesisConfig.INSTANCE.resetToDefault());
         } catch (Exception e) {
             // Windows 文件写竞争忽略
         }
-        rebuildAllPanelsFromConfig();
-        lastAppliedParams = null;
-        rebuildPreview();
     }
 
     /** 全屏统一回读：任何"外部改了配置"的入口（预设/重置/用户预设）都走这里。 */
@@ -954,31 +1117,23 @@ public class GeoGenesisConfigScreen extends Screen {
         orePanel.buildFromConfig();
         diagnosticPanel.buildFromConfig();
         paramPanel.buildFromConfig();
+        if (treesPanel != null) treesPanel.buildFromConfig();   // ★ 2026-12-16 补漏
         scroll = 0;
         pushScrollToPanels();
     }
 
     private void showApplyPresetConfirm(Preset p) {
-        if (readOnly) {
-            confirmDialog.show("只读模式",
-                "游戏内不能修改地形配置（会导致已生成地形断裂）。",
-                List.of("请退出世界后在创建世界界面修改配置"),
-                () -> {}, () -> {});
-            return;
-        }
+        if (readOnly) { showReadOnlyDialog(); return; }
         confirmDialog.show("应用预设：" + p.name,
-            "将用预设「" + p.name + "」覆盖当前全部地形 / 气候参数。",
+            p.isDefault() ? "将恢复全部参数为标准默认值。"
+                          : "将用预设「" + p.name + "」覆盖当前全部地形 / 气候参数。",
             List.of(p.applyHint()),
             () -> applyPreset(p),
             () -> {});
     }
 
     private void applyPreset(Preset p) {
-        p.applyTo(GeoGenesisConfig.INSTANCE);
-        rebuildAllPanelsFromConfig();
-        lastAppliedParams = null;
-        rebuildPreview();
-        try { GeoGenesisConfig.SPEC.save(); } catch (Exception ignored) { }
+        applyPresetConfig("预设「" + p.name + "」", () -> p.applyTo(GeoGenesisConfig.INSTANCE));
     }
 
     /**
@@ -1292,6 +1447,9 @@ public class GeoGenesisConfigScreen extends Screen {
         int[] r = rail.rect(i, navX);
         if (r == null) continue;
         int tx = r[0], ty = r[1], tw = r[2], th = r[3];
+        if (i > 0 && visibleTabs.get(i).group() != visibleTabs.get(i - 1).group()) {
+            g.fill(navX + 12, ty - 1, navX + navW - 12, ty, 0x33FFFFFF);
+        }
         boolean on = tab == i;
         boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + th;
         if (on) {
@@ -1344,9 +1502,9 @@ public class GeoGenesisConfigScreen extends Screen {
      *
      * <h2>两处改动</h2>
      * <ol>
-     *   <li><b>位置</b>：用户要求「移到右侧下方，与高程图例一起」——
-     *       原来在左上角，和地图内容抢视线；现在排在图例卡<b>正下方</b>，
-     *       右侧一列（图例在上、提示在下），左侧完全让给地形。</li>
+     *   <li><b>位置</b>：用户要求放在<b>屏幕右下角</b>（提示卡 + 加载进度 + 帧时间
+     *       是一个整体）。2026-12-16 用户复核时指出它又被放回了左上角 ——
+     *       这里固定右下角锚定，不再跟随图例高度跳动，也不再让左侧压地形。</li>
      *   <li><b>信息层级</b>：参考图那种「小标题 + 分条 + 键位高亮」的写法，
      *       不再是一行行等权的灰字。每条拆成「键位（亮）+ 说明（暗）」两段。</li>
      * </ol>
@@ -1372,11 +1530,27 @@ public class GeoGenesisConfigScreen extends Screen {
         int cardW = Math.max(keyW + 10 + descW, this.font.width(title));
         int cardH = this.font.lineHeight + 4 + rows.length * rowH;
 
-        // ---- 位置：固定在地图区左上角（不再跟随图例高度变化/跳位）----
-        int mapLeft = panelOpen ? cfgX + cfgW + 12 : Math.max(156, navW + 12);
-        int cardX = Math.max(4, Math.min(mapLeft, this.width - cardW - 4));
-        int cardY = 10;
-        cardY = Math.max(4, Math.min(cardY, this.height - cardH - 8));
+        // ---- 位置：固定屏幕右下角（2026-12-16 用户复核：整体贴右下）----
+        //   ★ 进度块高度必须与下方「statusLine + 进度线 + 帧时间」的绘制顺序同源，
+        //     否则贴底时会把最后一行画到屏幕外（此前正是为躲这个才被挪去左上角）。
+        int progH = 0;
+        if (preview != null) {
+            progH = this.font.lineHeight + 2      // 与提示行之间的空隔
+                  + this.font.lineHeight          // 状态文本行
+                  + 2 + 1                         // 极细进度线
+                  + 8 + 13;                       // 帧时间（PlanePainter：topY+2 .. topY+13）
+        }
+        int cardX = Math.max(4, this.width - cardW - 12);
+        int cardY = Math.max(4, this.height - cardH - progH - 12);
+        // 图例在右上角。小窗口里提示块顶边可能撞上图例底边 —— 放得下就让到图例下方，
+        // 放不下则维持贴底（宁可两者轻微重叠，也不能把提示块推出屏幕）。
+        int[] legend = preview != null ? preview.legendCardRect() : null;
+        if (legend != null) {
+            int legendBottom = legend[1] + legend[3];
+            if (cardY < legendBottom + 8 && legendBottom + 8 + cardH + progH <= this.height - 4) {
+                cardY = legendBottom + 8;
+            }
+        }
 
         // ---- ★ v11【无框】：用户明确要求"无框的设计" ----
         //   去掉卡片底与描边，改为<b>文字 + 投影</b>（drawString 的 shadow=true）。
@@ -2065,7 +2239,7 @@ public class GeoGenesisConfigScreen extends Screen {
         if (preview != null) {
             preview.close();
             preview = null;
-            LOGGER.info("[Preview] 预览已关闭（释放 TerrainPool 4 线程与排队任务）");
+            LOGGER.info("[Preview] 预览已关闭（释放 TerrainPool 当前线程与排队任务）");
         }
         // ★ 2026-11-09：已登记接管时<b>不能</b>清掉登记（进世界还要用）；
         //   未登记（ESC 取消 / 只读关闭）则确保没有残留待接管实例。

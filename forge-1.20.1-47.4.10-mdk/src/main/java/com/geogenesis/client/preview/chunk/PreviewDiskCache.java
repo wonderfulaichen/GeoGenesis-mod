@@ -26,7 +26,7 @@ import java.util.zip.InflaterInputStream;
  * <p>格式（DataOutputStream + Deflater 压缩，比参考模组的 ObjectOutputStream 快且不受
  * Cell 内部结构演化影响）：
  * <pre>
- * header: MAGIC "GGPC" + VERSION(1) + seed(long) + configHash(long) + chunkCount(int)
+ * header: MAGIC "GGPC" + VERSION(4) + seed(long) + configHash(long) + chunkCount(int)
  * per chunk: chunkX(int) chunkZ(int) stride(int) + (16/stride)² 个采样点 CellData
  * CellData: e height temperature humidity continentNoise shape
  *           riverNetDist riverNetDischarge riverDistance riverWetness  (10 × float)
@@ -34,7 +34,7 @@ import java.util.zip.InflaterInputStream;
  * </pre>
  * 只存采样点而非 16×16=256 格：stride=16 时每 chunk 仅 1 点（1:16 视口 21 万 chunks ≈ 12MB）。
  *
- * <p>configHash = TerrainParams.hashCode()：地形参数改动后旧缓存自动失效（读取时 hash 不匹配
+ * <p>configHash = PreviewCacheKeys.of(params, terrain)：参数/配置/水文策略/高度 profile/schema 改动后旧缓存自动失效（读取时 hash 不匹配
  * 则返回空，重新采样）。
  */
 public final class PreviewDiskCache {
@@ -177,13 +177,63 @@ public final class PreviewDiskCache {
         }
     }
 
-    /** 删除该 seed 的缓存（"清除缓存"按钮用）。 */
+    /** 磁盘缓存统计（文件数 + 字节数；含 .tmp 残留）。 */
+    public record Stats(int files, long bytes) {
+        public static final Stats EMPTY = new Stats(0, 0);
+    }
+
+    /** 当前预览缓存目录的占用统计。 */
+    public static Stats stats() {
+        Path root = CACHE_DIR.toAbsolutePath().normalize();
+        if (!Files.isDirectory(root)) return Stats.EMPTY;
+        int files = 0;
+        long bytes = 0;
+        try (var list = Files.list(root)) {
+            var it = list.iterator();
+            while (it.hasNext()) {
+                Path p = it.next();
+                if (!Files.isRegularFile(p)) continue;
+                files++;
+                try { bytes += Files.size(p); } catch (IOException ignored) { }
+            }
+        } catch (IOException | RuntimeException ignored) { }
+        return new Stats(files, bytes);
+    }
+
+    /** 删除该 seed 的缓存（含未完成的 tmp，供单 seed 清理用）。 */
     public static void clearFor(long seed) {
         try {
-            Files.deleteIfExists(fileFor(seed));
+            Path file = fileFor(seed);
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(file.resolveSibling(file.getFileName() + ".tmp"));
         } catch (IOException e) {
             LOGGER.warn("[PreviewCache] failed to clear cache for seed {}", seed, e);
         }
+    }
+
+    /**
+     * 删除整个预览缓存目录下的全部文件（所有 seed 的 .bin 与残留 .tmp）。
+     *
+     * @return 删除的文件数
+     */
+    public static int clearAll() {
+        Path root = CACHE_DIR.toAbsolutePath().normalize();
+        if (!Files.isDirectory(root)) return 0;
+        int deleted = 0;
+        try (var files = Files.list(root)) {
+            for (Path p : files.toList()) {
+                if (!Files.isRegularFile(p)) continue;
+                try {
+                    if (Files.deleteIfExists(p)) deleted++;
+                } catch (IOException e) {
+                    LOGGER.warn("[PreviewCache] failed to delete {}", p, e);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("[PreviewCache] failed to list cache dir {}", root, e);
+        }
+        LOGGER.info("[PreviewCache] cleared {} files from {}", deleted, root);
+        return deleted;
     }
 
     // ============================================================

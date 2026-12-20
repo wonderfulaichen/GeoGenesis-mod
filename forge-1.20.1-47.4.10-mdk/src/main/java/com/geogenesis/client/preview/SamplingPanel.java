@@ -32,6 +32,7 @@ public class SamplingPanel extends ConfigPanel {
     @Override
     public void render(GuiGraphics g, int mx, int my) {
         // ★ v15：标题由 ConfigPanelHost 统一画（drawHeader 已空实现），内容从顶部起笔
+        UiKit.card(g, x + 2, top() + 2, w - 4, getHeight() - 6, "采样精度", null);
         int bw = (w - GAP) / 2;
         for (int i = 0; i < SCALES.length; i++) {
             int col = i % 2, row = i / 2;

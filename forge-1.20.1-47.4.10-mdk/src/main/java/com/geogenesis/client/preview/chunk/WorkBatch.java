@@ -27,7 +27,7 @@ public class WorkBatch {
             }
         } finally {
             // ★ 消费线程中断标志：f.cancel(true) 设置的中断位若不消费（isInterrupted 只读不清除），
-            //   线程池线程后续所有任务第一行检查都会直接 return → 4 线程永久罢工，预览永远空白
+            //   线程池线程后续所有任务第一行检查都会直接 return → 线程池后续任务会直接 return，预览永远空白
             Thread.interrupted();
         }
     }

@@ -149,7 +149,7 @@ public final class ConfigEffectProbe {
                 }
                 boolean previewOnly = entry != null && entry.axis() == ConfigKeyCatalog.Axis.PREVIEW_ONLY;
                 // DIAGNOSTIC 轴只改日志/自检，本来就不该改产出（守卫探针另有"键被读"的断言）。
-                boolean diagnostic = entry != null && entry.axis() == ConfigKeyCatalog.Axis.DIAGNOSTIC;
+                boolean diagnostic = entry != null && (entry.axis() == ConfigKeyCatalog.Axis.DIAGNOSTIC || entry.axis() == ConfigKeyCatalog.Axis.RUNTIME);
                 boolean needsGenerator = GENERATOR_KEYS.contains(key);
 
                 double original = readNumeric(key, meta);

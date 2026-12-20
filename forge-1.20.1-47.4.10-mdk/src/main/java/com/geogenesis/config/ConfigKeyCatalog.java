@@ -9,7 +9,7 @@ import java.util.Map;
  *
  * <h2>为什么要有这个类</h2>
  * <p>2026-11-07 的配置键清理给 {@link GeoGenesisConfig} 的每个字段加了 {@code [BOTH]} /
- * {@code [LEGACY_ONLY]} / {@code [DIAGNOSTIC]} / {@code [PREVIEW_ONLY]} 的 javadoc 标记。
+ * {@code [LEGACY_ONLY]} / {@code [DIAGNOSTIC]} / {@code [RUNTIME]} 的 javadoc 标记；{@code PREVIEW_ONLY} 仅历史兼容。
  * 但那份标注<b>只是注释</b> —— 面板无法据此决定"这个键该不该显示"，只能靠人肉判断，
  * 于是长出了两处真实病灶：</p>
  * <ol>
@@ -47,13 +47,12 @@ import java.util.Map;
  * <p>写进表就会有两个真值源：改 {@code Axis} 忘了改 {@code Visibility} ⇒ 静默不一致。
  * 这里用 {@link #visibilityOf(Axis)} 纯函数导出，<b>不可能漂移</b>。</p>
  *
- * <h2>★ PREVIEW_ONLY 的特殊处置</h2>
- * <p>{@code seaLevel} / {@code minY} / {@code maxY} <b>不驱动 generator</b>
- * （{@code GeoGenesisGenerator} 的世界高度来自存档里的高度预设 {@code HeightProfile}：
- * 新建世界 {@code v2-512} = -64..512 / 海平面 63，旧存档 {@code legacy-320} = -64..320）。
- * 它们曾摆在「世界高度」分组里
- * 冒充世界设置 —— 用户拖了以为世界变高，实际只有预览标尺动。现归入
- * {@link Visibility#PREVIEW_SCALE}，页签上必须显式写「仅预览标尺，不驱动世界」。</p>
+ * <h2>★ 历史兼容枚举（PREVIEW_ONLY / PREVIEW_SCALE）</h2>
+ * <p>★ 2026-12-17：{@code seaLevel} / {@code minY} / {@code maxY} 已从预览标尺
+ * 升级为<b>真实世界纵向设置</b>（{@link Axis#MORPH_ONLY}）：新建世界时由
+ * {@code WorldHeightSettings} 生成自定义 {@code HeightProfile}，并写入
+ * {@code dimension_type} 与 generator 数据包；预览直接使用同一 profile。
+ * {@link Axis#PREVIEW_ONLY} / {@link Visibility#PREVIEW_SCALE} 仅保留为历史兼容枚举。</p>
  *
  * <h2>维护铁律</h2>
  * <ul>
@@ -75,7 +74,9 @@ public final class ConfigKeyCatalog {
         BOTH,
         /** 只影响日志/诊断/自检，<b>不改任何地形产出</b>。 */
         DIAGNOSTIC,
-        /** 只影响预览 UI 的显示尺/色阶；<b>不驱动 {@code GeoGenesisGenerator}</b>。 */
+        /** 只影响运行时线程/采样预算，<b>不改任何地形产出</b>。 */
+        RUNTIME,
+        /** 历史兼容枚举：当前无键使用；世界纵向键已改为 MORPH_ONLY。 */
         PREVIEW_ONLY
     }
 
@@ -105,7 +106,9 @@ public final class ConfigKeyCatalog {
         TREES("树木生成"),
         /** 全流程诊断与只读阈值 —— 默认折叠。 */
         DIAGNOSTIC("诊断"),
-        /** 仅预览标尺（不驱动世界）。 */
+        /** 性能与调度：线程预算、预览采样节奏。 */
+        PERFORMANCE("性能"),
+        /** 显示与色带（无配置键）；预览展示开关在此页。 */
         DISPLAY("显示与色带"),
         /** 旧存档专用（默认隐藏）。 */
         LEGACY("旧算法参数");
@@ -126,7 +129,7 @@ public final class ConfigKeyCatalog {
         COLLAPSED,
         /** 默认隐藏，需显式打开「显示旧算法参数」才出现。 */
         HIDDEN_LEGACY,
-        /** 只决定预览色阶/高度条，<b>不驱动游戏世界</b>。界面必须写明。 */
+        /** 历史兼容：当前无键使用；世界纵向键已改为 MORPH_ONLY。 */
         PREVIEW_SCALE
     }
 
@@ -135,6 +138,7 @@ public final class ConfigKeyCatalog {
         return switch (axis) {
             case BOTH, MORPH_ONLY -> Visibility.NORMAL;
             case DIAGNOSTIC -> Visibility.COLLAPSED;
+            case RUNTIME -> Visibility.NORMAL;
             case LEGACY_ONLY -> Visibility.HIDDEN_LEGACY;
             case PREVIEW_ONLY -> Visibility.PREVIEW_SCALE;
         };
@@ -174,10 +178,10 @@ public final class ConfigKeyCatalog {
         put(m, "peakHeightFraction", Axis.BOTH, Domain.WORLD_SCALE);
         put(m, "verticalScale", Axis.BOTH, Domain.WORLD_SCALE);
         put(m, "horizontalScale", Axis.BOTH, Domain.WORLD_SCALE);
-        // 预览标尺三键：与世界纵向尺度同域（同消费点），轴仍为 PREVIEW_ONLY。
-        put(m, "seaLevel", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
-        put(m, "minY", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
-        put(m, "maxY", Axis.PREVIEW_ONLY, Domain.WORLD_SCALE);
+        // 世界纵向设置三键：新建世界写入 HeightProfile + dimension_type，同时驱动预览。
+        put(m, "seaLevel", Axis.MORPH_ONLY, Domain.WORLD_SCALE);
+        put(m, "minY", Axis.MORPH_ONLY, Domain.WORLD_SCALE);
+        put(m, "maxY", Axis.MORPH_ONLY, Domain.WORLD_SCALE);
         // ---- CLIMATE ----
         put(m, "tempFrozenThreshold", Axis.BOTH, Domain.CLIMATE);
         put(m, "tempColdThreshold", Axis.BOTH, Domain.CLIMATE);
@@ -262,12 +266,15 @@ public final class ConfigKeyCatalog {
         // ---- DIAGNOSTIC ----
         put(m, "worldgenProfilerEnabled", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
         put(m, "worldgenProfilerEveryChunks", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
+        // ---- PERFORMANCE ----
+        put(m, "previewWorkers", Axis.RUNTIME, Domain.PERFORMANCE);
+        put(m, "hydroSolveThreads", Axis.RUNTIME, Domain.PERFORMANCE);
+        put(m, "processWorkers", Axis.RUNTIME, Domain.PERFORMANCE);
+        put(m, "previewChunksPerScan", Axis.RUNTIME, Domain.PERFORMANCE);
         // ---- DISPLAY ----
-        // ★ 2026-12-16：seaLevel/minY/maxY 从 DISPLAY 迁到 WORLD_SCALE。
-        //   它们量的是「世界高度标尺」，与 峰高比例/垂直缩放 是同一个消费点（世界纵向尺度），
-        //   摆在「显示与色带」页属于按历史堆积分类 —— 用户实测："这三个为什么在这个标签页里"。
-        //   参考 FTF：世界高度/海深/海平面同在 World 页。
-        //   轴仍是 PREVIEW_ONLY（不驱动 generator），页内必须保留「仅预览标尺」警示。
+        // ★ 2026-12-17：seaLevel/minY/maxY 已从 DISPLAY 迁到 WORLD_SCALE，并改为 MORPH_ONLY：
+        //   新建世界写入 dimension_type 与生成器 height_profile；已有世界只读存档 profile。
+        //   PREVIEW_ONLY / PREVIEW_SCALE 仅保留为历史兼容枚举，当前无键使用。
         // ---- LEGACY ----
     }
 

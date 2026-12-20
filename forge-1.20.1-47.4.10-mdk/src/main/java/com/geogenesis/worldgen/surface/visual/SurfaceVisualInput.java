@@ -12,9 +12,12 @@ import com.geogenesis.worldgen.surface.SurfaceTile;
  * <p><b>坐标</b>：{@code x/z} 是 wu 坐标（与 {@code SurfaceTile} 相同），一格
  * {@code cellBlocks} 个方块。所有坡度/坡向都以“每一格”为差分步长。</p>
  *
- * <p><b>V1 已接 / 待接</b>：{@code delta}（P1 冲刷-沉积）暂未进入 {@code SurfaceTile}，
- * 分类器只用坡度+水掩膜近似，并在 {@code SurfaceBlockClassifier} 标注 provisional；
- * {@code channel/lake} 掩膜待水文写回后自动生效。</p>
+ * <p><b>2026-12-17 现状</b>：{@code channel/lake/sea} 掩膜与水位/水深由水文写回
+ * （{@code S2.5b writeSurfaceWater}），文字上的「恒 false」已过期；水文雕刻后的地面也会
+ * 回写 {@code SurfaceTile.groundY/groundE}。{@code delta} 仍未作为独立字段暴露，
+ * {@code ALLUVIUM} 继续用「低坡 + 近水 + 细粒」近似（provisional）。{@code nearWater}
+ * 可由 {@code SurfaceVisualAdapter.TileLookup} 做跨 tile 只读查询；生产落块已使用
+ * {@code GeoGenesisGenerator.SurfaceVisualSampler} 接入分类器。</p>
  */
 public record SurfaceVisualInput(
         int x,

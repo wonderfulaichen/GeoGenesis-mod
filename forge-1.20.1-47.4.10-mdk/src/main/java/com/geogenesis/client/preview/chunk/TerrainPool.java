@@ -11,12 +11,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 多线程 Chunk 采样池（对标参考项目 WorkManager 的 executorService）。
  * <p>
- * 固定 4 线程。提交的 WorkBatch 由线程池的线程顺序执行。
- * 支持批量取消。
+ * 线程数来自统一计算预算（默认最多 2，可在配置「性能」页调整）。
+ * 提交的 WorkBatch 由线程池的线程顺序执行；支持批量取消与动态改线程数。
  */
 public class TerrainPool {
 
-    private final ExecutorService executor;
+    private volatile ExecutorService executor;
+    private volatile int threadCount;
     private final List<Future<?>> futures = new ArrayList<>();
     /** 保存 batch 引用：cancelAll 时必须调用 batch.cancel()（f.cancel(true) 对正在运行的 batch 无效，
      *  它只设置线程中断，若 batch 不响应中断就会跑完整个批次，快速滑动时任务无限堆积导致 OOM） */
@@ -29,15 +30,38 @@ public class TerrainPool {
     private volatile boolean shutdown = false;
 
     public TerrainPool(int threadCount) {
-        this.executor = Executors.newFixedThreadPool(
-                Math.max(1, Math.min(threadCount, Runtime.getRuntime().availableProcessors())),
-                r -> {
-                    Thread t = new Thread(r, "GeoGenesis-TerrainPool");
-                    t.setDaemon(true);
-                    // 预览加载是后台工作：低优先级，避免和 B-P-tile/前台渲染抢满 CPU。
-                    t.setPriority(Thread.NORM_PRIORITY - 1);
-                    return t;
-                });
+        this.threadCount = clampThreads(threadCount);
+        this.executor = newExecutor(this.threadCount);
+    }
+
+    private static int clampThreads(int n) {
+        return Math.max(1, Math.min(Math.min(8, Runtime.getRuntime().availableProcessors()), n));
+    }
+
+    private static ExecutorService newExecutor(int n) {
+        return Executors.newFixedThreadPool(n, r -> {
+            Thread t = new Thread(r, "GeoGenesis-TerrainPool");
+            t.setDaemon(true);
+            // 预览加载是后台工作：低优先级，避免和 B-P-tile/前台渲染抢满 CPU。
+            t.setPriority(Thread.NORM_PRIORITY - 2);
+            return t;
+        });
+    }
+
+    /** 当前采样线程数。 */
+    public int threadCount() { return threadCount; }
+
+    /** 「应用」性能配置时调整线程数：取消旧任务并换新池，避免改配置不生效。 */
+    public synchronized void resize(int newCount) {
+        if (shutdown) return;
+        int want = clampThreads(newCount);
+        if (want == threadCount) return;
+        cancelAll();
+        ExecutorService old = executor;
+        executor = newExecutor(want);
+        threadCount = want;
+        old.shutdownNow();
+        Thread.interrupted(); // 消费 resize 调用线程可能被旧任务传播的中断位
     }
 
     /** 提交一批 WorkBatch 到线程池，并在末尾追加哨兵任务（哨兵执行完 = 本轮全部结束） */
@@ -103,16 +127,11 @@ public class TerrainPool {
         batches.clear();
     }
 
-    /** 关闭线程池 */
+    /** 关闭线程池：不能在渲染线程 awaitTermination（会最多卡住 2 秒）。 */
     public void shutdown() {
         shutdown = true;
         cancelAll();
         executor.shutdownNow();
-        try {
-            executor.awaitTermination(2, TimeUnit.SECONDS);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     public boolean isShutdown() { return shutdown; }

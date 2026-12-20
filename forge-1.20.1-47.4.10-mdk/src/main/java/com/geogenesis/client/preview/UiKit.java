@@ -81,6 +81,21 @@ public final class UiKit {
         return Math.max(1, h / 2);
     }
 
+    /**
+     * 统一分组卡片：圆角底板 + 左侧绿色强调条 + 可选标题/右侧计数。
+     * 各配置页统一调用，避免有的页面有类别框、有的没有。
+     */
+    public static void card(GuiGraphics g, int x, int y, int w, int h, String title, String right) {
+        if (w <= 0 || h <= 0) return;
+        roundRect(g, x, y, x + w, y + h, RADIUS_CARD, C_CARD);
+        if (title == null) return;
+        g.fill(x + 6, y + 7, x + 8, y + 17, C_ACCENT);
+        g.drawString(font(), title, x + 14, y + 7, C_TXT_SUB, false);
+        if (right != null && !right.isEmpty()) {
+            g.drawString(font(), right, x + w - 8 - font().width(right), y + 7, C_TXT_DIM, false);
+        }
+    }
+
     private UiKit() { }
 
     public static Font font() {

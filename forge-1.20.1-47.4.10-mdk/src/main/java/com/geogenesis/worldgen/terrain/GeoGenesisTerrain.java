@@ -849,6 +849,38 @@ public final class GeoGenesisTerrain {
                 cell.riverLipY = curve.clampNaturalSurface(cell.riverLipY);
             }
         }
+        // ★ 2026-12-17：把水文雕刻+沉积后的最终地面回写 SurfaceTile，
+        //   否则地表视觉分类器读到的仍是雕刻前 groundY/groundE（河谷两岸坡度/雪线错判）。
+        writeSurfaceGround(cells, cx, cz);
+    }
+
+    /**
+     * 把本 chunk 最终的 {@code Cell.height/e} 写回共享 {@code SurfaceTile}。
+     *
+     * <p>每个 wu 格只由落在该格起点的方块列写入（{@code bx=ceil(wuX*hs)}）——
+     * 与 {@link #writeSurfaceWater} 的 wu 映射同源，且在 hs 非整除 16 时也保证
+     * 跨 chunk 写入位置确定、不随 chunk 生成顺序漂移。只读已完成 tile，不触发构建。</p>
+     */
+    private void writeSurfaceGround(Cell[] cells, int cx, int cz) {
+        var runtime = generator.processRuntime();
+        if (runtime == null) return;
+        double hs = runtime.context().definition().terrain().horizontalScale();
+        if (!(hs > 0.0)) return;
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                int bx = cx * 16 + lx, bz = cz * 16 + lz;
+                int wuX = (int) Math.floor(bx / hs);
+                int wuZ = (int) Math.floor(bz / hs);
+                // 只由本 wu 格的首方块写入（hs 为整数时恰为格原点）
+                if (bx != (int) Math.ceil(wuX * hs) || bz != (int) Math.ceil(wuZ * hs)) continue;
+                SurfaceTile surface = runtime.surfaceTileIfCached(wuX, wuZ);
+                if (surface == null) continue;
+                double y = cells[lx * 16 + lz].height;
+                if (!Double.isFinite(y)) continue;
+                surface.setGroundY(wuX, wuZ, y);
+                surface.setGroundE(wuX, wuZ, curve.eFromHeightF(y));
+            }
+        }
     }
 
     /**

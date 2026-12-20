@@ -1,88 +1,165 @@
 package com.geogenesis.client.preview;
 
-import net.minecraft.client.gui.Font;
+import com.geogenesis.client.preview.chunk.PreviewDiskCache;
+import com.geogenesis.worldgen.hydrology.HydrologyColumnDiskCache;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
- * 缓存设置面板（「缓存」页签）：实时缓存统计 + 清除缓存按钮。
- * 清除仅清空运行时 {@link PreviewDisplay#cellCache}，不持久化。
+ * 缓存设置面板（「缓存」页签）：内存/预览磁盘/水文磁盘三类缓存统计 + 分项清理。
+ *
+ * <p>2026-12-17 重排：使用卡片布局，按钮与统计同源几何；清理全部覆盖所有 seed 的
+ * preview_*.bin / .tmp 与 hydro_cache 整套目录。</p>
  */
 public class CachePanel extends ConfigPanel {
 
     private final PreviewDisplay preview;
-    /** ★ v15：按钮高统一引用 UiKit。 */
     private static final int BTN_H = UiKit.H_CONTROL;
-    private static final int STATS_OFF = 40;
-    private static final int BTN_OFF = 64;
+    private static final int CARD_TITLE_H = 20;
+    private static final int CARD_PAD = 6;
+    private static final int CARD_GAP = 8;
+    private static final int ROW_H = 18;
+    private static final int TOP_PAD = 6;
+
+    /** 磁盘统计绝不能放在渲染线程：hydro_cache 可能数以万计文件，walk 会卡死。 */
+    private final ExecutorService statsExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GeoGenesis-CacheStats");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+    private final AtomicBoolean statsRunning = new AtomicBoolean(false);
+    private volatile PreviewDiskCache.Stats previewStats = PreviewDiskCache.Stats.EMPTY;
+    private volatile HydrologyColumnDiskCache.Stats hydroStats = HydrologyColumnDiskCache.Stats.EMPTY;
+    private volatile boolean statsReady = false;
+    private volatile long lastStatsRequestMs = 0L;
 
     public CachePanel(PreviewDisplay preview) { this.preview = preview; }
 
-    /**
-     * 内容高度（★ v22：按<b>实际折行后的说明高度</b>算）。
-     *
-     * <p>原写死 200 —— 但 {@code drawWrapped} 会随面板宽度折行，
-     * 窄面板下说明多占几行就会顶到底边，滚到底仍看不全。</p>
-     */
+    private void requestStats(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - lastStatsRequestMs < 2000L) return;
+        if (!statsRunning.compareAndSet(false, true)) return;
+        lastStatsRequestMs = now;
+        statsExecutor.execute(() -> {
+            try {
+                previewStats = PreviewDiskCache.stats();
+                hydroStats = HydrologyColumnDiskCache.stats();
+                statsReady = true;
+            } finally {
+                statsRunning.set(false);
+            }
+        });
+    }
+
     @Override
     public int getHeight() {
-        int descH = wrappedHeight(I18n.get("geogenesis.settings.cache.desc"), Math.max(60, w));
-        // 说明 + 统计行(STATS_OFF) + 按钮(BTN_OFF) + 底部留白
-        return 2 + Math.max(descH, STATS_OFF) + BTN_OFF + BTN_H + 16;
+        return (layout(null, null) - top()) + 12;
+    }
+
+    /**
+     * 单一几何来源：返回内容底边 y。
+     * @param cards 每张卡片 {x,y,w,h} 输出，可为 null
+     * @param buttons 按钮 {x,y,w,h} 输出，可为 null
+     */
+    private int layout(int[][] cards, int[][] buttons) {
+        int cur = top() + TOP_PAD;
+        int x0 = x + 2, w0 = w - 4;
+        String[] titles = {"内存缓存", "预览磁盘缓存", "水文磁盘缓存"};
+        int[] rowCounts = {1, 1, 1};
+        for (int i = 0; i < 3; i++) {
+            int cardTop = cur;
+            cur += CARD_TITLE_H;
+            cur += rowCounts[i] * ROW_H;
+            cur += CARD_PAD;
+            if (cards != null) cards[i] = new int[]{x0, cardTop, w0, cur - cardTop};
+            cur += CARD_GAP;
+        }
+        String[] labels = {"清空预览缓存", "清空水文缓存", "全部清空"};
+        int bw = Math.max(90, w0);
+        for (int i = 0; i < 3; i++) {
+            if (buttons != null) buttons[i] = new int[]{x0 + 4, cur, bw - 8, BTN_H};
+            cur += BTN_H + 6;
+        }
+        cur += UiKit.wrappedHeight(TIP, Math.max(60, w)) + 6;
+        return cur;
+    }
+
+    private static final String TIP =
+            "清空后预览会按当前视口重新采样；旧 seed 文件、.tmp 与水文缓存都会删除。";
+
+    private static String mb(long bytes) {
+        if (bytes < 1024L * 1024L) return String.format("%.1f KB", bytes / 1024.0);
+        return String.format("%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my) {
-        // ★ v7：标题由 ConfigPanelHost 统一画（带「— N 项」），这里从内容起笔。
-        int dy = top() + 2;
-        drawWrapped(g, I18n.get("geogenesis.settings.cache.desc"), x, dy, w);
-
-        int count = preview.cellCache.chunkCount();
-        int statsY = dy + STATS_OFF;
-        // ★ v13：统计区底色彻底去掉（实心块会显出矩形边界），靠左右分栏对齐表达层级
-        g.drawString(font(), "已缓存区块", x + 2, statsY, UiKit.C_TXT_SUB, false);
-        String cells = I18n.get("geogenesis.settings.cache.cells");
-        String num = count + "  (" + (count * 256) + " " + cells + ")";
-        g.drawString(font(), num, x + w - 2 - font().width(num), statsY, UiKit.C_TXT, false);
-
-        int by = dy + BTN_OFF;
-        int bw = Math.min(320, w);
-        boolean h = drawButton(g, x, by, bw, BTN_H, I18n.get("geogenesis.settings.cache.clear"), false, mx, my);
-        if (h) hoverTooltip = Component.literal(I18n.get("geogenesis.settings.cache.clear.tooltip"));
-    }
-
-    /**
-     * 折行绘制（★ v22：改走 {@link UiKit#drawWrapped}）。
-     *
-     * <p>原实现是手写的"按字符宽度折行"，与其它面板的 UiKit 版本重复；
-     * 两份实现的行高/断行规则不一致 ⇒ 高度估算与绘制对不上。</p>
-     */
-    private void drawWrapped(GuiGraphics g, String text, int sx, int sy, int maxW) {
-        UiKit.drawWrapped(g, text, sx, sy, maxW, UiKit.C_TXT_DIM);
-    }
-
-    /** 折行后的高度（与 {@link #drawWrapped} 同源）。 */
-    private int wrappedHeight(String text, int maxW) {
-        return UiKit.wrappedHeight(text, maxW);
+        requestStats(false);
+        int[][] cards = new int[3][];
+        int[][] buttons = new int[3][];
+        layout(cards, buttons);
+        String[] titles = {"内存缓存", "预览磁盘缓存", "水文磁盘缓存"};
+        PreviewDiskCache.Stats ps = previewStats;
+        HydrologyColumnDiskCache.Stats hs = hydroStats;
+        String[] values = {
+                preview.cellCache.chunkCount() + " 区块",
+                statsReady ? ps.files() + " 文件 · " + mb(ps.bytes()) : "统计中...",
+                statsReady ? hs.files() + " 文件 · " + mb(hs.bytes()) : "统计中..."
+        };
+        for (int i = 0; i < 3; i++) {
+            int[] c = cards[i];
+            UiKit.roundRect(g, c[0], c[1], c[0] + c[2], c[1] + c[3],
+                    UiKit.RADIUS_CARD, UiKit.C_CARD);
+            g.fill(c[0] + 6, c[1] + 7, c[0] + 8, c[1] + 17, UiKit.C_ACCENT);
+            g.drawString(font(), titles[i], c[0] + 14, c[1] + 7, UiKit.C_TXT_SUB, false);
+            int rowY = c[1] + CARD_TITLE_H;
+            g.drawString(font(), UiKit.clip("当前占用", c[2] - 18), c[0] + 10, rowY,
+                    UiKit.C_TXT_DIM, false);
+            String v = UiKit.clip(values[i], c[2] - 18);
+            g.drawString(font(), v, c[0] + c[2] - 8 - font().width(v), rowY,
+                    UiKit.C_TXT, false);
+        }
+        int tipY = buttons[2][1] + BTN_H + 6;
+        UiKit.drawWrapped(g, TIP, x, tipY, Math.max(60, w), UiKit.C_TXT_DIM);
+        for (int i = 0; i < 3; i++) {
+            int[] r = buttons[i];
+            boolean hover = hit(r[0], r[1], r[2], r[3], mx, my);
+            String label = new String[]{"清空预览缓存", "清空水文缓存", "全部清空"}[i];
+            UiKit.button(g, r[0], r[1], r[2], r[3], label, i == 2, hover);
+            if (hover) hoverTooltip = Component.literal(switch (i) {
+                case 0 -> "清空内存 CellCache 与全部 preview_*.bin/.tmp，取消运行中的采样。";
+                case 1 -> "清空 config/geogenesis/hydro_cache 下全部水文列缓存。";
+                default -> "清空预览内存/磁盘缓存与全部水文磁盘缓存。";
+            });
+        }
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int btn) {
-        // ★ v22：与 getHeight 的 BTN_OFF 同源（原来写死 +26，与 render 的 +2 不一致）
-        int by = top() + 2 + BTN_OFF;
-        if (hit(x, by, Math.min(320, w), BTN_H, mx, my)) {
-            // 清除运行时 + 磁盘缓存（对齐参考模组 clearCache）
-            preview.clearAllCaches();
+        if (btn != 0) return false;
+        int[][] buttons = new int[3][];
+        layout(null, buttons);
+        for (int i = 0; i < 3; i++) {
+            int[] r = buttons[i];
+            if (!hit(r[0], r[1], r[2], r[3], mx, my)) continue;
+            switch (i) {
+                case 0 -> preview.clearPreviewCaches();
+                case 1 -> preview.clearHydrologyCaches();
+                default -> preview.clearAllCaches();
+            }
+            statsReady = false;
+            requestStats(true);
             playClick();
             return true;
         }
         return false;
     }
 
-    @Override
-    public boolean mouseReleased(double mx, double my, int btn) { return false; }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) { return false; }
+    @Override public boolean mouseReleased(double mx, double my, int btn) { return false; }
+    @Override public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) { return false; }
 }

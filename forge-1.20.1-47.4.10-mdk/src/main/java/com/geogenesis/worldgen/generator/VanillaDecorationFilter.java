@@ -166,22 +166,44 @@ public final class VanillaDecorationFilter {
     private static volatile long cacheEpoch = 0;
 
     /**
-     * R004 V3 自定义树试点群系（2026-12-13）。这些群系剔除原版树 placed_feature，
-     * 由 {@code GeoGenesisGenerator.placeCustomTrees} 用同一 {@code TreeLayout} 接管。
+     * R004 V3 自定义树接管群系（2026-12-17：由 2 个试点扩到全部原版有树群系）。
      *
-     * <p>原版数据实读（1.20.1 client-extra.jar）：{@code forest} 只引用
-     * {@code trees_birch_and_oak}；{@code birch_forest} 只引用 {@code trees_birch}。
-     * 故按 path 精确匹配，不做"名字含 tree"的模糊匹配。</p>
+     * <p>用户实机反馈「已设定树木机制但落地世界还是原版树」的根因之一：旧版只把
+     * {@code forest}/{@code birch_forest} 两个试点群系的原版树换掉，其余群系
+     * （plains/taiga/jungle/savanna/swamp/meadow/grove/snowy_plains/…）仍走原版树。
+     * 现在凡原版世界会生成树木群系全部纳入接管：这些群系剔除全部原版 {@code trees_*}
+     * placed_feature，由 {@code GeoGenesisGenerator.placeCustomTrees} 用同一
+     * {@code TreeLayout} 按生态（温度/湿度/海拔/坡度/母质）放树。</p>
+     *
+     * <p>清单来自 1.20.1 {@code client-extra.jar} 穷举 64 个群系的 {@code trees_*} 并集
+     * （38 个含树群系，去掉纯水域/洞穴等 {@code trees_water} 场景），不是抽样。</p>
      */
-    private static final Set<String> CUSTOM_TREE_BIOMES = Set.of("forest", "birch_forest");
+    private static final Set<String> CUSTOM_TREE_BIOMES = Set.of(
+            "forest", "birch_forest", "dark_forest", "flower_forest",
+            "plains", "sunflower_plains", "meadow",
+            "taiga", "snowy_taiga",
+            "old_growth_pine_taiga", "old_growth_spruce_taiga",
+            "windswept_forest", "windswept_hills", "windswept_gravelly_hills",
+            "windswept_savanna",
+            "savanna", "savanna_plateau",
+            "jungle", "sparse_jungle",
+            "swamp", "mangrove_swamp",
+            "cherry_grove", "grove", "ice_spikes", "snowy_plains",
+            "wooded_badlands");
 
-    private static final Set<String> PILOT_TREE_FEATURES = Set.of(
-            "trees_birch_and_oak", "trees_birch");
+    /** 1.20.1 原版全部树木 placed_feature（21 项；精确枚举，不做名字模糊匹配）。 */
+    private static final Set<String> VANILLA_TREE_FEATURES = Set.of(
+            "trees_badlands", "trees_birch", "trees_birch_and_oak", "trees_cherry",
+            "trees_flower_forest", "trees_grove", "trees_jungle", "trees_mangrove",
+            "trees_meadow", "trees_old_growth_pine_taiga", "trees_old_growth_spruce_taiga",
+            "trees_plains", "trees_savanna", "trees_snowy", "trees_sparse_jungle",
+            "trees_swamp", "trees_taiga", "trees_windswept_forest",
+            "trees_windswept_hills", "trees_windswept_savanna", "trees_water");
 
     /** 自定义树总开关；由 {@code GeoGenesisGenerator} 从 {@code -Dgeogenesis.customTrees} 注入。 */
     private static volatile boolean customTreesEnabled = false;
 
-    /** 当前是否启用自定义树试点（供探针/审计读取）。 */
+    /** 当前是否启用自定义树接管（供探针/审计读取）。 */
     public static boolean isCustomTreesEnabled() {
         return customTreesEnabled;
     }
@@ -194,7 +216,7 @@ public final class VanillaDecorationFilter {
         return changed;
     }
 
-    /** 该群系是否属于自定义树试点。 */
+    /** 该群系是否由自研树接管（原版树特征会被剔除）。 */
     public static boolean isCustomTreeBiome(ResourceLocation id) {
         return isVanillaNamespace(id) && CUSTOM_TREE_BIOMES.contains(id.getPath());
     }
@@ -259,7 +281,7 @@ public final class VanillaDecorationFilter {
     public static BiomeGenerationSettings build(Holder<Biome> biome) {
         BiomeGenerationSettings base = biome.value().getGenerationSettings();
         List<HolderSet<PlacedFeature>> steps = base.features();
-        boolean pilotTrees = customTreesEnabled && biome.unwrapKey()
+        boolean takeoverTrees = customTreesEnabled && biome.unwrapKey()
                 .map(key -> isCustomTreeBiome(key.location()))
                 .orElse(false);
 
@@ -268,7 +290,7 @@ public final class VanillaDecorationFilter {
         for (HolderSet<PlacedFeature> step : steps) {
             List<Holder<PlacedFeature>> slot = new ArrayList<>(step.size());
             for (Holder<PlacedFeature> holder : step) {
-                if (isStrataBreaking(holder) || (pilotTrees && isPilotTree(holder))) {
+                if (isStrataBreaking(holder) || (takeoverTrees && isVanillaTreeFeature(holder))) {
                     changed = true;
                 } else {
                     slot.add(holder);
@@ -324,11 +346,11 @@ public final class VanillaDecorationFilter {
                 .orElse(false);
     }
 
-    /** 试点群系中需由自研树接管的原版树特征。 */
-    private static boolean isPilotTree(Holder<PlacedFeature> holder) {
+    /** 接管群系中需由自研树替换的原版树特征。 */
+    private static boolean isVanillaTreeFeature(Holder<PlacedFeature> holder) {
         return holder.unwrapKey()
                 .map(ResourceKey::location)
-                .map(id -> isVanillaNamespace(id) && PILOT_TREE_FEATURES.contains(id.getPath()))
+                .map(id -> isVanillaNamespace(id) && VANILLA_TREE_FEATURES.contains(id.getPath()))
                 .orElse(false);
     }
 

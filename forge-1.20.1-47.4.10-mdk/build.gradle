@@ -3976,6 +3976,15 @@ tasks.register('runPresetEffectivenessProbe', JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(' ') as List)
 }
 
+// 用户预设存储行为探针（每文件存储/校验/迁移/CRUD + Preset 构造校验）。
+//   gradlew runPresetStoreProbe
+tasks.register('runPresetStoreProbe', JavaExec) {
+    dependsOn 'diagnosticsClasses'
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.client.PresetStoreProbe'
+    maxHeapSize = '1g'
+}
+
 // 全屏预览采样成本（S0）：
 //   gradlew runPreviewSampleCostProbe
 task runPreviewSampleCostProbe(type: JavaExec) {

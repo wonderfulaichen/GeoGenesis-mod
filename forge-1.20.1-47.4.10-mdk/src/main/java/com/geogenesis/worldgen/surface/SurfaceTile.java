@@ -5,8 +5,10 @@ package com.geogenesis.worldgen.surface;
  *
  * <p>一个 tile 只有这一份状态：地形、水面、材料、气候、掩膜、supply。
  * 风化/水蚀/水文/沉积/风沙/海底都应读写同一实例，禁止模块私有副本。
- * 水文写回只填水面/掩膜；风蚀会就地改材料（{@code -Dgeogenesis.windErosion=true}，
- * 默认关）；地表方块映射读它（{@code -Dgeogenesis.surfaceCover=true}，默认关）。</p>
+ * 水文写回水面/掩膜/水深（{@code GeoGenesisTerrain.writeSurfaceWater}）并把雕刻/沉积后的
+ * 地面回写 {@code groundY/groundE}（{@code writeSurfaceGround}）；风蚀会就地改材料；
+ * 地表方块映射与植被预览共同读取本实例。后处理各过程默认随 {@code PostProcess.ON} 开启，
+ * 仅指定 {@code -Dgeogenesis.<name>=false} 用于 A/B 关闭。</p>
  */
 public final class SurfaceTile {
     public static final byte WATER_NONE = 0;

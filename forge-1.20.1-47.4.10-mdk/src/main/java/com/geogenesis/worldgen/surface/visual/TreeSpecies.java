@@ -106,7 +106,7 @@ public enum TreeSpecies {
     public double canopyFor(TreeStage stage, double baseRadius) {
         double scale = switch (stage) {
             case SAPLING -> 0.20;
-            case YOUNG -> 0.50;
+            case YOUNG -> 0.42;
             case MATURE -> 1.0;
             case OLD -> 0.62;
         };

@@ -36,8 +36,8 @@ import java.util.Map;
  *   <tr><td>{@code [LEGACY_ONLY]}</td><td>只影响 legacy 存档的地形产出（本次保留但标注）。</td></tr>
  *   <tr><td>{@code [BOTH]}</td><td>两条链都影响（典型：进入 {@code TerrainParams} 且被两边共用的场）。</td></tr>
  *   <tr><td>{@code [DIAGNOSTIC]}</td><td>只影响日志/诊断/自检，<b>不改任何地形产出</b>。</td></tr>
- *   <tr><td>{@code [PREVIEW_ONLY]}</td><td>只影响预览 UI 的显示尺 / 色阶，不改变存档生成器 Codec 中固定的
- *       {@code height_profile}（legacy-320 或 v2-512）。</td></tr>
+ *   <tr><td>{@code [PREVIEW_ONLY]}</td><td>历史兼容枚举，当前无键使用；世界纵向键已改为 {@code MORPH_ONLY}，
+ *       可由新建世界配置生成自定义 {@code height_profile}。</td></tr>
  * </table>
  *
  * <p>⚠ <b>标注是注释，不是运行时机制</b>：不引入字段、不引入枚举、无任何运行时开销 ——
@@ -218,12 +218,12 @@ public final class GeoGenesisConfig {
     /** [BOTH] 强风变体阈值（风带基准速度 0..1）。默认 0.62。 */
     public final ForgeConfigSpec.DoubleValue biomeWindVariantThreshold;
 
-    // ===== 旧版预览兼容高度（生产高度由世界生成器中的 HeightProfile 决定） =====
-    /** [PREVIEW_ONLY] 旧版预览兼容海平面 Y。生产 profile 固定使用 Y=63。 */
+    // ===== 世界纵向设置（新建世界写入 dimension_type + generator height_profile） =====
+    /** [MORPH_ONLY] 新建世界的海平面 Y（同时驱动预览）。 */
     public final ForgeConfigSpec.IntValue seaLevel;
-    /** [PREVIEW_ONLY] 旧版预览兼容世界最小 Y；生产 profile 世界底固定为 -64。 */
+    /** [MORPH_ONLY] 新建世界的世界底 Y（按 16 对齐；同时驱动 preview profile）。 */
     public final ForgeConfigSpec.IntValue minY;
-    /** [PREVIEW_ONLY] 旧版预览兼容世界最大 Y；生产建筑上界由 HeightProfile 决定。 */
+    /** [MORPH_ONLY] 新建世界的世界顶 Y（按 16 对齐；同时驱动 preview profile）。 */
     public final ForgeConfigSpec.IntValue maxY;
     /** [BOTH] 实际峰顶高度占 profile 自然地表上限的比例。legacy profile 使用此比例；v2 profile 固定封顶 Y=400。 */
     public final ForgeConfigSpec.DoubleValue peakHeightFraction;
@@ -365,6 +365,16 @@ public final class GeoGenesisConfig {
     public final ForgeConfigSpec.BooleanValue worldgenProfilerEnabled;
     /** [DIAGNOSTIC] 每多少块打一次滚动汇总（0 = 只在世界卸载时打总计）。默认 200。范围 [0, 100000]。 */
     public final ForgeConfigSpec.IntValue worldgenProfilerEveryChunks;
+
+    // ===== 性能与调度（RUNTIME：不改变任何地形产出） =====
+    /** [RUNTIME] 预览/沙盘采样线程数；0=自动 max(1,min(2,cores/4))。 */
+    public final ForgeConfigSpec.IntValue previewWorkers;
+    /** [RUNTIME] 水文邻区预热线程数；0=自动 max(1,min(2,cores/4))。 */
+    public final ForgeConfigSpec.IntValue hydroSolveThreads;
+    /** [RUNTIME] 进程侵蚀 B→P tile 线程数；0=自动 max(2,min(4,cores/2-1))。 */
+    public final ForgeConfigSpec.IntValue processWorkers;
+    /** [RUNTIME] 预览单轮最多提交 chunk 数；越小越不影响交互。 */
+    public final ForgeConfigSpec.IntValue previewChunksPerScan;
 
     /** [BOTH] SH 动量场正反馈：粒子顺下游动量场自我加速（河流自我增强）。1.0 对齐 SH 原版，0=关闭。范围 [0, 2]。 */
     public final ForgeConfigSpec.DoubleValue erosionMomentumTransfer;
@@ -639,12 +649,12 @@ public final class GeoGenesisConfig {
         builder.pop();
 
         builder.push("World Height");
-        seaLevel = builder.comment("Sea level (world Y).")
-            .defineInRange("seaLevel", 63, -200, 400);
-        minY = builder.comment("Minimum world Y.")
-            .defineInRange("minY", -64, -512, 512);
-        maxY = builder.comment("Maximum world Y.")
-            .defineInRange("maxY", 320, -512, 1024);
+        seaLevel = builder.comment("Sea level Y for new worlds (also drives preview; existing worlds keep their stored profile).")
+            .defineInRange("seaLevel", 63, -200, 512);
+        minY = builder.comment("World bottom Y for new worlds (snapped to 16; existing worlds keep their stored profile).")
+            .defineInRange("minY", -64, -256, 0);
+        maxY = builder.comment("World top Y for new worlds (snapped to 16; existing worlds keep their stored profile).")
+            .defineInRange("maxY", 512, 128, 1024);
         peakHeightFraction = builder.comment("Actual peak height as fraction of maxY (headroom so peaks don't hit the world build ceiling). Default 0.92, range [0.5, 1.0].")
             .defineInRange("peakHeightFraction", 0.92, 0.5, 1.0);
         builder.pop();
@@ -778,7 +788,7 @@ public final class GeoGenesisConfig {
         builder.push("Trees");
         customTreesEnabled = builder.comment(
                 "Enable the self-developed tree system (placed after vanilla decoration,"
-                + " using the FINAL height/climate; vanilla trees are filtered only in pilot biomes)."
+                + " using the FINAL height/climate; vanilla trees are filtered in all custom-tree biomes when enabled)."
                 + " false = keep vanilla trees only. Requires surfaceTile; takes effect on world (re)load.")
                 .define("customTreesEnabled", true);
         treeDensityMul = builder.comment(
@@ -836,6 +846,22 @@ public final class GeoGenesisConfig {
                 "Profiler rolling-summary interval, in chunks. 0 = only print the grand total on world unload."
                 + " Default 200. Range [0, 100000]")
                 .defineInRange("worldgenProfilerEveryChunks", 200, 0, 100000);
+        builder.pop();
+
+        // ===================== 性能与调度（独立段落） =====================
+        builder.push("Performance");
+        previewWorkers = builder.comment(
+                "Preview/sandbox chunk-sampling worker threads. 0 = automatic conservative cap (2).")
+                .defineInRange("previewWorkers", 0, 0, 8);
+        hydroSolveThreads = builder.comment(
+                "Hydrology neighbor-region preheat threads. 0 = automatic conservative cap (2).")
+                .defineInRange("hydroSolveThreads", 0, 0, 8);
+        processWorkers = builder.comment(
+                "Process-erosion B->P tile worker threads. 0 = automatic (at most 4, scales with cores).")
+                .defineInRange("processWorkers", 0, 0, 64);
+        previewChunksPerScan = builder.comment(
+                "Maximum preview chunks submitted per scan round. Smaller keeps UI responsive.")
+                .defineInRange("previewChunksPerScan", 128, 16, 512);
         builder.pop();
 
         builder.push("Phase 1 Unified Spline");

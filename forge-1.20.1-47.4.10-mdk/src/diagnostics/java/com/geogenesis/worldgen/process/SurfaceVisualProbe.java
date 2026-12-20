@@ -420,6 +420,11 @@ public final class SurfaceVisualProbe {
                 st.regolithP10(), st.regolithP50(), st.regolithP90(),
                 st.humidityP50(), st.precipitationP50(),
                 st.slopeP50(), st.slopeP90(), st.temperatureP50()));
+        // 本探针只跑 ParticleTile.build（侵蚀/地形 tile），不跑水文写回（writeSurfaceWater
+        // 在 GeoGenesisTerrain.getChunkCells 的完整 chunk 生成路径里）。因此 SurfaceTile 的
+        // waterKind/waterDepth/mask 保持默认，WATER_BED 恒 0% 是输入边界，不是分类器 bug。
+        sb.append("note: WATER_BED=0% 是因为本探针未跑水文写回；"
+                + "生产 getChunkCells 路径会写回 waterKind/mask，河道/湖/海届时显示 WATER_BED。\n");
         return sb.toString();
     }
 

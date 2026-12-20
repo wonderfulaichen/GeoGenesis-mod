@@ -40,7 +40,12 @@ public class DomainPanel extends ConfigPanel {
 
     // ★ v14：行高与滑块高统一引用 UiKit（原来 30/22 与别处的 20/22/24 不一致）
     private static final int ROW_H = UiKit.ROW_H;
-    private static final int SECTION_H = 26;
+    /** 卡片内小节标题行高（卡片顶到第一行之间）。 */
+    private static final int SECTION_H = 24;
+    /** 卡片底部内边距。 */
+    private static final int CARD_PAD_BOTTOM = 4;
+    /** 卡片之间的间距。 */
+    private static final int CARD_GAP = 8;
     private static final int LABEL_W = 118;
     private static final int VAL_W = 52;
     private static final int SLIDER_H = UiKit.SLIDER_H;
@@ -97,9 +102,55 @@ public class DomainPanel extends ConfigPanel {
         }
     }
 
-    /** 小节划分：所有页只有一节（legacy 旧算法页已删除）。 */
+    /**
+     * 小节划分（按消费点分组，组内顺序 = 目录键顺序）。
+     *
+     * <p>★ 2026-12-17：配置页统一改为「分组卡片」——同一域的键按用途拆成若干张
+     * 圆角卡片（如风场=风带动力学/ITCZ 与扰动/降水地形效应），卡片标题有绿色
+     * 强调条，不再是一整列平铺的滑块。分组表在这里集中定义，未知键落回页标题。</p>
+     */
     private String sectionOf(String key) {
-        return title;
+        return switch (tab) {
+            case WORLD_SCALE -> {
+                if (key.startsWith("continent")) yield "大陆与海岸";
+                if (key.equals("peakHeightFraction") || key.equals("verticalScale")
+                        || key.equals("horizontalScale")) yield "垂直与水平尺度";
+                yield title;
+            }
+            case WIND -> {
+                if (key.startsWith("precip")) yield "降水地形效应";
+                if (key.equals("windItczHalfWidth") || key.startsWith("windAnomaly")) yield "ITCZ 与天气扰动";
+                yield "风带动力学";
+            }
+            case EROSION -> {
+                if (key.equals("erosionEnabled") || key.equals("riverEnabled")) yield "总开关";
+                if (key.equals("erosionStrength") || key.equals("erosionDropsMul")
+                        || key.equals("erosionErodeMul")) yield "侵蚀强度";
+                if (key.equals("erosionCascadeStrength") || key.equals("erosionMomentumTransfer")
+                        || key.equals("erosionIterations") || key.equals("erosionLrate")) yield "沉积输运与收敛";
+                yield title;
+            }
+            case TERRAIN_SHAPE -> {
+                if (key.endsWith("Loc")) yield "海洋剖面位置（c 空间）";
+                if (key.endsWith("Depth")) yield "海洋剖面深度（e 空间）";
+                if (key.endsWith("Deriv")) yield "剖面导数";
+                if (key.startsWith("snow")) yield "雪线";
+                yield title;
+            }
+            case TREES -> {
+                if (key.equals("customTreesEnabled")) yield "总开关";
+                yield "密度、树线与坡度限制";
+            }
+            case PERFORMANCE -> {
+                if (key.equals("previewChunksPerScan")) yield "预览采样节奏";
+                yield "计算线程预算（0=自动）";
+            }
+            default -> title;
+        };
+    }
+
+    private int cardHeight(int rows) {
+        return SECTION_H + rows * ROW_H + CARD_PAD_BOTTOM;
     }
 
     private ParamSlider makeSlider(Item it, ConfigSpecRanges.Meta meta) {
@@ -151,8 +202,8 @@ public class DomainPanel extends ConfigPanel {
     private int rowsHeight() {
         int h = headerHeight();
         for (Map.Entry<String, List<Item>> e : sections.entrySet()) {
-            // ★ 必须与 render() 一致：组头 SECTION_H + 行数×ROW_H + 组间留白 4
-            h += SECTION_H + e.getValue().size() * ROW_H + 4;
+            // ★ 必须与 render()/mouseClicked 一致：卡片高 + 卡间留白
+            h += cardHeight(e.getValue().size()) + CARD_GAP;
         }
         return h;
     }
@@ -198,18 +249,21 @@ public class DomainPanel extends ConfigPanel {
 
         for (Map.Entry<String, List<Item>> sec : sections.entrySet()) {
             int groupTop = curY;
-            // ★ v12【彻底去掉分组底框】：
-            //   用户连续两轮反馈"边框还是偏粗"。v11 已把透明度降到 0x04FFFFFF，
-            //   但 roundRect 画的是<b>实心块</b> —— 即使 alpha=4/255，
-            //   在深色面板上仍会显出一圈可辨的矩形边界（尤其圆角处）。
-            //   ⇒ 不再画任何底，分组只靠<b>标题小字 + 上下留白</b>区分。
-            //   这是参考图（无框设计）的做法，也符合用户多次强调的方向。
-            g.drawString(font(), sec.getKey(), x + 8, groupTop + 6, UiKit.C_TXT_DIM, false);
+            int n = sec.getValue().size();
+            int cardH = cardHeight(n);
+            // ★ 2026-12-17：配置项统一装进圆角卡片（与预设页卡片同一套视觉语言）。
+            UiKit.roundRect(g, x + 2, groupTop, x + w - 2, groupTop + cardH,
+                    UiKit.RADIUS_CARD, UiKit.C_CARD);
+            g.fill(x + 8, groupTop + 7, x + 10, groupTop + 17, UiKit.C_ACCENT);
+            g.drawString(font(), sec.getKey(), x + 16, groupTop + 7, UiKit.C_TXT_SUB, false);
+            String count = n + " 项";
+            g.drawString(font(), count, x + w - 12 - font().width(count), groupTop + 7,
+                    UiKit.C_TXT_DIM, false);
             curY += SECTION_H;
             for (Item it : sec.getValue()) {
                 curY = renderRow(g, mx, my, it, curY);
             }
-            curY += 4;   // 组间留白
+            curY += CARD_PAD_BOTTOM + CARD_GAP;
         }
         renderExtra(g, mx, my, curY + 4);
     }
@@ -345,7 +399,8 @@ public class DomainPanel extends ConfigPanel {
                 }
                 curY += ROW_H;
             }
-            curY += 4;   // ★ 与 render() 的组间留白一致，否则命中会逐组累偏
+            // ★ 与 render() 的卡片底部+卡间留白一致，否则命中会逐组累偏
+            curY += CARD_PAD_BOTTOM + CARD_GAP;
         }
         return mouseClickedExtra(mx, my, btn, rowsBottomY() + 4);
     }

@@ -13,8 +13,10 @@ import com.geogenesis.worldgen.terrain.RockType;
  * <p><b>过渡</b>：类别分数是 smoothstep 连续的；分数接近时用逐格确定性抖动决胜
  * （与 {@code SurfaceCover} 同一手法），不沿阈值等值线产生硬边（铁律 4）。</p>
  *
- * <p><b>V1 provisional</b>：{@code delta}（P1 冲刷-沉积）尚未进入 {@code SurfaceTile}，
- * ALLUVIUM 先由“低坡 + 近水 + 细粒”近似；P4 材料搬运写回后再替换。</p>
+ * <p><b>2026-12-17 现状</b>：本分类器已由 {@code GeoGenesisGenerator.fillTerrainColumn}
+ * 接入实机落块（与 {@code BlockTerrainSceneFactory}/{@code ForestSceneFactory} 预览同源；
+ * 水域/海滩在 SurfaceTile 可用时也由本分类器决定）。{@code delta} 仍由表面高度/坡度体现，
+ * 未作为独立沉积量字段；ALLUVIUM 仍用“低坡 + 近水 + 细粒”近似（provisional）。</p>
  */
 public final class SurfaceBlockClassifier {
 

@@ -576,8 +576,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      *
      * <p>曲率取骨架折线的逐节点曲率（与 Meandering-rivers {@code Channel::Curvature}
      * 同一中心差分定义）；只改断面的深度目标，<b>不改中心线、不改水面、不填高</b>
-     * （内弯只是少挖，不会把床面抬到侵蚀后地形之上）。默认关；
-     * {@code -Dgeogenesis.riverBend=true} 打开（W2 单独 A/B，见 R003）。</p>
+     * （内弯只是少挖，不会把床面抬到侵蚀后地形之上）。默认随 {@code PostProcess.on}
+     * 开启；{@code -Dgeogenesis.riverBend=false} 仅用于 A/B 关闭（旧注释“默认关”已过期）。</p>
      */
     static final boolean RIVER_BEND =
             com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.riverBend");
@@ -1248,7 +1248,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     private volatile long seed;
 
     /**
-     * 求解线程数 —— ★ 2026-10-08 实机驱动的修复。
+     * 求解线程数 —— 2026-12-17 起由 ComputeBudget.hydroSolveThreads() 统一（默认最多 2）；下面是 2026-10-08 历史事故记录。
      *
      * <h3>为什么不能是单线程（事故记录）</h3>
      * <p>原为 {@code newSingleThreadExecutor}。实机新建世界日志实测：
@@ -1263,16 +1263,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * ⇒ 4 个 region <b>串行</b> 5~8 秒 = 20+ 秒，用户体感"打开非常慢"。
      * （注意：骨架化把单次求解从 14~18s 降到 5~8s，但<b>串行叠加</b>吃掉了收益。）</p>
      *
-     * <h3>为什么是 4 而不是核数</h3>
-     * <p>本机 20 逻辑核（实测）。世界生成同期的 CPU 消耗方还有：
-     * {@code Worker-Main}（地形 tile 采样）、{@code TileSampler}、
-     * {@code commonPool}（侵蚀内部并行）、预览线程。
-     * region 求解是<b>纯 CPU 密集</b>（单次 5~8s 打满一核），全给出去会饿死 tile 生成
-     * ⇒ 反而拖长整体加载（本项目 2026-09 已有"线程超额订阅"事故）。
-     * 4 是"并行吃掉串行叠加、又不抢光 tile 生成"的折中，可用
-     * {@code -Dgeogenesis.modelSolveThreads} 覆盖。</p>
+     * <h3>为什么不能全给核数（历史理由，现行默认最多 2）</h3>
+     * <p>region 求解是纯 CPU 密集；世界生成同期还有 Worker-Main、TileSampler 与预览线程。
+     * 2026-12-17 起默认 {@code hydroSolveThreads=max(1,min(2,cores/4))}，
+     * 并可由 {@code -Dgeogenesis.modelSolveThreads} 覆盖；侵蚀平滑已不再使用 commonPool。</p>
      */
-    private static final int SOLVE_THREADS = Integer.getInteger("geogenesis.modelSolveThreads", 4);
+    private static int solveThreads() {
+        return com.geogenesis.worldgen.process.ComputeBudget.hydroSolveThreads();
+    }
 
     /**
      * @param seed 世界种子 —— <b>必需参数</b>（缓存键的一部分，见 {@link #SHARED_CACHE}）。
@@ -1329,9 +1327,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         //   并行安全。solve() 路径内【零并行流】（已核查 HydrologyPipeline /
         //   EquilibriumWater / LakeWaterBalance / WindowOutlets 均无 parallel/commonPool）
         //   ⇒ 无嵌套并行死锁风险。
-        this.preheat = Executors.newFixedThreadPool(SOLVE_THREADS, r -> {
+        this.preheat = Executors.newFixedThreadPool(solveThreads(), r -> {
             Thread t = new Thread(r, "geogenesis-hydro-model-solve");
             t.setDaemon(true);
+            t.setPriority(Thread.NORM_PRIORITY - 2);
             return t;
         });
     }

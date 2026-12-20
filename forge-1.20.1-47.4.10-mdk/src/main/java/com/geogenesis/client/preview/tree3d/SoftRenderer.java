@@ -158,9 +158,11 @@ public final class SoftRenderer {
                                                                  Basis b, int axis, boolean positive,
                                                                  int uAxis, int vAxis) {
         Map<Integer, Map<Long, Integer>> planes = new HashMap<>();
-        for (Map.Entry<VoxelScene.Pos, Integer> e : scene.blocks().entrySet()) {
-            VoxelScene.Pos p = e.getKey();
-            int x = p.x(), y = p.y(), z = p.z();
+        for (Map.Entry<Long, Integer> e : scene.blocks().entrySet()) {
+            long packed = e.getKey();
+            int x = VoxelScene.keyX(packed);
+            int y = VoxelScene.keyY(packed);
+            int z = VoxelScene.keyZ(packed);
             if (clip != null && clip.contains(x, y, z)) continue;
             if (!visible(b, x, y, z)) continue;
             int nx = x, ny = y, nz = z;
@@ -168,10 +170,9 @@ public final class SoftRenderer {
             else if (axis == 1) ny += positive ? 1 : -1;
             else nz += positive ? 1 : -1;
             if (occupied(scene, clip, nx, ny, nz)) continue;
-            int[] c = {x, y, z};
-            int plane = c[axis] + (positive ? 1 : 0);
-            int u = c[uAxis];
-            int v = c[vAxis];
+            int plane = (axis == 0 ? x : axis == 1 ? y : z) + (positive ? 1 : 0);
+            int u = uAxis == 0 ? x : uAxis == 1 ? y : z;
+            int v = vAxis == 0 ? x : vAxis == 1 ? y : z;
             planes.computeIfAbsent(plane, k -> new HashMap<>()).put(key(u, v), e.getValue());
         }
         return planes;
@@ -329,16 +330,12 @@ public final class SoftRenderer {
     private static void emitQuad(double[] vx, double[] vy, double[] vz,
                                  int axis, int plane, int uAxis, int vAxis,
                                  int u0, int v0, int u1, int v1) {
-        int[] uu = {u0, u1, u1, u0};
-        int[] vv = {v0, v0, v1, v1};
         for (int i = 0; i < 4; i++) {
-            int[] p = new int[3];
-            p[axis] = plane;
-            p[uAxis] = uu[i];
-            p[vAxis] = vv[i];
-            vx[i] = p[0];
-            vy[i] = p[1];
-            vz[i] = p[2];
+            int u = (i == 1 || i == 2) ? u1 : u0;
+            int v = (i == 2 || i == 3) ? v1 : v0;
+            vx[i] = axis == 0 ? plane : uAxis == 0 ? u : vAxis == 0 ? v : 0;
+            vy[i] = axis == 1 ? plane : uAxis == 1 ? u : vAxis == 1 ? v : 0;
+            vz[i] = axis == 2 ? plane : uAxis == 2 ? u : vAxis == 2 ? v : 0;
         }
     }
 
@@ -383,24 +380,33 @@ public final class SoftRenderer {
                             double x2, double y2, double z2, int rgb) {
         double denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
         if (Math.abs(denom) < 1e-9) return;
+        double inv = 1.0 / denom;
+        double a0 = (y1 - y2) * inv;
+        double b0 = (x2 - x1) * inv;
+        double c0 = (-a0 * x2 - b0 * y2) + (a0 + b0) * 0.5;
+        double a1 = (y2 - y0) * inv;
+        double b1 = (x0 - x2) * inv;
+        double c1 = (-a1 * x2 - b1 * y2) + (a1 + b1) * 0.5;
         int minX = Math.max(0, (int) Math.floor(Math.min(x0, Math.min(x1, x2))));
         int maxX = Math.min(w - 1, (int) Math.ceil(Math.max(x0, Math.max(x1, x2))));
         int minY = Math.max(0, (int) Math.floor(Math.min(y0, Math.min(y1, y2))));
         int maxY = Math.min(h - 1, (int) Math.ceil(Math.max(y0, Math.max(y1, y2))));
+        if (minX > maxX || minY > maxY) return;
         for (int py = minY; py <= maxY; py++) {
-            for (int px = minX; px <= maxX; px++) {
-                double cx = px + 0.5;
-                double cy = py + 0.5;
-                double w0 = ((y1 - y2) * (cx - x2) + (x2 - x1) * (cy - y2)) / denom;
-                double w1 = ((y2 - y0) * (cx - x2) + (x0 - x2) * (cy - y2)) / denom;
-                double w2 = 1.0 - w0 - w1;
-                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-                double d = w0 * z0 + w1 * z1 + w2 * z2;
+            double w0Row = a0 * minX + b0 * py + c0;
+            double w1Row = a1 * minX + b1 * py + c1;
+            int idx = py * w + minX;
+            for (int px = minX; px <= maxX; px++, idx++) {
+                double w0 = w0Row;
+                double w1 = w1Row;
+                w0Row += a0;
+                w1Row += a1;
+                if (w0 < 0 || w1 < 0 || w0 + w1 > 1.0) continue;
+                double d = w0 * z0 + w1 * z1 + (1.0 - w0 - w1) * z2;
                 if (d <= 0) continue;
-                int i = py * w + px;
-                if (d < depth[i]) {
-                    depth[i] = (float) d;
-                    color[i] = rgb;
+                if (d < depth[idx]) {
+                    depth[idx] = (float) d;
+                    color[idx] = rgb;
                 }
             }
         }

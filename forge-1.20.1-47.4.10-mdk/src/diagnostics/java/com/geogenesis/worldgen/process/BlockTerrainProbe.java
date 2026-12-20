@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.process;
 
 import com.geogenesis.client.preview.tree3d.BlockTerrainSceneFactory;
 import com.geogenesis.client.preview.tree3d.SoftRenderer;
+import com.geogenesis.client.preview.tree3d.VoxelScene;
 import com.geogenesis.config.BaseWorldConfigAdapter;
 import com.geogenesis.config.GeoGenesisConfig;
 import com.geogenesis.config.ParticleErosionConfigAdapter;
@@ -76,8 +77,9 @@ public final class BlockTerrainProbe {
                     hit.x(), hit.y(), hit.z(),
                     result.scene().tagAt(hit.x(), hit.y(), hit.z()));
             int water = 0;
-            for (var e : result.scene().blocks().keySet()) {
-                String tag = result.scene().tagAt(e.x(), e.y(), e.z());
+            for (long k : result.scene().blocks().keySet()) {
+                String tag = result.scene().tagAt(
+                        VoxelScene.keyX(k), VoxelScene.keyY(k), VoxelScene.keyZ(k));
                 if ("水面".equals(tag) || "水体".equals(tag)) water++;
             }
 
@@ -98,9 +100,10 @@ public final class BlockTerrainProbe {
     private static int[] bounds(BlockTerrainSceneFactory.Result r) {
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (var e : r.scene().blocks().keySet()) {
-            minX = Math.min(minX, e.x()); minY = Math.min(minY, e.y()); minZ = Math.min(minZ, e.z());
-            maxX = Math.max(maxX, e.x()); maxY = Math.max(maxY, e.y()); maxZ = Math.max(maxZ, e.z());
+        for (long k : r.scene().blocks().keySet()) {
+            int x = VoxelScene.keyX(k), y = VoxelScene.keyY(k), z = VoxelScene.keyZ(k);
+            minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
+            maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); maxZ = Math.max(maxZ, z);
         }
         return new int[]{minX, minY, minZ, maxX, maxY, maxZ};
     }

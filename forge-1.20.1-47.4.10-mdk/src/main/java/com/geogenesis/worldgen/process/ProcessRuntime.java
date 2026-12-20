@@ -175,7 +175,7 @@ public final class ProcessRuntime implements AutoCloseable {
                     Thread t = new Thread(r, "B-P-tile");
                     t.setDaemon(true);
                     // 加载是后台工作：低于普通优先级，前台程序/渲染线程可随时抢占。
-                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    t.setPriority(Thread.NORM_PRIORITY - 2);
                     return t;
                 },
                 // ★ 2026-11-06：原来是 AbortPolicy —— 队列一满就抛 RejectedExecutionException，

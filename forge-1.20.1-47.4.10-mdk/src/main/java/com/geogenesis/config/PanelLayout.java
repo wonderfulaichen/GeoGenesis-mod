@@ -25,7 +25,7 @@ import java.util.Set;
  *
  * <h2>★ 按域划分，不按旧页签</h2>
  * <p>旧页签是历史堆积的结果：{@code 世界参数} 里混着海陆偏置（旧算法）、侵蚀开关、
- * 世界高度标尺（其实是预览标尺）。现在每页 = 一个<b>消费点一致</b>的域。
+ * 世界纵向设置（新建世界生效、已有世界只读）。现在每页 = 一个<b>消费点一致</b>的域。
  * 详见 {@link ConfigKeyCatalog.Domain}。</p>
  */
 public final class PanelLayout {
@@ -36,31 +36,47 @@ public final class PanelLayout {
      * <p>★ 2026-12-13：legacy 链与整条样条链已删除，{@code Domain.LEGACY} 为空域；
      * 原「旧算法参数」页签与「显示旧算法参数」开关已整体移除（零内容假开关）。</p>
      */
+    /** 页签所属大组：先配置模组内容，再放预览/性能/缓存等系统工具。 */
+    public enum Group {
+        CONTENT("模组内容"),
+        SYSTEM("系统与预览");
+
+        private final String label;
+        Group(String label) { this.label = label; }
+        public String label() { return label; }
+    }
+
     public enum Tab {
-        PRESETS("预设", "预设", null),
-        WORLD_SCALE("世界与尺度", "尺度", ConfigKeyCatalog.Domain.WORLD_SCALE),
-        CLIMATE("气候", "气候", ConfigKeyCatalog.Domain.CLIMATE),
-        WIND("风场", "风场", ConfigKeyCatalog.Domain.WIND),
-        TERRAIN_SHAPE("地形形态", "地形", ConfigKeyCatalog.Domain.TERRAIN_SHAPE),
-        EROSION("侵蚀与河流", "侵蚀", ConfigKeyCatalog.Domain.EROSION),
-        CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE),
-        ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE),
-        TREES("树木生成", "树木", ConfigKeyCatalog.Domain.TREES),
-        DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC),
-        DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY),
-        CACHE("缓存", "缓存", null),
-        BIOMES("群系", "群系", null),
-        GUIDE("说明", "说明", null);
+        PRESETS("预设", "预设", null, Group.CONTENT),
+        WORLD_SCALE("世界与尺度", "尺度", ConfigKeyCatalog.Domain.WORLD_SCALE, Group.CONTENT),
+        CLIMATE("气候", "气候", ConfigKeyCatalog.Domain.CLIMATE, Group.CONTENT),
+        WIND("风场", "风场", ConfigKeyCatalog.Domain.WIND, Group.CONTENT),
+        TERRAIN_SHAPE("地形形态", "地形", ConfigKeyCatalog.Domain.TERRAIN_SHAPE, Group.CONTENT),
+        EROSION("侵蚀与河流", "侵蚀", ConfigKeyCatalog.Domain.EROSION, Group.CONTENT),
+        CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE, Group.CONTENT),
+        ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE, Group.CONTENT),
+        TREES("树木生成", "树木", ConfigKeyCatalog.Domain.TREES, Group.CONTENT),
+        DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY, Group.SYSTEM),
+        PERFORMANCE("性能", "性能", ConfigKeyCatalog.Domain.PERFORMANCE, Group.SYSTEM),
+        DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC, Group.SYSTEM),
+        CACHE("缓存", "缓存", null, Group.SYSTEM),
+        BIOMES("群系", "群系", null, Group.SYSTEM),
+        GUIDE("说明", "说明", null, Group.SYSTEM);
 
         private final String label;
         private final String shortLabel;
         private final ConfigKeyCatalog.Domain domain;
+        private final Group group;
 
-        Tab(String label, String shortLabel, ConfigKeyCatalog.Domain domain) {
+        Tab(String label, String shortLabel, ConfigKeyCatalog.Domain domain, Group group) {
             this.label = label;
             this.shortLabel = shortLabel;
             this.domain = domain;
+            this.group = group;
         }
+
+        /** 所属大组（模组内容 / 系统与预览）。 */
+        public Group group() { return group; }
 
         /** 标签条上的显示名。 */
         public String label() { return label; }
@@ -115,12 +131,12 @@ public final class PanelLayout {
     private static final Set<String> SPECIALIZED_ORE = setOf("oreVeinsEnabled", "oreOverrideVanilla");
 
     /**
-     * 「世界与尺度」页的 {@code PREVIEW_ONLY} 三键 —— 由 {@code WorldScalePanel} 内的
-     * 预览标尺子面板手工渲染：它必须配高度条图形，且每一行都要写「仅预览标尺，不驱动世界」。
+     * 「世界与尺度」页的世界纵向三键（seaLevel/minY/maxY）—— 由 {@code WorldScalePanel} 内的
+     * 高度子面板手工渲染：新建世界写入 dimension_type，已有世界只读；示意图紧凑显示。
      *
      * <p>★ 2026-12-16：从「显示与色带」迁来。它们量的是<b>世界纵向尺度</b>，
      * 与 {@code peakHeightFraction}/{@code verticalScale} 同一消费点；
-     * 参考 FTF 也把世界高度/海平面放在 World 页。轴仍是 PREVIEW_ONLY。</p>
+     * 参考 FTF 也把世界高度/海平面放在 World 页。2026-12-17 起轴为 MORPH_ONLY（新建世界生效）。</p>
      */
     private static final Set<String> SPECIALIZED_WORLD_SCALE = setOf("seaLevel", "minY", "maxY");
 

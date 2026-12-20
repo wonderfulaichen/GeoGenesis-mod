@@ -1359,17 +1359,15 @@ public class ErosionEngine {
 
         for (int pass = 0; pass < passes; pass++) {
             float[] smoothed = flat.clone();
-            // ★ 2026-09-11 D3 死锁修复：改用 ForkJoinPool.commonPool（work-stealing，
-            //   【调用线程会参与执行子任务】→ 不存在"等自己"）。
-            //   原实现 TILE_SAMPLER.execute + latch.await 会永久死锁：
-            //   池上限 16 / 队列 64，而每次仅提交约 8 个子任务 → 队列【永不满】
-            //   → 唯一的救命稻草 CallerRunsPolicy 永不触发；
-            //   一旦 16 个池线程同时走到此处并阻塞在 await，就无人能取走队列里的子任务。
-            //   CellGenerator:42 已记录该模式曾造成"池饥饿死锁 27 轮"。
-            //   并行安全性不变：每行只读 flat、只写本行 smoothed → 输出逐点一致。
+            // ★ 2026-12-17：改回当前线程顺序行循环 —— 不再用并行流。
+            //   ForkJoinPool.commonPool 默认有「逻辑核数-1」个线程；多个 tile 同时在
+            //   ProcessRuntime/TerrainPool 上运行时，每个 tile 都再抢 commonPool，
+            //   14 核机器会被 4+8+13 个线程吃满，连渲染/交互都卡死。
+            //   侵蚀 tile 本身已由上层多线程并行，这里顺序执行既无嵌套并行，
+            //   也逐位保持原 smoothing 结果。
             int rowsPerTask = Math.max(1, (end - start) / smoothingParallelism);
             int tasks = (end - start + rowsPerTask - 1) / rowsPerTask;
-            java.util.stream.IntStream.range(0, tasks).parallel().forEach(t -> {
+            for (int t = 0; t < tasks; t++) {
                 int z0 = start + t * rowsPerTask, z1 = Math.min(end, z0 + rowsPerTask);
                 for (int z = z0; z < z1; z++) {
                     for (int x = start; x < end; x++) {
@@ -1402,7 +1400,7 @@ public class ErosionEngine {
                         }
                     }
                 }
-            });
+            }
             // 保留原中止语义：被中断 → 抛 CancellationException，
             // 调用方（getOrGenTile）据此丢弃半成品 tile、绝不入缓存。
             // （原先靠 latch.await 抛 InterruptedException 实现；并行流不抛，
@@ -1418,14 +1416,10 @@ public class ErosionEngine {
         int start = pad + 1;
         int end = pad + sz - 1;
         float[] smoothed = flat.clone();
-        // ★ 2026-09-11 D3 死锁修复：同 smoothErosionResult —— 原 TILE_SAMPLER.execute
-        //   + latch.await 会永久死锁（队列永不满 → CallerRunsPolicy 不触发 →
-        //   16 个池线程全阻塞在 await 时无人取走子任务）。改用 ForkJoinPool 并行流
-        //   （work-stealing，调用线程参与执行）。并行安全性不变：每行只读 flat/flatPre、
-        //   只写本行 smoothed → 输出逐点一致。
+        // ★ 2026-12-17：同 smoothErosionResult，顺序行循环，禁止 commonPool 嵌套并行。
         int rowsPerTask = Math.max(1, (end - start) / smoothingParallelism);
         int tasks = (end - start + rowsPerTask - 1) / rowsPerTask;
-        java.util.stream.IntStream.range(0, tasks).parallel().forEach(t -> {
+        for (int t = 0; t < tasks; t++) {
             int z0 = start + t * rowsPerTask, z1 = Math.min(end, z0 + rowsPerTask);
             for (int z = z0; z < z1; z++) {
                 for (int x = start; x < end; x++) {
@@ -1456,7 +1450,7 @@ public class ErosionEngine {
                     smoothed[idx] = h * (1f - blend) + avg * blend;
                 }
             }
-        });
+        }
         // 保留原中止语义（见 smoothErosionResult 注释）
         if (Thread.currentThread().isInterrupted()) {
             throw new CancellationException("erosion aborted");

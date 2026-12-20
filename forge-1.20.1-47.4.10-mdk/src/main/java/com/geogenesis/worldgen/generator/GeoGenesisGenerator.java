@@ -16,6 +16,7 @@ import com.geogenesis.worldgen.noise.Noises;
 import com.geogenesis.worldgen.noise.Simplex;
 import com.geogenesis.worldgen.surface.SurfaceCover;
 import com.geogenesis.worldgen.surface.SurfaceTile;
+import com.geogenesis.worldgen.surface.visual.SurfaceBlockClassifier;
 import com.geogenesis.worldgen.surface.visual.SurfaceVisualAdapter;
 import com.geogenesis.worldgen.surface.visual.TreeBlock;
 import com.geogenesis.worldgen.surface.visual.TreeLayout;
@@ -80,10 +81,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private final HeightProfile heightProfile;
 
     /**
-     * R004 V3：自定义树试点（forest / birch_forest）。默认随后处理阶段开；
+     * R004 V3：全群系自定义树接管（旧 forest/birch_forest 试点已扩展）。默认随后处理阶段开；
      * {@code -Dgeogenesis.customTrees=false} 仅用于 A/B（同时恢复原版树）。
      * 必须与"能否落块"同源：surfaceTile 关闭或 {@code erosionEnabled=false}（runtime OFF）
-     * 时退回原版树，否则原版树被过滤、自研树又永远不落 ⇒ 试点群系变成无树。
+     * 时退回原版树，否则原版树被过滤、自研树又永远不落 ⇒ 接管群系变成无树。
      */
     private static volatile boolean customTreesEnabled = computeCustomTrees();
 
@@ -206,6 +207,18 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private static final BlockState COARSE_DIRT = Blocks.COARSE_DIRT.defaultBlockState();
     private static final BlockState ANDESITE    = Blocks.ANDESITE.defaultBlockState();
     private static final BlockState TUFF_BLK    = Blocks.TUFF.defaultBlockState();
+    // R004 地表分类器 BlockPalette 对应方块（全部原版方块，不新增方块）
+    private static final BlockState GRANITE_BLK    = Blocks.GRANITE.defaultBlockState();
+    private static final BlockState DIORITE_BLK    = Blocks.DIORITE.defaultBlockState();
+    private static final BlockState BASALT_BLK     = Blocks.BASALT.defaultBlockState();
+    private static final BlockState SANDSTONE_BLK  = Blocks.SANDSTONE.defaultBlockState();
+    private static final BlockState RED_SANDSTONE_BLK = Blocks.RED_SANDSTONE.defaultBlockState();
+    private static final BlockState TERRACOTTA_BLK = Blocks.TERRACOTTA.defaultBlockState();
+    private static final BlockState MUD_BLK        = Blocks.MUD.defaultBlockState();
+    private static final BlockState PACKED_MUD_BLK = Blocks.PACKED_MUD.defaultBlockState();
+    private static final BlockState MOSS_BLK       = Blocks.MOSS_BLOCK.defaultBlockState();
+    private static final BlockState SNOW_BLOCK_BLK = Blocks.SNOW_BLOCK.defaultBlockState();
+    private static final BlockState POWDER_SNOW_BLK = Blocks.POWDER_SNOW.defaultBlockState();
     /** 恶地色带（MC 恶地群系即以此表现地层）：由深到浅的暖色陶瓦序列。 */
     private static final BlockState ORANGE_TERRACOTTA = Blocks.ORANGE_TERRACOTTA.defaultBlockState();
     private static final BlockState RED_TERRACOTTA    = Blocks.RED_TERRACOTTA.defaultBlockState();
@@ -736,7 +749,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public static boolean hasWorldParams() { return currentWorldParams != null; }
 
     public static HeightProfile resolvePreviewHeightProfile(boolean forNewWorld) {
-        return forNewWorld ? HeightProfile.v2() : currentWorldHeightProfile;
+        return forNewWorld ? WorldHeightSettings.current() : currentWorldHeightProfile;
     }
 
     private static HeightProfile heightProfileForCurrentWorld() {
@@ -1127,11 +1140,12 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         //   补洞只改这些列，不动其余列的水面（跨列统一水位留给水文计划层，见 WaterSurfaceUnifier）。
         int[] unifiedTop = com.geogenesis.worldgen.terrain.WaterSurfaceUnifier
                 .unifiedTops(cells, terrain.seaLevel(), hydrologyOn);
+        SurfaceVisualSampler visualSampler = SurfaceVisualSampler.create(terrain);
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Cell cell = cells[lx * 16 + lz];
                 fillTerrainColumn(chunk, mPos, baseX + lx, baseZ + lz, cell, hydrologyOn,
-                        stableWaterSurface, unifiedTop[lx * 16 + lz]);
+                        stableWaterSurface, unifiedTop[lx * 16 + lz], visualSampler);
             }
         }
         acceptanceWaterTrace("NOISE", chunk, cells);
@@ -1177,7 +1191,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private void fillTerrainColumn(ChunkAccess chunk, BlockPos.MutableBlockPos mPos,
                                    int wx, int wz, Cell cell,
                                    boolean hydrologyOn, boolean stableWaterSurface,
-                                   int unifiedTopBlock) {
+                                   int unifiedTopBlock, SurfaceVisualSampler visualSampler) {
         // ★ RTF 范式（2026-08-26）：河谷已由 generateChunk 雕刻回写 cell.height（Zone1-4
         //   平滑谷），此处不再二次雕刻，仅按 waterTable 水面做灌水判定（Streams isStreamBed：
         //   雕刻后地面 < 水面 − 0.5 才灌水；岸坡/漫滩只塑形不上水）。
@@ -1226,8 +1240,35 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         //   {@link #steepJitter} 的 javadoc。
         float steepened = cell.gradient
                 + (float) (steepJitter(wx, wz) * GRADIENT_JITTER);
+        SurfaceBlockClassifier.Decision visualDecision = null;
+        boolean visualSnowTop = false;
         BlockState top, fill;
-        if (riverWall) {
+        if (visualSampler != null && (visualDecision = visualSampler.decision(wx, wz)) != null) {
+            // ★ 2026-12-17 R004 地表视觉分类落地（与 3D 预览 BlockTerrainSceneFactory 同源）：
+            //   生产 SurfaceTile → SurfaceVisualAdapter → SurfaceBlockClassifier。
+            //   分类器现在接管全部地表列（含水域/河流/海滩/陡坡/积雪）。
+            //   若生成侧判为水而分类器仍视为陆地（如补洞列或 tile 掩膜未及时写回），
+            //   用下方旧水床规则兜底，避免水下出现草/土。
+            top = visualTopBlock(visualDecision);
+            fill = visualSubsoilBlock(visualDecision, top);
+            visualSnowTop = visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.SNOW;
+            boolean visualWaterBed =
+                    visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.WATER_BED;
+            if ((riverWall || riverWater || water) && !visualWaterBed) {
+                visualSnowTop = false;
+                if (riverWall) {
+                    top = GRASS;
+                    fill = DIRT;
+                } else if (riverWater) {
+                    if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }
+                    else if (groundY < waterTop) { top = SAND; fill = SAND; }
+                    else { top = DIRT; fill = DIRT; }
+                } else {
+                    top = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;
+                    fill = top;
+                }
+            }
+        } else if (riverWall) {
             top  = GRASS;  // 墙顶 = 岸顶草皮（DW：y==repairTopY && originalY<=top+2 → 草）
             fill = DIRT;
         } else if (riverWater) {
@@ -1428,12 +1469,121 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
         // 雪线以上铺雪层：isSnow 由 CellGenerator 按 snowLine/纬度/湿度配置统一计算，
         // 与 BiomeClassifier 的垂直带共用同一阈值（消除此前"两套雪线"）。
-        if (!water && cell.isSnow) {
+        if (!water && cell.isSnow && !visualSnowTop) {
             int snowY = surfaceY + 1;
             if (snowY < getMinY() + getGenDepth()) {
                 mPos.set(wx, snowY, wz);
                 chunk.setBlockState(mPos, SNOW, false);
             }
+        }
+    }
+
+    /** R004 地表分类器：blockId（命名空间字符串）→ 原版方块状态。只映射原版完整方块。 */
+    private static BlockState visualTopBlock(SurfaceBlockClassifier.Decision d) {
+        String name = d.blockId();
+        if (name != null && name.startsWith("minecraft:")) {
+            name = name.substring("minecraft:".length());
+        }
+        return switch (name == null ? "" : name) {
+            case "stone" -> STONE;
+            case "deepslate" -> DEEPSLATE;
+            case "granite" -> GRANITE_BLK;
+            case "diorite" -> DIORITE_BLK;
+            case "andesite" -> ANDESITE;
+            case "tuff" -> TUFF_BLK;
+            case "basalt" -> BASALT_BLK;
+            case "terracotta" -> TERRACOTTA_BLK;
+            case "sandstone" -> SANDSTONE_BLK;
+            case "red_sandstone" -> RED_SANDSTONE_BLK;
+            case "gravel" -> GRAVEL;
+            case "sand" -> SAND;
+            case "red_sand" -> RED_SAND;
+            case "clay" -> CLAY_BLK;
+            case "mud" -> MUD_BLK;
+            case "packed_mud" -> PACKED_MUD_BLK;
+            case "coarse_dirt" -> COARSE_DIRT;
+            case "grass_block" -> GRASS;
+            case "podzol" -> PODZOL;
+            case "moss_block" -> MOSS_BLK;
+            case "snow_block" -> SNOW_BLOCK_BLK;
+            case "powder_snow" -> POWDER_SNOW_BLK;
+            default -> STONE;
+        };
+    }
+
+    /** 表层下 3 格的填充方块（与 3D 预览 subsoilColor 语义一致：土/沙/岩屑按类别）。 */
+    private static BlockState visualSubsoilBlock(SurfaceBlockClassifier.Decision d, BlockState top) {
+        return switch (d.surfaceClass()) {
+            case CLIFF, SCREE, ALLUVIUM -> top;
+            case SOIL, SNOW -> DIRT;
+            case DRY -> d.blockId() != null && d.blockId().endsWith("coarse_dirt") ? DIRT : top;
+            case WATER_BED -> GRAVEL;
+        };
+    }
+
+    /**
+     * 每 chunk 用的生产地表视觉采样缓存。
+     *
+     * <p>数据链与 3D 预览完全同源：已完成 {@code SurfaceTile} → {@link SurfaceVisualAdapter}
+     * → {@link SurfaceBlockClassifier}。每 wu 格只分类一次（2×2 块共享同一 wu 格）；
+     * 无 SurfaceTile（surfaceTile 关闭 / 无 runtime）时返回 {@code null}，调用方回退旧规则。</p>
+     */
+    private static final class SurfaceVisualSampler {
+        private final com.geogenesis.worldgen.process.ProcessRuntime runtime;
+        private final double hs;
+        private final java.util.Map<Long, SurfaceTile> tiles = new java.util.HashMap<>(4);
+        private final java.util.Map<Long, SurfaceBlockClassifier.Decision> cache =
+                new java.util.HashMap<>(64);
+
+        private SurfaceVisualSampler(com.geogenesis.worldgen.process.ProcessRuntime runtime, double hs) {
+            this.runtime = runtime;
+            this.hs = hs;
+        }
+
+        static SurfaceVisualSampler create(GeoGenesisTerrain terrain) {
+            if (terrain == null) return null;
+            if (!com.geogenesis.worldgen.surface.PostProcess.on("geogenesis.surfaceTile")) return null;
+            CellGenerator gen = terrain.generator();
+            var rt = gen == null ? null : gen.processRuntime();
+            if (rt == null) return null;
+            double hs = gen.params().horizontalScale();
+            return hs > 0 ? new SurfaceVisualSampler(rt, hs) : null;
+        }
+
+        SurfaceBlockClassifier.Decision decision(int blockX, int blockZ) {
+            int wuX = (int) Math.floor(blockX / hs);
+            int wuZ = (int) Math.floor(blockZ / hs);
+            long key = ((long) wuX << 32) ^ (wuZ & 0xFFFFFFFFL);
+            if (cache.containsKey(key)) return cache.get(key);
+            SurfaceBlockClassifier.Decision d = classify(wuX, wuZ);
+            cache.put(key, d);
+            return d;
+        }
+
+        private SurfaceBlockClassifier.Decision classify(int wuX, int wuZ) {
+            // ★ 只读已完成 tile：绝不能从区块生成线程 surfaceAt 补建整块侵蚀/水文，
+            //   否则队列满时会 inline 回退到当前 Worker-Main 线程，导致世界生成卡死。
+            SurfaceTile tile = tileAt(wuX, wuZ);
+            if (tile == null) return null;
+            double snow = runtime.context().snowLineE(
+                    tile.temperature(wuX, wuZ), tile.humidity(wuX, wuZ));
+            return SurfaceBlockClassifier.classify(
+                    SurfaceVisualAdapter.sample(tile, wuX, wuZ, snow, this::neighborTile));
+        }
+
+        /** 跨 tile 近水查询：只读已完成 tile，未命中返回 null，绝不在邻居查询里触发构建。 */
+        private SurfaceTile neighborTile(int wuX, int wuZ) {
+            return tileAt(wuX, wuZ);
+        }
+
+        private SurfaceTile tileAt(int wuX, int wuZ) {
+            int ax = Math.floorDiv(wuX, 48) * 48;
+            int az = Math.floorDiv(wuZ, 48) * 48;
+            long ownerKey = ((long) (ax / 48) << 32) ^ ((az / 48) & 0xFFFFFFFFL);
+            if (tiles.containsKey(ownerKey)) return tiles.get(ownerKey);
+            SurfaceTile tile = runtime.surfaceTileIfCached(wuX, wuZ);
+            tiles.put(ownerKey, tile);
+            return tile;
         }
     }
 
@@ -1495,7 +1645,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     /**
-     * R004 V3：用同一 {@link TreeLayout} 在试点群系放自研树（原版装饰最后阶段）。
+     * R004 V3：用同一 {@link TreeLayout} 在所有原版有树群系放自研树（原版装饰最后阶段）。
      *
      * <p>锚点只扫当前 chunk ⇒ 每棵树只放置一次，天然无重复；树冠/枝可跨 chunk
      * （FEATURES 的 WorldGenRegion 允许 1 chunk 半径写入），与原版树 feature 同序。
@@ -1532,6 +1682,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     if (tileCache.containsKey(ownerKey)) {
                         tile = tileCache.get(ownerKey);
                     } else {
+                        // ★ 只读已完成 tile：装饰阶段绝不 surfaceAt 补建。
+                        //   原版树已在接管群系被过滤；若此 tile 尚未完成，宁可本 chunk
+                        //   少几棵树，也不能在区块生成线程同步拉起整块侵蚀/水文。
                         tile = runtime.surfaceTileIfCached(ax, az);
                         tileCache.put(ownerKey, tile);
                     }
@@ -1577,7 +1730,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         }
     }
 
-    /** 3×3 采样本 chunk 是否至少有一个试点群系；全是海洋/沙漠时跳过整块扫描。 */
+    /** 3×3 采样本 chunk 是否至少有一个接管群系；全是海洋/沙漠时跳过整块扫描。 */
     private static boolean chunkHasPilotBiome(WorldGenLevel level, ChunkAccess chunk,
                                               int x0, int z0, int x1, int z1) {
         for (int i = 0; i <= 2; i++) {

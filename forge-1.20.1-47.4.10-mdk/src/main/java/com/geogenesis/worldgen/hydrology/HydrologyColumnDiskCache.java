@@ -153,6 +153,73 @@ public final class HydrologyColumnDiskCache {
         if (saves.incrementAndGet() % TRIM_EVERY_SAVES == 0) trim();
     }
 
+    /** 水文磁盘缓存统计。 */
+    public record Stats(int files, long bytes) {
+        public static final Stats EMPTY = new Stats(0, 0);
+    }
+
+    /** 当前水文缓存目录占用统计。 */
+    public static Stats stats() {
+        Path root = Path.of(System.getProperty("geogenesis.hydroCacheDir",
+                "config/geogenesis/hydro_cache")).toAbsolutePath().normalize();
+        if (!Files.isDirectory(root)) return Stats.EMPTY;
+        int files = 0;
+        long bytes = 0;
+        try (var walk = Files.walk(root)) {
+            var it = walk.iterator();
+            while (it.hasNext()) {
+                Path p = it.next();
+                if (!Files.isRegularFile(p)) continue;
+                files++;
+                try { bytes += Files.size(p); } catch (IOException ignored) { }
+            }
+        } catch (IOException | RuntimeException ignored) { }
+        return new Stats(files, bytes);
+    }
+
+    /**
+     * 清空全部水文磁盘缓存（所有 identity 目录及其 chunk 文件/临时文件）。
+     * 可从配置屏缓存页调用；运行中的访问按 miss 重建。
+     *
+     * @return 删除的文件数
+     */
+    public static int clearAll() {
+        Path root = Path.of(System.getProperty("geogenesis.hydroCacheDir",
+                "config/geogenesis/hydro_cache")).toAbsolutePath().normalize();
+        if (!Files.isDirectory(root)) return 0;
+        int deleted = 0;
+        try (var walk = Files.walk(root)) {
+            List<Path> paths = walk.sorted(Comparator.reverseOrder()).toList();
+            for (Path p : paths) {
+                if (p.equals(root)) continue;
+                try {
+                    if (Files.isRegularFile(p)) {
+                        if (Files.deleteIfExists(p)) deleted++;
+                    } else if (Files.isDirectory(p)) {
+                        deleteIfEmpty(p);
+                    }
+                } catch (IOException e) {
+                    LOGGER.warn("[HYDRO-CACHE] failed to delete {}", p, e);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("[HYDRO-CACHE] failed to clear {}", root, e);
+        }
+        LOGGER.info("[HYDRO-CACHE] cleared {} files from {}", deleted, root);
+        return deleted;
+    }
+
+    private static void deleteIfEmpty(Path dir) {
+        try {
+            try (var entries = Files.list(dir)) {
+                if (entries.findAny().isPresent()) return;
+            }
+            Files.deleteIfExists(dir);
+        } catch (IOException ignored) {
+            // 并发写入时目录非空，留给下次清理
+        }
+    }
+
     /** 目录条目上限：超出时删除最久未使用的 .bin（缓存可重建，删了只是 miss）。 */
     private void trim() {
         try (var files = Files.list(dir)) {

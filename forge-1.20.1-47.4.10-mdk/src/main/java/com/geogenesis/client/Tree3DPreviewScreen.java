@@ -18,7 +18,7 @@ import org.lwjgl.glfw.GLFW;
 import java.awt.image.BufferedImage;
 
 /**
- * R004 游戏内树木 3D 预览屏幕：从配置屏「显示」页打开。
+ * R004 游戏内树木 3D 预览屏幕：由「树木生成」页缩略图/全屏入口打开。
  *
  * <p>与 `runPreview` 共用 {@link SoftRenderer}/{@link TreeSceneFactory} 与生产同一
  * {@code TreeLayout}；只在参数/交互变化时软渲染一次并上传纹理，静止时零开销。
