@@ -14,17 +14,20 @@
 > 两者同步维护：新增文档时在 INDEX 登记，并在此表确认位置。
 > 参考项目库（`参考/`，不进 git）的入口是 [`../参考/INDEX.md`](../参考/INDEX.md)。
 > `_local-legacy/`（本地笔记，不进 git）由 [`doc_registry.json`](doc_registry.json) 委托其自身 INDEX 登记。
+> ★ **用户口径唯一现行入口**：[`C001-用户需求与设计口径总表.md`](C001-用户需求与设计口径总表.md)
+> ——用户历次需求/裁定按主题收敛成一份，每条带来源与日期；新口径直接更新它，别再散落。
+> ★ 最近配置面板/树预览/性能/缓存改动集中记录在 [`requirements/R004-surface-visual-vegetation.md`](requirements/R004-surface-visual-vegetation.md) §8.13~§8.15。
 
 ### A. 受版本保护（进 git，可当依据/历史证据）
 
 | 位置 | 规模 | 放什么 | 能不能当现状 |
 |---|---|---|---|
-| **本目录 `docs/`** | 16 个跟踪文件 | 官方宪章 + 四类现行文档（架构/需求/指南/决策）+ `reference/`（长篇参考文档）；`requirements/terrain-v2-redesign.md` 为 V2 工作章程（方案稿）；`requirements/stage2-surface-processes.md` 为第二阶段地表过程设计（W1~W3 已随后处理阶段默认进生产，`PostProcess.ON` 默认开；见其 §〇.0）；`requirements/R005-erosion-sampling-upgrade.md` 为侵蚀采样/加速升级方案稿（未编码）；`requirements/R006-streaming-scheduler.md` 为流式运行层智能调度设计（方案稿，未编码） | ✅ 现行事实入口 / 📋 方案稿 |
+| **本目录 `docs/`** | 19 个跟踪文件（18 md + `doc_registry.json`） | 官方宪章 + 四类现行文档（架构/需求/指南/决策）+ `reference/`（长篇参考文档）+ `C001` 用户口径总表（权威入口）；`requirements/terrain-v2-redesign.md` 为 V2 工作章程（§〇 现状核对：V2 整体层已接生产，世界高度可配置）；`requirements/stage2-surface-processes.md` 为第二阶段地表过程设计（W1~W3 已随后处理阶段默认进生产，`PostProcess.ON` 默认开；见其 §〇.0）；`requirements/R005-erosion-sampling-upgrade.md` 为侵蚀采样/加速升级方案稿（Phase 1 q=0.9 默认关实验臂已编码）；`requirements/R006-streaming-scheduler.md` 为流式运行层智能调度设计（方案稿，未编码）；`requirements/R007-mod-takeover-modularization.md` 为模组接管系统与统一模块化架构设想（方案稿，未编码）；`requirements/R004-surface-visual-vegetation.md` 为地表/树/配置面板主要现行记录（含性能页/缓存页/树预览） | ✅ 现行事实入口 / 📋 方案稿 |
 | 根目录 **4 份文件** | 4 | `README.md` 门面 · `AGENTS.md` 规则 · `.gitignore` · `THIRD-PARTY-NOTICES.md` 法律 | ✅ 根只放门面/规则/法律/构建项 |
 | `docs/reference/HYDROLOGY.md` | 1 | 水文历史基线（⚠ 2026-11-22 效力降级：10 月文档，数值多为快照，详见其横幅） | ⚠ 用户口径/铁律有效，数值以代码为准 |
-| [`audit/`](../audit/README.md) | 33 md + 245 附件 | 审计/需求台账，带效力标注（现行/部分有效/已被取代） | ✅ 按效力列 |
-| [`handoff/`](../handoff/README.md) | 56 md + 1524 附件 | 交接快照（历史，不是现状） | 🕘 历史 |
-| [`_archive/`](../_archive/) | 25 md + 150 归档文件 | 已删除代码/过期主文档（含 `ARCHITECTURE.md`、`HYDRO-REFERENCE-RESEARCH`）的归档 | ❌ 不得当现状 |
+| [`audit/`](../audit/README.md) | 35 md + 245 附件（快照，现值以当前盘点为准） | 审计/需求台账，带效力标注（现行/部分有效/已被取代） | ✅ 按效力列 |
+| [`handoff/`](../handoff/README.md) | 44 顶层 md / 58 全目录 md + 1524 附件（快照，现值以当前盘点为准） | 交接快照（历史，不是现状） | 🕘 历史 |
+| [`_archive/`](../_archive/) | 27 md + 150 归档文件（快照，现值以当前盘点为准） | 已删除代码/过期主文档（含 `ARCHITECTURE.md`、`HYDRO-REFERENCE-RESEARCH`）的归档 | ❌ 不得当现状 |
 | `forge-.../CHANGELOG.md` | 1 | Forge MDK 自带版本记录 | 🕘 非本项目内容 |
 | [`forge-.../docs/`](../forge-1.20.1-47.4.10-mdk/docs/INDEX.md) | 12 md | V2 地形重设计的技术文档：参数登记（PARAMETERS-V2）、工程纪律、历史方案/审计；有自己的 INDEX 登记簿 | ✅ 参数/纪律现行 · 🕘 方案/审计为历史 |
 
@@ -34,7 +37,7 @@
 |---|---|---|---|
 | `docs/_local-legacy/` | 64 文件 | 2026-11-22 前的本地工作笔记（含 1.5MB 聊天记录） | 🕘 历史，不进 git |
 | `.codebuddy/` | 150 md | CodeBuddy 代理的逐日记忆 / 106 个半成品计划 | 🕘 工具本地数据 |
-| `.openbitfun/` | 105 md | OpenBitFun 的 61 个 plan + 8 个追踪副本 | 🕘 过程计划，非规格 |
+| ~~`.openbitfun/`~~ | 已归档 | 2026-12-20 因过时归档至 `build/_oneoff-archive/openbitfun-20261220/`；原 8 个追踪 plan 已从版本控制移除 | 🕘 已归档，非规格 |
 | `.prism/` | 6 md + `adrs.json` | Prism 的 ADR 库与计划 | 🕘 工具本地数据 |
 | `.zcode/` | 3 md | ZCode 会话计划 | 🕘 过程记录 |
 | `参考/` | 102 md + 大量源码 | 参考项目源码/调研。★ 2026-12-10 重整：`参考/INDEX.md` 是唯一登记簿（12 sources / 6 river / 5 archived / 4 现行 analysis + 许可证矩阵 + 效力），`analysis/` 11 份过时方案已归档。许可证纪律：只借鉴思想不复制代码 | 🕘 外部参考，见 [参考/INDEX.md](../参考/INDEX.md) |
@@ -59,7 +62,7 @@
 > ⚠ **清理需用户确认**：以上"可清理"项仅做登记，未移动、未删除。
 > 清理时一律**先移入 `build/_oneoff-archive/`**（build 已被 gitignore），确认无用后再删。
 
-> **一句话**：**现行事实**看 `docs/` + `audit/` + 根目录三大文件（`AGENTS`/`HYDROLOGY`/需求基线）；
+> **一句话**：**现行事实**看 `docs/` + `audit/` + 根 `README.md` / `AGENTS.md` / `THIRD-PARTY-NOTICES.md`，水文看 `docs/reference/HYDROLOGY.md`；
 > **历史**看 `handoff/` + `_archive/`；**本地工具数据/一次性文件**（B、C 表）一律不得当规格。
 >
 > ★ **要完整看清项目里 189,059 个文件都在哪（含 71 个 build 实验目录、MDK 运行数据、
@@ -70,7 +73,7 @@
 | 子目录 | 放什么 | 入口 |
 |---|---|---|
 | `architecture/` | 现行架构：三层边界、地形链、水文链指针 | [INDEX](architecture/INDEX.md) |
-| `requirements/` | 需求与设计裁定；权威口径仍以 `audit/GeoGenesis-需求对齐基线-20261121.md` 为准，本目录只放其后的增量裁定 | [INDEX](requirements/INDEX.md) |
+| `requirements/` | 需求与设计裁定；权威口径仍以 `audit/geology/GeoGenesis-需求对齐基线-20261121.md` 为准，本目录只放其后的增量裁定 | [INDEX](requirements/INDEX.md) |
 | `guides/` | 操作向：构建、门禁、出图、预览操作、如何写探针、如何更新文档 | [INDEX](guides/INDEX.md) |
 | `decisions/` | 决策记录（ADR）：背景 → 裁定 → 后果 → 日期 | [INDEX](decisions/INDEX.md) |
 | `reference/` | 长篇参考文档（如水文历史基线，⚠ 带效力声明） | [INDEX](reference/INDEX.md) |
@@ -104,6 +107,6 @@
 
 ## 开工前怎么读
 
-1. 先读 [`../audit/GeoGenesis-需求对齐基线-20261121.md`](../audit/GeoGenesis-需求对齐基线-20261121.md)（唯一需求口径）。
+1. 先读 [`../audit/geology/GeoGenesis-需求对齐基线-20261121.md`](../audit/geology/GeoGenesis-需求对齐基线-20261121.md)（唯一需求口径）。
 2. 再按主题看本目录对应分类的 INDEX。
-3. 水文看 [`../HYDROLOGY.md`](../HYDROLOGY.md)，项目规则看 [`../AGENTS.md`](../AGENTS.md)。
+3. 水文看 [`reference/HYDROLOGY.md`](reference/HYDROLOGY.md)，项目规则看 [`../AGENTS.md`](../AGENTS.md)。

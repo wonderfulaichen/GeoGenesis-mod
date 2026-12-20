@@ -2,7 +2,7 @@
 编号: R003
 状态: 实施中（S2.1/S2.2/P1 已落地；W1~W3 已于 2026-12-13 随后处理阶段默认进生产，见 §〇.0）
 建立: 2026-12-11
-最后核实: 2026-12-13
+最后核实: 2026-12-20
 ---
 
 # 第二阶段：地表过程（风/水侵蚀与物理化学风化）设计
@@ -12,7 +12,7 @@
 > W1~W3 各过程已编码并随后处理阶段默认开（见 §〇.0）；参数、顺序与取舍仍以逐轮确认和实测为准。
 >
 > **与权威文档的关系**：需求口径仍以
-> [`audit/GeoGenesis-需求对齐基线-20261121.md`](../../audit/GeoGenesis-需求对齐基线-20261121.md)
+> [`audit/geology/GeoGenesis-需求对齐基线-20261121.md`](../../audit/geology/GeoGenesis-需求对齐基线-20261121.md)
 > 为准；水文事实以 [`docs/reference/HYDROLOGY.md`](../reference/HYDROLOGY.md) 为准；
 > 本文只记录第二阶段的设计增量。冲突时以那两处为准并回来改本文。
 >
@@ -511,8 +511,9 @@
   ⇒ 启动可达数十分钟（`I2OneWayCouplingProbe` 记录的 1,396,172ms 同源）。
 - 修复 1（根因）：`GeoGenesisTerrain.sampleCellLight` 改为**只读 B 场**（确定性、零 tile 触发），
   精确 P 只属于 chunk 生产管线。A/B 复现旧行为用 `-Dgeogenesis.biomeExactP=true`。
-- 修复 2（并行）：`CellGenerator.processWorkers` 按核数自适应
-  （默认 `max(4, min(12, cores-4))`，`-Dgeogenesis.processWorkers=N` 可覆盖）；
+- 修复 2（并行，历史口径 2026-12-13）：当时 `CellGenerator.processWorkers` 按核数自适应
+  （`max(4, min(12, cores-4))`，`-Dgeogenesis.processWorkers=N` 可覆盖）；现行默认见
+  `ComputeBudget.processWorkers()`（`max(2, min(4, cores/2-1))`），不要再按本段旧数值配置；
   `BInputBlockCache.copy` 改为先算未占用槽、回头补等待槽，避免相邻 tile 在共享 32×32 槽上排队
   （20 核机器原来只用到 <1 核）。
 - 修复 3（碳酸盐惰性）：`carbonateGrid` 只在盆地格被读取（盆地格必为陆地），改用
@@ -589,10 +590,11 @@
      `GrainTracker` 松散层从 `float[4][cells]` 改 `float[cells*4]` 交错布局（同格 4 粒度同 cache line）。
   5. **并发过拐点**：同一 768² 区域 324 tiles，8 worker = 93s CPU / 35.8s 墙钟；
      16 worker = 156s CPU / 20.7s 墙钟（墙钟仅快 1.73×，CPU 多 68%）。多出的核心在抢
-     内存带宽/SMT，不是有效计算。默认 `processWorkers` 改为 `max(2, min(8, cores-2))`，
-     `B-P-tile` 线程设 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池同步改为
-     `max(2, min(8, cores-2))`，`TerrainPool` 线程同样低优先级（避免预览池 19 线程
-     + tile 池 8 线程把 20 核全部占满）。`-Dgeogenesis.processWorkers=N` 仍可覆盖。
+     内存带宽/SMT，不是有效计算。**历史口径（2026-12-14）**：当时默认 `processWorkers` 为
+     `max(2, min(8, cores-2))`，`B-P-tile` 线程为 `NORM_PRIORITY-1`。**2026-12-17 起现行口径**
+     由 `ComputeBudget` 统一：`processWorkers=max(2,min(4,cores/2-1))`，`previewWorkers` 与
+     `hydroSolveThreads` 各最多 2，全部 `NORM_PRIORITY-2`；`-Dgeogenesis.processWorkers=N`
+     仍可覆盖。
 - 实测：单 tile 分配首块 **392MB→137MB**、后续 **111MB→28–30MB**；默认 8 worker 下
   384² 区域（100 tiles）**CPU 17.4s / 墙钟 13.1s**；同区域 16 worker **CPU 60.8s / 8.6s**
   （墙钟仅快 1.52×，CPU 多 3.5×）。`deltaSha=1cee464e…` 逐位不变。

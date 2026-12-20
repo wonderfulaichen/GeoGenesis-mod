@@ -1,7 +1,7 @@
 # 水文文档归档
 
 > **这些文档已不再维护**，仅作考古用。
-> 现行事实来源是仓库根的 **[`HYDROLOGY.md`](../../HYDROLOGY.md)**。
+> 现行事实来源是仓库根的 **[`HYDROLOGY.md`](../../docs/reference/HYDROLOGY.md)**。
 
 ## 目录内容
 

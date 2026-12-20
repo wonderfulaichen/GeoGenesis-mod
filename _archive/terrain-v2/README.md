@@ -6,7 +6,7 @@ V2 类仍留在 `forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/te
 预览或门禁。保留文件只为设计历史追溯。
 
 > ★ **当前活着的 15 个文件清单、数据流、必知的坑 → 见
-> [`docs/reference/V2-ARCHITECTURE.md`](../../docs/reference/V2-ARCHITECTURE.md)**（唯一事实来源）。
+> [`docs/reference/V2-ARCHITECTURE.md`](../../forge-1.20.1-47.4.10-mdk/docs/reference/V2-ARCHITECTURE.md)**（唯一事实来源）。
 > 本文只记录"哪些被归档、被谁取代"。
 
 ---

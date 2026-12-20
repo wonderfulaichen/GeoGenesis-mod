@@ -1,15 +1,56 @@
 # R002 — 地形 V2 全面重设计工作章程
 
 - **编号**：R002
-- **状态**：📋 方案稿
+- **状态**：实施中（V2 整体层已接入生产：v2-512 新世界默认走 `V2BaseProvider`；下文逐日记录为历史设计/候选快照，权威代码现状见「〇、2026-12-17 代码现状核对」）
 - **建立**：2026-11-23
-- **最后核实**：2026-11-26
+- **最后核实**：2026-12-20
 
 > 本文记录已确认的重设计范围与边界，并补充外部资料和我的推荐路线。
 > 推荐路线只供评审，不是已批准的技术规格；具体地形模型仍待逐层设计确认。
-> 总体目标与长期硬约束见[需求对齐基线](../../audit/GeoGenesis-需求对齐基线-20261121.md)；本文不把现有地形实现当作新设计的前提。
+> 总体目标与长期硬约束见[需求对齐基线](../../audit/geology/GeoGenesis-需求对齐基线-20261121.md)；本文不把现有地形实现当作新设计的前提。
 
 ---
+
+## 〇、2026-12-17 代码现状核对（优先于下文历史表述）
+
+> 本节是代码实读后的现状口径；下文逐日段落里的「未接入 Minecraft/生产」「纯 Java 候选」
+> 等表述只对当时记录有效。用户 2026-12-17 指出「很多已经落地、文档未更新」，固在此集中更正。
+
+- **V2 整体层已进生产**：新建 GeoGenesis 世界默认 `HeightProfile.v2()`（id `v2-512`，
+  世界 `[-64,512)`、海平面 63、自然地表上限 496；2026-12-16 起 `HeightCurve` 陆侧斜率
+  按 512 预算，实测峰顶 Y≈344）。`MorphTerrainSampler.useV2(profile)` 为真时
+  `V2BaseProvider`（`src/v2/java` 的 `V2InfiniteTerrain` / `V2InfiniteCrustField` /
+  `V2InfiniteUpliftField` 等，Gradle `main` sourceSet 已把 `src/v2/java` 纳入编译并排除归档清单）
+  提供基底与陆壳占比；旧 `ProductionBaseProvider` 只用于 `legacy-320` 旧存档/探针。
+- **板块骨架统一**：`MorphTerrainSampler` 与 `V2BaseProvider` 共享同一份生产 `TectonicField`；
+  v2 模式用 `TectonicField.Parameters.V2_REFERENCE`（3600 格/1800wu、半幅 jitter 0.45、
+  无域扭曲、旋转 0.6、半径 2、`LayoutMode.V2_REFERENCE`）。`TectonicField` 明确 **走滑无垂向
+  贡献** 是设计语义，不是「尚未实现的高度响应」。
+- **岛链 / 群岛 / 岛弧 / 热点链已落地**：生产 V2 链已使用 `V2ContinentLobeFields`（大陆与
+  小型群岛共用复合瓣尺寸类 + 陆架桥）、`V2ArcIslandFields`（汇聚带弧岛）、
+  `V2HotspotChainField` / `V2HotspotIslandFields`（热点链，最新出水老锥下沉）；`MorphTerrainSampler`
+  v2 分支接管 V2 构造布局（`V2SiteTypeSelector` 站点软份额 + `V2TypeHeightRange` 类型高度
+  上下限）。下文「岛链/群岛独立绘制尚未实现」属于当时的旧记录，已被这套统一陆块场替代
+  （不是照抄参考的独立绘制步骤）。
+- **构造响应**：`V2InfiniteCrustField` 已含碰撞/俯冲/压缩/陆缘加厚/张裂减薄地壳反馈项；
+  `V2InfiniteUpliftField` 输出 `orogen/collision/rift` 连续布局，经站点软份额与类型高度范围
+  影响 Morph 类型层（整体层不再直接加构造带高度，见 2026-12-06 后的代码注释）。**洋-洋俯冲**
+  仍没有独立的垂向响应通道（洋侧只参与海洋布局/地壳反馈与海洋特征）；这不是「已接生产」。
+- **V2 海洋侧**：`V2BaseProvider.oceanTectonics` 返回 V2 地壳同源扭曲采样；
+  `CrustField.oceanLocalDeltaV2` 与 `OceanFeatures.setV2Landmarks(true)` 已接生产；
+  `V2InfiniteTerrain` 仍是按需点函数（含外缘自然化、浅滩剪枝等 2026-12 提交）。
+- **归档/不参与编译**：Gradle `v2ArchivedSources` 排除的旧候选（`V2PlateField` 旧拓扑、
+  `V2LandHeightRemap`、`V2InfiniteTileTerrain`、旧 `V2OrogenicResponse*`/
+  `V2SubductionField`/`V2DivergenceResponse*`/`V2TectonicHeightField` 等）已退出编译，
+  属于历史候选，不再列为待接入项。
+- **世界纵向设置可配置（2026-12-18）**：`seaLevel/minY/maxY` 从 `PREVIEW_ONLY` 改为
+  `MORPH_ONLY` 真实新建世界设置；纯 Java `WorldHeightSettings` 生成自定义 `HeightProfile`
+  （`custom:min:max:sea:surfaceMin:surfaceMax`），应用层 `WorldProfileDatapack` 生成
+  `dimension_type` 与 world preset 数据包，`WorldPackApplier` 在「完成」时挂到 CreateWorldScreen。
+  **只影响新建世界**；已有世界仍读取存档中的 `height_profile`，游戏内配置屏只读显示真实值。
+- 结论：R002 的**整体层 V2 与新世界高度口径已在生产**；仍属历史方案稿的内容只保留为
+  设计来源与观感记录，本文不再是「全部未接生产」的方案稿。详见 `AGENTS.md`「架构速览」、
+  `HeightProfile`/`MorphTerrainSampler`/`V2BaseProvider` 与 `build.gradle`。
 
 ## 一、背景与目标
 
@@ -60,7 +101,7 @@
 用户提供了两个参考链接：
 
 - [planet-simulation](https://github.com/yuuranku/planet-simulation)：项目内归档 README 记载其源码许可尚未指定；按保留所有权利处理。只借鉴思想、架构启发、公式量级或观感；不复制代码文本、数据文件或图表。记录见 `参考/README.md`「许可证纪律」及 `参考/terrain/planet-simulation/README.md`「项目结构与授权」（本地参考目录不纳入 Git）。
-- [ProcGenesis 博客：《Making the World Go Round (Part 1)》](https://blog.procgenesis.com/index.php/2017/03/15/making-the-world-go-round-part-1/)：你补充确认的来源。文章描述 WorldGen 的板块、边界作用、地形和侵蚀流程；它没有给出可复现的完整实现公式，也未见明确的复用许可。因此仅作为概念和观感参考，不据此主张代码、文章、数据或图片的复用权；所有实现独立编写。项目内已有的博客许可记录见 `audit/GeoGenesis-板块地形沙箱-20261113.md`「许可证纪律」。
+- [ProcGenesis 博客：《Making the World Go Round (Part 1)》](https://blog.procgenesis.com/index.php/2017/03/15/making-the-world-go-round-part-1/)：你补充确认的来源。文章描述 WorldGen 的板块、边界作用、地形和侵蚀流程；它没有给出可复现的完整实现公式，也未见明确的复用许可。因此仅作为概念和观感参考，不据此主张代码、文章、数据或图片的复用权；所有实现独立编写。项目内已有的博客许可记录见 `audit/geology/GeoGenesis-板块地形沙箱-20261113.md`「许可证纪律」。
 
 引用任何参考项目的具体实现思路时，后续设计记录须给出来源位置（文件及行号；网页则给出页面标题或章节），以便复核许可边界。不得从参考资料搬运实现。
 
@@ -149,7 +190,7 @@
 
 ### 5.3 Minecraft 游戏尺度与验收视野建议
 
-已有尺度裁定把玩家探索体验的观察范围定为 **2,000–16,000 格**，并区分出生点周边常见探索半径约 **2,000–4,000 格**与区域格局视野约 **16,000 格**（见[板块地形沙箱记录](../../audit/GeoGenesis-板块地形沙箱-20261113.md)“世界尺度的正确层次”）。建议每一层至少在多个嵌套窗口检查：近景看步行与攀爬尺度，中景看山系/海岸/岛弧是否成形，远景看大陆与海道组织。用这些窗口评判可玩性，不把有限截图中的海陆面积百分比当作无限世界硬目标。
+已有尺度裁定把玩家探索体验的观察范围定为 **2,000–16,000 格**，并区分出生点周边常见探索半径约 **2,000–4,000 格**与区域格局视野约 **16,000 格**（见[板块地形沙箱记录](../../audit/geology/GeoGenesis-板块地形沙箱-20261113.md)“世界尺度的正确层次”）。建议每一层至少在多个嵌套窗口检查：近景看步行与攀爬尺度，中景看山系/海岸/岛弧是否成形，远景看大陆与海道组织。用这些窗口评判可玩性，不把有限截图中的海陆面积百分比当作无限世界硬目标。
 
 已有用户反馈也明确表示海洋不需要为了追现实比例继续加深（同一记录“裁定 1”）。对 V2 的建议是保留“海洋深度服务于玩法、避免无理由加深”的方向，但重新设计时不照抄旧高度数值；最大深度及海底地貌范围仍需看新图后确定。
 
@@ -488,7 +529,7 @@ coast=1、structIdx=1、interior=1、activity=1、radius=6400）。
 
 > **⚠ 2026-12-02 方向更正（优先于本节以下内容）**：用户指出「必须按照生产去设计」「V2 就是因为生产板块/地形效果一般才重构的」「现在明显是重复造轮子」。
 > 因此「直接把 V2 无限地形接到生产」不再是当前路线。先完成
-> [`audit/GeoGenesis-地形V2重复实现审计-20261202.md`](../../audit/GeoGenesis-地形V2重复实现审计-20261202.md)，
+> [`audit/geology/GeoGenesis-地形V2重复实现审计-20261202.md`](../../audit/geology/GeoGenesis-地形V2重复实现审计-20261202.md)，
 > 按审计区分的「纯原语重复 / 骨架重复 / 设计替代」逐层处理：共享原语统一到生产，V2 的重构设计作为生产旧实现的替换候选，**不能以“生产已有类”为由删除 V2 设计**。
 > §10.0 的影子采样与映射裁定仍是已完成事实；§10.2 的顺序与“直接切换 `sampleE`”保留为历史计划，下一轮以审计结论为准重写。
 
@@ -617,6 +658,6 @@ coast=1、structIdx=1、interior=1、activity=1、radius=6400）。
 
 ## 十一、文档效力
 
-本文是重设计的**工作章程与方案稿**，不是地形技术规格，也不替代[需求对齐基线](../../audit/GeoGenesis-需求对齐基线-20261121.md)。与本文有关的具体模型只有在后续设计讨论中经用户确认后，才能另行记录为裁定或规格。
+本文是重设计的**工作章程与方案稿**，不是地形技术规格，也不替代[需求对齐基线](../../audit/geology/GeoGenesis-需求对齐基线-20261121.md)。与本文有关的具体模型只有在后续设计讨论中经用户确认后，才能另行记录为裁定或规格。
 
 本文不授权改动现有生产地形，不批准将旧实现迁入新核心，也不批准把新原型接入或替换 Minecraft 生产链。

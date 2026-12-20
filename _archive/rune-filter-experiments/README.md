@@ -22,7 +22,7 @@ src/main/resources/META-INF/licenses/RUNE-ADVANCED-TERRAIN-EROSION-{MPL2,SOURCE}
 
 RUNE 滤镜作为**形态实验**（预侵蚀 / 信号侧 / 受控对照）的一次性工具链。
 它们服务于「预侵蚀作为粒子侵蚀低配替代品」那条线——该线已由
-`handoff/GeoGenesis-20261104-preeorder.md` §3 证伪并终止：
+`handoff/handoffs/GeoGenesis-20261104-preeorder.md` §3 证伪并终止：
 
 - 骨架线本就是按最陡下降追的，与粒子侵蚀撞同一批沟（带内中位切深 +1.58Y，多出的覆盖 69% 在带外成碎条纹）
 - L3「近零开销 0.047s」不含骨架距离场，生产侧 `fillRiverDistance` 恒 `+∞`、无折线数据源
@@ -44,5 +44,5 @@ RUNE 滤镜作为**形态实验**（预侵蚀 / 信号侧 / 受控对照）的�
 ## 关联档案
 
 - `_archive/ridge-skeleton/`：骨架滤镜本体（`RidgeValleyErosion` + 适配器 + 探针），2026-11-06 暂停
-- `audit/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证
+- `audit/geology/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证
 - `build/preeorder-rune-20261104/`、`build/particle-preeorder-20261104/`：实验产出（`build/` 被 .gitignore 忽略，只在本机）

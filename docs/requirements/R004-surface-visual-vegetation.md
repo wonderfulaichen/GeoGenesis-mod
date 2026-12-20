@@ -1,11 +1,13 @@
 ---
 编号: R004
-状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态 / MC 试点接线已落地；游戏内视觉验收进行中）
+状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态已落地；地表视觉分类器与全群系自研树已接 MC 世界生成；配置屏树木页含内嵌 3D 缩略图与全屏入口；视觉验收进行中）
 建立: 2026-12-12
-最后核实: 2026-12-13
+最后核实: 2026-12-20
 ---
 
 # 地表方块与植被形态系统设计
+
+> 最近变更索引：§8.13 实机接线收尾 → §8.14 配置面板/性能/缓存重构 → §8.15 树木 3D 预览与性能优化；旧 §8.12.4 为其之前的 HUD/种子框修复记录。
 
 > **本文是什么**：记录用户 2026-12-12 提出的“地表纹理 + 随机树木”新系统方向。
 > **明确边界（用户已纠正）**：
@@ -16,7 +18,7 @@
 >   形态太差，所以要自建形态生成；不是新增树木方块。
 >
 > **与权威文档的关系**：需求口径以
-> [`audit/GeoGenesis-需求对齐基线-20261121.md`](../../audit/GeoGenesis-需求对齐基线-20261121.md)
+> [`audit/geology/GeoGenesis-需求对齐基线-20261121.md`](../../audit/geology/GeoGenesis-需求对齐基线-20261121.md)
 > 为准；地表过程见 [`R003`](stage2-surface-processes.md)；本文只记录视觉/植被增量。
 > 与旧规则冲突时，本文只登记冲突与选项，不擅自覆盖。
 
@@ -278,8 +280,10 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 `SurfaceVisualInput`（`worldgen/surface/visual/`，纯 Java）已落地，从 `SurfaceTile` 逐格适配：
 - 已接字段：`groundY/E、slope/aspect、regolith、sand/silt/clay/gravel、rockTypeId/rockLayer、
   temperature/humidity/precipitation、snowLineE、waterDepth/waterKind、channel/lake/sea、nearWater`；
-- 待 A 线补：`delta`（P1 冲刷/沉积，当前只在 `ParticleTile` 内）、`channel/lake` 掩膜
-  （水文尚未写回 `SurfaceTile`，当前恒 false）；
+- 2026-12-17 已核对：`channel/lake/sea` 掩膜、水位/水深已由水文写回
+  （`GeoGenesisTerrain.writeSurfaceWater`），雕刻/沉积后的 `groundY/groundE` 也回写到
+  `SurfaceTile`（`writeSurfaceGround`）；`nearWater` 支持 `TileLookup` 跨 tile 只读查询；
+  `delta` 仍未作为独立沉积量字段暴露（`ALLUVIUM` 仍以低坡+近水+细粒近似，provisional）；
 - B 线只依赖该接口，不自己重算地形/气候/侵蚀；需要新字段时先在契约登记，由 A 线在
   现有引擎内补。
 - 树布局契约见 §3.7（`TreeLayout`/`TreePlacement`/`TreeBlock.leafDistance`），同样由
@@ -326,10 +330,12 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   诊断 `runForest3DProbe` 出 PNG。✅ 游戏内：`GeoGenesisConfigScreen`「显示」页新增
   「树木 3D 预览」按钮 → `Tree3DPreviewScreen`（同一 `SoftRenderer`，DynamicTexture
   按需重绘；拖拽/滚轮/`1-8` 树种/`G` 阶段/`R` 重生成）。
-- **V3 MC 试点**：✅ 已接线（2026-12-13）。`GeoGenesisGenerator.applyBiomeDecoration` 在
-  原版 `super` 之后调用 `placeCustomTrees`；试点群系 `forest` / `birch_forest` 由
-  `VanillaDecorationFilter` 精确剔除原版树（`trees_birch_and_oak` / `trees_birch`），
-  自研树用同一 `TreeLayout`/`TreePlacementScanner` 接管。
+- **V3 MC 接线**：✅ 2026-12-13 首接试点；**2026-12-17 用户反馈实机仍是原版树后已扩为全量**：
+  `GeoGenesisGenerator.applyBiomeDecoration` 在原版 `super` 之后调用 `placeCustomTrees`；
+  `VanillaDecorationFilter` 现在覆盖 26 个原版有树群系并剔除全部 21 个原版 `trees_*`
+  placed_feature（此前仅 `forest`/`birch_forest` + 2 个特征），自研树用同一
+  `TreeLayout`/`TreePlacementScanner` 接管；`SurfaceTile` **只读已完成缓存**，未命中跳过（禁止 `surfaceAt` 在区块生成线程补建，避免卡死）。
+  （已生成的旧区块不会回溯改树，需新世界或未生成区块。）
   **放置按原版顺序**：锚点只扫当前 chunk（每棵树只放一次，天然无重复），基高取
   **最终高度图**（`WORLD_SURFACE`，水文雕刻之后）；树冠/枝允许跨 chunk 写入
   （FEATURES 的 `WorldGenRegion` 半径内），不做"整棵树塞进同一 `SurfaceTile`"的限制，
@@ -445,7 +451,7 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 
 > 起因：此前误用 `TerrainStripePngProbe.hillshade` 的 `hypoColor`（e 归一化、浅蓝岸线），
 > 不是用户定稿的「青色水面色带渲染器」。定稿见
-> [`handoff/GeoGenesis-20261103-final.md`](../handoff/GeoGenesis-20261103-final.md) §4.1
+> [`handoff/handoffs/GeoGenesis-20261103-final.md`](../../handoff/handoffs/GeoGenesis-20261103-final.md) §4.1
 > 与 `tools/cmp-render-versions.py`。
 
 - **唯一配色** `HypsoPalette`（主源集）：
@@ -643,6 +649,25 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - 验证：`compileJava compileDiagnosticsJava` PASS；`runPaletteProbe` PASS
   （SURFACE 5/5、SNOW 2/2、VEIN 2/2）；`runPreviewMapProbe` 降水图保留连续色带。
 
+#### 8.13 2026-12-17 实机接线收尾：地表分类器 + 全群系自研树
+
+- **自研树反原版根因**：旧 `VanillaDecorationFilter` 仅 `forest`/`birch_forest` 两个试点群系、
+  仅过滤 `trees_birch_and_oak`/`trees_birch` 两个特征 ⇒ 其他群系仍是原版树。现已扩到
+  1.20.1 全部 26 个有树群系与 21 个 `trees_*` placed_feature；`placeCustomTrees` 只读
+  已完成 `SurfaceTile` 缓存，**不**用 `surfaceAt` 在区块生成线程补建（2026-12-17 卡死修复）。
+- **地表分类器实机落地**：`GeoGenesisGenerator.fillTerrainColumn` 使用生产 `SurfaceTile` →
+  `SurfaceVisualAdapter` → `SurfaceBlockClassifier`（与 3D 预览同源），覆盖普通陆地并扩展
+  接管水域/河流/海滩/陡坡/积雪（生成侧水判据与分类器不一致时回退旧水床规则）；新增
+  `SurfaceVisualSampler`（每 wu 格缓存一次分类结果）。
+- **A 线回写补齐**：`GeoGenesisTerrain.writeSurfaceGround` 在水文雕刻+沉积+自然地表钳制后
+  把最终 `Cell.height/e` 写回共享 `SurfaceTile`；`SurfaceVisualAdapter` 新增
+  `TileLookup` 跨 tile `nearWater` 判定，生产 sampler 以只读方式查邻 tile（不触发生成）。
+  `SurfaceTile` 顶注释同步更新（风蚀/覆盖默认开的口径）。
+- **文档校准**：§4.2 过期的「channel/lake 掩膜恒 false」已改为水文写回事实；§六 V3 由
+  2 群系试点改为全量接管；`ModelHydrologyProvider`/`LakeWaterBalance` 的「默认关」旧注释
+  改为 `PostProcess.on` 默认开口径。
+- 验证：`compileJava` 通过；实机树/地表效果待进新世界或未生成区块目检。
+
 #### 8.12.4 配置屏 HUD 与种子框修复（2026-12-15）
 
 - **种子框浮现地图**：`PresetsPanel.setWidgetsVisible` 原先只在 `panelOpen` 分支调用；
@@ -652,3 +677,47 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   变化 ⇒ 提示卡上下跳。现固定在地图区左上角（面板展开时避开内容面板，收起时避开按钮列）。
 - **帧时间压图例**：配置屏不再在 `x+w,y+64` 画 `0 ms`；帧时间改画在提示卡/进度条下方的固定位置
   （`PreviewDisplay.drawFrameTimeAt`），不再与图例重叠。
+#### 8.14 2026-12-17~18 配置面板重构：性能页、缓存页、分类与示意图布局
+
+- **统一卡片与分组**：15 个页签按 `PanelLayout.Tab.Group` 分成「模组内容」
+  （预设/世界与尺度/气候/风场/地形形态/侵蚀与河流/洞穴/矿物/树木生成）与
+  「系统与预览」（显示与色带/性能/诊断/缓存/群系/说明）。导航栏两组间加分隔线，
+  内容面板标题前缀显示分组名。所有设置页统一 `UiKit.card(...)` 圆角卡片 + 绿色强调条。
+- **补上漏掉的控件**：`biomeLocalWeight` / `biomeWindVariantThreshold` 属于气候域，
+  此前只在目录里登记却没被气候页渲染；现在气候页新增「群系分布」卡片承载这两个键。
+- **性能页**：新增 `RUNTIME` 轴与 `Domain.PERFORMANCE`，4 个真实键
+  `previewWorkers / hydroSolveThreads / processWorkers / previewChunksPerScan`（0=自动）。
+  纯 Java `ComputeBudget` 统一预算并注入核心；预览线程数改配置后点「应用」立即
+  `TerrainPool.resize()` 生效，水文/侵蚀线程在重建预览或重新进入世界后生效。
+- **缓存页**：分「内存缓存 / 预览磁盘缓存 / 水文磁盘缓存」三张统计卡，提供
+  「清空预览缓存 / 清空水文缓存 / 全部清空」。统计在后台低优先级线程每 2 秒刷新一次，
+  渲染线程只读快照；清空磁盘目录也在后台线程执行，避免遍历/删除时卡死。
+  `PreviewDiskCache.clearAll()` 删除所有 seed 的 `.bin`/`.tmp`，`HydrologyColumnDiskCache.clearAll()`
+  删除整套 `hydro_cache`。
+- **示意图布局**：世界高度剖面从滚动配置区移到下方固定示意图区，与尺度示意左右并排；
+  高度剖面只读、随滑块实时更新。`WorldHeightBar` 支持半宽自适应边距。
+- **渲染线程非阻塞审计**：`TerrainPool.shutdown()` 去掉 `awaitTermination(2s)`；
+  `PreviewDisplay.loadDiskHistory()` 改为低优先级后台加载并用世代号丢弃过期结果；
+  缓存清理与磁盘统计全部后台化。已知剩余阻塞：首次打开配置屏/点「应用」仍会在渲染线程
+  同步创建 `CellGenerator`/`GeoGenesisTerrain`（V2 场初始化约 5s），待后续做异步构建。
+- 验证：`compileJava / compileDiagnosticsJava / verifyBaseCore / runConfigPanelCoverageProbe /
+  runNavRailLayoutProbe` PASS（15 页签全尺寸可见；89 键全覆盖）。
+
+#### 8.15 2026-12-18 树木 3D 预览：面板内缩略图与性能优化
+
+- **面板内预览**：树木页在滑块下方卡片中嵌入 160×160 缩略 3D 树，使用与全屏
+  `Tree3DPreviewScreen` 相同的 `TreeSceneFactory` + `SoftRenderer`。提供「树种 / 阶段 / 随机」
+  三个按钮与拖拽旋转；原「打开树木 / 方块地形 3D 预览」大图入口保留。
+- **纹理生命周期崩溃修复**：早期实现中 `NativeImage` 在屏幕切换时被释放，旧面板仍上传
+  图像导致 `IllegalStateException: Image is not allocated`。改为进程内共享固定纹理
+  `geogenesis:tree3d_inline`（约 100KB），不主动释放，避免任何返回路径上传失效图像。
+- **性能优化**：
+  - `VoxelScene` 内部改用 64-bit 紧凑坐标 key，消除 `solid()`/`tagAt()` 热路径上的 `Pos` 装箱；
+  - `SoftRenderer` 的 `emitQuad` 不再为每顶点创建临时数组，三角形光栅化改为预计算倒数 +
+    增量重心坐标（去掉每像素两次除法），面数/三角形数保持 821/1642；
+  - `TreeSceneFactory.scene(tree,false)` 跳过缩略图不需要的拾取标签字符串；
+  - 树木页缓存 `VoxelScene`/包围盒，只在树种、阶段、随机种子变化时重建树场景；拖拽旋转
+    只重新光栅化。
+- **实测**：160×160 缩略图单次 5.33ms → 4.65ms（渲染段 3.42 → 2.58ms），
+  480×480 大图 10.35ms → 5.37ms（渲染段 8.80 → 3.76ms）。拖动旋转不再叠加布局/场景重建。
+- 验证：`compileJava / compileDiagnosticsJava` PASS。

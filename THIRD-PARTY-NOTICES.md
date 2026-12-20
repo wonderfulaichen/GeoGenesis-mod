@@ -10,7 +10,7 @@ the copyright notice and permission notice to be included in all copies or subst
 portions of the Software.
 
 The machine-checked status, open items and reproduction evidence live in
-`audit/沙盘与预览参考项目许可核查-20261111.md`.
+`audit/reference/沙盘与预览参考项目许可核查-20261111.md`.
 
 ---
 

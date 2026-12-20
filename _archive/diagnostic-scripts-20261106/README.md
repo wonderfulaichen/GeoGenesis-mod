@@ -56,7 +56,7 @@ _archive/diagnostic-scripts-20261106/src/diagnostics/
 
 | 文件 | 为什么留在 `src/diagnostics/` |
 |---|---|
-| `particle-preeorder.py` … `-v5.py`（5 个） | **已入库**（`fadf368`）；且 `-v3` 被 `handoff/GeoGenesis-20261104-preeorder.md` §6 的 runbook 直接引用（`python -B src/diagnostics/particle-preeorder-v3.py`）。它们与归档的预侵蚀线不同——是**粒子侵蚀**那条链 |
+| `particle-preeorder.py` … `-v5.py`（5 个） | **已入库**（`fadf368`）；且 `-v3` 被 `handoff/handoffs/GeoGenesis-20261104-preeorder.md` §6 的 runbook 直接引用（`python -B src/diagnostics/particle-preeorder-v3.py`）。它们与归档的预侵蚀线不同——是**粒子侵蚀**那条链 |
 | `old-route-l0.py` | 上面那 5 个里的 `particle-preeorder-v2.py` **硬依赖**它（`load_module('old_route_readonly', ROOT/'src/diagnostics/old-route-l0.py')`）。它此前一直未入库 ⇒ 已提交的 runbook 在干净 clone 上跑不起来。本次一并**补提交**，不是归档 |
 
 归档的 `old-route-terminal-t0.py` / `valley-slope-envelope.py` 也 `import` 它，但走兄弟路径
@@ -66,7 +66,7 @@ _archive/diagnostic-scripts-20261106/src/diagnostics/
 
 这 42 个里有几个的输出是**已记录的负面结果**的出处，例如
 `local-soft-valley.py` → `build/local-soft-valley-visual-20261104/`，
-正是 `handoff/GeoGenesis-20261104-preeorder.md` §3.5 表格里「高斯柔化旧下切场：只变浅不改形状」那一行。
+正是 `handoff/handoffs/GeoGenesis-20261104-preeorder.md` §3.5 表格里「高斯柔化旧下切场：只变浅不改形状」那一行。
 脚本本身没被正文按名引用，但**删掉它，那条被记录的否定结论就没有复现手段了**。
 所以 42 个全部归档、**0 个删除** —— 归档已经把 `src/diagnostics/` 清空到只剩 6 个在役脚本，
 删除只损失证据。
@@ -75,4 +75,4 @@ _archive/diagnostic-scripts-20261106/src/diagnostics/
 
 - `_archive/diagnostic-probes-20261106/`：这 42 个脚本驱动的 60 个 Java 探针
 - `_archive/old-tile-pipeline/` · `_archive/ridge-skeleton/` · `_archive/rune-filter-experiments/` · `_archive/morph-unused/`
-- `audit/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证
+- `audit/geology/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证

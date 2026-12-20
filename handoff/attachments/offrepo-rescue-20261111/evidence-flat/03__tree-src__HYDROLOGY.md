@@ -4,7 +4,7 @@
 > 归档原因：那些文档彼此矛盾、多数已过时，继续放在根目录会误导接手者 —— 本项目已因此连续出错多轮。
 >
 > **怎么读**：§〇 用户口径（最高优先级）→ §二 生产唯一链 → §三 铁律 → §四 正典规格 → §〇b* 最近三轮实施记录 → §七 接手须知。
-> **逐日实验记录**（2026-10-17 ~ 10-25 的候选链、被取代方案、失败关卡）已移出正文，只在本文件保留「编号 + 一句话结论」，全文见 [`_archive/hydrology/HYDROLOGY-history-20261028.md`](_archive/hydrology/HYDROLOGY-history-20261028.md)。
+> **逐日实验记录**（2026-10-17 ~ 10-25 的候选链、被取代方案、失败关卡）已移出正文，只在本文件保留「编号 + 一句话结论」，全文见 [`_archive/hydrology/HYDROLOGY-history-20261028.md`](../../../../_archive/hydrology/HYDROLOGY-history-20261028.md)。
 > 那些段落大多以「未迁生产 / 未验收 / 失败 / 已撤回」收尾，**不要把过程当现状**。
 
 ## 〇、⛔ 用户口径（最高优先级，2026-10-09 用户第三次重申）
@@ -245,8 +245,8 @@ model 链内部有 D8/CONTINUOUS 两个模型变体；`WaterField` 是死代码�
 
 ### 〇bf、换对话前的状态与纠偏（2026-10-26；优先于下方〇az—〇bd旧稿）
 
-冷启动入口：[GeoGenesis-handoff-20261026.md](handoff/GeoGenesis-handoff-20261026.md)。
-旧机制研究全文：[legacy-river-mechanism-20261026.md](handoff/research/legacy-river-mechanism-20261026.md)。
+冷启动入口：[handoffs/GeoGenesis-handoff-20261026.md](../../../handoffs/GeoGenesis-handoff-20261026.md)。
+旧机制研究全文：[legacy-river-mechanism-20261026.md](../../../research/legacy-river-mechanism-20261026.md)。
 
 - 用户要求水文全周期：**每条保留的有向河最终到湖/海，骨架从头到尾连续**。JOIN/端口不是最终终点；无向分量任一点触水不是证明。南部长直是地形路线，不作为bug修改。不另建水文、不加预算、不动宽深默认值、不复杂化。
 - 当前生产只有model链。`9de0e15`是宽度链检查点，**不是完整河道已验收版本**。此后新增`River`与两个只读访问器将按未完成功能保存，shape/宽深仍消费traces；当前`buildRivers`在中段JOIN时误拼下游前缀，尚未修复或接入生产消费。不得从River数量压缩率宣布连续性完成。
@@ -458,7 +458,7 @@ gradlew runSourceDistributionProbe -PprobeArgs="<toml> [seed] [半径] [tol] [k=
   探针改为只输出真实量。
   清理后连跑两次 1401² 图仍为 `c15e5f32…` / columnsSHA `d611419f…` / river=58918 ⇒ **逐字节零变**。
 
-**防再犯规则已写入 [`AGENTS.md`](AGENTS.md) §「开关（`-D`）四条铁律」**：
+**防再犯规则已写入 [`AGENTS.md`](../../../../AGENTS.md) §「开关（`-D`）四条铁律」**：
 同一属性名只许一个默认值、一属性只表达一件事、注释默认值必须与代码同源、
 默认值一变必升 schema 并重出图对拍。
 

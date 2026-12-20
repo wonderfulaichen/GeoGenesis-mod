@@ -165,9 +165,9 @@ B 线改动的生产文件（**36 个**）：含 `hydrology/sim/*` 全新增（1
 
 | 目录 | 规模 | 说明 |
 |---|---|---|
-| `docs/` | 146 个 md | 含 `06-历史归档/archive/chat/` 下约 1.5 MB 聊天记录（易被误当规格）。已有 [`docs/README.md`](docs/README.md) |
-| `参考/` | 约 90 项 | 参考项目源码与调研。已有 [`参考/README.md`](参考/README.md)（含"可借鉴/不可照搬"结论） |
-| `_shots/` | 62 PNG / 39.7 MB | 历史对照图，**有证据价值不可删**。已有 [`_shots/README.md`](_shots/README.md)（含三类误判来源警示） |
+| `docs/` | 146 个 md | 含 `06-历史归档/archive/chat/` 下约 1.5 MB 聊天记录（易被误当规格）。已有 [`docs/README.md`](README.md) |
+| `参考/` | 约 90 项 | 参考项目源码与调研。已有 [`参考/README.md`](README.md)（含"可借鉴/不可照搬"结论） |
+| `_shots/` | 62 PNG / 39.7 MB | 历史对照图，**有证据价值不可删**。已有 [`_shots/README.md`](README.md)（含三类误判来源警示） |
 | `_model_wt/` | worktree | 另一条代码线，由 git worktree 管理 |
 | `.openbitfun/` | 3 个 plan | 本地决策记录，**是否采纳待用户裁决** |
 

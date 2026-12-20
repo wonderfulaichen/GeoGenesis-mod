@@ -169,7 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **★ 原版复用对照审计 + 接回 `spawnOriginalMobs`（2026-09-16）**：
   - **审计产出**：逐条对照「原版已提供 vs 本项目自研」，形成
-    `docs/analysis/原版复用对照审计-2026-09-16.md`（本地笔记区；`docs/` 被 `.gitignore` 忽略）
+    `docs/analysis/reference/原版复用对照审计-2026-09-16.md`（本地笔记区；`docs/` 被 `.gitignore` 忽略）
     + `docs/INDEX.md`，并在 `AGENTS.md` 新增「原版复用边界」速查节。
   - **关键判据**：`applyBiomeDecoration` 委托 `super`（原版实现）⇒ 只要某特征在群系的
     `BiomeGenerationSettings` 里，它就一定在生成。查证 = 读原版 datapack 的 `features[]` 数组。

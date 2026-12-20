@@ -1,6 +1,6 @@
 # HYDROLOGY.md 历史实验记录（2026-10-17 ~ 2026-10-25）
 
-> 本文件是 [`HYDROLOGY.md`](../../HYDROLOGY.md) 正文的**机械切片**，原文一字未改；唯一改动是重复编号 §〇bc 的第二次出现改名为 §〇bc-2。
+> 本文件是 [`HYDROLOGY.md`](../../docs/reference/HYDROLOGY.md) 正文的**机械切片**，原文一字未改；唯一改动是重复编号 §〇bc 的第二次出现改名为 §〇bc-2。
 >
 > **为什么归档**：这些段落是逐日实验流水，全部以「未迁生产 / 未验收 / 失败 / 已撤回」收尾。留在单一事实来源里会让接手者把过程当现状 —— 本项目已因此连续出错多轮。
 >
@@ -192,7 +192,7 @@
   ⇒ 它是为特定失败形态准备的容错，**不是断流主因**，不得据此宣称跨区改善。
 - **同批新证据**：12 次接力里 2 条 `mouth == source`（落地即死），终结原因为 `SELF_CROSS`，
   与 §〇r 的自链判定同源，须单独处理。
-- 详见 [M2 实施记录](handoff/GeoGenesis-m2-handoff-start-20261022.md)。未跑 Forge 实机、
+- 详见 [M2 实施记录](../../handoff/handoffs/GeoGenesis-m2-handoff-start-20261022.md)。未跑 Forge 实机、
   未跑完整 WorldgenGate、未提交。
 
 ### 〇t、"精度太高"假设的量化否证（2026-10-22）
@@ -251,7 +251,7 @@ owner(-1,0)、922 条去重 trace 实测：
 
 两者都**未修**：A 改动 `covered` 判定会连带改变回滚/网络过滤（可能删河），
 B 属跨区契约改动（与 M3 同族）；均需单变量 A/B + 出图。
-详见 [JOIN 归因分离](handoff/GeoGenesis-join-attribution-20261022.md)。
+详见 [JOIN 归因分离](../../handoff/specialists/GeoGenesis-join-attribution-20261022.md)。
 
 ### 〇v、修复 A 实测：单点删自汇反而变差 ⇒ 默认关闭（2026-10-22）
 
@@ -277,7 +277,7 @@ B 属跨区契约改动（与 M3 同族）；均需单变量 A/B + 出图。
 
 **结论**：必须**先修缺陷 B（边框 NEARBY 假汇流）**，再回头评估 A；顺序反了会白做。
 默认产出逐位不变（关闭态 PNG SHA256 与基准一致 `AF32864E…`）。
-详见 [修复 A 记录](handoff/GeoGenesis-selfjoin-fixA-20261022.md)。
+详见 [修复 A 记录](../../handoff/specialists/GeoGenesis-selfjoin-fixA-20261022.md)。
 
 ### 〇w、修复 B 取证：找到了机制，但修不动（2026-10-22）
 
@@ -307,7 +307,7 @@ start=(-458,608) h=64.321 seaLevel=63.000
 判断 `MAX_SPILL_RISE=12` 是否过严，或是否真无出口），而非继续在追踪层打补丁。
 
 `FRAME_ESCAPE` 默认关闭；`FrameEscapeProbe` 输出 `[KNOWN-UNFIXED] 127 步 ≈254 块`
-并断言"缺陷仍存在"，不谎报通过。详见 [修复 B 记录](handoff/GeoGenesis-fixB-frameescape-20261022.md)。
+并断言"缺陷仍存在"，不谎报通过。详见 [修复 B 记录](../../handoff/specialists/GeoGenesis-fixB-frameescape-20261022.md)。
 
 ### 〇x、洼地出口量化：三个假设全部否证（2026-10-22）
 
@@ -335,7 +335,7 @@ start=(-458,608) h=64.321 seaLevel=63.000
 **仍未解释的环节**：窗外更低、`spillCell` 也能找到出口（100%），
 为什么 `traceOne` 在该行选择"行内横走"而非"南下/出窗"？
 下一步需对 `reach#0` 索引 275~327 逐步插桩，打印 `vectorTraceNext` 候选集、
-`nearbyJoin` 命中与 `spillCell` 结果。详见 [洼地出口审计](handoff/GeoGenesis-spill-rise-audit-20261022.md)。
+`nearbyJoin` 命中与 `spillCell` 结果。详见 [洼地出口审计](../../handoff/archive/20261221-GeoGenesis-spill-rise-audit-20261022.md)。
 
 ### 〇y、生产图口径与边界补覆盖回归的隔离归因（2026-10-22）
 
@@ -1441,7 +1441,7 @@ trace=594 river=443  region=-2_-2  end=MOUTH_LAKE  nodes=43
 **由此作废的旧结论**：§〇az 把宽块归因于「同一条链自折返」不完整 ——
 自折返只是其中一种，**跨 region 重复叠加**是更主要的来源。
 
-**方案（待用户拍板，见 `handoff/GeoGenesis-cross-region-dup-20261025.md`）**：
+**方案（待用户拍板，见 `handoff/specialists/GeoGenesis-cross-region-dup-20261025.md`）**：
 A1 骨架输出层几何去重／A2 仅 `SegmentIndex` 消费时去重／A3 HALO 不发布只查询。
 三者都会改变产出，必须升 `CACHE_SCHEMA_VERSION` 并重跑接缝探针。
 

@@ -547,7 +547,7 @@ public BiomeGenerationSettings getGenerationSettings() {
   ⇒ **教训（已写进 `README` 注意事项）：判断文件/目录是否存在，绝不能用受 ignore 规则过滤的工具；
   必须用 `git status --ignored` 或显式路径列目录。**
 - **★ 由此捞回一份关键资产**：`docs/` 内有
-  `docs/analysis/守门门禁清单-2026-09-16.md` —— **115 个探针的「改什么 ⇒ 必跑什么」矩阵 +
+  `docs/analysis/reference/守门门禁清单-2026-09-16.md` —— **115 个探针的「改什么 ⇒ 必跑什么」矩阵 +
   实测基线 + 使用纪律**（含"渲染图才是伪影最终依据""口径错误的判据比没有判据更糟"等）。
   它与本轮的 `runWorldgenGate` **互补**：清单管"该跑哪些"，门禁管"跑了会不会拦"。
   ⚠ **本轮的 `runWorldgenGate` 可能纳入不全** —— 清单 §B 里 ✅ 实测 ALL PASS 的探针有 12+ 个
@@ -630,7 +630,7 @@ public BiomeGenerationSettings getGenerationSettings() {
 > （`[4]` 显示成河格数对 decay 几乎不敏感），**C/D 才真正产生"空间上不同的水文行为"**——
 > 也就是沙漠里河会消失、雨林里河能穿流。这正是"整体"的含义。
 
-**⚠️ 启用前必跑**（`docs/analysis/守门门禁清单-2026-09-16.md` §A）：
+**⚠️ 启用前必跑**（`docs/analysis/reference/守门门禁清单-2026-09-16.md` §A）：
 `runFlowAccumProbe`（**约 11 分钟**，哨兵 `border.maxSurfaceDelta`）·
 `runHandoffPickupProbe`（跨 region 连续性权威）· `runPrecipRiverWidthProbe`（`head` 最干桶）。
 

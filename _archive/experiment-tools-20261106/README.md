@@ -41,8 +41,8 @@ B/P 核心的编译 provenance 再抓一次，恢复这两个文件即可。
 
 | 文件 | 被谁引用 | 处理 |
 |---|---|---|
-| `render-process-comparison.py` · `run-process-verification.py` · `verify-process-core.gradle` | `handoff/GeoGenesis-20261105-bp.md`（文件表，第 39 行） | 该行后加了一行说明指向本目录 |
-| `render-ridge-placement.py` | `audit/GeoGenesis-ridge-ab-small-20261105.md`（第 9 行正文、第 74 行命令） | 第 74 行命令路径改指本目录 |
+| `render-process-comparison.py` · `run-process-verification.py` · `verify-process-core.gradle` | `handoff/handoffs/GeoGenesis-20261105-bp.md`（文件表，第 39 行） | 该行后加了一行说明指向本目录 |
+| `render-ridge-placement.py` | `audit/archive/20261221-GeoGenesis-ridge-ab-small-20261105.md`（第 9 行正文、第 74 行命令） | 第 74 行命令路径改指本目录 |
 | `render-single-shaper.py` | **无**（全仓零引用、零文档引用） | —— |
 
 `render-single-shaper.py` 是这 5 个里唯一没有任何引用的，但它 445 行、

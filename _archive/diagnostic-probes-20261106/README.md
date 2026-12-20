@@ -31,7 +31,7 @@ _archive/diagnostic-probes-20261106/src/
 
 | 类别 | 数量 | 说明 |
 |---|---:|---|
-| 被**跟踪文档**引用 | 2 | `ProcessRuntimeCheck` / `ProcessRenderProbe` ← `handoff/GeoGenesis-20261105-bp.md`（第 38、67-68 行）。**只更新了文档里的路径**，文档本身是历史快照，未改写结论 |
+| 被**跟踪文档**引用 | 2 | `ProcessRuntimeCheck` / `ProcessRenderProbe` ← `handoff/handoffs/GeoGenesis-20261105-bp.md`（第 38、67-68 行）。**只更新了文档里的路径**，文档本身是历史快照，未改写结论 |
 | 只被未跟踪 `.py` / `.openbitfun/plans` 引用 | 46 | 那 43 个 `.py` 与 plans 本轮按用户口径**没动**，仍在原位；它们引用的类已在本归档里 |
 | 任何地方都无引用 | 12 | `DescentGraphRepairProbe` · `DescentTerminalAudit` · `DescentTerminalAuditProbe` · `ErosionLatticeCheck` · `NoiseFollowingEvidence` · `OldRouteT0Contributors` · `RemainingRouteApplyProbe` · `RemainingStopEvidence` · `RemainingStopEvidenceProbe` · `SharedDownstreamSearch` · `SharedDownstreamSearchCheck` · `SharedDownstreamSearchProbe` |
 
@@ -55,4 +55,4 @@ _archive/diagnostic-probes-20261106/src/
 - `_archive/ridge-skeleton/`：骨架滤镜本体 + 骨架探针
 - `_archive/rune-filter-experiments/`：RUNE 滤镜形态实验件
 - `_archive/morph-unused/`：`MorphRoundedMountain`（未接线的 M1 圆化变体）
-- `audit/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证
+- `audit/geology/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7：本轮清理规模与验证

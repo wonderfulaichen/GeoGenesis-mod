@@ -3,7 +3,7 @@
 > Minecraft Forge 1.20.1 模组，自定义 `ChunkGenerator` + `BiomeSource`，程序化生成地形，按气候驱动生物群系。
 >
 > **本文是项目级规则与速览**（稳定内容）。**水文系统的全部当前事实见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**。
-> 历史开发笔记（逐日「当前工作焦点」，1100+ 行）已归档到 `_archive/hydrology/AGENTS.md`（只读）。
+> 历史开发笔记（逐日「当前工作焦点」，1100+ 行）已归档到 `_archive/hydrology/AGENTS-historical-2026-10-05.md`（只读）。
 >
 > ⚠️ **历史教训**：那份旧 `AGENTS.md` 因为混入大量逐日笔记，长期落后于代码
 > （曾写「`CACHE_SCHEMA_VERSION` 当前 69」而代码已到 72；写「域扭曲已启用 40」而实际回退为 0）。
@@ -50,9 +50,17 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 
 **并发口径**：`gradlew runRegionCpuProbe -PprobeArgs="cx cz size [workers]"` 打印
 提交 tile / 进程 CPU / 墙钟 / 并行度。实测 16 worker 已过收益拐点（768²：8 worker 93s CPU、
-16 worker 156s CPU，墙钟只快 1.73×）。默认 `processWorkers = max(2, min(8, cores-2))`，
-worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool` 同样按此上限并低优先级。
-`-Dgeogenesis.processWorkers=N` 可覆盖。
+16 worker 156s CPU，墙钟只快 1.73×）。2026-12-17 起所有后台计算预算由纯 Java
+`ComputeBudget` 统一：默认 `processWorkers = max(2, min(4, cores/2-1))`（14 核=4），
+预览/沙盘采样与 `ModelHydrologyProvider` 预热各最多 2，全部 `NORM_PRIORITY-2`；
+配置页「性能」页可写 `previewWorkers/hydroSolveThreads/processWorkers/previewChunksPerScan`；
+前三个键的 `0` 表示自动（`previewWorkers/hydroSolveThreads=max(1,min(2,cores/4))`，
+`processWorkers=max(2,min(4,cores/2-1))`），`previewChunksPerScan` 默认 `128`（范围 16–512，非自动）。
+系统属性 `-Dgeogenesis.previewWorkers` / `-Dgeogenesis.modelSolveThreads` / `-Dgeogenesis.processWorkers`
+仍可覆盖（用于 A/B）。
+⚠ 侵蚀平滑禁止再使用 `IntStream.parallel()` / `ForkJoinPool.commonPool`：多个 tile 同时在
+`ProcessRuntime`/`TerrainPool` 上运行时会在 14 核机器上叠加 13 个公共池线程，已实测吃满全部核心；
+侵蚀 tile 级并行由上层线程池负责，平滑阶段保持当前线程顺序执行。
 
 ⚠ `V2InfiniteCrustField` 构造期分位标定仍约 5–6s（原 18–19s）；**不能直接 `parallel()`**：
 曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），已撤回；动它必须先做
@@ -80,8 +88,8 @@ worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool
 > 用户要求：「**要将能分离 MC 的内容都尽量放到纯 Java 环境。**
 > 模组有核心层、应用层。核心层就类似一个支持流式地形建模的软件，MC 就是应用层、是投影落地的。」
 >
-> 完整表述见 [`audit/GeoGenesis-需求对齐基线-20261121.md`](audit/GeoGenesis-需求对齐基线-20261121.md) §一·五；
-> 原始依据见 [`audit/GeoGenesis-R0-core-boundary-20261105.md`](audit/GeoGenesis-R0-core-boundary-20261105.md) §2。
+> 完整表述见 [`audit/geology/GeoGenesis-需求对齐基线-20261121.md`](audit/geology/GeoGenesis-需求对齐基线-20261121.md) §一·五；
+> 原始依据见 [`audit/geology/GeoGenesis-R0-core-boundary-20261105.md`](audit/geology/GeoGenesis-R0-core-boundary-20261105.md) §2。
 
 | 层 | 负责 | 不负责 |
 |---|---|---|
@@ -108,24 +116,25 @@ worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool
 | `GeoGenesisMod.java` | `@Mod("geogenesis")` 入口，注册 CODEC；`onClientSetup` 注册预览配置屏 + 颜色重载监听 |
 | `GeoGenesisGenerator.java` | 主生成器。`fillFromNoise` 是地形产线入口；`ensureEngine` 注入共享地形到 BiomeSource；`applyCarvers` 调 `CaveCarver`；构造器注入 `VanillaDecorationFilter::filter`（剔除破坏岩层的原版装饰）；`spawnOriginalMobs` 委托原版 |
 | `worldgen/generator/VanillaDecorationFilter.java` | 注入给 `ChunkGenerator` 的**过滤版 `generationSettingsGetter`**：① 剔除 9 个会打散 `StratumField` 岩层的原版"岩块团块"特征；② `oreOverrideVanilla=true` 时额外剔除 18 个 `minecraft` 金属矿特征（零 Mixin）。⚠ **多模组兼容**：只剔 `minecraft` 命名空间 |
-| `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。⚠ 11-12 死场清理后**仍残留一小圈死对象**（`continent`+`landFactorAt`/`lfEntries`、`terrainEQuick`、`climateRegion`+3 个气候噪声），改那些**不会影响产出** —— 清单见 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md) §2.2 |
+| `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。⚠ 11-12 死场清理后**仍残留一小圈死对象**（`continent`+`landFactorAt`/`lfEntries`、`terrainEQuick`、`climateRegion`+3 个气候噪声），改那些**不会影响产出** —— 清单见 [`audit/geology/GeoGenesis-模组结构核查-20261118.md`](audit/geology/GeoGenesis-模组结构核查-20261118.md) §2.2 |
 | `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。⚠ 每世界有**两份实例**（`CellGenerator:175` 供 chunk 采样——**全限定名构造，搜 `new BaseWorldSampler` 会漏掉它**；`ProcessContext:72` 供侵蚀 B 输入）⇒ 改地形必须两份都覆盖 |
 | `worldgen/terrain/UnifiedBaseField.java` + `CrustPropertyField.java` + `BackgroundReliefField.java` | ★ **阶段三统一基底**：大陆多尺度骨架（`ContinentField.productionShell`）→ 连续壳物性（厚度/密度）→ 浮力基底 + 独立 H0。海岸由最终高度过零决定，无 `c` 阈值。详见 [`docs/decisions/ADR-001`](docs/decisions/ADR-001-岸线由最终高度过零.md) |
 | `worldgen/terrain/morph/**` | 陆地形态生产链：`MorphCatalog`(18 条目) + `MorphAssembly`(45 票槽/山形遮罩/台地覆盖) + `MorphLandField`(1024wu tile LRU，陆地类型高度) + `MorphOceanAssembler`(海岸剖面/Sea 分类；⚠ 旧三段剖面已于 schema160 退役，生产高度走统一基底) + `MorphKernel` |
 | `worldgen/terrain/StratumField.java` | 地层/岩性（纯数据层）。生产实例在 `BaseWorldSampler:45`，不在 `CellGenerator` |
-| `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
+| `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/geology/GeoGenesis-模组结构核查-20261118.md`](audit/geology/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（≈236 格/e），海侧不吃（127 格/e），两者不对称；预览另有两份复制实现 |
+| `worldgen/terrain/HeightProfile.java` + `worldgen/generator/WorldHeightSettings.java` | 世界纵向范围（世界底/顶、海平面、自然地表边界）。2026-12-17 起 `seaLevel/minY/maxY` 是 `MORPH_ONLY` 真实新建世界设置（0=自动对齐），应用层 `PerformanceSettings`/`WorldProfileDatapack` 写入 `dimension_type` + world preset 数据包；已有世界只读存档中的 profile |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
 | `worldgen/hydrology/**` | **水文：见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
 | `worldgen/climate/**` | 零依赖气候分类（Köppen 简版 / 纬度 / Whittaker / 成土母质）+ `BiomeClassifier`（`classify(Cell)→BiomeClass`）|
-| `client/preview/**` | 预览 UI（`PreviewDisplay` 游戏内 / `TerrainPreview` Swing / `GeoPalette` 配色中枢 / `ColorMap` 连续色带）。两个窗口都是**应用层**：精确档共用 `CellCache + TerrainQueue → getChunkCells`，大范围共用 `ProgressiveSampler`；参数与缓存键见 `GameConfigSnapshot` / `PreviewCacheKeys` |
+| `client/preview/**` | 预览 UI（`PreviewDisplay` 游戏内 / `TerrainPreview` Swing / `GeoPalette` 配色中枢 / `ColorMap` 连续色带）。两个窗口都是**应用层**：精确档共用 `CellCache + TerrainQueue → getChunkCells`，大范围共用 `ProgressiveSampler`；参数与缓存键见 `GameConfigSnapshot` / `PreviewCacheKeys`。配置屏 15 页签按「模组内容 / 系统与预览」分组，统一 `UiKit.card` 卡片风格；树木页含面板内 3D 缩略预览（共享固定纹理、场景缓存、只在变化时重绘）；配置屏 `PreviewDisplay` 的缓存统计/清理与预览磁盘历史加载在后台线程，禁止在渲染线程遍历磁盘；独立 `TerrainPreview` 同步加载/落盘是刻意例外 |
 
 ## ★ 原版复用边界（动笔写新世界生成内容前先读）
 
 > **本项目已四次重复实现原版已有之物**（岩块团块 / 金属矿 / 紫水晶洞 / 化石）。
-> 完整审计见 `audit/原版复用对照审计-2026-09-16.md`（2026-10-28 从被忽略的 `docs/analysis/` 复制入库）。
+> 完整审计见 `audit/reference/原版复用对照审计-2026-09-16.md`（2026-10-28 从被忽略的 `docs/analysis/` 复制入库）。
 
 **判据（决定性）**：`applyBiomeDecoration` 委托 `super`（原版实现）
 ⇒ **只要某特征在该群系的 `BiomeGenerationSettings` 里，它就一定在生成**。
@@ -169,7 +178,7 @@ worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool
 
 ## ★ 地形与类型系统的结构事实（2026-11-18 核查，动地形前必读）
 
-> 完整证据（含 `文件:行号`）见 [`audit/GeoGenesis-模组结构核查-20261118.md`](audit/GeoGenesis-模组结构核查-20261118.md)
+> 完整证据（含 `文件:行号`）见 [`audit/geology/GeoGenesis-模组结构核查-20261118.md`](audit/geology/GeoGenesis-模组结构核查-20261118.md)
 > （**取代 20261112 版**——其五条中两条已被 11-13~17 的构造接线推翻）。
 > 此处只列**会让人改错地方的**五条。
 
@@ -226,7 +235,7 @@ worker 线程 `NORM_PRIORITY-1`；`TerrainPreview` 的 chunk 池与 `TerrainPool
 
 ## ⛔ 地质系统硬约束（违反会导致「平行带」伪影，已回归三次）
 
-> 完整推导与历史见旧文档 `_archive/hydrology/AGENTS.md`。此处只列**禁令**。
+> 完整推导与历史见旧文档 `_archive/hydrology/AGENTS-historical-2026-10-05.md`。此处只列**禁令**。
 
 1. **`dist`（到板块边界距离）只能用于衰减，绝不能作噪声坐标** ——
    其等值线平行于 Voronoi 边界且绕板闭合成同心环 ⇒ 必然产生平行波纹带。
@@ -335,7 +344,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 `CellGenerator` 旧 tile 管线（`getOrGenTile` / `generateErosionTile` / `ErosionTileResult` /
 `erosionTileCache` / `blendTileDelta` / `erodeTile*` 常量 / `rockResistanceAt`）；
 `GeoGenesisConfig` 的 9 个 `erosionRidge*` 键与预览面板的「骨架模拟侵蚀」开关。
-明细见 `audit/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7。
+明细见 `audit/geology/GeoGenesis-旧侵蚀路径清理清单-20261106.md` §7。
 
 **2026-12-13 新增**（代码环境盘点第一批，零调用/失效入口）：
 `WaterField`（平行水场，规则 #10 点名的违反案例，实际仍留在 main）· `LargeAreaSampler` ·
@@ -418,9 +427,9 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 
 | 位置 | 内容 |
 |---|---|
-| **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部 13 个含文档位置（含 `audit/`/`handoff/`/`_archive/` 与本地工具目录 `.codebuddy`/`.openbitfun`/`.prism`/`.zcode`/`参考`/`_shots`）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
+| **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部 13 个含文档位置（含 `audit/`/`handoff/`/`_archive/` 与原本地工具目录；`.openbitfun` 已于 2026-12-20 归档）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
 | `docs/PROJECT-LAYOUT.md` | ★ **项目完整目录地图**（2026-11-22 全盘普查）：189,059 文件按顶层分布、71 个 build 实验目录、MDK/参考/工具缓存逐目录说明与清理四原则。要看"项目文件夹里都是什么"看它 |
-| **`audit/GeoGenesis-需求对齐基线-20261121.md`** | ★★ **当前唯一的需求对齐口径**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、**每份旧文档的效力表**。**开工前第一份读它**；与任何旧文档冲突时以它为准 |
+| **`audit/geology/GeoGenesis-需求对齐基线-20261121.md`** | ★★ **当前唯一的需求对齐口径**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、**每份旧文档的效力表**。**开工前第一份读它**；与任何旧文档冲突时以它为准 |
 | `README.md` | 仓库门面：特性 · 安装 · 使用（快捷键/预览操作）· 构建 · 门禁 · 许可。★ 2026-11-11 重写：开发向目录地图与历史纠错注记已移入 `_archive/readme-2026-notes-20261111.md`，**不再复述代码结构与数值** |
 | `docs/reference/HYDROLOGY.md` | ★ **水文唯一事实来源**：§〇 用户口径 · §二 生产唯一链 · §三 铁律 · §四 正典规格 · §〇b* 最近实施记录 · §七 接手须知 |
 | `_archive/ARCHITECTURE.md` | ⚠ **2026-11-21 起已加失效横幅**：本文描述 legacy 链（`TypeLandShape`/`SeaBedDetail`/`eFromC` 样条），**均已删除**；只作历史架构背景，当前地形链见需求对齐基线与结构核查 |

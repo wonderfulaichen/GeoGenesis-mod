@@ -2,7 +2,7 @@
 编号: IDX-ROOT
 状态: 现行
 建立: 2026-12-10
-最后核实: 2026-12-10
+最后核实: 2026-12-20
 ---
 
 # docs 文档库索引（插件登记簿）
@@ -26,7 +26,7 @@
 | D003 | [文档变更台账](CHANGELOG-DOCS.md) | docs/ | 2026-12-10 | 文档结构/效力变更逐条留痕 |
 | D004 | [水文唯一事实源](reference/HYDROLOGY.md) | docs/reference/ | 2026-12-10 | 水文生产链、正典规格、铁律、用户口径 |
 | D005 | [reference 子索引](reference/INDEX.md) | docs/reference/ | 2026-12-08 | reference 目录分类索引 |
-| D006 | [V2 地形重设计方案稿](requirements/terrain-v2-redesign.md) | docs/requirements/ | 2026-12-10 | 唯一需求口径的配套方案（§十 待执行接入） |
+| D006 | [V2 地形重设计工作章程](requirements/terrain-v2-redesign.md) | docs/requirements/ | 2026-12-20 | V2 整体层已接生产（`v2-512`）；§〇 为 2026-12-17 代码现状核对；2026-12-18 起世界高度可配置 |
 | D007 | [requirements 子索引](requirements/INDEX.md) | docs/requirements/ | 2026-12-08 | 需求类文档索引 |
 | D008 | [ADR-001 岸线由最终高度过零](decisions/ADR-001-岸线由最终高度过零.md) | docs/decisions/ | 2026-12-08 | 岸线驱动量的架构裁定 |
 | D009 | [decisions 子索引](decisions/INDEX.md) | docs/decisions/ | 2026-12-08 | ADR 索引 |
@@ -51,9 +51,12 @@
 | D023 | [V2 定位与完整性审计](../forge-1.20.1-47.4.10-mdk/docs/design/v2-position-and-completeness-audit.md) | forge-.../docs/design/ | 2026-12-08 | V2 在架构中的定位与完整度 |
 | D024 | [V2 源码清理方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-source-cleanup-plan.md) | forge-.../docs/design/ | 2026-12-08 | 死代码/重复实现清理计划 |
 | D025 | [自我纠错清单](../forge-1.20.1-47.4.10-mdk/docs/design/my-mistakes-selfcheck.md) | forge-.../docs/design/ | 2026-12-08 | 过往错误与检查项 |
-| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-13 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
-| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-14 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含综合验收口径 |
-| D028 | [R006 流式运行层智能调度设计](requirements/R006-streaming-scheduler.md) | docs/requirements/ | 2026-12-14 | 借鉴 CPU 调度的阶段依赖图、可并行/异构判定、待验证争用假设、模块化接口与 S0~S4；设计稿，未编码 |
+| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-20 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
+| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-17 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含综合验收口径 |
+| D028 | [R006 流式运行层智能调度设计](requirements/R006-streaming-scheduler.md) | docs/requirements/ | 2026-12-17 | 借鉴 CPU 调度的阶段依赖图、可并行/异构判定、待验证争用假设、模块化接口与 S0~S4；设计稿，未编码 |
+| D029 | [R004 地表方块与植被形态系统](requirements/R004-surface-visual-vegetation.md) | docs/requirements/ | 2026-12-20 | 地表分类器/全群系树已接 MC 世界生成；配置面板 15 页签分组、性能页/缓存页、面板内 3D 缩略树预览与性能优化 |
+| D030 | [R007 模组接管系统与统一模块化架构](requirements/R007-mod-takeover-modularization.md) | docs/requirements/ | 2026-12-21 | 用户设想：核心=无限流式地形建模软件；可配置接管系统（群系/植被/结构放置）统一适配其它模组；统一模块化；方案稿未编码 |
+| D031 | [C001 用户需求与设计口径总表](C001-用户需求与设计口径总表.md) | docs/ | 2026-12-21 | ✅ 现行权威：用户历次需求/裁定按主题收敛成一份，每条带来源与日期；解决需求散落被忘记的问题 |
 
 ## 使用纪律
 

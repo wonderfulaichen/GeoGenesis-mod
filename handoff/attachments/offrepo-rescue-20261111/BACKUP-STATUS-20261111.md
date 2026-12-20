@@ -73,7 +73,7 @@ git 对象是 **LF**，于是大量 tracked 文本文件被误报成「孤儿」
 | 非运行孤儿举例 | `manifest.json`(301 KB)、`PROVENANCE.json`、`original/compare/*.png`、`far-grid.csv` / `seams.csv` 各 4~5 份 |
 
 **已被取代的部分**：`manifest.json` 的 BEA0 高度 SHA `bea0a47c…` 已被
-`audit/GeoGenesis-R0-0-baseline-20261105.md:20-24` 认定为「**P1 固定资产 / 原认可资产**」，
+`audit/geology/GeoGenesis-R0-0-baseline-20261105.md:20-24` 认定为「**P1 固定资产 / 原认可资产**」，
 `MorphLandField.java` 里 `chunkStart/chunkEnd/buildChunks/chunkOutsideBand` 已进生产。
 即 `not_yet_in_repo: true` 这个前提**已经失效**。
 
