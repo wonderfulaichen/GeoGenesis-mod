@@ -56,6 +56,7 @@ public final class PanelLayout {
         CAVE("洞穴", "洞穴", ConfigKeyCatalog.Domain.CAVE, Group.CONTENT),
         ORE("矿物", "矿物", ConfigKeyCatalog.Domain.ORE, Group.CONTENT),
         TREES("树木生成", "树木", ConfigKeyCatalog.Domain.TREES, Group.CONTENT),
+        STRUCTURES("结构放置", "结构", ConfigKeyCatalog.Domain.STRUCTURE, Group.CONTENT),
         DISPLAY("显示与色带", "显示", ConfigKeyCatalog.Domain.DISPLAY, Group.SYSTEM),
         PERFORMANCE("性能", "性能", ConfigKeyCatalog.Domain.PERFORMANCE, Group.SYSTEM),
         DIAGNOSTIC("诊断", "诊断", ConfigKeyCatalog.Domain.DIAGNOSTIC, Group.SYSTEM),

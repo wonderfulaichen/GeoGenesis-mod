@@ -309,6 +309,16 @@ public final class GeoGenesisConfig {
     /** [BOTH] 可生长最大坡度（超过则不放树；越大树越能上陡坡）。 */
     public final ForgeConfigSpec.DoubleValue treeSlopeLimit;
 
+    // ===================== ★ 2026-12-22 结构放置门控（R008，可开关/调阈值）=====================
+    // 由 StructureGateTuning（纯 Java）+ StructurePlacementAdapter 消费；
+    // GeoGenesisGenerator.configureWorldSeed / 配置屏「应用」时灌入。
+    /** [BOTH] 结构放置门控总开关（false = 完全交回原版放置；仅影响新生成区块）。 */
+    public final ForgeConfigSpec.BooleanValue structurePlacementGateEnabled;
+    /** [BOTH] 结构坡度门槛倍率（乘在各类结构坡度上限上；越小越严格，越大越宽松）。 */
+    public final ForgeConfigSpec.DoubleValue structureSlopeTolerance;
+    /** [BOTH] 海洋结构最小水深（块；低于此深度不生成海底废墟/沉船等）。 */
+    public final ForgeConfigSpec.DoubleValue structureOceanMinDepth;
+
     // ===================== ★ 2026-09-16 矿脉（游戏性优先，可开关）=====================
     // 矿脉挂在 GeoGenesisGenerator.fillFromNoise + VanillaDecorationFilter 上，地形链无关 ⇒ [BOTH]。
     /** [BOTH] 自研地质矿脉开关（true = 叠加在原版矿之上；false = 只留原版矿）。 */
@@ -803,6 +813,28 @@ public final class GeoGenesisConfig {
                 "Maximum slope (0..1) where trees may grow. Lower = trees only on gentle ground."
                 + " Default 0.55, range [0.1, 1.0].")
                 .defineInRange("treeSlopeLimit", 0.55, 0.1, 1.0);
+        builder.pop();
+
+        // ===================== ★ 2026-12-22 结构放置门控（R008）====================
+        builder.push("Structures");
+        structurePlacementGateEnabled = builder.comment(
+                "Master switch for structure placement gating (R008): when true, structures are"
+                + " checked against terrain slope / water / beach conditions before vanilla generation;"
+                + " when false, placement falls back to vanilla eligibility only."
+                + " Affects newly generated chunks; already-generated chunks are unchanged.")
+                .define("structurePlacementGateEnabled", true);
+        structureSlopeTolerance = builder.comment(
+                "Global slope tolerance multiplier applied to all structure slope limits"
+                + " (village tiers, surface single-piece structures, ocean floor, beach)."
+                + " 1.0 = built-in MC-voxel-scale thresholds; lower = stricter (flatter only);"
+                + " higher = more permissive (allows steeper terrain)."
+                + " Affects newly generated chunks; already-generated chunks are unchanged.")
+                .defineInRange("structureSlopeTolerance", 1.0, 0.25, 2.0);
+        structureOceanMinDepth = builder.comment(
+                "Minimum water depth in blocks required for ocean structures"
+                + " (ocean ruins / ocean monuments / non-beached shipwrecks); shallower water rejects them."
+                + " Affects newly generated chunks; already-generated chunks are unchanged.")
+                .defineInRange("structureOceanMinDepth", 1.5, 0.0, 16.0);
         builder.pop();
 
         // ===================== ★ 2026-11-07  Hydrology 段整体删除 =====================

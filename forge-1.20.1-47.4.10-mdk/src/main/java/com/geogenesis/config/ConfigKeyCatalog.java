@@ -104,6 +104,8 @@ public final class ConfigKeyCatalog {
         ORE("矿物"),
         /** 自研树木（applyBiomeDecoration 之后，读最终地形/气候）。 */
         TREES("树木生成"),
+        /** 结构放置门控（createStructures，坡度/水深阈值与总开关）。 */
+        STRUCTURE("结构放置"),
         /** 全流程诊断与只读阈值 —— 默认折叠。 */
         DIAGNOSTIC("诊断"),
         /** 性能与调度：线程预算、预览采样节奏。 */
@@ -263,6 +265,10 @@ public final class ConfigKeyCatalog {
         put(m, "treeDensityMul", Axis.BOTH, Domain.TREES);
         put(m, "treeLineOffsetE", Axis.BOTH, Domain.TREES);
         put(m, "treeSlopeLimit", Axis.BOTH, Domain.TREES);
+        // ---- STRUCTURE ----
+        put(m, "structurePlacementGateEnabled", Axis.BOTH, Domain.STRUCTURE);
+        put(m, "structureSlopeTolerance", Axis.BOTH, Domain.STRUCTURE);
+        put(m, "structureOceanMinDepth", Axis.BOTH, Domain.STRUCTURE);
         // ---- DIAGNOSTIC ----
         put(m, "worldgenProfilerEnabled", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);
         put(m, "worldgenProfilerEveryChunks", Axis.DIAGNOSTIC, Domain.DIAGNOSTIC);

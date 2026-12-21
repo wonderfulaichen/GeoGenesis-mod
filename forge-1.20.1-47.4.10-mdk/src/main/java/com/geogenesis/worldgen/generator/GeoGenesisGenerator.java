@@ -128,6 +128,24 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         }
     }
 
+    /**
+     * 结构门控配置刷新（R008 配置化）：总开关、坡度宽容度、海洋最小水深。
+     * 无 Forge 配置的探针/预览进程回退默认值（与原固定阈值等价）。
+     */
+    public static void refreshStructureGate() {
+        try {
+            var cfg = com.geogenesis.config.GeoGenesisConfig.INSTANCE;
+            StructurePlacementAdapter.configure(
+                    ConfigSafe.bool(cfg.structurePlacementGateEnabled, true));
+            com.geogenesis.worldgen.structure.StructureGateTuning.configure(
+                    ConfigSafe.dbl(cfg.structureSlopeTolerance, 1.0),
+                    ConfigSafe.dbl(cfg.structureOceanMinDepth, 1.5));
+        } catch (IllegalStateException ignored) {
+            StructurePlacementAdapter.configure(true);
+            com.geogenesis.worldgen.structure.StructureGateTuning.reset();
+        }
+    }
+
     /** block id|axis|distance → BlockState（树方块状态是静态的，逐块查注册表太浪费）。 */
     private static final java.util.Map<String, BlockState> TREE_STATE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -1070,6 +1088,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // 自定义树开关依赖 erosionEnabled/surfaceTile 配置；世界加载时重读，
         // 保证"过滤原版树"与"自研树能落块"同源（erosion OFF 时退回原版树）。
         refreshCustomTrees();
+        refreshStructureGate();
         // ★ 2026-09-15：洞穴噪声同批播种（与地形/河网同生命周期，避免跨存档串扰）。
         CaveShape.setSeed(seed);
         // ★ 2026-09-15：矿脉噪声同批播种（同上）。

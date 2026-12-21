@@ -116,6 +116,26 @@ public final class StructurePlacementRules {
         /** 地下/埋藏：地表坡度不参与，直接放行。 */
         public static final Rule BURIED = new Rule(Domain.BURIED,
                 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 0.0);
+
+        /** 按统一倍率缩放所有有限坡度阈值；土埋/放行域的 1e9 哨兵保持不动。 */
+        public Rule scaledSlopes(double multiplier) {
+            if (!(multiplier > 0.0) || multiplier == 1.0) return this;
+            return new Rule(domain,
+                    scaleSlope(fullAvgSlope, multiplier), scaleSlope(fullMaxSlope, multiplier),
+                    scaleSlope(mediumAvgSlope, multiplier), scaleSlope(mediumMaxSlope, multiplier),
+                    scaleSlope(smallAvgSlope, multiplier), scaleSlope(smallMaxSlope, multiplier),
+                    scaleSlope(maxAvgSlope, multiplier), scaleSlope(maxSlope, multiplier),
+                    minWaterDepth);
+        }
+
+        private static double scaleSlope(double value, double multiplier) {
+            return value >= 1e6 ? value : value * multiplier;
+        }
+
+        public Rule withMinWaterDepth(double depth) {
+            return new Rule(domain, fullAvgSlope, fullMaxSlope, mediumAvgSlope, mediumMaxSlope,
+                    smallAvgSlope, smallMaxSlope, maxAvgSlope, maxSlope, depth);
+        }
     }
 
     /**
@@ -124,14 +144,17 @@ public final class StructurePlacementRules {
     public static Rule forTraits(Traits traits) {
         if (traits == null) return Rule.UNMANAGED;
         String type = norm(traits.structureType());
+        double slopeMul = StructureGateTuning.slopeTolerance();
         if (type.equals("minecraft:ocean_ruin") || type.equals("minecraft:ocean_monument")) {
-            return Rule.OCEAN_FLOOR;
+            return oceanRule(Rule.OCEAN_FLOOR.scaledSlopes(slopeMul));
         }
         if (type.equals("minecraft:shipwreck")) {
-            return traits.beached() ? Rule.BEACH : Rule.OCEAN_FLOOR;
+            return traits.beached()
+                    ? Rule.BEACH.scaledSlopes(slopeMul)
+                    : oceanRule(Rule.OCEAN_FLOOR.scaledSlopes(slopeMul));
         }
         if (type.equals("minecraft:buried_treasure")) {
-            return Rule.BEACH;
+            return Rule.BEACH.scaledSlopes(slopeMul);
         }
         // 废弃传送门同一 type 内含 underground / in_mountain / ocean_floor / land 多种 setup，
         // 单次 traits 无法判定实际生效者，保持原版放行。
@@ -150,16 +173,20 @@ public final class StructurePlacementRules {
         }
         if (type.equals("minecraft:jigsaw")) {
             if (adapt == TerrainAdaptation.BEARD_THIN || adapt == TerrainAdaptation.BEARD_BOX) {
-                return Rule.LAND_ADAPTIVE;
+                return Rule.LAND_ADAPTIVE.scaledSlopes(slopeMul);
             }
             // 无 terrain_adaptation 的 jigsaw：不臆测，放行。
             return Rule.UNMANAGED;
         }
         // 非 jigsaw、surface step、无地形适配：沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸等。
         if (step.equals("surface_structures")) {
-            return Rule.LAND_SURFACE;
+            return Rule.LAND_SURFACE.scaledSlopes(slopeMul);
         }
         return Rule.UNMANAGED;
+    }
+
+    private static Rule oceanRule(Rule rule) {
+        return rule.withMinWaterDepth(StructureGateTuning.oceanMinWaterDepth());
     }
 
     private static String norm(String s) {

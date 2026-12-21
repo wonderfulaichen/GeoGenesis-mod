@@ -141,6 +141,11 @@ public class DomainPanel extends ConfigPanel {
                 if (key.equals("customTreesEnabled")) yield "总开关";
                 yield "密度、树线与坡度限制";
             }
+            case STRUCTURES -> {
+                if (key.equals("structurePlacementGateEnabled")) yield "总开关";
+                if (key.startsWith("structureSlope")) yield "坡度门槛";
+                yield "海洋结构";
+            }
             case PERFORMANCE -> {
                 if (key.equals("previewChunksPerScan")) yield "预览采样节奏";
                 yield "计算线程预算（0=自动）";

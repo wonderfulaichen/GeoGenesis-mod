@@ -48,19 +48,26 @@ import java.util.List;
  * <p>候选点采样走 {@link GeoGenesisTerrain#sampleCellLight}（B 场，非阻塞、
  * 不触发侵蚀 tile），与群系分类同源；每个候选点 9 次轻量采样。</p>
  *
- * <p>关闭开关（仅用于 A/B）：{@code -Dgeogenesis.structurePlacementGate=false}。</p>
+ * <p>总开关：配置页「结构放置」/ {@code GeoGenesisConfig.structurePlacementGateEnabled}；
+ * A/B 仍可用 {@code -Dgeogenesis.structurePlacementGate=false} 强制关闭。</p>
  */
 public final class StructurePlacementAdapter {
 
-    /** 统一默认：开。A/B 用 {@code -Dgeogenesis.structurePlacementGate=false} 关闭。 */
-    private static final boolean ENABLED =
-            !"false".equals(System.getProperty("geogenesis.structurePlacementGate"));
+    /** A/B 硬开关：仅显式 false 时强制关闭；默认由配置页总开关决定。 */
+    private static final boolean PROPERTY_DISABLED =
+            "false".equals(System.getProperty("geogenesis.structurePlacementGate"));
+    private static volatile boolean configuredEnabled = true;
 
     private StructurePlacementAdapter() {
     }
 
+    /** 配置页「结构放置」总开关灌入。 */
+    public static void configure(boolean enabled) {
+        configuredEnabled = enabled;
+    }
+
     public static boolean enabled() {
-        return ENABLED;
+        return configuredEnabled && !PROPERTY_DISABLED;
     }
 
     /** 从原版 Structure 对象提取核心规则所需的放置元数据（不使用结构实例名）。 */
@@ -84,7 +91,7 @@ public final class StructurePlacementAdapter {
     /** 候选点判定；采样异常时 fail-open（放行、不缩放），避免打断世界生成。 */
     public static StructureSuitability.Verdict evaluate(GeoGenesisTerrain terrain, Structure structure,
                                                          int blockX, int blockZ, int seaLevel) {
-        if (!ENABLED || terrain == null) return StructureSuitability.Verdict.allow();
+        if (!enabled() || terrain == null) return StructureSuitability.Verdict.allow();
         try {
             return StructureSuitability.evaluate(traitsOf(structure),
                     profileAt(terrain, blockX, blockZ, seaLevel));

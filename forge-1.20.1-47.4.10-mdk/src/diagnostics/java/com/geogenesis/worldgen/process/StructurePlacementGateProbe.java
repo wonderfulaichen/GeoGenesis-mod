@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.process;
 
 import com.geogenesis.worldgen.structure.StructurePlacementRules;
 import com.geogenesis.worldgen.structure.StructurePlacementRules.Domain;
+import com.geogenesis.worldgen.structure.StructureGateTuning;
 import com.geogenesis.worldgen.structure.StructurePlacementRules.TerrainAdaptation;
 import com.geogenesis.worldgen.structure.StructurePlacementRules.Traits;
 import com.geogenesis.worldgen.structure.StructureSuitability;
@@ -114,6 +115,14 @@ public final class StructurePlacementGateProbe {
                 "stronghold surface+terrain_adaptation=bury -> BURIED");
         check(StructurePlacementRules.forTraits(RUINED_PORTAL).domain() == Domain.UNMANAGED,
                 "ruined_portal multi-setup -> UNMANAGED");
+
+        // 调参层：坡度倍率 / 海洋最小水深确实进入判定（默认值恢复后行为不变）。
+        StructureGateTuning.configure(0.5, 4.0);
+        expectScale(VILLAGE, land(80, 0.30, 0.50), 75, "slope tolerance 0.5 downgrades 0.30 slope to 75%");
+        expectReject(OCEAN_RUIN, ocean(3.0, 0.05, 0.08), "min depth 4 rejects 3-block ocean");
+        expectScale(OCEAN_RUIN, ocean(4.0, 0.05, 0.08), 100, "min depth 4 allows 4-block ocean");
+        StructureGateTuning.reset();
+        expectScale(VILLAGE, land(80, 0.30, 0.50), 100, "reset restores default village gate");
 
         System.out.println(fails == 0 ? "STRUCTURE GATE PASS" : "STRUCTURE GATE FAIL(" + fails + ")");
         System.exit(fails == 0 ? 0 : 1);

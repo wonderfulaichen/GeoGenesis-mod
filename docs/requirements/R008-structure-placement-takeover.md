@@ -1,6 +1,6 @@
 ---
 编号: R008
-状态: 🔨 P2 已按原版结构元数据重构并实机修复高度/底座/树木避让；P3 扩面地表单体结构与要塞环探针已落地
+状态: 🔨 P2/P3 已落地（实机修复高度/底座/树木避让；地表单体结构与要塞环探针；门控配置化）
 建立: 2026-12-21
 最后核实: 2026-12-22
 ---
@@ -89,6 +89,20 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 | `BURIED` | `step=underground_*`/`strongholds` 或 `terrain_adaptation=bury/encapsulate`（含 `step=surface` 但 `bury` 的要塞） | 放行（地表坡度不参与，交给原版 bury/地下生成） |
 | `UNMANAGED` | 其它结构 | 放行（不臆测） |
 
+### 3.4 配置化（2026-12-22）
+
+- 配置屏新增「结构放置」页（`PanelLayout.Tab.STRUCTURES`，域 `ConfigKeyCatalog.Domain.STRUCTURE`），
+  3 个键位于 TOML `Structures` 段：
+  - `structurePlacementGateEnabled`（默认 true）：门控总开关；关闭后交回原版放置；
+  - `structureSlopeTolerance`（默认 1.0，0.25–2.0）：统一乘在各类结构坡度上限上（越小越严格）；
+  - `structureOceanMinDepth`（默认 1.5，0–16）：海洋结构最小水深。
+- 纯 Java 消费点为 `StructureGateTuning`（`StructurePlacementRules.forTraits` 实时读取），
+  应用层 `GeoGenesisGenerator.refreshStructureGate()` 在世界加载与配置屏「应用」时灌入；
+  `-Dgeogenesis.structurePlacementGate=false` 仍作为 A/B 强制关闭开关保留。
+- 新键已登记 `GeoGenesisConfig`（`[BOTH]`）、`ConfigKeyCatalog`、`KeyText`、`DomainPanel` 分组；
+  只影响新生成区块。`runConfigKeyGuardProbe`（92 键 LIVE）与
+  `runConfigPanelCoverageProbe`（16 页签 / STRUCTURE 3 键）均 PASS。
+
 ## 四、验证记录
 
 ### 4.1 实机反馈修复（2026-12-22 晚）
@@ -164,5 +178,5 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 
 - 实机目检剩余地表结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）在缓坡与陡坡上的观感；
 - P3 后续：评估 `ruined_portal` 是否按 setup 细分；必要时补其他原版结构的 3D 预览；
-- 配置化：结构门控开关与阈值接 GeoGenesisConfig/配置屏（当前仅 `-Dgeogenesis.structurePlacementGate=false`）；
+- 配置化已完成（见 §3.4）；后续若需要更细粒度阈值（按结构类别分别调），可再拆键；
 - P4：模组结构接管（用户已明确暂缓）。

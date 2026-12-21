@@ -110,6 +110,9 @@ public class GeoGenesisConfigScreen extends Screen {
                     "海洋控制点由 HeightCurve 真实消费；陆地类型高度带已随样条链移除。");
     private final CavePanel cavePanel = new CavePanel();
     private final OrePanel orePanel = new OrePanel();
+    private final DomainPanel structuresPanel =
+            new DomainPanel(PanelLayout.Tab.STRUCTURES, "结构放置",
+                    "地表结构坡度与海洋水深门控；总开关关闭后完全交回原版放置。只影响新生成区块。");
     /** 性能与调度（线程预算 / 预览采样节奏）：配置页统一管理，避免只靠 -D 参数。 */
     private final DomainPanel performancePanel =
             new DomainPanel(PanelLayout.Tab.PERFORMANCE, "性能",
@@ -324,6 +327,7 @@ public class GeoGenesisConfigScreen extends Screen {
             case CAVE -> cavePanel;
             case ORE -> orePanel;
             case TREES -> treesPanel;
+            case STRUCTURES -> structuresPanel;
             case PERFORMANCE -> performancePanel;
             case DIAGNOSTIC -> diagnosticPanel;
             // ★「显示与色带」= 显示 + 图层 + 采样 + 色带（世界纵向设置已迁到「世界与尺度」）
@@ -491,6 +495,7 @@ public class GeoGenesisConfigScreen extends Screen {
             case EROSION -> "侵蚀与河流影响细节；耗时随视口增大";
             case CAVE -> "洞穴沿垂直方向分层；不影响地表预览";
             case ORE -> "矿脉按岩性与深度带分布；仅影响地下";
+            case STRUCTURES -> "结构按原版元数据与坡度/水深门控放置；只影响新生成区块";
             case DISPLAY -> "显示与色带只影响预览外观，不改世界生成";
             case CACHE -> "缓存按 schema 版本失效；参数改动会自动重采样";
             case BIOMES -> "群系由气候与地形共同判定；此处可查看分布并调色";
@@ -862,6 +867,7 @@ public class GeoGenesisConfigScreen extends Screen {
         }
         // 树木页/显示页的配置立即灌入核心快照；否则要等下次世界加载才生效。
         com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
+        com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshStructureGate();
         // 预览重建：这里是<b>唯一</b>入口（拖动期间不重建，见 tick() 的说明）
         rebuildPreviewIfChanged();
         if (preview != null) preview.reconfigurePerformance();

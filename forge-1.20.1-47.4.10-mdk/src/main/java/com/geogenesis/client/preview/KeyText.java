@@ -212,6 +212,14 @@ final class KeyText {
         put("treeSlopeLimit", "可生长坡度上限",
                 "超过该坡度的格子不再放树；数值越大，树越能上陡坡。");
 
+        // ---- 结构放置 ----
+        put("structurePlacementGateEnabled", "结构放置门控",
+                "按原版结构元数据 + 坡度与水深筛选候选点；关闭后完全交回原版放置。只影响新生成区块。");
+        put("structureSlopeTolerance", "结构坡度宽容度",
+                "乘在各类结构坡度上限上的统一倍率：越小越严格，越大越允许陡坡；只影响新生成区块。");
+        put("structureOceanMinDepth", "海洋结构最小水深",
+                "海底废墟/海底神殿/非搁浅沉船要求的最小水深；过浅则拒绝。只影响新生成区块。");
+
         // ---- 诊断 ----
         put("worldgenProfilerEnabled", "世界生成全流程诊断",
                 "把每个阶段（填地形 / 装饰 / 挖洞 / 结构）的耗时打进日志（[WGP]），\n"

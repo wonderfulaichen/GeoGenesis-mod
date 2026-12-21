@@ -27,7 +27,7 @@ public class GuidePanel extends ConfigPanel {
             new Page("总览",
                     new String[]{
                             "配置分为左侧页签：预设、世界与尺度、气候、风场、地形形态、侵蚀与河流、"
-                                    + "洞穴、矿物、树木生成、诊断、显示与色带、缓存、群系、说明。",
+                                    + "洞穴、矿物、树木生成、结构放置、诊断、显示与色带、缓存、群系、说明。",
                             "改动参数后需要点「应用」才会写入世界生成；「保存」把当前配置存为预设；"
                                     + "「完成」应用并退出。",
                             "在已有存档中打开时为只读（防止已生成地形断裂）；新建世界时可完整编辑。"
@@ -36,14 +36,14 @@ public class GuidePanel extends ConfigPanel {
             new Page("参数页导览",
                     new String[]{
                             "每个页签只负责一个域：世界与尺度（大小/高低）、气候（温度/湿度/群系分布/气候缩放）、"
-                                    + "风场（科氏力/摩擦/ITCZ/天气扰动）、地形形态、侵蚀与河流、洞穴、矿物、树木生成。",
+                                    + "风场（科氏力/摩擦/ITCZ/天气扰动）、地形形态、侵蚀与河流、洞穴、矿物、树木生成、结构放置。",
                             "滑块可拖动；右侧数值胶囊可点击直接输入；每行末尾的重置键恢复默认值。"
                     },
                     new PanelLayout.Tab[]{
                             PanelLayout.Tab.CLIMATE, PanelLayout.Tab.WIND,
                             PanelLayout.Tab.TERRAIN_SHAPE,
                             PanelLayout.Tab.EROSION, PanelLayout.Tab.CAVE,
-                            PanelLayout.Tab.ORE, PanelLayout.Tab.TREES}),
+                            PanelLayout.Tab.ORE, PanelLayout.Tab.TREES, PanelLayout.Tab.STRUCTURES}),
             new Page("预览操作",
                     new String[]{
                             "平面视图：左键拖动平移、滚轮缩放、右键复制坐标、L 折叠图例；悬停显示坐标/群系/温湿/降水/风向。",
