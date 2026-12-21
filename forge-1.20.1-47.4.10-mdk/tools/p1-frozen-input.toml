@@ -2,7 +2,7 @@
 ["GeoGenesis Terrain Generation"]
 
 	["GeoGenesis Terrain Generation".Trees]
-		#Enable the self-developed tree system (placed after vanilla decoration, using the FINAL height/climate; vanilla trees are filtered only in pilot biomes). false = keep vanilla trees only. Requires surfaceTile; takes effect on world (re)load.
+		#Enable the self-developed tree system (placed after vanilla decoration, using the FINAL height/climate; vanilla trees are filtered in all custom-tree biomes when enabled). false = keep vanilla trees only. Requires surfaceTile; takes effect on world (re)load.
 		customTreesEnabled = true
 		#Maximum slope (0..1) where trees may grow. Lower = trees only on gentle ground. Default 0.55, range [0.1, 1.0].
 		#Range: 0.1 ~ 1.0
@@ -35,14 +35,14 @@
 		windAnomalyScale = 900.0
 
 	["GeoGenesis Terrain Generation"."World Height"]
-		#Sea level (world Y).
-		#Range: -200 ~ 400
+		#Sea level Y for new worlds (also drives preview; existing worlds keep their stored profile).
+		#Range: -200 ~ 512
 		seaLevel = 63
-		#Minimum world Y.
-		#Range: -512 ~ 512
+		#World bottom Y for new worlds (snapped to 16; existing worlds keep their stored profile).
+		#Range: -256 ~ 0
 		minY = -64
-		#Maximum world Y.
-		#Range: -512 ~ 1024
+		#World top Y for new worlds (snapped to 16; existing worlds keep their stored profile).
+		#Range: 128 ~ 1024
 		maxY = 320
 		#Actual peak height as fraction of maxY (headroom so peaks don't hit the world build ceiling). Default 0.92, range [0.5, 1.0].
 		#Range: 0.5 ~ 1.0
@@ -240,6 +240,30 @@
 		#Continentality influence on biome distribution (0-1). 1.0=full effect, 0.0=neutral.
 		#Range: 0.0 ~ 1.0
 		continentInfluence = 1.0
+
+	["GeoGenesis Terrain Generation".Structures]
+		#Minimum water depth in blocks required for ocean structures (ocean ruins / ocean monuments / non-beached shipwrecks); shallower water rejects them. Affects newly generated chunks; already-generated chunks are unchanged.
+		#Range: 0.0 ~ 16.0
+		structureOceanMinDepth = 1.5
+		#Master switch for structure placement gating (R008): when true, structures are checked against terrain slope / water / beach conditions before vanilla generation; when false, placement falls back to vanilla eligibility only. Affects newly generated chunks; already-generated chunks are unchanged.
+		structurePlacementGateEnabled = true
+		#Global slope tolerance multiplier applied to all structure slope limits (village tiers, surface single-piece structures, ocean floor, beach). 1.0 = built-in MC-voxel-scale thresholds; lower = stricter (flatter only); higher = more permissive (allows steeper terrain). Affects newly generated chunks; already-generated chunks are unchanged.
+		#Range: 0.25 ~ 2.0
+		structureSlopeTolerance = 1.0
+
+	["GeoGenesis Terrain Generation".Performance]
+		#Preview/sandbox chunk-sampling worker threads. 0 = automatic conservative cap (2).
+		#Range: 0 ~ 8
+		previewWorkers = 0
+		#Maximum preview chunks submitted per scan round. Smaller keeps UI responsive.
+		#Range: 16 ~ 512
+		previewChunksPerScan = 128
+		#Hydrology neighbor-region preheat threads. 0 = automatic conservative cap (2).
+		#Range: 0 ~ 8
+		hydroSolveThreads = 0
+		#Process-erosion B->P tile worker threads. 0 = automatic (at most 4, scales with cores).
+		#Range: 0 ~ 64
+		processWorkers = 0
 
 	["GeoGenesis Terrain Generation".Erosion]
 		#Local cascade settling strength. After erosion, transfer material from higher cells toward lowest 8-neighbor, smoothing riverbeds. 0=off. Default 0.5 (2026-08-10: 0.3->0.5, sharper gully edges), range [0, 1].

@@ -84,7 +84,8 @@ public final class LifecycleChainProbe {
         //   缺陷：入溢流湖却找不到自己的出口 / 中途消失（既没到海也没到湖、也没出窗）。
         //   ⚠ 旧口径把"入湖但无溢口"一律当缺陷 —— 但**内流湖本就是合法终端**
         //     （用户明确"我又不是不允许内陆湖"，方案 §4.2 亦要求保留）。
-        int full = 0, toSeaNoLake = 0, endorheic = 0, lakeOverflowNoOutlet = 0, died = 0;
+        int full = 0, toSeaNoLake = 0, endorheic = 0, overflowToEndorheic = 0;
+        int lakeOverflowNoOutlet = 0, died = 0;
         int windowExit = 0;
         // ★ 缺陷分解（本轮新增）：溢流湖缺陷的第二段 walk 有多种终止方式，
         //   必须分清是「递归跳转引入的死路」还是「parent 链本身断」。
@@ -116,6 +117,7 @@ public final class LifecycleChainProbe {
             // 首次遍历的终点（parent 链耗尽处）——窗口端口判定用
             final int terminal = cur;
             boolean lakeOverflows = false;
+            boolean endedInEndorheic = false;
             // 溢口 & 下泄：从入湖格所在盆地的出口继续
             if (sawLake && lakeCell >= 0) {
                 // ★ 精确盆地归属（本轮修正）：用产出方给出的 basinId/basinOutlet，
@@ -171,7 +173,12 @@ public final class LifecycleChainProbe {
                                 "湖格(%d,%d)→出口(%d,%d) end=%d cur2=(%d,%d)",
                                 lakeCell / n, lakeCell % n, outlet / n, outlet % n,
                                 endReason, cur2 / n, cur2 % n);
-                        if (endReason == 0) dfNextEndorheic++;
+                        if (endReason == 0) {
+                            // 溢流湖的下泄进入另一座内流湖：这是合法终端（水在第二座湖就地消纳），
+                            // 不能算作"溢流湖无出口"缺陷（本项在 2026-12-22 外流窗口实测占 1267 条）。
+                            endedInEndorheic = true;
+                            dfNextEndorheic++;
+                        }
                         else if (endReason == 1) dfHopBudget++;
                         else if (endReason == 2) dfParentLost++;
                         else dfGuard++;
@@ -201,8 +208,10 @@ public final class LifecycleChainProbe {
                 }
             } else if (sawSea) toSeaNoLake++;
             else if (sawLake) {
-                // 入湖：溢流湖却找不到自己的出口 = 缺陷；无出流 = 合法内流湖。
-                if (lakeOverflows) lakeOverflowNoOutlet++;
+                // 入湖：无出流 = 合法内流湖；经溢口下泄后进入另一座内流湖 = 合法级联终端；
+                // 溢流湖确实找不到可用出口（parent 断/跳转预算尽/守卫超时）才计缺陷。
+                if (endedInEndorheic) overflowToEndorheic++;
+                else if (lakeOverflows) lakeOverflowNoOutlet++;
                 else endorheic++;
             } else if (parentLost && hitsWindowBorder(terminal, n)) {
                 // ★ 窗口边界终止 = 【明确边界端口】（方案 §5.1 合法终端之一）。
@@ -225,12 +234,13 @@ public final class LifecycleChainProbe {
         log.append("终止分类：\n");
         log.append(String.format("  [合法] 到海但未经湖 = %d%n", toSeaNoLake));
         log.append(String.format("  [合法] 入内流湖（无出流，就地消纳）= %d%n", endorheic));
+        log.append(String.format("  [合法] 溢口下泄后入内流湖（级联消纳）= %d%n", overflowToEndorheic));
         log.append(String.format("  [合法] 出窗口边界（边界端口，方案 §5.1）= %d%n", windowExit));
         log.append(String.format("  [缺陷] 入溢流湖却找不到自己的出口 = %d%n", lakeOverflowNoOutlet));
         if (lakeOverflowNoOutlet > 0) {
             log.append(String.format(
-                    "    分解：下一段又进内流湖=%d 湖跳预算尽=%d parent断=%d guard尽=%d 其它=%d%n",
-                    dfNextEndorheic, dfHopBudget, dfParentLost, dfGuard, dfOther));
+                    "    分解：湖跳预算尽=%d parent断=%d guard尽=%d 其它=%d%n",
+                    dfHopBudget, dfParentLost, dfGuard, dfOther));
             if (dfExample.length() > 0) log.append(String.format("    例：%s%n", dfExample));
         }
         log.append(String.format("  [缺陷] 中途消失（既未到海也未到湖也未出窗）= %d%n", died));
@@ -346,7 +356,7 @@ public final class LifecycleChainProbe {
             }
         }
         boolean endorheicWindow = seaCells == 0;
-        int validTerminals = full + toSeaNoLake + endorheic + windowExit
+        int validTerminals = full + toSeaNoLake + endorheic + overflowToEndorheic + windowExit
                 + (endorheicWindow ? lakeOverflowNoOutlet : 0);
         double terminalOk = effectiveSources > 0 ? validTerminals / (double) effectiveSources : 0;
         log.append(String.format("  窗口类型：海格 %d ⇒ %s%n", seaCells,
@@ -409,9 +419,9 @@ public final class LifecycleChainProbe {
         log.append(String.format("%n[验收判据]%n"));
         log.append(String.format("  ① 出口自洽：正出流出口=%d 中能走到河道或海(并集) = %d (%.1f%%)  阈值 ≥ %.0f%%%n",
                 overflowTotal, outletOk, 100 * outletOkRate, 100 * MIN_OUTLET_OK));
-        log.append(String.format("  ② 合法终止率：合法终端 %d（到海 %d + 内流湖 %d + 出窗 %d + 完整链 %d%s）"
+        log.append(String.format("  ② 合法终止率：合法终端 %d（到海 %d + 内流湖 %d + 溢口级联入内流湖 %d + 出窗 %d + 完整链 %d%s）"
                         + " / 源头 %d = %.1f%%  阈值 ≥ %.0f%%%n",
-                validTerminals, toSeaNoLake, endorheic, windowExit, full,
+                validTerminals, toSeaNoLake, endorheic, overflowToEndorheic, windowExit, full,
                 endorheicWindow ? " + 溢流湖无出口 " + lakeOverflowNoOutlet + "（内流窗口）" : "",
                 effectiveSources,
                 100 * terminalOk, 100 * MIN_TERMINAL_OK));

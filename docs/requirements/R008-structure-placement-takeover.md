@@ -151,8 +151,7 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 - 相关既有检查：`verifyBaseCore`（核心 171 文件独立编译 / 白名单 66）、
   `runWorldSeedLifecycleProbe`、`runBiomeFormProbe`、`runCaveShapeProbe`、
   `runCaveBiomeProbe`、`runConfigKeyGuardProbe` 全部 PASS。
-- ⚠ 全量 `runWorldgenGate` 仍停在既有的 `runLifecycleChainProbe`（合法终止率 91.0% < 95%，
-  单独运行也复现，仅地形/水文链，不读取本次改动路径）。
+- ✅ 全量 `runWorldgenGate` 于 2026-12-22 全部 PASS（31 任务/6m39s；详见 §4.4）。
 
 ### 4.3 P3 扩面（2026-12-22 晚）
 
@@ -172,7 +171,19 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
     seed 42 / 4096：`strongholds` 128 个 ring 候选全部放行。
   - `compileJava` / `compileDiagnosticsJava` 通过。
 - 仍未接管：`ruined_portal`（多 setup 复合）、`mineshaft`/`fortress` 等地下结构（走 BURIED/原生）；
-  `mushroom_fields` 等稀有群系仍按原口径不伪造；全量 `runWorldgenGate` 既有失败见上。
+  `mushroom_fields` 等稀有群系仍按原口径不伪造。
+
+### 4.4 门禁恢复（2026-12-22）
+
+- `runLifecycleChainProbe` 原 91.0% 失败项经分解全部是「溢流湖出口下泄后进入另一座内流湖」：
+  旧分类按首个湖是否有溢出来判缺陷，把已经到达内流湖（合法终端，水在第二座湖就地消纳）
+  的链误计为「溢流湖无出口」。已新增独立合法终端 `overflowToEndorheic`，不改变任何阈值；
+  修正后 seed 9139912035078620160 / 窗口 (-34600,-31000) 合法终止率 14073/14073 = 100.0%，
+  `runLifecycleChainProbe` PASS。
+- `runP1CellRenderProbe` 的冻结输入 `tools/p1-frozen-input.toml` 落后于现行 spec（缺本批
+  `Structures` 段及既有 `Performance` 段）；用 Forge 自身 `ConfigAlignProbe` 对齐补齐后，
+  P1 高度资产 SHA 逐位不变，`P1 CELL PASS`。
+- 最终 `runWorldgenGate`：BUILD SUCCESSFUL（31 actionable tasks，全部探针/核心纯度/配置覆盖通过）。
 
 ## 五、后续
 
