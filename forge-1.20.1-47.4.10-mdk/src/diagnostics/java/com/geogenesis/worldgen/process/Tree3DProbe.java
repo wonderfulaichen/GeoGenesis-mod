@@ -37,8 +37,7 @@ public final class Tree3DProbe {
                 ? TreeSpecies.valueOf(a[0].trim().toUpperCase(Locale.ROOT)) : null;
         TreeStage stage = a.length >= 2 && !a[1].isBlank()
                 ? TreeStage.valueOf(a[1].trim().toUpperCase(Locale.ROOT)) : TreeStage.MATURE;
-        TreeSpecies[] all = {TreeSpecies.OAK, TreeSpecies.SPRUCE,
-                TreeSpecies.JUNGLE, TreeSpecies.ACACIA};
+        TreeSpecies[] all = TreeSpecies.values();
         File out = ProbePaths.outputDir("build/tree3d");
         StringBuilder summary = new StringBuilder();
         int totalFaces = 0;

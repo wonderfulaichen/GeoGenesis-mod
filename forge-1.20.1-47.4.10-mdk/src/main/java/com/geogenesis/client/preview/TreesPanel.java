@@ -11,25 +11,21 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 import java.awt.image.BufferedImage;
+import java.util.Locale;
 
 /**
- * 「树木生成」页：目录驱动的密度/树线/坡度/总开关 + 面板内 3D 缩略预览 + 独立大图入口。
+ * 「树木生成」页：目录驱动的密度/树线/坡度/总开关 + 面板内 3D 缩略预览。
  *
- * <p>缩略图使用与全屏 {@code Tree3DPreviewScreen} 相同的 {@link SoftRenderer} /
- * {@link TreeSceneFactory}；仅在树种、阶段、随机种子或视角变化时重绘，静止时零开销。
- * 参数消费点在 {@code GeoGenesisGenerator.refreshCustomTrees → TreeTuning}。</p>
+ * <p>缩略图复用 {@link SoftRenderer} / {@link TreeSceneFactory}；只在树种、阶段、随机种子或视角
+ * 变化时重绘，静止时零开销。参数消费点在 {@code GeoGenesisGenerator.refreshCustomTrees → TreeTuning}。</p>
  */
 public class TreesPanel extends DomainPanel {
 
     private static final int BTN_H = UiKit.H_CONTROL;
-    /** 保留大图入口。 */
-    private static final int BTN_GAP = 8;
-    private int buttonY;
 
     // ---- 面板内缩略 3D 预览 ----
     private static final int THUMB_TEX = 160;
@@ -48,7 +44,12 @@ public class TreesPanel extends DomainPanel {
     private TreeSpecies cachedSpecies;
     private TreeStage cachedStage;
     private long cachedSeed = Long.MIN_VALUE;
-    /** 进程内共享缩略图纹理：始终不主动释放，避免旧屏幕/返回切换时上传已关闭图像。 */
+    /**
+     * 进程内共享缩略图纹理：始终不主动释放，避免旧屏幕/返回切换时上传已关闭图像。
+     * ⚠ 不要在 upload() 前调用 {@code previewTexture.setPixels(previewImage)}——
+     * 传的就是 DynamicTexture.pixels 同一对象，setPixels 会先 close() 它自己，
+     * 导致 upload 抛 {@code Image is not allocated}（2026-12-21 实机崩溃根因）。
+     */
     private static NativeImage previewImage;
     private static DynamicTexture previewTexture;
     private static final ResourceLocation PREVIEW_TEX_ID =
@@ -59,9 +60,20 @@ public class TreesPanel extends DomainPanel {
     private boolean draggingPreview;
 
     public TreesPanel() {
-        super(PanelLayout.Tab.TREES, "树木生成",
-                "自研树在最终地形上放置；密度/树线/坡度可调，面板内可直接预览 3D 树形。");
+        super(PanelLayout.Tab.TREES,
+                tr("geogenesis.trees.page.title", "树木生成"),
+                tr("geogenesis.trees.page.subtitle",
+                        "自研树在最终地形上放置；密度/树线/坡度可调，面板内可直接预览 3D 树形。"));
         ensurePreviewTexture();
+    }
+
+    /**
+     * 本地化取词：缺键时回退到中文原文，避免语言文件未加载时界面出现裸 key。
+     * （配置面板其余文案仍是硬编码中文，见 {@code KeyText}；此处先覆盖树木页。）
+     */
+    private static String tr(String key, String fallback) {
+        String s = Component.translatable(key).getString();
+        return s.equals(key) ? fallback : s;
     }
 
     private static void ensurePreviewTexture() {
@@ -87,7 +99,7 @@ public class TreesPanel extends DomainPanel {
 
     @Override
     public int getHeight() {
-        return super.getHeight() + 4 + previewHeight() + BTN_GAP + BTN_H + 8;
+        return super.getHeight() + 4 + previewHeight() + 8;
     }
 
     private void renderPreview() {
@@ -124,7 +136,6 @@ public class TreesPanel extends DomainPanel {
                 previewImage.setPixelRGBA(x, y, (a << 24) | (bb << 16) | (gg << 8) | rr);
             }
         }
-        previewTexture.setPixels(previewImage);
         previewTexture.upload();
         previewDirty = false;
     }
@@ -136,8 +147,9 @@ public class TreesPanel extends DomainPanel {
         // ---- 面板内 3D 缩略预览卡片 ----
         previewTop = previewCardTop();
         int cardH = previewHeight();
-        UiKit.card(g, x + 2, previewTop, w - 4, cardH, "树木 3D 预览",
-                previewSpecies + " / " + stageLabel(previewStage));
+        UiKit.card(g, x + 2, previewTop, w - 4, cardH,
+                tr("geogenesis.trees.preview.title", "树木 3D 预览"),
+                speciesLabel(previewSpecies) + " / " + stageLabel(previewStage));
         previewImgSize = Math.min(THUMB_TEX, Math.max(80, w - 24));
         previewImgX = x + (w - previewImgSize) / 2;
         previewImgY = previewTop + PREVIEW_HEAD;
@@ -149,7 +161,11 @@ public class TreesPanel extends DomainPanel {
         int by = previewImgY + previewImgSize + 4;
         int totalW = w - 16;
         int bw = (totalW - PREVIEW_BTN_GAP * 2) / 3;
-        String[] labels = {"树种", "阶段", "随机"};
+        String[] labels = {
+                tr("geogenesis.trees.preview.species", "树种"),
+                tr("geogenesis.trees.preview.stage", "阶段"),
+                tr("geogenesis.trees.preview.random", "随机")
+        };
         previewBtnRects = new int[3][];
         for (int i = 0; i < 3; i++) {
             int bx = x + 8 + i * (bw + PREVIEW_BTN_GAP);
@@ -157,25 +173,23 @@ public class TreesPanel extends DomainPanel {
             drawButton(g, bx, by, bw, BTN_H, labels[i], false, mx, my);
         }
         // 拖拽提示
-        g.drawString(font(), "拖拽旋转缩略图", x + 10, previewTop + cardH - 12,
-                UiKit.C_TXT_DIM, false);
+        g.drawString(font(), tr("geogenesis.trees.preview.drag", "拖拽旋转缩略图"),
+                x + 10, previewTop + cardH - 12, UiKit.C_TXT_DIM, false);
+    }
 
-        // ---- 独立大图入口 ----
-        buttonY = previewTop + cardH + BTN_GAP;
-        String label = I18n.get("geogenesis.settings.trees.open_preview");
-        boolean h = drawButton(g, x, buttonY, w, BTN_H, label, false, mx, my);
-        if (h) {
-            hoverTooltip = Component.literal(I18n.get("geogenesis.settings.trees.open_preview.tooltip"));
-        }
+    private static String speciesLabel(TreeSpecies species) {
+        return tr("geogenesis.trees.species." + species.name().toLowerCase(Locale.ROOT),
+                species.name());
     }
 
     private static String stageLabel(TreeStage stage) {
-        return switch (stage) {
+        String fallback = switch (stage) {
             case SAPLING -> "幼树";
             case YOUNG -> "青年";
             case MATURE -> "成熟";
             case OLD -> "老树";
         };
+        return tr("geogenesis.trees.stage." + stage.name().toLowerCase(Locale.ROOT), fallback);
     }
 
     @Override
@@ -203,14 +217,6 @@ public class TreesPanel extends DomainPanel {
         }
         if (previewImgSize > 0 && hit(previewImgX, previewImgY, previewImgSize, previewImgSize, mx, my)) {
             draggingPreview = true;
-            return true;
-        }
-        if (btn == 0 && hit(x, buttonY, w, BTN_H, mx, my)) {
-            // 把当前滑块值（未点「应用」也可）同步给核心，预览立即按新密度/树线/坡度生成。
-            com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
-            Minecraft mc = Minecraft.getInstance();
-            mc.setScreen(new com.geogenesis.client.Tree3DPreviewScreen(mc.screen));
-            playClick();
             return true;
         }
         return super.mouseClicked(mx, my, btn);
