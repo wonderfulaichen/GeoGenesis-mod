@@ -40,6 +40,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * GeoGenesis 配置屏 —— <b>页签由 {@link PanelLayout} 驱动</b>。
@@ -183,6 +184,15 @@ public class GeoGenesisConfigScreen extends Screen {
     private int scroll;
     private boolean dirty, saved;
     private int debounce;
+
+    /** 标记有未应用的编辑（点亮「应用」；参数面板与种子/预设共用同一语义）。 */
+    private void markDirty() {
+        dirty = true;
+        saved = false;
+        debounce = 8;
+    }
+    /** 上次「应用」时的配置快照：关闭回滚 / 种子重建临时切回，保证未应用的编辑不泄漏。 */
+    private Map<String, Object> appliedSnapshot;
     private boolean diagFirstFrame = true;
     private boolean previewRegistered = false;
     private TerrainParams lastAppliedParams = null;
@@ -322,15 +332,6 @@ public class GeoGenesisConfigScreen extends Screen {
             case BIOMES -> biomesPanel;
             case GUIDE -> guidePanel;
         };
-    }
-
-    /** 「说明」页的跳转：切到对应页签并复位滚动。 */
-    private void applyPreviewScaleConfig() {
-        if (preview == null) return;
-        preview.setPreviewHeightScale(
-                com.geogenesis.config.ConfigSpecRanges.getInt("seaLevel", 63),
-                com.geogenesis.config.ConfigSpecRanges.getInt("minY", -64),
-                com.geogenesis.config.ConfigSpecRanges.getInt("maxY", 512));
     }
 
     private void jumpToTab(PanelLayout.Tab t) {
@@ -524,6 +525,9 @@ public class GeoGenesisConfigScreen extends Screen {
     protected void init() {
         super.init();
         this.clearWidgets();
+        // 首次打开时记录“已应用”的配置快照（面板编辑会直接改内存 forge config；
+        // 只有点「应用」才更新这份快照，关闭未应用时回滚它）。
+        if (appliedSnapshot == null) snapshotAppliedConfig();
         diagFirstFrame = true;
         previewRegistered = false;
         int w = width, h = height;
@@ -553,7 +557,7 @@ public class GeoGenesisConfigScreen extends Screen {
         //   用户：「建议给示意图做一下常驻显示，不然按现在这样滚动就消失了」。
         // ★ v20：示意图常驻 —— 由 syncPanelHost() 每帧按当前页签挂载（见 isPinnedTab）
 
-        Runnable markDirty = () -> { dirty = true; saved = false; debounce = 8; };
+        Runnable markDirty = this::markDirty;
         worldScalePanel.setOnMarkDirty(markDirty);
         worldScalePanel.buildFromConfig();
         // ★ v19：数值输入请求 → 复用 nameDialog 弹窗（能滑能填）
@@ -565,6 +569,8 @@ public class GeoGenesisConfigScreen extends Screen {
         climatePanel.setTextEditRequester(this::showValueEditDialog);
         cavePanel.setTextEditRequester(this::showValueEditDialog);
         paramPanel.setTextEditRequester(this::showValueEditDialog);
+        windPanel.setTextEditRequester(this::showValueEditDialog);
+        performancePanel.setTextEditRequester(this::showValueEditDialog);
         erosionPanel.setOnMarkDirty(markDirty);
         erosionPanel.buildFromConfig();
         climatePanel.setOnMarkDirty(markDirty);
@@ -574,8 +580,7 @@ public class GeoGenesisConfigScreen extends Screen {
         terrainPanel.setOnMarkDirty(markDirty);
         terrainPanel.buildFromConfig();
         paramPanel.setOnMarkDirty(markDirty);
-        // 世界纵向设置变化时同步给 PreviewDisplay；真正的新世界生效在 doDone 写数据包。
-        paramPanel.setOnScaleChanged(this::applyPreviewScaleConfig);
+        // 世界纵向设置只在点「应用」时生效（重建预览时由新高度 profile 带入）；不再即时同步预览。
         paramPanel.buildFromConfig();
         cavePanel.setOnMarkDirty(markDirty);
         cavePanel.buildFromConfig();
@@ -604,8 +609,12 @@ public class GeoGenesisConfigScreen extends Screen {
 
         if (presetsPanel == null) presetsPanel = new PresetsPanel(
             () -> seed,
-            s -> { seed = s; scheduleSeedRebuild(); },
-            () -> { seed = (long) (Math.random() * Long.MAX_VALUE); rebuildPreview(); },
+            // 种子只填入输入框并标脏，点「应用」才重建预览：避免点收藏种子就立刻跑重计算。
+            s -> { if (s != seed) { seed = s; markDirty(); } },
+            () -> {
+                long next = (long) (Math.random() * Long.MAX_VALUE);
+                if (next != seed) { seed = next; markDirty(); }
+            },
             this::showApplyPresetConfirm,
             this::addRenderableWidget,
             new PresetsPanel.Actions() {
@@ -637,6 +646,9 @@ public class GeoGenesisConfigScreen extends Screen {
         if (biomesPanel == null) biomesPanel = new BiomesPanel(preview);
         if (guidePanel == null) guidePanel = new GuidePanel(this::jumpToTab);
         if (treesPanel == null) treesPanel = new TreesPanel();
+        treesPanel.setOnMarkDirty(markDirty);
+        treesPanel.setTextEditRequester(this::showValueEditDialog);
+        treesPanel.buildFromConfig();
 
         rebuildTabs(currentTab());
         LOGGER.info("DIAG-GCS: init done, tabs={} previewRegistered={}",
@@ -650,7 +662,31 @@ public class GeoGenesisConfigScreen extends Screen {
 
     // ------------------------------------------------------------------ 预览
 
+    /**
+     * 重建预览（唯一入口是 {@link #doApply()} 经由 {@link #rebuildPreviewIfChanged()}）。
+     *
+     * <p>存在尚未「应用」的编辑（{@code dirty}）时，先临时切回上次应用的配置快照再重建，
+     * 重建完把编辑中的值写回内存——保证「没点应用就不生效」也覆盖种子重建路径。</p>
+     */
     private void rebuildPreview() {
+        if (!dirty) {
+            rebuildPreviewCore();
+            return;
+        }
+        Map<String, Object> pending = GeoGenesisConfig.INSTANCE.captureAllValues();
+        long pendingSeed = seed;
+        try {
+            restoreAppliedConfig();
+            // 种子同样临时切回上次应用值：未应用的种子编辑不能借重建偷跑。
+            if (lastAppliedSeed >= 0) seed = lastAppliedSeed;
+            rebuildPreviewCore();
+        } finally {
+            seed = pendingSeed;
+            GeoGenesisConfig.INSTANCE.applyValues(pending);
+        }
+    }
+
+    private void rebuildPreviewCore() {
         com.geogenesis.config.PerformanceSettings.sync();
         // ★ 2026-11-08【同源修复】：预览的 params / morphBase 必须与进游戏**同一判据**。
         //
@@ -734,7 +770,6 @@ public class GeoGenesisConfigScreen extends Screen {
         previewRegistered = true;
         lastAppliedParams = p;
         lastAppliedSeed = seed;
-        dirty = false;
     }
 
     private void drawRoundedPill(GuiGraphics g, int x, int y, int w, int h, int r, int color, boolean flatBottom) {
@@ -809,6 +844,14 @@ public class GeoGenesisConfigScreen extends Screen {
     private void doApply() {
         GeoGenesisConfig.SPEC.save();
         com.geogenesis.config.PerformanceSettings.sync();
+        // 「应用」= 唯一提交点：把当前编辑值登记为已应用快照（后续种子重建/关闭回滚都以它为准）。
+        snapshotAppliedConfig();
+        saved = true;
+        dirty = false;
+        // 配置热刷新标记（洞穴/矿脉/按群系过滤缓存）只在「应用」时置脏——面板拖动期间不生效。
+        com.geogenesis.worldgen.cave.CaveShape.markConfigDirty();
+        com.geogenesis.worldgen.ore.OreVeins.markConfigDirty();
+        com.geogenesis.worldgen.generator.VanillaDecorationFilter.invalidateCache();
         // ★ 2026-12-16【修"面板种子 ≠ 落地世界种子"】：
         //   世界种子来自 CreateWorldScreen 的 uiState（getUiState().setSeed → WorldOptions.parseSeed）。
         //   旧版在 doDone 里调 writeSeedToCreateWorld；59e47add 暂停落成动画时连同 onCreate 触发块
@@ -817,12 +860,8 @@ public class GeoGenesisConfigScreen extends Screen {
         if (parent instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen cws) {
             GeoGenesisClient.writeSeedToCreateWorld(cws, seed);
         }
-        // 种子防抖未到点就应用/完成：先强制重建，避免“参数已保存但预览还是旧种子”。
-        flushSeedRebuildNow();
         // 树木页/显示页的配置立即灌入核心快照；否则要等下次世界加载才生效。
         com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
-        saved = true;
-        dirty = false;
         // 预览重建：这里是<b>唯一</b>入口（拖动期间不重建，见 tick() 的说明）
         rebuildPreviewIfChanged();
         if (preview != null) preview.reconfigurePerformance();
@@ -958,15 +997,17 @@ public class GeoGenesisConfigScreen extends Screen {
         for (String k : p.values().keySet()) {
             if (ConfigKeyCatalog.of(k) == null) expired++;
         }
-        String note = "将用「" + p.name() + "」覆盖当前全部配置（快照 " + p.values().size() + " 项）"
+        String note = "将把「" + p.name() + "」载入面板（快照 " + p.values().size()
+                + " 项）；点底部「应用」后生效"
                 + (expired > 0 ? "；其中 " + expired + " 项已随版本移除，会被忽略" : "") + "。";
-        confirmDialog.show("应用预设：" + p.name(), "确定载入该用户预设？", List.of(note),
+        confirmDialog.show("载入预设：" + p.name(),
+                "确定把该用户预设载入面板？" + "（点「应用」后才生效）", List.of(note),
                 () -> applyUserPreset(p), () -> {});
     }
 
     private void applyUserPreset(UserPresetsStore.UserPreset p) {
         if (readOnly) return;
-        applyPresetConfig("预设「" + p.name() + "」", () -> {
+        stagePresetConfig("预设「" + p.name() + "」", () -> {
             GeoGenesisConfig.INSTANCE.resetToDefault();
             GeoGenesisConfig.INSTANCE.applyNamedValues(p.values());
         });
@@ -1084,23 +1125,25 @@ public class GeoGenesisConfigScreen extends Screen {
         toast("已刷新预设列表");
     }
 
-    /** 预设应用唯一链路：改配置 → 回读所有面板 → 树配置 → 重建预览 → 存盘 → 反馈。 */
-    private void applyPresetConfig(String toastName, Runnable mutate) {
+    /**
+     * 预设载入：只把预设值写进面板与内存配置，并标记为「待应用」。
+     *
+     * <p>与手工编辑同语义：不落盘、不置脏任何热缓存、不重建预览；
+     * 用户需再点底部「应用」才真正生效（ESC/关闭会随快照一起回滚）。
+     * 否则载入预设后切换种子会立刻按新参数重建预览，造成卡顿/竞态。</p>
+     */
+    private void stagePresetConfig(String toastName, Runnable mutate) {
         mutate.run();
+        dirty = true;
+        saved = false;
         rebuildAllPanelsFromConfig();
-        com.geogenesis.worldgen.generator.GeoGenesisGenerator.refreshCustomTrees();
-        lastAppliedParams = null;
-        rebuildPreview();
-        try { GeoGenesisConfig.SPEC.save(); } catch (Exception ignored) { }
-        saved = true;
-        dirty = false;
-        toast("已应用" + toastName);
+        toast("已载入" + toastName + "，点「应用」生效");
     }
 
     private void doReset() {
         if (readOnly) return;
         try {
-            applyPresetConfig("默认配置", () -> GeoGenesisConfig.INSTANCE.resetToDefault());
+            stagePresetConfig("默认配置", () -> GeoGenesisConfig.INSTANCE.resetToDefault());
         } catch (Exception e) {
             // Windows 文件写竞争忽略
         }
@@ -1117,6 +1160,7 @@ public class GeoGenesisConfigScreen extends Screen {
         orePanel.buildFromConfig();
         diagnosticPanel.buildFromConfig();
         paramPanel.buildFromConfig();
+        performancePanel.buildFromConfig();
         if (treesPanel != null) treesPanel.buildFromConfig();   // ★ 2026-12-16 补漏
         scroll = 0;
         pushScrollToPanels();
@@ -1124,65 +1168,21 @@ public class GeoGenesisConfigScreen extends Screen {
 
     private void showApplyPresetConfirm(Preset p) {
         if (readOnly) { showReadOnlyDialog(); return; }
-        confirmDialog.show("应用预设：" + p.name,
-            p.isDefault() ? "将恢复全部参数为标准默认值。"
-                          : "将用预设「" + p.name + "」覆盖当前全部地形 / 气候参数。",
+        confirmDialog.show("载入预设：" + p.name,
+            p.isDefault() ? "将把全部参数恢复为标准默认值并写入面板；点「应用」后生效。"
+                          : "将把预设「" + p.name + "」的全部参数写入面板；点「应用」后生效。",
             List.of(p.applyHint()),
             () -> applyPreset(p),
             () -> {});
     }
 
     private void applyPreset(Preset p) {
-        applyPresetConfig("预设「" + p.name + "」", () -> p.applyTo(GeoGenesisConfig.INSTANCE));
+        stagePresetConfig("预设「" + p.name + "」", () -> p.applyTo(GeoGenesisConfig.INSTANCE));
     }
 
-    /**
-     * <b>每 tick</b>（★ v20：不再自动重建预览）。
-     *
-     * <h2>为什么去掉 debounce 自动重建</h2>
-     * <p>旧实现：任何参数变脏 → {@code debounce=8} → 8 tick 后自动
-     * {@link #rebuildPreviewIfChanged()}。用户拖动滑块时会连续触发，
-     * 于是<b>每 8 tick 就用新参数重建一次地形</b>（含侵蚀/水文）——
-     * 表现为"滑来滑去数据一直在反复计算"，界面卡、风扇响。</p>
-     *
-     * <p>用户要求：「修改配置时背后的预览不应该实时更新，建议在点击应用时才更新」。
-     * ⇒ 现在<b>只有</b> {@code doApply()} 会重建预览；
-     * 拖动期间只改变配置值与示意图（示意图是纯本地计算，零采样成本）。</p>
-     *
-     * <p>这也顺带消除了一整类隐患：拖动中途重建会让 {@code PreviewDisplay}
-     * 在采样进行中更换 terrain 实例，容易引出线程/缓存竞态。</p>
-     */
-    @Override
-    public void tick() {
-        super.tick();
-        // ★ 2026-12-15：种子输入不再每敲一个数字就重建整份地形实例。
-        //   旧实现 setSeed→rebuildPreview 同步执行，输入 19 位种子时会连续卡死/丢焦点。
-        //   现在先更新 seed 字段，停顿 350ms 再重建；应用/完成前会强制 flush。
-        flushSeedRebuildIfDue();
-    }
-
-    /** 种子输入防抖：值先落字段，预览在停顿后重建。 */
-    private long seedRebuildDueAt = 0L;
-    private boolean seedRebuildPending = false;
-
-    private void scheduleSeedRebuild() {
-        seedRebuildPending = true;
-        seedRebuildDueAt = System.currentTimeMillis() + 350L;
-    }
-
-    private void flushSeedRebuildIfDue() {
-        if (seedRebuildPending && System.currentTimeMillis() >= seedRebuildDueAt) {
-            seedRebuildPending = false;
-            rebuildPreview();
-        }
-    }
-
-    private void flushSeedRebuildNow() {
-        if (seedRebuildPending) {
-            seedRebuildPending = false;
-            rebuildPreview();
-        }
-    }
+    // ★ 2026-12-21：种子输入/收藏种子点击只更新 seed 字段，不再自动重建预览。
+    //   旧版停顿 350ms 后仍会自动跑一次完整地形（含侵蚀/水文），点收藏种子同理；
+    //   现在与参数一致，只有 doApply() 会重建，避免浏览种子时反复卡顿/竞态。
 
     /** 侵蚀/河流开关指纹：开关不在 TerrainParams 里，rebuild 判断必须单独比较。 */
     private int lastToggleBits = -1;
@@ -1233,8 +1233,8 @@ public class GeoGenesisConfigScreen extends Screen {
             dirty = false;
             return;
         }
-        lastAppliedParams = p;
-        lastAppliedSeed = seed;
+        // 未应用的编辑（含种子）：已有预览时只更新位置，不借 resize/init 重建偷跑。
+        if (dirty && preview != null) return;
         lastToggleBits = tb;
         rebuildPreview();
     }
@@ -1385,10 +1385,19 @@ public class GeoGenesisConfigScreen extends Screen {
      * <p>两者都是纯导航冗余。删掉后这块位置改为显示<b>当前种子</b>
      * —— 那是用户真正常看、又没地方常驻显示的信息。</p>
      */
-    private void drawNavSeedLine(GuiGraphics g, int y, int h) {
-        String seedTxt = "种子 " + seed;
-        g.drawString(this.font, UiKit.clip(seedTxt, navW - 20),
-                navX + 14, y + (h - this.font.lineHeight) / 2, NAV_TXT_DIM, false);
+    private void drawNavSeedLine(GuiGraphics g, int y, int numY) {
+        // 显示「已落地」的种子（点应用后才更新）；编辑中但未应用的种子用琥珀色标注「待应用」。
+        long applied = lastAppliedSeed >= 0 ? lastAppliedSeed : seed;
+        boolean pending = applied != seed;
+        g.drawString(this.font, "落地种子", navX + 14, y, NAV_TXT_DIM, false);
+        if (pending) {
+            String tag = "待应用";
+            int tw = this.font.width(tag);
+            g.drawString(this.font, tag, navX + navW - 10 - tw, y, 0xFFFFB454, false);
+        }
+        String seedTxt = String.valueOf(applied);
+        g.drawString(this.font, UiKit.clip(seedTxt, navW - 10),
+                navX + 5, numY, pending ? 0xFFFFD28A : NAV_TXT, false);
     }
 
     // 配色取自用户认可的示意图（保持不动）
@@ -1436,7 +1445,7 @@ public class GeoGenesisConfigScreen extends Screen {
 
     // ★ v22：原来这里是「预览地图 / 新建预设」两项 —— 功能与折叠键、预设页签
     //   完全重复，已删除。改显示当前种子（用户常看、此前没有常驻位置）。
-    drawNavSeedLine(g, rail.seedY, 16);
+    drawNavSeedLine(g, rail.seedY, rail.seedNumY);
 
     // 分组标题
     g.fill(navX + 12, sepY, navX + navW - 12, sepY + 1, 0x1AFFFFFF);
@@ -2235,7 +2244,21 @@ public class GeoGenesisConfigScreen extends Screen {
         super.removed();
     }
 
+    private void snapshotAppliedConfig() {
+        appliedSnapshot = GeoGenesisConfig.INSTANCE.captureAllValues();
+    }
+
+    private void restoreAppliedConfig() {
+        if (appliedSnapshot != null) {
+            GeoGenesisConfig.INSTANCE.applyValues(appliedSnapshot);
+        }
+    }
+
     private void closePreview() {
+        // 关闭配置屏时回滚未点「应用」的编辑（仅内存，不写盘）；已应用的快照==当前值，回滚为空操作。
+        restoreAppliedConfig();
+        // 种子同样回滚到上次应用的值（收藏种子/输入框只是编辑，不点应用不生效）。
+        if (lastAppliedSeed >= 0) seed = lastAppliedSeed;
         if (preview != null) {
             preview.close();
             preview = null;

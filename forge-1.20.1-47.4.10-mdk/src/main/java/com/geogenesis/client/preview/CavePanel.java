@@ -267,9 +267,8 @@ public class CavePanel extends ConfigPanel {
         applyLive();
     }
 
-    /** 让改动生效：标记热刷新 + 触发预览重建。 */
+    /** 让改动生效：仅标记待「应用」（热刷新标记在配置屏 doApply 统一置位）。 */
     private void applyLive() {
-        CaveShape.markConfigDirty();
         onMarkDirty.run();
         playClick();
     }

@@ -45,10 +45,6 @@ public class ParameterConfigPanel extends ConfigPanel {
 
     private final List<ParamSlider> sliders = new ArrayList<>();
     private final WorldHeightBar heightBar = new WorldHeightBar();
-    /** 三个标尺值变化时同步给预览（高度条/图例）；世界生成不受影响。 */
-    private Runnable onScaleChanged = () -> {};
-
-    public void setOnScaleChanged(Runnable r) { if (r != null) onScaleChanged = r; }
 
     public ParameterConfigPanel() {
         // ★ v16：示意图只读 ⇒ 不再需要 onMarkDirty 回调（改值只走上方的滑块）
@@ -58,13 +54,13 @@ public class ParameterConfigPanel extends ConfigPanel {
         heightBar.setMarks(List.of(
             new WorldHeightBar.Mark(MARK_LABELS[0], MARK_COLORS[0],
                 () -> ConfigSpecRanges.getInt("maxY", 512),
-                v -> { ConfigSpecRanges.setInt("maxY", snap16(v)); onScaleChanged.run(); onMarkDirty.run(); }),
+                v -> { ConfigSpecRanges.setInt("maxY", snap16(v)); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[1], MARK_COLORS[1],
                 () -> ConfigSpecRanges.getInt("seaLevel", 63),
-                v -> { ConfigSpecRanges.setInt("seaLevel", v); onScaleChanged.run(); onMarkDirty.run(); }),
+                v -> { ConfigSpecRanges.setInt("seaLevel", v); onMarkDirty.run(); }),
             new WorldHeightBar.Mark(MARK_LABELS[2], MARK_COLORS[2],
                 () -> ConfigSpecRanges.getInt("minY", -64),
-                v -> { ConfigSpecRanges.setInt("minY", snap16(v)); onScaleChanged.run(); onMarkDirty.run(); })
+                v -> { ConfigSpecRanges.setInt("minY", snap16(v)); onMarkDirty.run(); })
         ));
     }
 
@@ -80,13 +76,12 @@ public class ParameterConfigPanel extends ConfigPanel {
             ConfigSpecRanges.setInt(key, val);
             holder[0].setCurrentValue(val);
             heightBar.refreshFromConfig();
-            onScaleChanged.run();
             onMarkDirty.run();
         }, (Function<Double, String>) v -> String.valueOf((int) Math.round(v)));
         holder[0].setDefaultValue(meta != null ? Math.round(parse(meta.defaultText(), cur)) : cur);
         holder[0].setTooltipText(KeyText.tooltip(key)
                 + "\n新建世界写入 dimension_type 与生成器 height_profile；已有世界只读。");
-        holder[0].setOnReset(() -> { heightBar.refreshFromConfig(); onScaleChanged.run(); onMarkDirty.run(); });
+        holder[0].setOnReset(() -> { heightBar.refreshFromConfig(); onMarkDirty.run(); });
         return holder[0];
     }
 

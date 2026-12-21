@@ -993,6 +993,40 @@ public final class GeoGenesisConfig {
     }
 
     /**
+     * 把 {@link #captureAllValues()} 的快照原样写回各 ConfigValue（不写盘、不触发外部同步）。
+     *
+     * <p>供配置屏「应用」快照 / 放弃编辑回滚使用：把内存中的 Forge 配置恢复到上次「应用」时的值，
+     * 使未点「应用」的改动不会通过种子重建、配置屏关闭等路径泄漏到世界生成或预览。</p>
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void applyValues(Map<String, Object> values) {
+        if (values == null) return;
+        for (Field f : GeoGenesisConfig.class.getFields()) {
+            try {
+                Object v = f.get(this);
+                if (!(v instanceof ForgeConfigSpec.ConfigValue)) continue;
+                if (!values.containsKey(f.getName())) continue;
+                Object val = values.get(f.getName());
+                if (val == null) continue;
+                ForgeConfigSpec.ConfigValue cv = (ForgeConfigSpec.ConfigValue) v;
+                if (cv instanceof ForgeConfigSpec.BooleanValue bv) {
+                    bv.set((Boolean) val);
+                } else if (cv instanceof ForgeConfigSpec.IntValue iv) {
+                    iv.set(((Number) val).intValue());
+                } else if (cv instanceof ForgeConfigSpec.DoubleValue dv) {
+                    dv.set(((Number) val).doubleValue());
+                } else if (cv instanceof ForgeConfigSpec.EnumValue ev) {
+                    ev.set((Enum) val);
+                } else {
+                    cv.set(val);
+                }
+            } catch (Exception ignored) {
+                // 字段类型不符忽略，继续恢复其余字段
+            }
+        }
+    }
+
+    /**
      * 按字段名把命名值（以字符串存储）应用回配置：先 resetToDefault 再 set，未知字段忽略。
      * 值按字段当前值的运行时类型解析（Double/Integer/Boolean/String 直转，Enum 用 valueOf）。
      * 供「加载自定义预设」把存档快照还原到全局配置。

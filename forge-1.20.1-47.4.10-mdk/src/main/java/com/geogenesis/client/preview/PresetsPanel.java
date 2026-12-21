@@ -284,6 +284,9 @@ public class PresetsPanel extends ConfigPanel {
                     y + (ROW_H - font().lineHeight) / 2, active ? C_ACCENT : C_TEXT);
             boolean renHover = mx >= renX && mx < renX + 22 && my >= y && my < y + ROW_H;
             boolean delHover = mx >= delX - 2 && mx < delX + 20 && my >= y && my < y + ROW_H;
+            if (hover && !renHover && !delHover) {
+                hoverTooltip = C("点击填入种子；点「应用」后重建预览");
+            }
             g.drawString(font(), "改", renX + 4, y + (ROW_H - font().lineHeight) / 2,
                     renHover ? C_ACCENT : C_TEXT_DIM);
             g.drawString(font(), "✕", delX, y + (ROW_H - font().lineHeight) / 2,
@@ -295,7 +298,7 @@ public class PresetsPanel extends ConfigPanel {
 
     private void renderBuiltins(GuiGraphics g, int mx, int my) {
         int cty = cardTitleY();
-        g.drawString(font(), "内置预设（点击后确认应用，覆盖全部参数）", x, cty, C_TEXT_DIM);
+        g.drawString(font(), "内置预设（点击后确认载入，点「应用」才生效）", x, cty, C_TEXT_DIM);
         int top = cardTopY();
         int n = presets.size();
         int bot = top + cardContentH();
@@ -318,8 +321,8 @@ public class PresetsPanel extends ConfigPanel {
                     x + 14, py + 28, UiKit.C_TXT_DIM, false);
             if (hover) {
                 hoverTooltip = C(p.name + "\n" + p.desc + "\n"
-                        + (p.isDefault() ? "应用：恢复全部默认值"
-                                         : "将修改：" + p.applyHint()));
+                        + (p.isDefault() ? "载入：恢复全部默认值"
+                                         : "载入后将修改：" + p.applyHint()));
             }
             cardY.add(py);
             cardRef.add(p);
@@ -366,11 +369,11 @@ public class PresetsPanel extends ConfigPanel {
         UserPresetsStore.UserPreset sel = selectedUser();
         if (sel == null) {
             g.drawString(font(), font().plainSubstrByWidth(
-                    "（选中下方预设后可应用 / 更新 / 重命名 / 复制 / 删除 / 导出）", w),
+                    "（选中下方预设后可载入 / 更新 / 重命名 / 复制 / 删除 / 导出）", w),
                     x, ay, 0xFF5E5E5E);
             return;
         }
-        String[] labels = {"应用", "更新", "重命名", "复制", "删除", "导出"};
+        String[] labels = {"载入", "更新", "重命名", "复制", "删除", "导出"};
         int[] colors = {C_ACCENT, C_ACCENT, C_TEXT, C_TEXT, 0xFFFF7777, C_TEXT};
         int lx = x;
         for (int i = 0; i < labels.length; i++) {
@@ -419,7 +422,7 @@ public class PresetsPanel extends ConfigPanel {
             if (hover) {
                 hoverTooltip = C((p.name() == null ? "" : p.name()) + "\n"
                         + p.values().size() + " 项参数 · 修改于 " + formatTime(p.lastModified())
-                        + (unknown > 0 ? "\n含 " + unknown + " 个已移除版本键，应用时会忽略" : ""));
+                        + (unknown > 0 ? "\n含 " + unknown + " 个已移除版本键，载入时会忽略" : ""));
             }
             userCardY.add(py); userCardId.add(p.id());
             y += CARD_H + CARD_GAP;
@@ -449,7 +452,7 @@ public class PresetsPanel extends ConfigPanel {
                 r[1] + (r[3] - font().lineHeight) / 2 + 1,
                 active ? C_ACCENT : C_TEXT_DIM);
         if (hover) {
-            hoverTooltip = C("↻".equals(icon) ? "随机一个种子"
+            hoverTooltip = C("↻".equals(icon) ? "随机填入一个种子（点「应用」后重建预览）"
                     : (active ? "取消收藏当前种子" : "收藏当前种子"));
         }
     }

@@ -92,15 +92,10 @@ public class OrePanel extends ConfigPanel {
         return false;
     }
 
-    /** 写入配置并触发热刷新（★ 关键：不做这一步就是"UI 改了不生效"）。 */
+    /** 写入配置并标记待「应用」（热刷新与群系过滤缓存失效在配置屏 doApply 统一置位）。 */
     private void applyToggle(int index, boolean value) {
         if (index < 0 || index >= toggles.size()) return;
         toggles.get(index).write().accept(value);
-        // ★ 热刷新：标记脏 ⇒ 下一次生成前自动重解析（照 CaveShape 范式）
-        OreVeins.markConfigDirty();
-        // ★ 接管模式改动了"哪些特征会被剔" ⇒ 必须清【按群系缓存】，
-        //   否则会命中按旧模式构建的 BiomeGenerationSettings（表现为"没生效"）。
-        VanillaDecorationFilter.invalidateCache();
         onMarkDirty.run();
         playClick();
     }

@@ -46,7 +46,7 @@ public final class NavRailMetrics {
     /** 两列之间的间隙。 */
     public static final int COL_GAP = 4;
 
-    public final int brandY, seedY, sepY, groupY, tabTop, tabH;
+    public final int brandY, seedY, seedNumY, sepY, groupY, tabTop, tabH;
     public final int cols, rows, colW;
     /** 是否两列 + 简称（窄高窗口）。 */
     public final boolean compact;
@@ -61,8 +61,10 @@ public final class NavRailMetrics {
 
         // ---- 头部：按行高顺排 ----
         this.brandY = clamp((int) (height * 0.028), 6, 20);
+        // 种子区两行：第一行标签、第二行完整数字（避免窄导航栏把种子截成省略号）。
         this.seedY = brandY + 11;
-        this.sepY = seedY + 15;
+        this.seedNumY = seedY + 10;
+        this.sepY = seedNumY + 15;
         this.groupY = sepY + 3;
         this.tabTop = groupY + 13;
 
