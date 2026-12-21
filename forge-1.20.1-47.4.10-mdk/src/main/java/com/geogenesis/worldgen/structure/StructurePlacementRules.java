@@ -17,7 +17,9 @@ import java.util.Locale;
  *       地形适配由原版 bury/encapsulate 处理，不再用“地表坡度”硬卡。</li>
  *   <li>地表自适应类（{@code terrain_adaptation=beard_thin/beard_box}，如村庄/前哨）：
  *       按坡度分档放行并给出规模百分比（平地完整、缓坡缩小、陡坡不生成）。</li>
- *   <li>其它结构本轮不接管（放行），避免按名字臆测。</li>
+ *   <li>非 jigsaw 地表单件结构（{@code step=surface_structures}，如沙漠神殿/丛林神庙/
+ *       雪屋/沼泽小屋/林地府邸）：没有 beard，按更保守的坡度上限放行，不缩放。</li>
+ *   <li>其它结构本轮不接管（如 ruined_portal 多 setup 复合类型），放行，避免按名字臆测。</li>
  * </ul>
  */
 public final class StructurePlacementRules {
@@ -38,6 +40,8 @@ public final class StructurePlacementRules {
         OCEAN_FLOOR,
         /** 海滩/搁浅（beached shipwreck / buried_treasure）。 */
         BEACH,
+        /** 非 jigsaw 地表单件结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）：无 beard，坡度门控、不缩放。 */
+        LAND_SURFACE,
         /** 地下/埋藏（bury / encapsulate / underground step）：地表坡度不参与。 */
         BURIED,
         /** 不接管：一律放行。 */
@@ -100,6 +104,15 @@ public final class StructurePlacementRules {
                 0, 0, 0, 0, 0, 0,
                 0.45, 0.75, 0.0);
 
+        /**
+         * 非 jigsaw 地表结构：没有原版 beard 整平，靠自身模板基础/散布逻辑落在
+         * heightmap 上；比村庄更保守（avg≤0.40 / max≤0.65，约 22°/33°），只在陆上放行。
+         * 不做规模缩放（非 jigsaw 无 size 参数）。
+         */
+        public static final Rule LAND_SURFACE = new Rule(Domain.LAND_SURFACE,
+                0, 0, 0, 0, 0, 0,
+                0.40, 0.65, 0.0);
+
         /** 地下/埋藏：地表坡度不参与，直接放行。 */
         public static final Rule BURIED = new Rule(Domain.BURIED,
                 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 0.0);
@@ -120,8 +133,11 @@ public final class StructurePlacementRules {
         if (type.equals("minecraft:buried_treasure")) {
             return Rule.BEACH;
         }
-        if (!type.equals("minecraft:jigsaw")) return Rule.UNMANAGED;
-
+        // 废弃传送门同一 type 内含 underground / in_mountain / ocean_floor / land 多种 setup，
+        // 单次 traits 无法判定实际生效者，保持原版放行。
+        if (type.equals("minecraft:ruined_portal")) {
+            return Rule.UNMANAGED;
+        }
         String step = norm(traits.step());
         boolean underground = step.equals("underground_structures")
                 || step.equals("underground_decoration")
@@ -132,10 +148,17 @@ public final class StructurePlacementRules {
                 || adapt == TerrainAdaptation.ENCAPSULATE) {
             return Rule.BURIED;
         }
-        if (adapt == TerrainAdaptation.BEARD_THIN || adapt == TerrainAdaptation.BEARD_BOX) {
-            return Rule.LAND_ADAPTIVE;
+        if (type.equals("minecraft:jigsaw")) {
+            if (adapt == TerrainAdaptation.BEARD_THIN || adapt == TerrainAdaptation.BEARD_BOX) {
+                return Rule.LAND_ADAPTIVE;
+            }
+            // 无 terrain_adaptation 的 jigsaw：不臆测，放行。
+            return Rule.UNMANAGED;
         }
-        // 无 terrain_adaptation 的 jigsaw（如海底神殿以外的未知结构）：不臆测，放行。
+        // 非 jigsaw、surface step、无地形适配：沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸等。
+        if (step.equals("surface_structures")) {
+            return Rule.LAND_SURFACE;
+        }
         return Rule.UNMANAGED;
     }
 

@@ -57,7 +57,8 @@ public final class StructureSuitability {
         return switch (rule.domain()) {
             case LAND_ADAPTIVE -> checkLandAdaptive(rule, profile);
             case OCEAN_FLOOR -> checkOceanFloor(rule, profile);
-            case BEACH -> checkBeach(rule, profile);
+            case BEACH -> checkLandSlope(rule, profile);
+            case LAND_SURFACE -> checkLandSlope(rule, profile);
             case BURIED -> Verdict.allow();
             case UNMANAGED -> Verdict.allow();
         };
@@ -90,7 +91,8 @@ public final class StructureSuitability {
         return checkSlope(rule, p);
     }
 
-    private static Verdict checkBeach(StructurePlacementRules.Rule rule, Profile p) {
+    /** 海滩/搁浅与非 jigsaw 地表结构共用：必须陆上，且按域阈值限坡。 */
+    private static Verdict checkLandSlope(StructurePlacementRules.Rule rule, Profile p) {
         if (p.water() || p.lake()) return Verdict.reject("not_land");
         return checkSlope(rule, p);
     }

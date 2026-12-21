@@ -13,7 +13,8 @@ import com.geogenesis.worldgen.structure.StructureSuitability.Verdict;
  *
  * <p>验证：规则完全由原版元数据（type / step / terrain_adaptation / beached）推导，
  * 不看地形类型名；村庄按坡度分档（100/75/55）且太陡拒绝；海洋结构只要求水下 + 海底坡度
- * （不设水深上限、不禁地形名）；bury/underground 结构不被地表坡度拒绝。</p>
+ * （不设水深上限、不禁地形名）；非 jigsaw 地表单件结构按更保守坡度放行；bury/underground
+ * 结构（含 step=surface 的 stronghold）不被地表坡度拒绝。</p>
  */
 public final class StructurePlacementGateProbe {
 
@@ -29,6 +30,20 @@ public final class StructurePlacementGateProbe {
             TerrainAdaptation.NONE, false);
     private static final Traits SHIPWRECK_BEACHED = new Traits("minecraft:shipwreck", "surface_structures",
             TerrainAdaptation.NONE, true);
+    private static final Traits DESERT_PYRAMID = new Traits("minecraft:desert_pyramid",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits JUNGLE_TEMPLE = new Traits("minecraft:jungle_temple",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits IGLOO = new Traits("minecraft:igloo",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits SWAMP_HUT = new Traits("minecraft:swamp_hut",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits MANSION = new Traits("minecraft:woodland_mansion",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits RUINED_PORTAL = new Traits("minecraft:ruined_portal",
+            "surface_structures", TerrainAdaptation.NONE, false);
+    private static final Traits STRONGHOLD_SURFACE = new Traits("minecraft:stronghold",
+            "surface_structures", TerrainAdaptation.BURY, false);
 
     private static int fails = 0;
 
@@ -60,9 +75,21 @@ public final class StructurePlacementGateProbe {
         expectScale(SHIPWRECK_BEACHED, land(64, 0.03, 0.06), 100, "beached shipwreck on land allowed");
         expectReject(SHIPWRECK_BEACHED, ocean(1.0, 0.02, 0.04), "beached shipwreck in water rejected");
 
-        // 未接管结构（由元数据无对应语义决定）保持原样放行。
+        // 非 jigsaw 地表单件结构（无 beard）：陆上缓坡放行、陡坡/水域拒绝，不做规模缩放。
+        for (Traits t : new Traits[]{DESERT_PYRAMID, JUNGLE_TEMPLE, IGLOO, SWAMP_HUT, MANSION}) {
+            expectScale(t, land(80, 0.20, 0.35), 100, t.structureType() + " gentle land allowed");
+            expectReject(t, land(80, 0.45, 0.70), t.structureType() + " steep land rejected");
+            expectReject(t, new Profile(80, 0.05, 0.10, 0, true, false, 0),
+                    t.structureType() + " water rejected");
+        }
+
+        // 要塞：JSON step=surface_structures 但 terrain_adaptation=bury，必须归 BURIED 而非地表坡度门控。
+        expectScale(STRONGHOLD_SURFACE, land(80, 5.0, 9.0), 100, "stronghold surface+bury underground allowed");
         expectScale(new Traits("minecraft:stronghold", "strongholds", TerrainAdaptation.BURY, false),
                 land(80, 5.0, 9.0), 100, "unmanaged stronghold pass-through");
+        // 废弃传送门多 setup（地下/山体/海底/地表）无法由单组 traits 判定，保持放行。
+        expectScale(RUINED_PORTAL, new Profile(80, 5.0, 9.0, 0, true, false, 0), 100,
+                "ruined portal multi-setup pass-through");
         expectScale(new Traits("minecraft:jigsaw", "surface_structures", TerrainAdaptation.NONE, false),
                 land(80, 5.0, 9.0), 100, "jigsaw without adaptation pass-through");
 
@@ -79,6 +106,14 @@ public final class StructurePlacementGateProbe {
                 "shipwreck -> OCEAN_FLOOR");
         check(StructurePlacementRules.forTraits(SHIPWRECK_BEACHED).domain() == Domain.BEACH,
                 "shipwreck beached=true -> BEACH");
+        check(StructurePlacementRules.forTraits(DESERT_PYRAMID).domain() == Domain.LAND_SURFACE,
+                "desert_pyramid surface -> LAND_SURFACE");
+        check(StructurePlacementRules.forTraits(MANSION).domain() == Domain.LAND_SURFACE,
+                "woodland_mansion surface -> LAND_SURFACE");
+        check(StructurePlacementRules.forTraits(STRONGHOLD_SURFACE).domain() == Domain.BURIED,
+                "stronghold surface+terrain_adaptation=bury -> BURIED");
+        check(StructurePlacementRules.forTraits(RUINED_PORTAL).domain() == Domain.UNMANAGED,
+                "ruined_portal multi-setup -> UNMANAGED");
 
         System.out.println(fails == 0 ? "STRUCTURE GATE PASS" : "STRUCTURE GATE FAIL(" + fails + ")");
         System.exit(fails == 0 ? 0 : 1);

@@ -44,7 +44,9 @@ import java.util.zip.ZipFile;
  * </ol>
  *
  * <p>不生成区块、不写世界；不依赖 MC bootstrap（避开 Forge 网络通道初始化）。
- * Concentration rings（要塞）单列，不做随机散布统计。</p>
+ * {@code concentric_rings}（要塞）单独走环算法：按原版 ring 随机数得到锚点，并在
+ * ±112 格内用本项目的群系分类查 preferred_biomes；偏好群系取首个命中（审计近似，
+ * 位置与原版蓄水池随机可能差少量格）。</p>
  *
  * <pre>
  * gradlew runStructureAuditProbe -PprobeArgs="12345 2048"
@@ -93,17 +95,6 @@ public final class StructurePlacementAuditProbe {
             JsonObject set = e.getValue();
             JsonObject placement = set.getAsJsonObject("placement");
             String type = str(placement, "type", "");
-            if (!"minecraft:random_spread".equals(type)) {
-                rows.add(new Row(setName, type, List.of(), -1, List.of(),
-                        "concentric_rings (strongholds) not audited here"));
-                continue;
-            }
-            int spacing = intVal(placement, "spacing", 1);
-            int separation = intVal(placement, "separation", 0);
-            int salt = intVal(placement, "salt", 0);
-            double frequency = dbl(placement, "frequency", 1.0);
-            String freqMethod = str(placement, "frequency_reduction_method", "default");
-            String spreadType = str(placement, "spread_type", "linear");
             List<String> structureIds = new ArrayList<>();
             List<StructureDef> defs = new ArrayList<>();
             for (JsonElement se : set.getAsJsonArray("structures")) {
@@ -117,6 +108,22 @@ public final class StructurePlacementAuditProbe {
                 rows.add(new Row(setName, type, structureIds, 0, List.of(), "无可用结构定义"));
                 continue;
             }
+            if ("minecraft:concentric_rings".equals(type)) {
+                rows.add(auditConcentricRings(dp, terrain, tp, seed, setName,
+                        placement, structureIds, defs));
+                continue;
+            }
+            if (!"minecraft:random_spread".equals(type)) {
+                rows.add(new Row(setName, type, structureIds, 0, defs,
+                        "unsupported placement type: " + type));
+                continue;
+            }
+            int spacing = intVal(placement, "spacing", 1);
+            int separation = intVal(placement, "separation", 0);
+            int salt = intVal(placement, "salt", 0);
+            double frequency = dbl(placement, "frequency", 1.0);
+            String freqMethod = str(placement, "frequency_reduction_method", "default");
+            String spreadType = str(placement, "spread_type", "linear");
 
             List<List<Integer>> candidates = randomSpreadCandidates(seed, spacing, separation, salt,
                     frequency, freqMethod, spreadType, minChunk, maxChunk, minChunkZ, maxChunkZ);
@@ -233,6 +240,127 @@ public final class StructurePlacementAuditProbe {
         return c == null ? 0.0 : c.height;
     }
 
+    /**
+     * 要塞 {@code concentric_rings} 候选审计：按原版 ring 随机数推进重建 128 个 ring 锚点，
+     * 并在锚点 ±112 格内寻找 preferred_biomes（强于原版的全量蓄水池抽样：取搜索路径上
+     * 第一个命中群系，位置近似但拓扑/环数/角度与原版一致；纯审计用，不参与生产放置）。
+     */
+    private static Row auditConcentricRings(Datapack dp, GeoGenesisTerrain terrain,
+                                             TerrainParams tp, long seed, String setName,
+                                             JsonObject placement, List<String> structureIds,
+                                             List<StructureDef> defs) {
+        int distance = intVal(placement, "distance", 32);
+        int spread = intVal(placement, "spread", 3);
+        int count = intVal(placement, "count", 128);
+        String preferredRef = str(placement, "preferred_biomes", "");
+        Set<String> preferred = new HashSet<>();
+        if (!preferredRef.isEmpty()) dp.collectBiomeRef(preferredRef, preferred, new HashSet<>());
+        List<int[]> rings = ringCandidates(seed, distance, spread, count, terrain, preferred);
+        Row row = new Row(setName, "minecraft:concentric_rings", structureIds,
+                rings.size(), defs, null);
+        for (int[] ring : rings) {
+            int cx = ring[0], cz = ring[1];
+            int bx = cx * 16 + 8, bz = cz * 16 + 8;
+            Cell cell = terrain.sampleCellLight(bx, bz);
+            if (cell == null) continue;
+            var key = BiomeClassifier.pickKey(cell);
+            String biomeId = key == null ? "?" : key.location().toString();
+            StructureDef match = null;
+            for (StructureDef def : defs) {
+                if (def.biomes.contains(biomeId)) { match = def; break; }
+            }
+            if (match == null) {
+                row.biomeRejected++;
+                continue;
+            }
+            row.biomeAccepted++;
+            double hx0 = heightAt(terrain, bx - 8, bz);
+            double hx1 = heightAt(terrain, bx + 8, bz);
+            double hz0 = heightAt(terrain, bx, bz - 8);
+            double hz1 = heightAt(terrain, bx, bz + 8);
+            double slope = Math.sqrt(Math.pow((hx1 - hx0) / 16.0, 2)
+                    + Math.pow((hz1 - hz0) / 16.0, 2));
+            StructureSuitability.Profile profile =
+                    StructurePlacementAdapter.profileAt(terrain, bx, bz, tp.seaLevel());
+            StructureSuitability.Verdict verdict =
+                    StructureSuitability.evaluate(match.traits(), profile);
+            if (verdict.allowed()) {
+                row.gateAccepted++;
+                row.scaleCounts.merge(String.valueOf(verdict.scalePercent()), 1, Integer::sum);
+            } else {
+                row.gateRejected++;
+                row.rejectReasons.merge(verdict.reason(), 1, Integer::sum);
+            }
+            row.samples.add(new Sample(cx, cz, cell.height, slope,
+                    cell.isWater(), cell.isLake, cell.riverNetDischarge,
+                    cell.terrainType.name(), biomeId, match.id,
+                    verdict.allowed(), verdict.reason(), verdict.scalePercent()));
+        }
+        return row;
+    }
+
+    /**
+     * 原版 ChunkGeneratorStructureState.generateRingPositions 的纯 Java 复刻。
+     * 注意 {@code RandomSource.fork()} 会消耗父随机数的 nextLong，这里同样消耗以保持
+     * 后续 ring 角度/半径一致。
+     */
+    private static List<int[]> ringCandidates(long seed, int distance, int spread, int count,
+                                              GeoGenesisTerrain terrain, Set<String> preferred) {
+        List<int[]> out = new ArrayList<>(Math.max(0, count));
+        if (count <= 0) return out;
+        Lcg rnd = new Lcg();
+        rnd.setSeed(seed);
+        double angle = rnd.nextDouble() * Math.PI * 2.0;
+        int withinRing = 0;
+        int ringIndex = 0;
+        int stepLen = Math.max(1, spread);
+        for (int j1 = 0; j1 < count; j1++) {
+            double dist = (double) (4 * distance + distance * withinRing * 6)
+                    + (rnd.nextDouble() - 0.5D) * (double) distance * 2.5D;
+            int approxCx = (int) Math.round(Math.cos(angle) * dist);
+            int approxCz = (int) Math.round(Math.sin(angle) * dist);
+            rnd.nextLong(); // fork() 消耗
+            int[] found = preferred.isEmpty() ? null
+                    : findPreferredBiome(terrain, preferred, approxCx * 16 + 8, approxCz * 16 + 8, 112);
+            if (found != null) out.add(new int[]{found[0], found[1]});
+            else out.add(new int[]{approxCx, approxCz});
+            angle += Math.PI * 2.0 / (double) stepLen;
+            ringIndex++;
+            if (ringIndex == stepLen) {
+                withinRing++;
+                ringIndex = 0;
+                stepLen += 2 * stepLen / (withinRing + 1);
+                stepLen = Math.min(stepLen, count - j1);
+                angle += rnd.nextDouble() * Math.PI * 2.0;
+            }
+        }
+        return out;
+    }
+
+    /** 与 BiomeSource.findBiomeHorizontal(..., radius=112) 同路径：quart 网格由内向外找首个偏好群系。 */
+    private static int[] findPreferredBiome(GeoGenesisTerrain terrain, Set<String> preferred,
+                                            int centerBlockX, int centerBlockZ, int radiusBlocks) {
+        int qx = Math.floorDiv(centerBlockX, 4);
+        int qz = Math.floorDiv(centerBlockZ, 4);
+        int radiusQuart = Math.max(0, radiusBlocks / 4);
+        for (int k = 0; k <= radiusQuart; k++) {
+            for (int dz = -k; dz <= k; dz++) {
+                for (int dx = -k; dx <= k; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != k) continue;
+                    int bx = (qx + dx) * 4;
+                    int bz = (qz + dz) * 4;
+                    Cell c = terrain.sampleCellLight(bx, bz);
+                    if (c == null) continue;
+                    var key = BiomeClassifier.pickKey(c);
+                    if (key != null && preferred.contains(key.location().toString())) {
+                        return new int[]{Math.floorDiv(bx, 16), Math.floorDiv(bz, 16)};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------ 原版随机散布算法
 
     private static List<List<Integer>> randomSpreadCandidates(long seed, int spacing, int separation,
@@ -346,7 +474,7 @@ public final class StructurePlacementAuditProbe {
         }
 
         double nextDouble() {
-            return (double) (((long) next(26) << 27) + next(27)) * 1.110223E-16F;
+            return (double) (((long) next(26) << 27) + next(27)) * 0x1.0p-53;
         }
     }
 

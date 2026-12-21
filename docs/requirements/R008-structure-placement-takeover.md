@@ -1,6 +1,6 @@
 ---
 编号: R008
-状态: 🔨 P2 已按原版结构元数据重构；2026-12-22 实机修复结构高度/底座/树木避让
+状态: 🔨 P2 已按原版结构元数据重构并实机修复高度/底座/树木避让；P3 扩面地表单体结构与要塞环探针已落地
 建立: 2026-12-21
 最后核实: 2026-12-22
 ---
@@ -85,7 +85,8 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 | `LAND_ADAPTIVE` | `jigsaw` + `beard_thin/beard_box` + 地表 step（村庄、掠夺者前哨等） | 非水/非湖；MC 体素尺度三档（2026-12-22 按用户反馈放宽）：平均≤0.58 且最大≤0.80（约 30°/39°）→ 100%；≤0.80/≤1.00（约 39°/45°）→ 75%；≤1.00/≤1.20（约 45°/50°）→ 55%；超过才拒绝。**30° 仍按完整规模生成**。规模用原版 `JigsawStructure.CODEC` 复制更小 `size` 的临时副本生成，保证结构完整连通 |
 | `OCEAN_FLOOR` | `ocean_ruin`、`ocean_monument`、非搁浅 `shipwreck` | 必须水域/非湖；水深 ≥1.5（无上限）；海底平均坡度≤0.35、最大≤0.65（约 19°/33°，MC 尺度放宽）；不禁任何地形名 |
 | `BEACH` | `is_beached=true` 的 `shipwreck`、`buried_treasure` | 非水/非湖；平均坡度≤0.45、最大≤0.75（约 24°/37°） |
-| `BURIED` | `step=underground_*`/`strongholds` 或 `terrain_adaptation=bury/encapsulate` | 放行（地表坡度不参与，交给原版 bury/地下生成） |
+| `LAND_SURFACE` | 非 jigsaw + `step=surface_structures` + 无 `terrain_adaptation`（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸等） | 非水/非湖；平均坡度≤0.40、最大≤0.65（约 22°/33°，无 beard，比村庄保守）；不缩放（无 jigsaw size）。`ruined_portal` 因单 type 含地下/山体/海底/地表多 setup，保持 `UNMANAGED` |
+| `BURIED` | `step=underground_*`/`strongholds` 或 `terrain_adaptation=bury/encapsulate`（含 `step=surface` 但 `bury` 的要塞） | 放行（地表坡度不参与，交给原版 bury/地下生成） |
 | `UNMANAGED` | 其它结构 | 放行（不臆测） |
 
 ## 四、验证记录
@@ -139,8 +140,29 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 - ⚠ 全量 `runWorldgenGate` 仍停在既有的 `runLifecycleChainProbe`（合法终止率 91.0% < 95%，
   单独运行也复现，仅地形/水文链，不读取本次改动路径）。
 
+### 4.3 P3 扩面（2026-12-22 晚）
+
+- **规则扩面**：新增 `LAND_SURFACE` 域（阈值 avg≤0.40 / max≤0.65，陆上放行、不缩放），
+  覆盖无 `terrain_adaptation` 的非 jigsaw 地表单体结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/
+  林地府邸）；`stronghold`（JSON 为 `step=surface_structures` + `terrain_adaptation=bury`）
+  改归 `BURIED`，不再走地表坡度门控；`ruined_portal` 多 setup 复合类型保持放行。
+- **要塞环探针**：`StructurePlacementAuditProbe` 支持 `concentric_rings`：按原版
+  `ChunkGeneratorStructureState.generateRingPositions` 的随机序列（含 `fork()` 消耗）
+  复刻 ring 锚点，再在本项目群系分类器上按 `findBiomeHorizontal` 的 quart 网格在 ±112 格内
+  找 `preferred_biomes`（取搜索路径首个命中，属审计近似；未命中按原版退回环锚点）。
+- **验证**：
+  - `runStructurePlacementGateProbe` → `STRUCTURE GATE PASS`（补 5 类地表单体结构
+    缓坡放行/陡坡拒绝/水域拒绝、stronghold→BURIED、ruined_portal→UNMANAGED）。
+  - 审计 seed 2 / 4096：`desert_pyramids` 1/1 放行、`jungle_temples` 5/5 放行、
+    `villages` 3/3 放行（100%×2、75%×1）、`strongholds` 128 个 ring 候选全部按 BURIED 放行；
+    seed 42 / 4096：`strongholds` 128 个 ring 候选全部放行。
+  - `compileJava` / `compileDiagnosticsJava` 通过。
+- 仍未接管：`ruined_portal`（多 setup 复合）、`mineshaft`/`fortress` 等地下结构（走 BURIED/原生）；
+  `mushroom_fields` 等稀有群系仍按原口径不伪造；全量 `runWorldgenGate` 既有失败见上。
+
 ## 五、后续
 
-- 实机目检村庄/前哨在缓坡与陡坡上的规模梯度与观感；
-- P3：要塞环小探针；按同一原版元数据规则扩到更多可识别的结构类型；
+- 实机目检剩余地表结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）在缓坡与陡坡上的观感；
+- P3 后续：评估 `ruined_portal` 是否按 setup 细分；必要时补其他原版结构的 3D 预览；
+- 配置化：结构门控开关与阈值接 GeoGenesisConfig/配置屏（当前仅 `-Dgeogenesis.structurePlacementGate=false`）；
 - P4：模组结构接管（用户已明确暂缓）。
