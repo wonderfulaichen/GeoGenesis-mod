@@ -51,9 +51,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.core.Holder;
@@ -63,6 +70,7 @@ import net.minecraft.world.level.biome.Biome;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -80,6 +88,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     public static final String CODEC_ID = "geogenesis:generator";
     private static final Logger LOGGER = LogManager.getLogger(CODEC_ID);
+    /** 结构底座/树木避让诊断（仅 -Dgeogenesis.structureDebug=true，默认关）。 */
+    private static final boolean STRUCTURE_DEBUG =
+            "true".equals(System.getProperty("geogenesis.structureDebug"));
     private static final String LEGACY_HEIGHT_PROFILE = HeightProfile.LEGACY_ID;
     private final HeightProfile heightProfile;
 
@@ -1154,6 +1165,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         boolean hydrologyOn = terrain.riversEnabled();
         boolean stableWaterSurface = terrain.usesModelPipeline();
         Cell[] cells = terrain.getChunkCells(pos.x, pos.z);
+        // 原版 Beardifier 的等价步骤：按已生成结构的 rigid pieces 给地表补底座/整平。
+        applySurfaceStructureFoundations(structureManager, pos, baseX, baseZ, cells);
         long t3 = System.nanoTime();
 
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
@@ -1661,7 +1674,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // 装饰在 FEATURES 阶段叠加，顺序正确。
         acceptanceDecorationTrace("BEFORE_FEATURES", level, chunk);
         super.applyBiomeDecoration(level, chunk, structureManager);
-        placeCustomTrees(level, chunk);
+        placeCustomTrees(level, chunk, structureManager);
         acceptanceDecorationTrace("AFTER_FEATURES", level, chunk);
         WGP.end(WGP.Stage.DECORATE, tDec);
     }
@@ -1675,7 +1688,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * 不做"整棵树塞进同一 SurfaceTile"的限制，因此没有 tile 边界无树带。
      * {@code SurfaceTile} 只用于树种的生态输入（坡向/气候/材料）。</p>
      */
-    private void placeCustomTrees(WorldGenLevel level, ChunkAccess chunk) {
+    private void placeCustomTrees(WorldGenLevel level, ChunkAccess chunk,
+                                  StructureManager structureManager) {
         if (!customTreesEnabled || terrain == null) return;
         var runtime = terrain.generator().processRuntime();
         if (runtime == null) return;
@@ -1686,6 +1700,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         double hs = runtime.context().definition().terrain().horizontalScale();
         if (!(hs > 0)) return;
 
+        List<BoundingBox> structureBoxes = collectStructureBoxes(level, structureManager, cp);
         int wuX0 = (int) Math.floor(x0 / hs);
         int wuZ0 = (int) Math.floor(z0 / hs);
         int cols = (int) Math.floor(x1 / hs) - wuX0 + 1;
@@ -1724,7 +1739,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 },
                 layout);
         if (placements.isEmpty()) return;
-
+        int avoidedByStructure = 0;
+        int placedTrees = 0;
         for (TreePlacement placement : placements) {
             int abx = (int) Math.floor(placement.anchorWx() * hs);
             int abz = (int) Math.floor(placement.anchorWz() * hs);
@@ -1743,6 +1759,11 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 continue;
             }
             int dy = baseY - placement.baseY();
+            if (treeIntersectsStructure(placement, dy, structureBoxes)) {
+                avoidedByStructure++;
+                continue;
+            }
+            placedTrees++;
             for (TreeBlock b : placement.blocks()) {
                 int by = b.y() + dy;
                 if (by < level.getMinBuildHeight() || by >= level.getMaxBuildHeight()) continue;
@@ -1758,6 +1779,152 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 level.setBlock(p, treeState(b), 2);
             }
         }
+        if (STRUCTURE_DEBUG) {
+            LOGGER.info("[STRUCTURE] trees chunk({},{}) boxes={} placed={} avoided={}",
+                    cp.x, cp.z, structureBoxes.size(), placedTrees, avoidedByStructure);
+        }
+    }
+
+    /**
+     * 收集当前 chunk 周围可能被树冠触碰的结构 piece 包围盒：读 3×3 chunk 的
+     * STRUCTURE_REFERENCES（只用于找引用，不触发结构生成）；start 区块必须用
+     * {@code require=false} 取，因为 WorldGenRegion 只有当前 chunk ±8，越界 chunk 是合法的。
+     */
+    private static List<BoundingBox> collectStructureBoxes(WorldGenLevel level,
+                                                           StructureManager manager, ChunkPos cp) {
+        List<BoundingBox> boxes = new ArrayList<>();
+        if (level instanceof WorldGenRegion region) {
+            java.util.Set<StructureStart> seen =
+                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    ChunkAccess refChunk = region.getChunk(cp.x + dx, cp.z + dz,
+                            ChunkStatus.STRUCTURE_REFERENCES, false);
+                    if (refChunk != null) appendReferencedPieces(region, refChunk, boxes, seen);
+                }
+            }
+            return boxes;
+        }
+        if (manager != null) {
+            for (StructureStart start : manager.startsForStructure(cp, s -> true)) {
+                for (StructurePiece piece : start.getPieces()) {
+                    boxes.add(piece.getBoundingBox());
+                }
+            }
+        }
+        return boxes;
+    }
+
+    private static void appendReferencedPieces(WorldGenRegion region, ChunkAccess refChunk,
+                                               List<BoundingBox> boxes,
+                                               java.util.Set<StructureStart> seen) {
+        for (var entry : refChunk.getAllReferences().entrySet()) {
+            for (long packed : entry.getValue()) {
+                ChunkPos startPos = new ChunkPos(packed);
+                ChunkAccess startChunk = region.getChunk(startPos.x, startPos.z,
+                        ChunkStatus.STRUCTURE_STARTS, false);
+                if (startChunk == null) continue;
+                StructureStart start = startChunk.getStartForStructure(entry.getKey());
+                if (start == null || !start.isValid() || !seen.add(start)) continue;
+                for (StructurePiece piece : start.getPieces()) {
+                    boxes.add(piece.getBoundingBox());
+                }
+            }
+        }
+    }
+
+    /**
+     * 树木与村庄/其他结构重叠保护：用各结构 piece 的实际包围盒做避让。
+     * 只跳过与结构包围盒相交的整棵树，不按 chunk 裁剪树冠（保持跨 chunk 一致性）。
+     */
+    private static boolean treeIntersectsStructure(TreePlacement placement, int dy,
+                                                     List<BoundingBox> boxes) {
+        if (boxes.isEmpty()) return false;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (TreeBlock b : placement.blocks()) {
+            int y = b.y() + dy;
+            minX = Math.min(minX, b.x()); maxX = Math.max(maxX, b.x());
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            minZ = Math.min(minZ, b.z()); maxZ = Math.max(maxZ, b.z());
+        }
+        BoundingBox treeBox = new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
+        for (BoundingBox box : boxes) {
+            if (box.intersects(treeBox)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 地表结构底座/整平（原版 Beardifier 的等价物）。
+     *
+     * <p>原版 {@code NoiseBasedChunkGenerator} 在 NOISE 阶段把
+     * {@code Beardifier.forStructuresInChunk(...)} 加进密度函数；本项目直接写 Cell 高度，
+     * 因此改为按结构 rigid piece 的目标地面（bbox.minY + groundLevelDelta）整平/补底座。</p>
+     *
+     * <p>只处理 surface step + beard_thin/beard_box + RIGID piece：道路（TERRAIN_MATCHING）
+     * 继续跟随地形；地下 bury/encapsulate 结构不参与，避免把地表挖到地下。</p>
+     */
+    private void applySurfaceStructureFoundations(StructureManager manager, ChunkPos pos,
+                                                  int baseX, int baseZ, Cell[] cells) {
+        if (manager == null || cells == null) return;
+        List<FoundationBox> boxes = new ArrayList<>(8);
+        for (StructureStart start : manager.startsForStructure(pos, s ->
+                s.terrainAdaptation() != TerrainAdjustment.NONE
+                        && s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES)) {
+            for (StructurePiece piece : start.getPieces()) {
+                if (!(piece instanceof PoolElementStructurePiece pep)) continue;
+                if (pep.getElement().getProjection() != StructureTemplatePool.Projection.RIGID) continue;
+                BoundingBox box = pep.getBoundingBox();
+                int groundY = box.minY() + pep.getGroundLevelDelta() - 1;
+                if (groundY <= getMinY() || groundY >= worldMaxY() - 2) continue;
+                boxes.add(new FoundationBox(box, groundY));
+            }
+        }
+        if (boxes.isEmpty()) return;
+        final int radius = 12;
+        int modified = 0;
+        double maxDelta = 0.0;
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                Cell cell = cells[lx * 16 + lz];
+                if (cell == null || cell.isWater() || cell.terrainType == TerrainClass.LAKE) continue;
+                int wx = baseX + lx, wz = baseZ + lz;
+                double bestWeight = 0.0;
+                int bestTarget = 0;
+                for (FoundationBox fb : boxes) {
+                    int dx = Math.max(fb.box.minX() - wx, Math.max(0, wx - fb.box.maxX()));
+                    int dz = Math.max(fb.box.minZ() - wz, Math.max(0, wz - fb.box.maxZ()));
+                    int d = Math.max(dx, dz);
+                    if (d > radius) continue;
+                    double w = d == 0 ? 1.0 : smoothstep(1.0 - d / (double) radius);
+                    if (w > bestWeight) {
+                        bestWeight = w;
+                        bestTarget = fb.groundY;
+                    }
+                }
+                if (bestWeight > 0.0) {
+                    double next = cell.height + (bestTarget - cell.height) * bestWeight;
+                    if (Math.abs(next - cell.height) > 1e-6) {
+                        modified++;
+                        maxDelta = Math.max(maxDelta, Math.abs(next - cell.height));
+                    }
+                    cell.height = next;
+                }
+            }
+        }
+        if (STRUCTURE_DEBUG) {
+            LOGGER.info("[STRUCTURE] foundation chunk({},{}) boxes={} modified={} maxDelta={}",
+                    pos.x, pos.z, boxes.size(), modified, String.format("%.2f", maxDelta));
+        }
+    }
+
+    private record FoundationBox(BoundingBox box, int groundY) {
+    }
+
+    private static double smoothstep(double t) {
+        double x = Math.max(0.0, Math.min(1.0, t));
+        return x * x * (3.0 - 2.0 * x);
     }
 
     /** 3×3 采样本 chunk 是否至少有一个接管群系；全是海洋/沙漠时跳过整块扫描。 */
@@ -1882,7 +2049,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 diag.outcome(terrain == null ? "noTerrainFallback" : "heightQuery");
             }
             double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : getSeaLevel();
-            return (int) Math.round(h);
+            // 与 fillTerrainColumn 同口径：地表方块在 floor(h)，first-free 高度 = floor(h)+1。
+            // 不能用 round(h)：h 小数 ≥0.5 时会比实际高 1 格，结构整体悬空。
+            return (int) Math.floor(h) + 1;
         }
     }
 
@@ -1903,7 +2072,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private NoiseColumn baseColumnObserved(int x, int z) {
         // 同 getBaseHeight：非阻塞两级降级，绝不触发侵蚀 tile（详见上方注释）
         double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : getSeaLevel();
-        int iy = (int) Math.round(h);
+        int iy = (int) Math.floor(h) + 1;
         BlockState[] states = new BlockState[getGenDepth()];
         for (int i = 0; i < getGenDepth(); i++) {
             int y = getMinY() + i;

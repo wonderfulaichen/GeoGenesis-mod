@@ -1,6 +1,6 @@
 ---
 编号: R008
-状态: 🔨 P2 已按原版结构元数据重构（2026-12-22 纠偏；缺失群系补齐，村庄分档规模已接生产）
+状态: 🔨 P2 已按原版结构元数据重构；2026-12-22 实机修复结构高度/底座/树木避让
 建立: 2026-12-21
 最后核实: 2026-12-22
 ---
@@ -89,6 +89,33 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
 | `UNMANAGED` | 其它结构 | 放行（不臆测） |
 
 ## 四、验证记录
+
+### 4.1 实机反馈修复（2026-12-22 晚）
+
+- **高度**：`getBaseHeight` / `getBaseColumn` 改用 `floor(h)+1`（MC first-free 口径），
+  与 `fillTerrainColumn` 的 `surfaceY = floor(groundY)` 对齐。旧 `round(h)` 在 h 小数
+  ≥0.5 时会比真实地表高 1 格；改成 `round(h)+1` 仍会错半格，故直接按 floor。
+- **村庄底座**：自定义生成器没有 `NoiseBasedChunkGenerator` 的 `Beardifier`，原版
+  `beard_thin/beard_box` 从未生效。`fillFromNoise` 取完 `Cell[]` 后新增
+  `applySurfaceStructureFoundations`：只取 `step=surface_structures` 且
+  `terrain_adaptation != NONE` 的结构中 `projection=RIGID` 的 `PoolElementStructurePiece`，
+  目标地面 `box.minY + groundLevelDelta - 1`（即模板底部所在地表 Y），按 piece 包围盒
+  内权重 1、外 12 格 smoothstep 收敛到目标地面；水/湖列跳过，道路（TERRAIN_MATCHING）
+  与地下结构不参与。
+- **树压村庄**：`placeCustomTrees` 收集当前 chunk ±1 范围内 3×3 chunk 的
+  `STRUCTURE_REFERENCES`，用 `WorldGenRegion.getChunk(..., require=false)` 安全解析 start
+  （越界返回 null，不触发异常），对 start 去重后取各 piece 的实际包围盒；树的完整
+  bbox 与任一 piece 相交就跳过整棵树。不用 start 的 inflated bbox（避免村庄外多一圈
+  无树带）；树冠跨 chunk 也能避让邻 chunk 的结构。
+- **诊断**：`-Dgeogenesis.structureDebug=true` 时输出 `[STRUCTURE] foundation/trees`，
+  便于实机核对 `boxes / modified / maxDelta / placed / avoided`。
+- **验证**：用 `--quickPlaySingleplayer` 进入全新 seed 42 测试世界并传送到村庄
+  (-3768, -4040)。`chunk(-236,-253)` 日志：`foundation boxes=35 modified=256 maxDelta=0.88`、
+  `trees boxes=141 placed=0 avoided=2`；截图目检房屋落在完整石质底座上、村内无树穿插，
+  村外森林保留。`compileJava` / `compileDiagnosticsJava` / `runStructurePlacementGateProbe` /
+  `runBiomeAdditionProbe` / `runConfigKeyGuardProbe` / `verifyBaseCore` 全部通过。
+
+### 4.2 既有验证记录
 
 - `gradlew build` → `BUILD SUCCESSFUL`。
 - `gradlew runVillage3DProbe` → 生成 `build/village3d/village_compare.png`（100/75/55/拒绝四档，原版 jigsaw 实际 pieces）与 `village_slope_profile.png`（坡度角度剖面）。
