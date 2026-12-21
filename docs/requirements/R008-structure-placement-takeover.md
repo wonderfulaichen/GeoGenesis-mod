@@ -1,6 +1,6 @@
 ---
 编号: R008
-状态: 🔨 P2/P3 已落地（实机修复高度/底座/树木避让；地表单体结构与要塞环探针；门控配置化）
+状态: 🔨 P2/P3 已落地（实机修复高度/底座/树木避让；地表单体结构与要塞环探针；门控配置化；实机方块验收与单体整平）
 建立: 2026-12-21
 最后核实: 2026-12-22
 ---
@@ -185,9 +185,50 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
   P1 高度资产 SHA 逐位不变，`P1 CELL PASS`。
 - 最终 `runWorldgenGate`：BUILD SUCCESSFUL（31 actionable tasks，全部探针/核心纯度/配置覆盖通过）。
 
+### 4.5 实机方块验收与 LAND_SURFACE 整平（2026-12-22 夜）
+
+- **验收工具**：新增独立验收客户端配置 `gradlew runStructureInspect`
+  （`StructureBlockAcceptance`，隔离支线、不打包进生产 jar）。
+  自动新建世界（`-PinspectSeed=`，默认 2）或加载已有存档（`-PinspectWorld=<levelId>`），
+  用原版 `findNearestMapStructure` 找目标结构（`-PinspectTargets=` 可过滤，
+  默认 `desert_pyramid,jungle_pyramid,igloo,swamp_hut,mansion`），
+  把结构 bbox 内 chunk 强制 `ChunkStatus.FULL`，读取真实 `BlockState` 与
+  `GeoGenesisTerrain` Cell 高度，输出每结构的 `terrainTop relief / contact / gapColumns /
+  maxGap / noBlockAbove` 与 gap 列方块样本到工作目录 `structure-inspect-report.txt`。
+  `gapColumns` 包含中空房间/穹顶/屋顶，必须结合 `terrainTop` 高差与方块样本判断是否悬空。
+- **发现问题**：P3 的 `LAND_SURFACE` 结构没有原版 beard，且最初只给 jigsaw 结构做了
+  底座整平，导致沙漠神殿 footprint 地表高差 12 格、林地府邸高差 11 格，出现半埋/悬空；
+  坡地上雪屋、丛林神庙也有同类问题。
+- **修复**：`GeoGenesisGenerator.applySurfaceStructureFoundations` 扩展到
+  `LAND_SURFACE` 单件结构：对每个 `StructureStart` 用其 bbox 的 3×3 网格取确定性 B 高度
+  （`sampleHeightNonBlocking`，不读 chunk 缓存）floor 均值作为统一目标地面，权重 1 /
+  外 12 格 smoothstep 整平；水/湖列仍跳过。目标值只依赖结构 bbox 与种子，跨 chunk 一致。
+- **实机方块结果（seed 2，整平后重生成区域）**：
+  - 沙漠神殿：`terrainTop min=118 avg=118 max=118 relief=0`，
+    `columns=441 contact=441 gapColumns=0 noBlockAbove=0`，`pieceY=[119..133]`；
+  - 丛林神庙：`terrainTop 全 147 relief=0`，`columns=174 contact=174 gapColumns=6
+    noBlockAbove=0`；6 列为中空室内/顶棚，接触列均落在地表；
+  - 林地府邸：`terrainTop 全 149 relief=0`，`columns=1213`；`leaves=456/logs=6366`
+    经模板扫描确认来自府邸模板自身的 dark_oak 原木/树叶（模板 73 个，含
+    dark_oak_log=24、dark_oak_leaves=3），不是树穿插；
+  - 雪屋（rad 40，chunk(399,-669)）：`terrainTop 全 147 relief=0`，
+    `columns=56 contact=34 gapColumns=6 maxGap=2 noBlockAbove=16`，6 列为雪屋穹顶内部，
+    `pieceY=[147..151]`；
+  - 沼泽小屋：seed 2 / 42 / 12345 审计均 `swamp_huts biomeOK=0`，实机搜索也找不到。
+    根因不是门控拒绝，而是当前 `BiomeClassifier` 的 `SWAMP`/`MANGROVE_SWAMP` 只在
+    `TerrainClass.LAKE` 分支产生，而 `TerrainClass.LAKE` 属于当前结构性不可达类型
+    （`dominantFromWeights` 从 ordinal 8 的 `PLAIN` 起搜索，LAKE ordinal 5），
+    全仓无赋值点 ⇒ 沼泽群系实际不生成，沼泽小屋无落点。这是既有群系可达性问题，
+    本轮未伪造沼泽群系；要实机出现沼泽小屋需另行设计湿地群系/地形类型。
+- **验证**：`compileJava` / `compileAcceptanceJava` / `compileDiagnosticsJava`、
+  `runStructurePlacementGateProbe`、`runBiomeAdditionProbe`、`runConfigKeyGuardProbe`
+  （92 LIVE）、`runConfigPanelCoverageProbe`（16 页签 / STRUCTURE 3 键）、
+  `verifyBaseCore`（核心 172 文件）全部 PASS；完整 `runWorldgenGate` BUILD SUCCESSFUL（31 actionable tasks，6m59s），确认整平改动与既有门禁兼容。
+
 ## 五、后续
 
 - 实机目检剩余地表结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）在缓坡与陡坡上的观感；
+  其中沼泽小屋需先解决沼泽群系可达性（见 §4.5 末条）；
 - P3 后续：评估 `ruined_portal` 是否按 setup 细分；必要时补其他原版结构的 3D 预览；
 - 配置化已完成（见 §3.4）；后续若需要更细粒度阈值（按结构类别分别调），可再拆键；
 - P4：模组结构接管（用户已明确暂缓）。

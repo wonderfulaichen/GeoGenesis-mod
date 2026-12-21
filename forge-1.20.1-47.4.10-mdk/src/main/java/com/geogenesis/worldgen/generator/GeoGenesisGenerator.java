@@ -23,6 +23,7 @@ import com.geogenesis.worldgen.surface.visual.TreeLayout;
 import com.geogenesis.worldgen.surface.visual.TreeLayouts;
 import com.geogenesis.worldgen.surface.visual.TreePlacement;
 import com.geogenesis.worldgen.surface.visual.TreePlacementScanner;
+import com.geogenesis.worldgen.structure.StructurePlacementRules;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
@@ -1887,21 +1888,30 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     private void applySurfaceStructureFoundations(StructureManager manager, ChunkPos pos,
                                                   int baseX, int baseZ, Cell[] cells) {
         if (manager == null || cells == null) return;
+        final int radius = 12;
         List<FoundationBox> boxes = new ArrayList<>(8);
         for (StructureStart start : manager.startsForStructure(pos, s ->
-                s.terrainAdaptation() != TerrainAdjustment.NONE
-                        && s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES)) {
+                s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES
+                        && isFoundationDomain(s))) {
+            int structureTarget = -1;
             for (StructurePiece piece : start.getPieces()) {
-                if (!(piece instanceof PoolElementStructurePiece pep)) continue;
-                if (pep.getElement().getProjection() != StructureTemplatePool.Projection.RIGID) continue;
-                BoundingBox box = pep.getBoundingBox();
-                int groundY = box.minY() + pep.getGroundLevelDelta() - 1;
+                BoundingBox box = piece.getBoundingBox();
+                if (!nearChunk(box, baseX, baseZ, radius)) continue;
+                int groundY;
+                if (piece instanceof PoolElementStructurePiece pep) {
+                    if (pep.getElement().getProjection() != StructureTemplatePool.Projection.RIGID) continue;
+                    groundY = box.minY() + pep.getGroundLevelDelta() - 1;
+                } else {
+                    // 非 jigsaw 地表单体结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）：
+                    // 原版无 beard，由我们按结构包围盒的地表均值整平（确定性 B 高度采样）。
+                    if (structureTarget < 0) structureTarget = averageSurfaceTarget(start);
+                    groundY = structureTarget;
+                }
                 if (groundY <= getMinY() || groundY >= worldMaxY() - 2) continue;
                 boxes.add(new FoundationBox(box, groundY));
             }
         }
         if (boxes.isEmpty()) return;
-        final int radius = 12;
         int modified = 0;
         double maxDelta = 0.0;
         for (int lz = 0; lz < 16; lz++) {
@@ -1939,6 +1949,48 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     private record FoundationBox(BoundingBox box, int groundY) {
+    }
+
+    /** 底座整平适用的域：beard 自适应（村庄/前哨）+ 非 jigsaw 地表单体结构。 */
+    private static boolean isFoundationDomain(net.minecraft.world.level.levelgen.structure.Structure s) {
+        StructurePlacementRules.Domain domain =
+                StructurePlacementRules.forTraits(StructurePlacementAdapter.traitsOf(s)).domain();
+        return domain == StructurePlacementRules.Domain.LAND_ADAPTIVE
+                || domain == StructurePlacementRules.Domain.LAND_SURFACE;
+    }
+
+    /** bbox 到当前 chunk 的切比雪夫距离是否在底座影响半径内（先过滤，避免遍历全府邸 500+ piece）。 */
+    private static boolean nearChunk(BoundingBox box, int baseX, int baseZ, int radius) {
+        int dx = Math.max(box.minX() - (baseX + 15), Math.max(0, baseX - box.maxX()));
+        int dz = Math.max(box.minZ() - (baseZ + 15), Math.max(0, baseZ - box.maxZ()));
+        return Math.max(dx, dz) <= radius;
+    }
+
+    /**
+     * 结构 footprint 的平均地表高度（top solid Y）。
+     * 用 CellGenerator 的确定性 B 高度（不经 chunk 缓存）采样 3×3 网格，
+     * 保证跨 chunk 计算结果一致、不依赖区块生成顺序。
+     */
+    private int averageSurfaceTarget(StructureStart start) {
+        if (terrain == null) return heightProfile.seaLevelY();
+        BoundingBox box = start.getBoundingBox();
+        double hs = terrain.generator().params().horizontalScale();
+        if (!(hs > 0.01)) hs = 1.0;
+        long sum = 0;
+        int n = 0;
+        for (int iz = 0; iz < 3; iz++) {
+            int z = box.minZ() + (box.maxZ() - box.minZ()) * iz / 2;
+            for (int ix = 0; ix < 3; ix++) {
+                int x = box.minX() + (box.maxX() - box.minX()) * ix / 2;
+                double h = terrain.generator().sampleHeightNonBlocking(x / hs, z / hs);
+                if (Double.isFinite(h)) {
+                    sum += (long) Math.floor(h);
+                    n++;
+                }
+            }
+        }
+        if (n == 0) return heightProfile.seaLevelY();
+        return (int) Math.round((double) sum / n);
     }
 
     private static double smoothstep(double t) {
