@@ -33,6 +33,7 @@ import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -49,8 +50,10 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.core.Holder;
@@ -1089,6 +1092,25 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             // 预览/探针进程：Forge 配置未加载 ⇒ 保持关闭（零开销）
         }
         LOGGER.info("GeoGenesis world seed set to {} (terrain singleton invalidated)", seed);
+    }
+
+    /**
+     * R008 P2：结构候选门控（应用层）。
+     *
+     * <p>不新增结构生成实现：建筑本体仍交给原版 {@code Structure.generate}；
+     * 仅在候选点生成前按核心 {@code StructureSuitability} 筛选。门控关闭或引擎尚未就绪时
+     * 原样委托 {@code super.createStructures}，保证旧行为可回退。</p>
+     */
+    @Override
+    public void createStructures(RegistryAccess registryAccess, ChunkGeneratorStructureState state,
+                                 StructureManager structureManager, ChunkAccess chunk,
+                                 StructureTemplateManager templateManager) {
+        if (!StructurePlacementAdapter.enabled() || terrain == null) {
+            super.createStructures(registryAccess, state, structureManager, chunk, templateManager);
+            return;
+        }
+        StructurePlacementAdapter.createStructures(this, this.biomeSource, registryAccess, state,
+                structureManager, chunk, templateManager, terrain, heightProfile.seaLevelY());
     }
 
     @Override

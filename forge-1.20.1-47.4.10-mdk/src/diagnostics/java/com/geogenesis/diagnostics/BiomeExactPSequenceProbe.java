@@ -27,8 +27,9 @@ public final class BiomeExactPSequenceProbe {
     private static ResourceKey<Biome> cave(Cell c, Point p, ResourceKey<Biome> surface) {
         if (!CaveShape.config().caveBiomes || !CaveShape.isEnabled()) return surface;
         int sy = (int)Math.floor(c.height), wy = QuartPos.toBlock(p.y);
-        if (sy - wy < Math.max(CaveBiomeSelector.MIN_DEPTH, CaveShape.surfaceLid())
-                || sy - wy > CaveShape.depthMax()) return surface;
+        if (sy - wy < Math.max(CaveBiomeSelector.MIN_DEPTH, CaveShape.surfaceLid())) return surface;
+        if (CaveBiomeSelector.isDeepDarkZone(sy, wy)) return Biomes.DEEP_DARK;
+        if (sy - wy > CaveShape.depthMax()) return surface;
         return switch (CaveBiomeSelector.select(QuartPos.toBlock(p.x), wy, QuartPos.toBlock(p.z),
                 sy, -64, CaveShape.lithoFactor(c.rockTypeId), c.biomeType)) {
             case DRIPSTONE -> Biomes.DRIPSTONE_CAVES;

@@ -130,6 +130,7 @@
   "geogenesis.biome.PLAINS": "Plains",
   "geogenesis.biome.FOREST": "Forest",
   "geogenesis.biome.BIRCH_FOREST": "Birch Forest",
+  "geogenesis.biome.DARK_FOREST": "Dark Forest",
   "geogenesis.biome.DESERT": "Desert",
   "geogenesis.biome.SAVANNA": "Savanna",
   "geogenesis.biome.SAVANNA_PLATEAU": "Savanna Plateau",
@@ -250,5 +251,17 @@
   "geogenesis.trees.stage.sapling": "Sapling",
   "geogenesis.trees.stage.young": "Young",
   "geogenesis.trees.stage.mature": "Mature",
-  "geogenesis.trees.stage.old": "Old"
+  "geogenesis.trees.stage.old": "Old",
+  "geogenesis.biome.BAMBOO_JUNGLE": "Bamboo Jungle",
+  "geogenesis.biome.CHERRY_GROVE": "Cherry Grove",
+  "geogenesis.biome.ERODED_BADLANDS": "Eroded Badlands",
+  "geogenesis.biome.FLOWER_FOREST": "Flower Forest",
+  "geogenesis.biome.ICE_SPIKES": "Ice Spikes",
+  "geogenesis.biome.MANGROVE_SWAMP": "Mangrove Swamp",
+  "geogenesis.biome.OLD_GROWTH_BIRCH_FOREST": "Old Growth Birch Forest",
+  "geogenesis.biome.OLD_GROWTH_SPRUCE_TAIGA": "Old Growth Spruce Taiga",
+  "geogenesis.biome.STONY_SHORE": "Stony Shore",
+  "geogenesis.biome.SUNFLOWER_PLAINS": "Sunflower Plains",
+  "geogenesis.biome.WINDSWEPT_GRAVELLY_HILLS": "Windswept Gravelly Hills",
+  "geogenesis.biome.WOODED_BADLANDS": "Wooded Badlands"
 }

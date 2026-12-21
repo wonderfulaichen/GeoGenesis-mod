@@ -1,0 +1,119 @@
+---
+编号: R008
+状态: 🔨 P2 已按原版结构元数据重构（2026-12-22 纠偏；缺失群系补齐，村庄分档规模已接生产）
+建立: 2026-12-21
+最后核实: 2026-12-22
+---
+
+# R008 结构生成与放置接管（盘点 + 设计 + P2）
+
+> **定位**：对应 [C001 用户需求总表](../C001-用户需求与设计口径总表.md) 六大核心职责里的
+> 「结构生成（建筑放置位置）」。**建筑本体继续复用原版结构生成，未新增方块/物品**。
+
+## 一、盘点方法
+
+- 探针：`gradlew runStructureAuditProbe -PprobeArgs="seed,sizeBlocks[,centerX,centerZ]"`，
+  纯 Java 读取原版 `client-extra.jar`（`worldgen/structure_set` / `structure` /
+  `tags/worldgen/biome`），还原原版随机散布候选点，在 `GeoGenesisTerrain` + `BiomeClassifier`
+  上输出地形画像与门控判定。
+- 只读、不生成区块；`concentric_rings`（要塞）与 `pillager_outposts` 村庄排除区未建模。
+- 采样：seed 12345、2、42（4096 块见方）；暗林等局部窗口用第三/四参数指定中心。
+
+## 二、盘点发现
+
+### 2.1 陆地结构落在陡坡 / 山地（原版只看群系）
+
+seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`trail_ruins` 唯一点在
+陡坡（0.858）；`desert_pyramids`/`jungle_temples` 各 1 个落在山地。原版 jigsaw 的
+`terrain_adaptation` 会在陡坡强行整平/埋入，观感与地质地形冲突。
+
+### 2.2 海洋结构缺海底几何条件
+
+`ocean_ruins`/`shipwrecks` 原版通过群系标签后可落在起伏海底（seed 42 海底坡度最高 0.32+）；
+需要的是「必须水下 + 海底坡度条件」，而不是按地形名称或硬编码水深上限拒绝（原版结构标签
+本就包含深海海水，深海海底废墟是合法生成）。
+
+### 2.3 缺失群系（2026-12-22 二次审计）
+
+原版全部 33 个结构的 `biomes` 标签并集共需 **60 个群系**。2026-12-21 先补了
+`dark_forest`（→林地府邸）与 `deep_dark`（→远古城市），2026-12-22 又按结构标签补齐 13 个
+主世界群系：
+
+`bamboo_jungle`、`cherry_grove`、`eroded_badlands`、`flower_forest`、`ice_spikes`、
+`mangrove_swamp`、`old_growth_birch_forest`、`old_growth_pine_taiga`、
+`old_growth_spruce_taiga`、`stony_shore`、`sunflower_plains`、
+`windswept_gravelly_hills`、`wooded_badlands`。
+
+分类来源均走既有气候/地形/岩性/噪声机制，并为变体加稀有门控，不硬改普通地形：
+- 丘陵雨林→竹林；亚高山温带林→樱花林；丘陵沙漠（噪声）→侵蚀恶地；台地恶地（噪声）→疏林恶地；
+- 钙质母质森林→花林、钙质平原→向日葵平原/草甸；极冷冰原→冰刺平原（稀有）；
+- 热湖泊→红树林沼泽；高原森林→老龄桦林；高原/丘陵针叶林→老龄松/云杉林；
+- 冷非冻海滩→石岸；风袭丘陵（噪声）→风袭砾石丘陵。
+
+**当前仍缺 8 个**：
+- 下界/末地 7 个（`nether_wastes`、`crimson_forest`、`warped_forest`、`soul_sand_valley`、
+  `basalt_deltas`、`end_highlands`、`end_midlands`）——本生成器只管主世界，不影响主世界结构；
+- `mushroom_fields`——孤岛类稀有群系，当前地形系统无对应语义，**明确不伪造**。
+
+## 三、设计（2026-12-22 按用户纠偏重构）
+
+### 3.1 原则
+
+- **不按结构名称/地形类型名写死**：删除 `MOUNTAINS/VOLCANO/SUBMARINE_RIDGE` 等黑名单；
+- 门控输入改为原版结构自身元数据：`structure.type()`、`terrain_adaptation`、`step`、
+  `ShipwreckStructure.is_beached`，由应用层 `StructurePlacementAdapter.traitsOf()` 提取；
+- 只做几何/物理条件（是否水下、坡度、最低水深）；**不设水深上限**；
+- 地表自适应结构按坡度分档给规模百分比，用原版 `JigsawStructure.CODEC` 复制更小 `size` 的临时副本生成完整连通的小规模结构，再挂回原注册结构；
+- 地下/埋藏结构（`bury` / `underground_*` / `strongholds`）不参与地表坡度门控。
+
+### 3.2 分层
+
+- **核心（纯 Java）**：
+  - `StructurePlacementRules`：`Traits` → `Domain`（`LAND_ADAPTIVE / OCEAN_FLOOR / BEACH / BURIED / UNMANAGED`）+ 阈值；
+  - `StructureSuitability`：`Traits + Profile → Verdict(allowed, reason, scalePercent)`。
+- **应用层**：
+  - `StructurePlacementAdapter`：采样候选点（中心 + ±8/±16 共 9 点 `sampleCellLight`），
+    调用核心判定；通过后复用原版 `Structure.generate`；
+  - `scaledJigsaw`：按 `scalePercent` 用原版 `JigsawStructure.CODEC` 复制更小 `size` 的临时副本；不改注册表、不裁剪 pieces，生成后把 pieces 挂回原结构；
+  - 挂在覆写的 `GeoGenesisGenerator.createStructures`（无 Mixin）；开关
+    `-Dgeogenesis.structurePlacementGate=false`（默认开）。
+
+### 3.3 已落地规则
+
+| Domain | 触发元数据 | 判定 |
+|---|---|---|
+| `LAND_ADAPTIVE` | `jigsaw` + `beard_thin/beard_box` + 地表 step（村庄、掠夺者前哨等） | 非水/非湖；MC 体素尺度三档（2026-12-22 按用户反馈放宽）：平均≤0.58 且最大≤0.80（约 30°/39°）→ 100%；≤0.80/≤1.00（约 39°/45°）→ 75%；≤1.00/≤1.20（约 45°/50°）→ 55%；超过才拒绝。**30° 仍按完整规模生成**。规模用原版 `JigsawStructure.CODEC` 复制更小 `size` 的临时副本生成，保证结构完整连通 |
+| `OCEAN_FLOOR` | `ocean_ruin`、`ocean_monument`、非搁浅 `shipwreck` | 必须水域/非湖；水深 ≥1.5（无上限）；海底平均坡度≤0.35、最大≤0.65（约 19°/33°，MC 尺度放宽）；不禁任何地形名 |
+| `BEACH` | `is_beached=true` 的 `shipwreck`、`buried_treasure` | 非水/非湖；平均坡度≤0.45、最大≤0.75（约 24°/37°） |
+| `BURIED` | `step=underground_*`/`strongholds` 或 `terrain_adaptation=bury/encapsulate` | 放行（地表坡度不参与，交给原版 bury/地下生成） |
+| `UNMANAGED` | 其它结构 | 放行（不臆测） |
+
+## 四、验证记录
+
+- `gradlew build` → `BUILD SUCCESSFUL`。
+- `gradlew runVillage3DProbe` → 生成 `build/village3d/village_compare.png`（100/75/55/拒绝四档，原版 jigsaw 实际 pieces）与 `village_slope_profile.png`（坡度角度剖面）。
+- `runStructurePlacementGateProbe` → `STRUCTURE GATE PASS`（元数据→域、坡度三档、
+  太陡拒绝、bury/underground 放行、海洋无水深上限/无地形名黑名单、beached 分支）。
+- `runBiomeAdditionProbe` → `BIOME ADDITION PASS`（深暗带 + 暗林 + 13 个新群系逐个合成回归 +
+  真实气候扫描出现暗林）。
+- 结构审计（2026-12-22 最新规则）：
+  - seed 42 / 4096（放宽后）：`villages` 4 个 biomeOK 全部按 100% 放行；
+    `trail_ruins` 唯一点（坡度 0.858）按 `bury` 放行；`ocean_ruins` 65/80 放行；
+    `shipwrecks` 46/59 放行；`ancient_cities` 65/112 个 `deep_dark` 候选放行；
+    `pillager_outpost` 1 个按缓坡 75% 放行。
+  - seed 2 / 4096（放宽后）：`villages` 2 个均按 100% 放行；`ocean_ruins` 80/80 放行；
+    `shipwrecks` 53/56 放行（3 个仍因海底坡度过陡/过浅拒绝）；`trail_ruins` 4/4 放行；
+    `ancient_cities` 72/111 放行。
+  - 暗林区域窗口（seed 42 / 8192 / 中心 -3200,-9600）：`woodland_mansions` 2 个 `dark_forest`
+    候选通过（群系补齐后仍可命中）。
+- 相关既有检查：`verifyBaseCore`（核心 171 文件独立编译 / 白名单 66）、
+  `runWorldSeedLifecycleProbe`、`runBiomeFormProbe`、`runCaveShapeProbe`、
+  `runCaveBiomeProbe`、`runConfigKeyGuardProbe` 全部 PASS。
+- ⚠ 全量 `runWorldgenGate` 仍停在既有的 `runLifecycleChainProbe`（合法终止率 91.0% < 95%，
+  单独运行也复现，仅地形/水文链，不读取本次改动路径）。
+
+## 五、后续
+
+- 实机目检村庄/前哨在缓坡与陡坡上的规模梯度与观感；
+- P3：要塞环小探针；按同一原版元数据规则扩到更多可识别的结构类型；
+- P4：模组结构接管（用户已明确暂缓）。

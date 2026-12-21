@@ -30,10 +30,11 @@ import com.geogenesis.worldgen.noise.Simplex3;
  *       靠渗滤水的碳酸钙沉积）。</li>
  * </ul>
  *
- * <h2>刻意不做 DEEP_DARK（范围决策，如实记录）</h2>
- * <p>深暗之域绑定<b>远古城市</b>与<b>监守者</b>（强玩法含义：潜行机制、可控恐怖）。
- * 擅自把所有深洞变成深暗之域会让玩家在毫无准备处遭遇监守者；且远古城市需结构生成
- * 配合（本项目未实现）。故<b>不选</b>该群系，深洞仍用 DRIPSTONE。</p>
+ * <h2>2026-12-21 修订：深层深暗带（DEEP_DARK）</h2>
+ * <p>此前刻意不选深暗之域，但 R008 盘点发现原版远古城市要求 {@code deep_dark}
+ * 群系，缺失会使古城永不生成。现按用户拍板（R008 §3.3 选项 B）在深地下增加
+ * <b>深暗带</b>：按埋深阈值由 {@link #isDeepDarkZone} 判定，供结构定位与远古城市
+ * 生成自然生效；不新增方块/物品，不改变浅层洞穴的滴水石/繁茂规则。</p>
  *
  * <h2>可验证性</h2>
  * <p>纯函数 ⇒ {@code CaveBiomeProbe} 可离线统计分布、气候耦合、深度带与边界连续性。
@@ -64,6 +65,21 @@ public final class CaveBiomeSelector {
      * <p>取 12 = {@link CaveShape#SURFACE_LID}(6) 的两倍，留出缓冲。</p>
      */
     public static final int MIN_DEPTH = 12;
+
+    /**
+     * 深暗带最小埋深（block）：距地表 ≥ 该值时该列进入 {@code deep_dark} 群系。
+     *
+     * <p>取 72：默认世界海平面附近（地表 ~63）深暗带顶约 y=-9，覆盖远古城市
+     * 起始高度 -27 所在层；同时不侵入浅层洞穴的滴水石/繁茂分布。由
+     * {@link #isDeepDarkZone} 统一口径，{@code GeoGenesisBiomeSource} 与
+     * {@code BiomeExactPSequenceProbe} 共用。</p>
+     */
+    public static final int DEEP_DARK_MIN_DEPTH = 72;
+
+    /** 是否为深暗带（纯整数判定；调用方负责先确认洞穴群系总开关已开）。 */
+    public static boolean isDeepDarkZone(int surface, int wy) {
+        return surface - wy >= DEEP_DARK_MIN_DEPTH;
+    }
 
     /**
      * ★ 2026-09-16：<b>过渡带宽</b>（block）—— 硬壳之下，洞穴群系的启用率

@@ -47,6 +47,7 @@ allprojects {
             'generator/GeoGenesisGenerator.java'      : 'MC ChunkGenerator 实现：落块 / 群系 / 结构委托',
             'generator/GeoGenesisBiomeSource.java'    : 'MC BiomeSource 实现',
             'generator/VanillaDecorationFilter.java'  : '原版装饰过滤：注入 generationSettingsGetter',
+            'generator/StructurePlacementAdapter.java': 'R008 结构放置门控：MC 结构候选循环 + 地形采样适配（核心规则在 worldgen/structure 纯 Java）',
             'generator/PreviewTerrainAdoption.java'   : '预览→世界：MC 侧地形实例交接',
             'GeoGenesisWorldData.java'                : 'MC 存档读写（WorldData）',
             'spawn/SpawnPositionHandler.java'         : 'MC 出生点事件处理',

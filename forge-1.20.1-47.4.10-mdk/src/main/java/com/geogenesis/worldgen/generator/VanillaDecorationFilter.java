@@ -186,7 +186,7 @@ public final class VanillaDecorationFilter {
             "windswept_forest", "windswept_hills", "windswept_gravelly_hills",
             "windswept_savanna",
             "savanna", "savanna_plateau",
-            "jungle", "sparse_jungle",
+            "jungle", "sparse_jungle", "bamboo_jungle",
             "swamp", "mangrove_swamp",
             "cherry_grove", "grove", "ice_spikes", "snowy_plains",
             "wooded_badlands");

@@ -18,8 +18,22 @@ public final class BiomeColumnCache<V> {
 
     public record Column<V>(V surface, int info, V result) { }
 
+    /** Cached value together with the packed column info (surface height / rock / climate). */
+    public record Cached<V>(V value, int info) { }
+
     /** Validity must be a lock-free token check, never acquire the lifecycle monitor here. */
     public V query(int x, int z, java.util.function.BooleanSupplier valid,
+            java.util.function.Supplier<Column<V>> sample, Runnable hit) {
+        Cached<V> cached = queryWithInfo(x, z, valid, sample, hit);
+        return cached == null ? null : cached.value();
+    }
+
+    /**
+     * Same cache semantics as {@link #query}, but also returns the packed column info for
+     * per-y overlays (R008 deep_dark). One slot lock covers both value and info, so the
+     * pair is atomic with respect to cache eviction / reseeding.
+     */
+    public Cached<V> queryWithInfo(int x, int z, java.util.function.BooleanSupplier valid,
             java.util.function.Supplier<Column<V>> sample, Runnable hit) {
         int slot = slot(x, z);
         long key = key(x, z);
@@ -28,12 +42,12 @@ public final class BiomeColumnCache<V> {
             V cached = get(slot, key);
             if (cached != null) {
                 if (hit != null) hit.run();
-                return cached;
+                return new Cached<>(cached, info[slot]);
             }
             Column<V> column = sample.get();
             if (!valid.getAsBoolean()) return null;
             put(slot, key, column.surface(), column.info());
-            return column.result();
+            return new Cached<>(column.result(), column.info());
         }
     }
 

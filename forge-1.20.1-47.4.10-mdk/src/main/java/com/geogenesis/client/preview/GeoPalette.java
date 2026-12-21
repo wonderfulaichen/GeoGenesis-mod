@@ -456,7 +456,7 @@ public final class GeoPalette {
             0xC2A878, 0xA88C64, 0x8E7050, 0x74583C };
     // BIOME id: 与 BiomeClass.ordinal() 严格对齐（顺序/数量必须一致！）。
     // 【2026-09-10】BiomeClass 改为直接绑定真实 MC 群系 ResourceKey，
-    //   本表同步重写为 35 项（见 BiomeClassifier.BiomeClass 的声明顺序）。
+    //   本表同步重写为 49 项（见 BiomeClassifier.BiomeClass 的声明顺序；新增项追加末尾）。
     // 若 BiomeClass 增删项，本数组须同步增删，否则图例离散索引越界崩溃。
     private static final int[] T_BIOME = {
             0x2E6FD6, // 0  OCEAN
@@ -494,6 +494,20 @@ public final class GeoPalette {
             0x8A8A8A, // 32 STONY_PEAKS
             0xB0B0B0, // 33 JAGGED_PEAKS
             0xFFFFFF, // 34 FROZEN_PEAKS
+            0x2A4F2A, // 35 DARK_FOREST
+            0x3F8A3A, // 36 BAMBOO_JUNGLE
+            0xE8A6C8, // 37 CHERRY_GROVE
+            0xB05A34, // 38 ERODED_BADLANDS
+            0x58A64A, // 39 FLOWER_FOREST
+            0xD8E8F4, // 40 ICE_SPIKES
+            0x3A6B3E, // 41 MANGROVE_SWAMP
+            0x8A9B5A, // 42 OLD_GROWTH_BIRCH_FOREST
+            0x466B4A, // 43 OLD_GROWTH_PINE_TAIGA
+            0x3A5E4A, // 44 OLD_GROWTH_SPRUCE_TAIGA
+            0x8E8B82, // 45 STONY_SHORE
+            0xD9C94A, // 46 SUNFLOWER_PLAINS
+            0x8A7F72, // 47 WINDSWEPT_GRAVELLY_HILLS
+            0x9A5B3A, // 48 WOODED_BADLANDS
     };
 
     private static final Map<PreviewLayer, int[]> discreteDefaults = new EnumMap<>(PreviewLayer.class);
@@ -1009,6 +1023,20 @@ public final class GeoPalette {
         ENGLISH.put("geogenesis.biome.PLAINS", "Plains");
         ENGLISH.put("geogenesis.biome.FOREST", "Forest");
         ENGLISH.put("geogenesis.biome.BIRCH_FOREST", "Birch Forest");
+        ENGLISH.put("geogenesis.biome.DARK_FOREST", "Dark Forest");
+        ENGLISH.put("geogenesis.biome.BAMBOO_JUNGLE", "Bamboo Jungle");
+        ENGLISH.put("geogenesis.biome.CHERRY_GROVE", "Cherry Grove");
+        ENGLISH.put("geogenesis.biome.ERODED_BADLANDS", "Eroded Badlands");
+        ENGLISH.put("geogenesis.biome.FLOWER_FOREST", "Flower Forest");
+        ENGLISH.put("geogenesis.biome.ICE_SPIKES", "Ice Spikes");
+        ENGLISH.put("geogenesis.biome.MANGROVE_SWAMP", "Mangrove Swamp");
+        ENGLISH.put("geogenesis.biome.OLD_GROWTH_BIRCH_FOREST", "Old Growth Birch Forest");
+        ENGLISH.put("geogenesis.biome.OLD_GROWTH_PINE_TAIGA", "Old Growth Pine Taiga");
+        ENGLISH.put("geogenesis.biome.OLD_GROWTH_SPRUCE_TAIGA", "Old Growth Spruce Taiga");
+        ENGLISH.put("geogenesis.biome.STONY_SHORE", "Stony Shore");
+        ENGLISH.put("geogenesis.biome.SUNFLOWER_PLAINS", "Sunflower Plains");
+        ENGLISH.put("geogenesis.biome.WINDSWEPT_GRAVELLY_HILLS", "Windswept Gravelly Hills");
+        ENGLISH.put("geogenesis.biome.WOODED_BADLANDS", "Wooded Badlands");
         ENGLISH.put("geogenesis.biome.DESERT", "Desert");
         ENGLISH.put("geogenesis.biome.SAVANNA", "Savanna");
         ENGLISH.put("geogenesis.biome.SAVANNA_PLATEAU", "Savanna Plateau");

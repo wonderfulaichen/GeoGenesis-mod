@@ -130,6 +130,7 @@
   "geogenesis.biome.PLAINS": "平原",
   "geogenesis.biome.FOREST": "森林",
   "geogenesis.biome.BIRCH_FOREST": "白桦森林",
+  "geogenesis.biome.DARK_FOREST": "深色森林",
   "geogenesis.biome.DESERT": "沙漠",
   "geogenesis.biome.SAVANNA": "热带草原",
   "geogenesis.biome.SAVANNA_PLATEAU": "热带草原高原",
@@ -250,5 +251,17 @@
   "geogenesis.trees.stage.sapling": "幼树",
   "geogenesis.trees.stage.young": "青年",
   "geogenesis.trees.stage.mature": "成熟",
-  "geogenesis.trees.stage.old": "老树"
+  "geogenesis.trees.stage.old": "老树",
+  "geogenesis.biome.BAMBOO_JUNGLE": "竹林",
+  "geogenesis.biome.CHERRY_GROVE": "樱花林",
+  "geogenesis.biome.ERODED_BADLANDS": "侵蚀恶地",
+  "geogenesis.biome.FLOWER_FOREST": "花林",
+  "geogenesis.biome.ICE_SPIKES": "冰刺平原",
+  "geogenesis.biome.MANGROVE_SWAMP": "红树林沼泽",
+  "geogenesis.biome.OLD_GROWTH_BIRCH_FOREST": "老龄桦木林",
+  "geogenesis.biome.OLD_GROWTH_SPRUCE_TAIGA": "老龄云杉针叶林",
+  "geogenesis.biome.STONY_SHORE": "石岸",
+  "geogenesis.biome.SUNFLOWER_PLAINS": "向日葵平原",
+  "geogenesis.biome.WINDSWEPT_GRAVELLY_HILLS": "风袭砾石丘陵",
+  "geogenesis.biome.WOODED_BADLANDS": "疏林恶地"
 }

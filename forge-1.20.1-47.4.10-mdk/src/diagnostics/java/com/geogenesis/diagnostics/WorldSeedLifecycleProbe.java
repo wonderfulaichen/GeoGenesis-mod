@@ -183,7 +183,7 @@ public final class WorldSeedLifecycleProbe {
         check(acceptLock > sample && accept < blockEnd(biome, acceptLock)
                         && acceptedReturn > accept && acceptedReturn < blockEnd(biome, acceptLock),
                 "final return checks version and terrain under monitor");
-        int query = biome.indexOf("return captured.cache.query(x, z,");
+        int query = biome.indexOf("captured.cache.queryWithInfo(x, z,");
         int column = biome.indexOf("private BiomeColumnCache.Column", query);
         String queryBody = biome.substring(query, column);
         check(queryBody.contains("generation == captured")

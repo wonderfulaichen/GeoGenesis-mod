@@ -64,7 +64,23 @@ public final class BiomeClassifier {
         GROVE(Biomes.GROVE), SNOWY_SLOPES(Biomes.SNOWY_SLOPES),
         // 山峰
         STONY_PEAKS(Biomes.STONY_PEAKS), JAGGED_PEAKS(Biomes.JAGGED_PEAKS),
-        FROZEN_PEAKS(Biomes.FROZEN_PEAKS);
+        FROZEN_PEAKS(Biomes.FROZEN_PEAKS),
+        // ★ 2026-12-21：温带湿润森林的深色老龄林（林地府邸的群系需求；追加在末尾保持既有 ordinal）
+        DARK_FOREST(Biomes.DARK_FOREST),
+        // ★ 2026-12-22：补齐原版结构群系需求（追加在末尾，保持既有 ordinal 不变）
+        BAMBOO_JUNGLE(Biomes.BAMBOO_JUNGLE),
+        CHERRY_GROVE(Biomes.CHERRY_GROVE),
+        ERODED_BADLANDS(Biomes.ERODED_BADLANDS),
+        FLOWER_FOREST(Biomes.FLOWER_FOREST),
+        ICE_SPIKES(Biomes.ICE_SPIKES),
+        MANGROVE_SWAMP(Biomes.MANGROVE_SWAMP),
+        OLD_GROWTH_BIRCH_FOREST(Biomes.OLD_GROWTH_BIRCH_FOREST),
+        OLD_GROWTH_PINE_TAIGA(Biomes.OLD_GROWTH_PINE_TAIGA),
+        OLD_GROWTH_SPRUCE_TAIGA(Biomes.OLD_GROWTH_SPRUCE_TAIGA),
+        STONY_SHORE(Biomes.STONY_SHORE),
+        SUNFLOWER_PLAINS(Biomes.SUNFLOWER_PLAINS),
+        WINDSWEPT_GRAVELLY_HILLS(Biomes.WINDSWEPT_GRAVELLY_HILLS),
+        WOODED_BADLANDS(Biomes.WOODED_BADLANDS);
 
         private final ResourceKey<Biome> key;
 
@@ -115,11 +131,12 @@ public final class BiomeClassifier {
                 if (climate.isHot()) yield Biomes.LUKEWARM_OCEAN;
                 yield Biomes.DEEP_LUKEWARM_OCEAN;
             }
-            case LAKE  -> climate.isFrozen() ? Biomes.FROZEN_RIVER : Biomes.SWAMP;
+            case LAKE  -> climate.isFrozen() ? Biomes.FROZEN_RIVER
+                : (climate.isHot() ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP);
             // 河流不按 terrainType 分类：由 GeoGenesisGenerator 按 riverSurfaceY/riverType 灌水表现，
             // TerrainClass.RIVER 全工程从未赋值 → 此分支为死代码，已移除（2026-09-11）。
-            case BEACH -> climate.isCold()
-                ? Biomes.SNOWY_BEACH : Biomes.BEACH;
+            case BEACH -> climate.temperature() < -0.6 ? Biomes.SNOWY_BEACH
+                : (climate.temperature() < -0.2 ? Biomes.STONY_SHORE : Biomes.BEACH);
 
             // === 陆地地形：气候主导（Köppen 气候带选基群系 + 地形形态变体） ===
 
@@ -160,6 +177,7 @@ public final class BiomeClassifier {
         if (cell.terrainType == TerrainClass.BEACH) return SurfaceType.SAND;
         ResourceKey<Biome> k = pickKey(cell);
         if (k.equals(Biomes.DESERT) || k.equals(Biomes.BADLANDS)
+                || k.equals(Biomes.ERODED_BADLANDS) || k.equals(Biomes.WOODED_BADLANDS)
                 || k.equals(Biomes.SNOWY_BEACH)) {
             return SurfaceType.SAND;
         }
@@ -167,10 +185,12 @@ public final class BiomeClassifier {
                 || k.equals(Biomes.FROZEN_PEAKS) || k.equals(Biomes.SNOWY_SLOPES)) {
             return SurfaceType.STONE;
         }
-        if (k.equals(Biomes.TAIGA) || k.equals(Biomes.SNOWY_TAIGA) || k.equals(Biomes.GROVE)) {
+        if (k.equals(Biomes.TAIGA) || k.equals(Biomes.SNOWY_TAIGA) || k.equals(Biomes.GROVE)
+                || k.equals(Biomes.OLD_GROWTH_PINE_TAIGA) || k.equals(Biomes.OLD_GROWTH_SPRUCE_TAIGA)) {
             return SurfaceType.PODZOL;
         }
-        if (k.equals(Biomes.WINDSWEPT_HILLS)) return SurfaceType.GRAVEL;
+        if (k.equals(Biomes.WINDSWEPT_HILLS) || k.equals(Biomes.WINDSWEPT_GRAVELLY_HILLS)
+                || k.equals(Biomes.STONY_SHORE)) return SurfaceType.GRAVEL;
         return SurfaceType.GRASS;
     }
 
@@ -197,7 +217,9 @@ public final class BiomeClassifier {
         return switch (bandOf(cell)) {
             case PEAK      -> cell.isSnow ? Biomes.FROZEN_PEAKS : Biomes.JAGGED_PEAKS;
             case ALPINE    -> wt.isCold() ? Biomes.SNOWY_SLOPES : Biomes.STONY_PEAKS;
-            case SUBALPINE -> wt.isCold() ? Biomes.GROVE : Biomes.MEADOW;
+            case SUBALPINE -> wt.isCold() ? Biomes.GROVE
+                : (wt == WhittakerType.TEMPERATE_FOREST || wt == WhittakerType.TEMPERATE_RAINFOREST
+                    ? Biomes.CHERRY_GROVE : Biomes.MEADOW);
             // 变体用「抖动后的地形类型」：地形类型边界是 Voronoi 直线段，
             // 直接用 terrainType 会让群系边界沿直线走（用户实测的长直线）。
             //
@@ -205,9 +227,18 @@ public final class BiomeClassifier {
             //   管道顺序 = 基础气候群系 → 河流绿洲 → 地形形态变体 → 岩性变体
             //   （岩性放最后：它是"在既定气候与形态之上的母质修正"，语义上最外层）。
             // ★ 2026-12-16：地形形态变体之后再加【强风变体】，仍保持在气候等价族内。
-            case LOWLAND   -> soilVariant(cell,
-                windVariant(cell, riverOasis(cell, landVariant(lowlandBiome(wt),
-                    cell.variantTerrain != null ? cell.variantTerrain : cell.terrainType))));
+            case LOWLAND   -> {
+                TerrainClass vt = cell.variantTerrain != null
+                        ? cell.variantTerrain : cell.terrainType;
+                ResourceKey<Biome> base = riverOasis(cell, landVariant(lowlandBiome(wt), vt));
+                base = darkForestVariant(cell, base);
+                base = windVariant(cell, base);
+                base = coldVariant(cell, wt, base);
+                base = erodedBadlandsVariant(cell, base, vt);
+                base = badlandsVariant(cell, base);
+                base = gravellyVariant(cell, base);
+                yield soilVariant(cell, base);
+            }
         };
     }
 
@@ -291,13 +322,16 @@ public final class BiomeClassifier {
             case PLATEAU -> {
                 if (base.equals(Biomes.SAVANNA)) yield Biomes.SAVANNA_PLATEAU; // 东非高原
                 if (base.equals(Biomes.DESERT))  yield Biomes.BADLANDS;         // 恶地台地（科罗拉多高原）
-                if (base.equals(Biomes.FOREST))  yield Biomes.BIRCH_FOREST;     // 云贵高原 / 阿巴拉契亚
+                if (base.equals(Biomes.FOREST))  yield Biomes.OLD_GROWTH_BIRCH_FOREST; // 云贵高原 / 阿巴拉契亚老龄桦林
                 if (base.equals(Biomes.PLAINS))  yield Biomes.MEADOW;           // 高山草甸（青藏高原）
+                if (base.equals(Biomes.TAIGA))   yield Biomes.OLD_GROWTH_PINE_TAIGA; // 高原老龄松林
                 yield base;
             }
             case HILLS -> {
                 if (base.equals(Biomes.SAVANNA)) yield Biomes.WINDSWEPT_SAVANNA;
                 if (base.equals(Biomes.PLAINS))  yield Biomes.WINDSWEPT_HILLS;
+                if (base.equals(Biomes.JUNGLE))  yield Biomes.BAMBOO_JUNGLE;    // 竹林丘陵
+                if (base.equals(Biomes.TAIGA))   yield Biomes.OLD_GROWTH_SPRUCE_TAIGA; // 老龄云杉林
                 yield base;
             }
             // 盆地只对干旱区做"沙漠"强调，其余保留气候基础群系
@@ -305,6 +339,53 @@ public final class BiomeClassifier {
             case BASIN -> base.equals(Biomes.DESERT) ? Biomes.DESERT : base;
             default -> base;
         };
+    }
+
+    /** 极端寒冷的冰原雪原中出现冰刺平原（极冷 + ICE 群区 + 噪声斑块，保持稀有）。 */
+    private static ResourceKey<Biome> coldVariant(Cell cell, WhittakerType wt, ResourceKey<Biome> base) {
+        if (!base.equals(Biomes.SNOWY_PLAINS)) return base;
+        if (wt == WhittakerType.ICE && cell.climate != null
+                && cell.climate.temperature() < -0.88 && cell.oasisNoise > 0.30) {
+            return Biomes.ICE_SPIKES;
+        }
+        return base;
+    }
+
+    /** 沙漠丘陵中的侵蚀恶地斑块（保持稀有，不把普通沙漠丘陵都改名）。 */
+    private static ResourceKey<Biome> erodedBadlandsVariant(Cell cell, ResourceKey<Biome> base,
+                                                             TerrainClass vt) {
+        if (!base.equals(Biomes.DESERT) || vt != TerrainClass.HILLS) return base;
+        return cell.oasisNoise > 0.50 ? Biomes.ERODED_BADLANDS : base;
+    }
+
+    /** 恶地台地中的疏林恶地斑块（利用已有 oasisNoise 成斑块，保持稀有）。 */
+    private static ResourceKey<Biome> badlandsVariant(Cell cell, ResourceKey<Biome> base) {
+        if (!base.equals(Biomes.BADLANDS)) return base;
+        return cell.oasisNoise > 0.60 ? Biomes.WOODED_BADLANDS : base;
+    }
+
+    /** 风袭丘陵中的砾石质变体（利用已有 oasisNoise 成斑块）。 */
+    private static ResourceKey<Biome> gravellyVariant(Cell cell, ResourceKey<Biome> base) {
+        if (!base.equals(Biomes.WINDSWEPT_HILLS)) return base;
+        return cell.oasisNoise > 0.55 ? Biomes.WINDSWEPT_GRAVELLY_HILLS : base;
+    }
+
+    /**
+     * ★ 2026-12-21：温带湿润森林的深色老龄林变体（dark_forest）。
+     *
+     * <p>只把温带基础森林（{@code FOREST}）中湿度较高的一档切成 {@code DARK_FOREST}，
+     * 不跨气候带、不新增邻接对；同时补偿原版 {@code dark_forest} 缺失导致林地府邸
+     * 永不生成的问题（R008 §2.3 / §3.3 选项 B）。</p>
+     *
+     * <p>阈值 0.22 取在湿度样条「湿润」档之下：温带森林里偏湿的片区成深色老龄林，
+     * 普通森林与酸性岩上的白桦林仍保留。只依赖连续气候值，边界平滑。</p>
+     */
+    private static final double DARK_FOREST_HUMIDITY = 0.22;
+
+    private static ResourceKey<Biome> darkForestVariant(Cell cell, ResourceKey<Biome> base) {
+        if (!base.equals(Biomes.FOREST)) return base;
+        if (cell.climate == null || cell.climate.humidity() < DARK_FOREST_HUMIDITY) return base;
+        return Biomes.DARK_FOREST;
     }
 
     /**
@@ -355,8 +436,14 @@ public final class BiomeClassifier {
         // 噪声门控：使切换成"有机斑块"，且强度 0 时永不触发（可回滚）
         if (!SoilInfluence.triggers(ch, cell.oasisNoise, SoilInfluence.STRENGTH)) return base;
         return switch (ch) {
-            // 钙质/肥沃 → 开敞草甸（PLAINS → MEADOW，既有合法对）
-            case CALCAREOUS -> base.equals(Biomes.PLAINS) ? Biomes.MEADOW : base;
+            // 钙质/肥沃 → 开敞草甸 / 向日葵平原 / 花林（同气候族内的草花变体）
+            case CALCAREOUS -> {
+                if (base.equals(Biomes.PLAINS)) {
+                    yield cell.oasisNoise > 0.45 ? Biomes.SUNFLOWER_PLAINS : Biomes.MEADOW;
+                }
+                if (base.equals(Biomes.FOREST)) yield Biomes.FLOWER_FOREST;
+                yield base;
+            }
             // 酸性/贫瘠 → 先锋桦木林（FOREST → BIRCH_FOREST，既有合法对）
             case ACIDIC     -> base.equals(Biomes.FOREST) ? Biomes.BIRCH_FOREST : base;
             case NEUTRAL    -> base;

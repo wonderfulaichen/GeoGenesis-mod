@@ -2506,6 +2506,9 @@ task runWorldgenGate {
     dependsOn 'verifyBaseCore'
     // R007 §2.5 群系/气候 → 树态解析守门（2026-12-21）：swamp → swamp_oak 等。
     dependsOn 'runBiomeFormProbe'
+    // R008 P2 结构放置门控 + 缺失群系补齐守门（2026-12-21）。
+    dependsOn 'runStructurePlacementGateProbe'
+    dependsOn 'runBiomeAdditionProbe'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:
@@ -3650,6 +3653,42 @@ tasks.register('runTreeConnectivityProbe', JavaExec) {
 tasks.register('runBiomeFormProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.BiomeFormProbe'
+    maxHeapSize = '2g'
+}
+
+// R007 结构放置盘点（只读）：统计原版结构集候选点 + 群系/地形画像。
+//   gradlew runStructureAuditProbe -PprobeArgs="12345 2048"
+tasks.register('runStructureAuditProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.StructurePlacementAuditProbe'
+    maxHeapSize = '4g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// R008 村庄规模 3D 预览（原版 jigsaw 生成 + 软渲染）。
+//   gradlew runVillage3DProbe
+tasks.register('runVillage3DProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.Village3DProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+}
+
+// R008 P2：结构放置门控核心规则守门（纯 Java）。
+//   gradlew runStructurePlacementGateProbe
+tasks.register('runStructurePlacementGateProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.StructurePlacementGateProbe'
+    maxHeapSize = '2g'
+}
+
+// R008 §3.3：缺失群系补齐守门（dark_forest / deep_dark）。
+//   gradlew runBiomeAdditionProbe
+tasks.register('runBiomeAdditionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.BiomeAdditionProbe'
     maxHeapSize = '2g'
 }
 

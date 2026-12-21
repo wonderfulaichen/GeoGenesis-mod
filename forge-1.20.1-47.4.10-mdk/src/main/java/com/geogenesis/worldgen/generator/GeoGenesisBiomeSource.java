@@ -82,8 +82,16 @@ public class GeoGenesisBiomeSource extends BiomeSource {
         // 山峰
         Biomes.STONY_PEAKS, Biomes.JAGGED_PEAKS, Biomes.FROZEN_PEAKS,
         // ★ 2026-09-15：洞穴群系（3D 裁定会返回它们）。必须列入 possibleBiomes ——
-        //   否则原版的结构定位/群系校验不认这两个群系（同上方注释的既有教训）。
-        Biomes.DRIPSTONE_CAVES, Biomes.LUSH_CAVES
+        //   否则原版的结构定位/群系校验不认这些群系（同上方注释的既有教训）。
+        Biomes.DRIPSTONE_CAVES, Biomes.LUSH_CAVES,
+        // ★ 2026-12-21（R008 §3.3 选项 B）：深暗带 + 深色老龄林，恢复古城/林地府邸生成。
+        Biomes.DEEP_DARK, Biomes.DARK_FOREST,
+        // ★ 2026-12-22：补齐原版结构群系需求（结构标签/斗链完整覆盖，避免候选范围变窄）
+        Biomes.BAMBOO_JUNGLE, Biomes.CHERRY_GROVE, Biomes.ERODED_BADLANDS,
+        Biomes.FLOWER_FOREST, Biomes.ICE_SPIKES, Biomes.MANGROVE_SWAMP,
+        Biomes.OLD_GROWTH_BIRCH_FOREST, Biomes.OLD_GROWTH_PINE_TAIGA,
+        Biomes.OLD_GROWTH_SPRUCE_TAIGA, Biomes.STONY_SHORE, Biomes.SUNFLOWER_PLAINS,
+        Biomes.WINDSWEPT_GRAVELLY_HILLS, Biomes.WOODED_BADLANDS
     );
 
     // Resolve fallback from the live registry; never retain a previous world's Holder.
@@ -125,11 +133,22 @@ public class GeoGenesisBiomeSource extends BiomeSource {
         final long version;
         final long seed;
         final BiomeColumnCache<Holder<Biome>> cache = new BiomeColumnCache<>();
+        /** 本代深暗群系 Holder 的惰性解析缓存（随 CacheGeneration 生命周期失效，不跨世界）。 */
+        volatile Holder<Biome> deepDark;
 
         CacheGeneration(GeoGenesisTerrain terrain, long version, long seed) {
             this.terrain = terrain;
             this.version = version;
             this.seed = seed;
+        }
+
+        Holder<Biome> deepDark() {
+            Holder<Biome> h = deepDark;
+            if (h == null) {
+                h = resolveBiome(Biomes.DEEP_DARK);
+                if (h != null) deepDark = h;
+            }
+            return h;
         }
     }
 
@@ -229,11 +248,24 @@ public class GeoGenesisBiomeSource extends BiomeSource {
 
     private Holder<Biome> sampleBoundBiome(CacheGeneration captured, int x, int y, int z,
             com.geogenesis.diagnostics.FrontendAttribution.Scope diag) {
-        return captured.cache.query(x, z,
+        BiomeColumnCache.Cached<Holder<Biome>> cached = captured.cache.queryWithInfo(x, z,
                 () -> generation == captured
                         && GeoGenesisGenerator.WORLD_LIFECYCLE.version() == captured.version,
                 () -> sampleColumn(captured.terrain, x, y, z, diag),
                 () -> { if (diag != null) diag.outcome("cacheHit"); });
+        if (cached == null) return null;
+        Holder<Biome> result = cached.value();
+        // ★ R008 深暗带：按当前查询 y 叠加，绝不写入列缓存（列缓存按 x,z 共享，
+        //   若把 deep_dark 写进 result，会把同一列的浅层地表群系也污染成 deep_dark）。
+        if (cached.info() != 0 && caveBiomesEnabled()) {
+            int surfaceY = ((cached.info() & 0xFFFF) - 128 - 1);
+            int wy = QuartPos.toBlock(y);
+            if (CaveBiomeSelector.isDeepDarkZone(surfaceY, wy)) {
+                Holder<Biome> deep = captured.deepDark();
+                if (deep != null) result = deep;
+            }
+        }
+        return result;
     }
 
     private BiomeColumnCache.Column<Holder<Biome>> sampleColumn(GeoGenesisTerrain terrain,
