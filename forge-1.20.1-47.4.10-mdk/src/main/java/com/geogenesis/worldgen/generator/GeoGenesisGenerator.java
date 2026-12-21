@@ -1692,7 +1692,15 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     double snow = runtime.context().snowLineE(
                             tile.temperature(wx, wz), tile.humidity(wx, wz));
                     return SurfaceVisualAdapter.sample(tile, wx, wz, snow);
-                }, layout);
+                },
+                // R007 §2.5：群系 id 只读注入（核心不依赖 MC）；swamp → swamp_oak 等树态解析。
+                (wx, wz) -> {
+                    int bx = (int) Math.floor(wx * hs);
+                    int bz = (int) Math.floor(wz * hs);
+                    var key = level.getBiome(new BlockPos(bx, 64, bz)).unwrapKey().orElse(null);
+                    return key == null ? null : key.location().toString();
+                },
+                layout);
         if (placements.isEmpty()) return;
 
         for (TreePlacement placement : placements) {

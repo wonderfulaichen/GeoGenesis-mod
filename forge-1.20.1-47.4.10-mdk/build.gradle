@@ -2504,6 +2504,8 @@ task runWorldgenGate {
     //   （点名 4 个已删除文件 → 永远红 → 被绕过）。
     //   现改为「自动扫描 + 白名单 + 真实编译」，并做过负控（移除白名单即变红）。
     dependsOn 'verifyBaseCore'
+    // R007 §2.5 群系/气候 → 树态解析守门（2026-12-21）：swamp → swamp_oak 等。
+    dependsOn 'runBiomeFormProbe'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:
@@ -3640,6 +3642,14 @@ tasks.register('runTree3DProbe', JavaExec) {
 tasks.register('runTreeConnectivityProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.TreeConnectivityProbe'
+    maxHeapSize = '2g'
+}
+
+// R007 §2.5：群系/气候 → 树态解析守门（swamp → swamp_oak、标签兜底、气候回退）。
+//   gradlew runBiomeFormProbe
+tasks.register('runBiomeFormProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.BiomeFormProbe'
     maxHeapSize = '2g'
 }
 

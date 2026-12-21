@@ -36,6 +36,12 @@ public final class StaticTreeLayout implements TreeLayout {
     /** 与 {@link GrowthTreeLayout} 共用的收尾：distance 计算 + 统计 + placement。 */
     static TreePlacement placements(SurfaceVisualInput ground, TreeSpecies species, TreeStage stage,
                                     int baseY, List<TreeBlock> raw, int height, double canopyRadius) {
+        return placements(ground, species, TreeForm.of(species), stage, baseY, raw, height, canopyRadius);
+    }
+
+    static TreePlacement placements(SurfaceVisualInput ground, TreeSpecies species, TreeForm form,
+                                    TreeStage stage, int baseY, List<TreeBlock> raw,
+                                    int height, double canopyRadius) {
         List<TreeBlock> blocks = LeafDistances.assign(raw);
         int logs = 0;
         int leaves = 0;
@@ -43,7 +49,7 @@ public final class StaticTreeLayout implements TreeLayout {
             if (b.isTrunk()) logs++;
             else leaves++;
         }
-        return new TreePlacement(ground.x(), ground.z(), species, stage, baseY, blocks,
+        return new TreePlacement(ground.x(), ground.z(), species, form, stage, baseY, blocks,
                 new TreeStats(height, canopyRadius, logs, leaves));
     }
 }

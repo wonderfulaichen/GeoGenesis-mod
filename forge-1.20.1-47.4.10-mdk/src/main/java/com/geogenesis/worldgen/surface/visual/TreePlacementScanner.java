@@ -23,6 +23,12 @@ public final class TreePlacementScanner {
         SurfaceVisualInput at(int wx, int wz);
     }
 
+    /** 群系采样（R007 §2.5）：返回群系 id 或 null；预览/无群系场景传 null 走气候兜底。 */
+    @FunctionalInterface
+    public interface BiomeSampler {
+        String biomeIdAt(int wx, int wz);
+    }
+
     private TreePlacementScanner() {
     }
 
@@ -35,6 +41,14 @@ public final class TreePlacementScanner {
     public static List<TreePlacement> scan(int originX, int originZ, int cols, int rows,
                                            double cellBlocks, int margin,
                                            GroundSampler sampler, TreeLayout layout) {
+        return scan(originX, originZ, cols, rows, cellBlocks, margin, sampler, null, layout);
+    }
+
+    /** 带群系采样的扫描：树态按「群系 + 气候」解析（生产放置用）。 */
+    public static List<TreePlacement> scan(int originX, int originZ, int cols, int rows,
+                                           double cellBlocks, int margin,
+                                           GroundSampler sampler, BiomeSampler biomeSampler,
+                                           TreeLayout layout) {
         List<TreePlacement> out = new ArrayList<>();
         int maxX = originX + cols - 1 + margin;
         int maxZ = originZ + rows - 1 + margin;
@@ -48,13 +62,15 @@ public final class TreePlacementScanner {
                 if (ground == null || !ground.land()) continue;
                 double p = layout.density(ground);
                 if (!(p > 0.0)) continue;
-                TreeSpecies species = layout.select(ground);
-                if (species == null) continue;
+                String biomeId = biomeSampler == null ? null : biomeSampler.biomeIdAt(wx, wz);
+                TreeForm form = layout.selectForm(ground, biomeId, null);
+                if (form == null) continue;
+                TreeSpecies species = form.palette();
                 long seed = TreeGrammar.seed(wx, wz, species);
                 double cluster = CLUSTER_BASE + CLUSTER_AMP
                         * VisualNoise.value01(wx, wz, CLUSTER_SCALE, 9);
                 if (VisualNoise.hash01(seed) >= p * cluster) continue;
-                TreePlacement placement = layout.layout(ground, species, seed);
+                TreePlacement placement = layout.layout(ground, form, seed);
                 // 布局输出是 block 坐标，按 block 范围做相交过滤（不是 wu 范围）。
                 if (!placement.intersectsBlocks(minBX, minBZ, maxBX, maxBZ)) continue;
                 out.add(placement);

@@ -9,8 +9,8 @@ import java.util.List;
  * @param anchorWz 锚点 wu z
  * @param baseY    基部地面 block y（原木从 baseY+1 起）
  */
-public record TreePlacement(int anchorWx, int anchorWz, TreeSpecies species, TreeStage stage,
-                            int baseY, List<TreeBlock> blocks, TreeStats stats) {
+public record TreePlacement(int anchorWx, int anchorWz, TreeSpecies species, TreeForm form,
+                            TreeStage stage, int baseY, List<TreeBlock> blocks, TreeStats stats) {
 
     /** 包围盒与给定方块范围是否相交（跨 chunk 落块裁剪用）。 */
     public boolean intersectsBlocks(int minX, int minZ, int maxX, int maxZ) {

@@ -1,6 +1,6 @@
 ---
 编号: R007
-状态: 🚧 方案稿已获用户认可方向；P1 TreeForm + P2 BiomeFormResolver（含沼泽样例）实施中
+状态: 🚧 方案稿已获用户认可方向；P1 TreeForm + P2 BiomeFormResolver 已落地（15 形态 + 群系/气候解析 + 探针）；P3 模组树特征接管后续再实现
 建立: 2026-12-21
 最后核实: 2026-12-21
 ---
@@ -108,8 +108,8 @@
 | 模组群系进世界 | ❌ 未接（`ALL_KEYS` 仅原版） | 需应用层注入模组群系映射 |
 | 模组树特征接管 | ❌ 未接（模组命名空间一律保留） | 需识别 + 配置 + 剔除链路 |
 | 结构放置接管 | ❌ 无（原版结构走默认实现） | 需调研原版结构放置 API |
-| 树型参数化 | 🚧 2026-12-21 起实施：`TreeForm` 抽离 `CrownStyle` + 去 `switch(species)` 分派 | 完成 P1 后接 `BiomeFormResolver`（沼泽样例） |
-| 群系/气候驱动树态 | 🚧 2026-12-21 起实施：精确群系覆盖 > 标签 > 气候兜底（`swamp` → `swamp_oak`） | 模组群系标签由应用层注入 |
+| 树型参数化 | ✅ 2026-12-21 落地：`TreeForm` 数据化 + `TreeFormRegistry`（8 基础 + 7 特化：沼泽橡/柳/榕/柏/松/猴面包/棕榈），`GrowthTreeLayout` 无 `switch(species)` 形态分派 | 数据包/JSON 化后续按需 |
+| 群系/气候驱动树态 | ✅ 2026-12-21 落地：`BiomeFormResolver` 精确群系 > 标签 > 气候兜底（`swamp` → `swamp_oak`、`sparse_jungle` → `banyan`、`old_growth_pine_taiga` → `pine`），`runBiomeFormProbe` 入门禁 | 模组群系标签注入与多模组接管（P3）后续 |
 
 > ⚠ 以上为 2026-12-21 快照；「原版群系自研树接管」的群系数/特征数会随代码变动，**以代码常量为准**。
 
