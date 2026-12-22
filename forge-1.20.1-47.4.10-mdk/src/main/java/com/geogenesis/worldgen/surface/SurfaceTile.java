@@ -54,6 +54,9 @@ public final class SurfaceTile {
     private final double[] supplyM;
     private final double[] supplyF;
     private final double[] supplyWeathering;
+    /** W4a 只读海岸驱动量（0..1）：波浪/风浪能量与海岸带湿润权重。 */
+    private final double[] waveEnergy;
+    private final double[] shoreWetness;
 
     public SurfaceTile(int originX, int originZ, int size) {
         this(originX, originZ, size, 1.0);
@@ -103,6 +106,8 @@ public final class SurfaceTile {
         supplyM = new double[n];
         supplyF = new double[n];
         supplyWeathering = new double[n];
+        waveEnergy = new double[n];
+        shoreWetness = new double[n];
     }
 
     public int originX() { return originX; }
@@ -199,6 +204,13 @@ public final class SurfaceTile {
         int i = index(x, z);
         supplyC[i] = c; supplyM[i] = m; supplyF[i] = f; supplyWeathering[i] = weathering;
     }
+
+    /** W4a 波浪/风浪能量（0..1，只读派生量；不是地形/水位权威）。 */
+    public double waveEnergy(int x, int z) { return waveEnergy[index(x, z)]; }
+    public void setWaveEnergy(int x, int z, double v) { waveEnergy[index(x, z)] = v; }
+    /** W4a 海岸带湿润/过渡权重（0..1，只读派生量）。 */
+    public double shoreWetness(int x, int z) { return shoreWetness[index(x, z)]; }
+    public void setShoreWetness(int x, int z, double v) { shoreWetness[index(x, z)] = v; }
 
     /** 只读列视图，供诊断/应用层使用；不复制数组。 */
     public record Column(

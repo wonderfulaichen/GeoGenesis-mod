@@ -1,6 +1,6 @@
 ---
 编号: R009
-状态: 📋 方案稿（W4 海岸过程；待用户确认后实施；本轮不改代码）
+状态: 🚧 实施中（2026-12-23：W4a 只读驱动已落地并通过探针；W4b–W4d 待做）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -74,9 +74,12 @@
    - 实现位置：`SurfaceInput` 逐格派生或 `SurfaceTile` 增加只读派生访问器；
      **不新增全局缓存**，若需邻域曝光，半径必须 ≤ 现有提取 halo（40wu），
      保证每 tile 计算同一世界坐标结果一致。
-2. **`shoreWetness` / `coastalBand`（海岸带湿润/过渡权重，0..1）**
-   - 由 `seaMask`、`waterDepth`、`groundY - seaY`、坡度（`groundE` 差分）平滑组合；
-   - 给水蚀/风蚀做“湿岸阻尼 / 水陆过渡”输入；不是新水面、不改变水文水位。
+2. **`shoreWetness`（海岸带湿润/过渡权重，0..1）**
+   - 由 B 场近海程度（8 方向 × 半径 4/9wu 水陆软判别）与 `|groundY − seaY|` 高度带
+     （海平面上下 6 格 smoothstep 渐隐）相乘；海面浅水与低岸同时覆盖；
+   - 给水蚀/风蚀做“湿岸阻尼 / 水陆过渡”输入；不是新水面、不改变水文水位；
+   - **W4a 实测取舍**：未纳入坡度项——坡度差分在崖壁格间跳变大（相邻格湿岸权重可跳
+     0.6~0.7），去掉后只保留连续的高度带与近海程度，崖壁仍由 `waveEnergy` 表达暴露度。
 3. **`hardness` / `regolith` / 岩性**：直接复用现有 `rockTypeId`/`regolith`/`hardness`，
    不新增抗蚀参数。
 
@@ -219,6 +222,27 @@ W4 应只把海岸能量作为现有粒子的输入条件，不新增 SoilMachin
 - **W4c**：接入 `WindErosion` 湿岸/后滨材料再分配；
 - **W4d**：生产多窗口 A/B 出图 → 用户看图裁定 → 调阈值/默认开关（仅 A/B 用
   `-Dgeogenesis.coastalProcess=false`，不是交付形态）。
+
+### 5.4 W4a 实施记录（2026-12-23，已完成）
+
+- 实现：
+  - `SurfaceTile` 新增只读数组 `waveEnergy` / `shoreWetness` 与读写访问器；
+  - 新增纯 Java `worldgen/surface/CoastalDrivers.java`：从 `SurfaceTile` 已有字段
+    （风、post-delta `groundY`）与 B 场（`SurfaceInput.bAt` 双线性，侵蚀前高度）派生两个
+    0..1 连续量；
+  - `ParticleTile.buildSurface` 在填完共享环境后调用 `CoastalDrivers.derive(...)`；
+  - `waveEnergy = smoothstep(0.10, 0.65, |wind|) × 上风向 1..36wu 逐 wu 水陆占比`；
+  - `shoreWetness = smoothstep(0.04, 0.40, 近海程度) × (1 − smoothstep(0, 6 blocks, |groundY − seaY|))`；
+  - **B 场只用于判水陆**（fetch/近海程度），不含 delta ⇒ 同一世界点在任意 tile 里取值
+    一致；格子自身高度用本 tile 的 post-delta `groundY`。
+- 探针 `CoastalDriverProbe`（`runCoastalDriverProbe`，已纳入 `runWorldgenGate`）：
+  - 默认窗口 `owner=(-8160,-7200)` 2×2：`windSpeed≈0.44`，`waveEnergy max=0.731`、
+    `shoreWetness max=1.000`；`wave` 相邻步长 inner p99=0.039/max=0.041，seam p99=0.037/
+    max=0.039；`wet` inner p99=0.280/max=0.591，seam p99=0.358/max=0.417（大跳变来自
+    真实陡崖高度差，不是阈值/接缝）；两次构建逐位一致；合成全陆/全海断言通过；
+  - 低风窗口 `owner=(-8160,-9120)`：`windSpeed≈0.225`，`waveEnergy max=0.153`，同样 PASS。
+- 默认视觉产出不变：`runErosionDeltaHashProbe` 仍为 `5c5cad41…`（R005 移除后的基线）；
+  `verifyBaseCore` PASS（`CoastalDrivers` 纯 Java）。未升 `SCHEMA_VERSION`（无产出变化）。
 
 ---
 

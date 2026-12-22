@@ -6,6 +6,7 @@ import com.geogenesis.worldgen.erosion.DropTrace;
 import com.geogenesis.worldgen.erosion.ErosionEngine;
 import com.geogenesis.worldgen.erosion.ErosionLedger;
 import com.geogenesis.worldgen.erosion.GrainTracker;
+import com.geogenesis.worldgen.surface.CoastalDrivers;
 import com.geogenesis.worldgen.surface.SurfaceHalo;
 import com.geogenesis.worldgen.surface.SurfaceMaterial;
 import com.geogenesis.worldgen.surface.SurfaceTile;
@@ -329,6 +330,8 @@ final class ParticleTile {
                 tile.setDischarge(wx, wz, input.dischargeAt(EXTRACT_HALO + i, EXTRACT_HALO + j));
             }
         }
+        // W4a：只读海岸驱动量（波能/海岸湿润）；只写这两个派生标量，不参与地形与材料。
+        CoastalDrivers.derive(tile, seaE, seaY, input::bAt);
         return tile;
     }
 
@@ -422,6 +425,23 @@ final class ParticleTile {
         /** 汇流场（格单位）；未收集时恒 0。 */
         double dischargeAt(int lx, int lz) {
             return dis == null ? 0.0 : dis[lz * SIDE + lx];
+        }
+
+        /**
+         * B 场侵蚀前高度（双线性，世界 wu 坐标）。W4a 海岸驱动只读它判水陆：
+         * 不含 delta ⇒ 同一世界点在任意 tile 里取值一致，跨 tile 无接缝。
+         * 只应查询缓冲内的点（owner 四周留有 49wu，fetch 最远 36wu / proximity 9wu）。
+         */
+        double bAt(double x, double z) {
+            double lx = x - ox, lz = z - oz;
+            int ix = (int) Math.floor(lx), iz = (int) Math.floor(lz);
+            double fx = lx - ix, fz = lz - iz;
+            int i0 = Math.max(0, Math.min(SIDE - 2, ix));
+            int j0 = Math.max(0, Math.min(SIDE - 2, iz));
+            int a = j0 * SIDE + i0, b = a + SIDE;
+            double top = pre[a] + (pre[a + 1] - pre[a]) * fx;
+            double bot = pre[b] + (pre[b + 1] - pre[b]) * fx;
+            return top + (bot - top) * fz;
         }
 
         /** 提取区内的 delta（e）；pad 圈没有 delta，取 0。 */

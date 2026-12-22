@@ -145,7 +145,22 @@ public final class HydrologyDeterminismProbe {
         }
         ProcessRuntime.Metrics m = runtime.metrics();
         if (m.flights() != 0 || m.queued() != 0 || m.active() != 0) {
-            throw new AssertionError("exact P query left in-flight work: " + m);
+            // 判据不变（结束后不得留在途工作），只消除时序竞态：future 在 worker 线程
+            // 返回前就已完成，executor.getActiveCount() 会短暂为 1。给它一个排空窗口。
+            long deadline = System.nanoTime() + 2_000_000_000L;
+            while (System.nanoTime() < deadline) {
+                if (m.flights() == 0 && m.queued() == 0 && m.active() == 0) break;
+                try {
+                    Thread.sleep(2L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                m = runtime.metrics();
+            }
+            if (m.flights() != 0 || m.queued() != 0 || m.active() != 0) {
+                throw new AssertionError("exact P query left in-flight work: " + m);
+            }
         }
         return out;
     }

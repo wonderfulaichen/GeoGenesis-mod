@@ -2509,6 +2509,9 @@ task runWorldgenGate {
     // R008 P2 结构放置门控 + 缺失群系补齐守门（2026-12-21）。
     dependsOn 'runStructurePlacementGateProbe'
     dependsOn 'runBiomeAdditionProbe'
+    // W4a 只读海岸驱动（2026-12-23）：waveEnergy/shoreWetness 有界、连续、跨 tile 一致。
+    //   不加会退化：改 B 采样/风场/共享环境时这两个派生量可能越界或出现接缝而不自知。
+    dependsOn 'runCoastalDriverProbe'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:
@@ -3620,6 +3623,19 @@ tasks.register('runShTerminalDepositProbe', JavaExec) {
 tasks.register('runWindErosionProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.WindErosionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// W4a：只读海岸驱动场（waveEnergy/shoreWetness）有界/连续/跨 tile 一致探针。
+//   gradlew runCoastalDriverProbe -PprobeArgs="scan"            找海岸窗口
+//   gradlew runCoastalDriverProbe -PprobeArgs="cx,cz,tiles"    验证生产 tile 输出
+tasks.register('runCoastalDriverProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.CoastalDriverProbe'
     maxHeapSize = '4g'
     systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
     if (project.hasProperty('probeArgs')) {
