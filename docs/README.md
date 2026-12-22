@@ -16,13 +16,16 @@
 > `_local-legacy/`（本地笔记，不进 git）由 [`doc_registry.json`](doc_registry.json) 委托其自身 INDEX 登记。
 > ★ **用户口径唯一现行入口**：[`C001-用户需求与设计口径总表.md`](C001-用户需求与设计口径总表.md)
 > ——用户历次需求/裁定按主题收敛成一份，每条带来源与日期；新口径直接更新它，别再散落。
+> 逐字原话全录见 [`C001-APPENDIX-用户原话全录.md`](C001-APPENDIX-用户原话全录.md)。
+> ★ **文档维护与技能归类统一入口**：[`guides/DOC-MAINTENANCE.md`](guides/DOC-MAINTENANCE.md)
+> ——职责总表、`doc-archive` 技能边界、分类决策树、落笔/巡检清单都收在这一份。
 > ★ 最近配置面板/树预览/性能/缓存改动集中记录在 [`requirements/R004-surface-visual-vegetation.md`](requirements/R004-surface-visual-vegetation.md) §8.13~§8.15。
 
 ### A. 受版本保护（进 git，可当依据/历史证据）
 
 | 位置 | 规模 | 放什么 | 能不能当现状 |
 |---|---|---|---|
-| **本目录 `docs/`** | 19 个跟踪文件（18 md + `doc_registry.json`） | 官方宪章 + 四类现行文档（架构/需求/指南/决策）+ `reference/`（长篇参考文档）+ `C001` 用户口径总表（权威入口）；`requirements/terrain-v2-redesign.md` 为 V2 工作章程（§〇 现状核对：V2 整体层已接生产，世界高度可配置）；`requirements/stage2-surface-processes.md` 为第二阶段地表过程设计（W1~W3 已随后处理阶段默认进生产，`PostProcess.ON` 默认开；见其 §〇.0）；`requirements/R005-erosion-sampling-upgrade.md` 为侵蚀采样/加速升级方案稿（Phase 1 q=0.9 默认关实验臂已编码）；`requirements/R006-streaming-scheduler.md` 为流式运行层智能调度设计（方案稿，未编码）；`requirements/R007-mod-takeover-modularization.md` 为模组接管系统与统一模块化架构设想（方案稿，未编码）；`requirements/R004-surface-visual-vegetation.md` 为地表/树/配置面板主要现行记录（含性能页/缓存页/树预览） | ✅ 现行事实入口 / 📋 方案稿 |
+| **本目录 `docs/`** | 数量以 [`INDEX.md`](INDEX.md) 为准 | 官方宪章 + 四类现行文档（架构/需求/指南/决策）+ `reference/`（长篇参考文档）+ `C001` 用户口径总表与 `C001-APPENDIX` 原话全录（权威入口）+ `guides/DOC-MAINTENANCE.md`（维护统一入口）；`requirements/terrain-v2-redesign.md` 为 V2 工作章程（§〇 现状核对：V2 整体层已接生产，世界高度可配置）；`requirements/stage2-surface-processes.md` 为第二阶段地表过程设计（W1~W3 已随后处理阶段默认进生产，`PostProcess.ON` 默认开；见其 §〇.0）；`requirements/R005-erosion-sampling-upgrade.md` 为侵蚀采样/加速升级方案稿（Phase 1 q=0.9 默认关实验臂已编码）；`requirements/R006-streaming-scheduler.md` 为流式运行层智能调度设计（方案稿，未编码）；`requirements/R007-mod-takeover-modularization.md` 为模组接管系统与统一模块化架构设想（方案稿，未编码）；`requirements/R004-surface-visual-vegetation.md` 为地表/树/配置面板主要现行记录（含性能页/缓存页/树预览） | ✅ 现行事实入口 / 📋 方案稿 |
 | 根目录 **4 份文件** | 4 | `README.md` 门面 · `AGENTS.md` 规则 · `.gitignore` · `THIRD-PARTY-NOTICES.md` 法律 | ✅ 根只放门面/规则/法律/构建项 |
 | `docs/reference/HYDROLOGY.md` | 1 | 水文历史基线（⚠ 2026-11-22 效力降级：10 月文档，数值多为快照，详见其横幅） | ⚠ 用户口径/铁律有效，数值以代码为准 |
 | [`audit/`](../audit/README.md) | 35 md + 245 附件（快照，现值以当前盘点为准） | 审计/需求台账，带效力标注（现行/部分有效/已被取代） | ✅ 按效力列 |
@@ -107,6 +110,8 @@
 
 ## 开工前怎么读
 
-1. 先读 [`../audit/geology/GeoGenesis-需求对齐基线-20261121.md`](../audit/geology/GeoGenesis-需求对齐基线-20261121.md)（唯一需求口径）。
-2. 再按主题看本目录对应分类的 INDEX。
+1. 先读 [`C001-用户需求与设计口径总表.md`](C001-用户需求与设计口径总表.md) §零（用户反复重申口径），
+   再读 [`../audit/geology/GeoGenesis-需求对齐基线-20261121.md`](../audit/geology/GeoGenesis-需求对齐基线-20261121.md)（H1–H13 与阶段划分）。
+2. 涉及新建/更新/归档文档时，先读 [`guides/DOC-MAINTENANCE.md`](guides/DOC-MAINTENANCE.md)（维护与技能归类统一入口）；
+   再按主题看本目录对应分类的 INDEX。
 3. 水文看 [`reference/HYDROLOGY.md`](reference/HYDROLOGY.md)，项目规则看 [`../AGENTS.md`](../AGENTS.md)。

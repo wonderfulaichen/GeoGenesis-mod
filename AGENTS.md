@@ -427,9 +427,9 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 
 | 位置 | 内容 |
 |---|---|
-| **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部 13 个含文档位置（含 `audit/`/`handoff/`/`_archive/` 与原本地工具目录；`.openbitfun` 已于 2026-12-20 归档）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
+| **`docs/`** | ★★ **全仓文档总索引（唯一入口）**：[`docs/README.md`](docs/README.md) 登记全部含文档位置（含 `audit/`/`handoff/`/`_archive/` 与原本地工具目录；`.openbitfun` 已于 2026-12-20 归档）的职责、规模、状态；同时是官方文档区宪章（四分类 + 状态词表 + 横幅模板 + 登记纪律）。**用户口径唯一入口**：[`docs/C001-用户需求与设计口径总表.md`](docs/C001-用户需求与设计口径总表.md)（§零速查）+ [`docs/C001-APPENDIX-用户原话全录.md`](docs/C001-APPENDIX-用户原话全录.md)（逐字原文）；**文档维护与技能归类统一入口**：[`docs/guides/DOC-MAINTENANCE.md`](docs/guides/DOC-MAINTENANCE.md)。文档结构变更看 `docs/CHANGELOG-DOCS.md` |
 | `docs/PROJECT-LAYOUT.md` | ★ **项目完整目录地图**（2026-11-22 全盘普查）：189,059 文件按顶层分布、71 个 build 实验目录、MDK/参考/工具缓存逐目录说明与清理四原则。要看"项目文件夹里都是什么"看它 |
-| **`audit/geology/GeoGenesis-需求对齐基线-20261121.md`** | ★★ **当前唯一的需求对齐口径**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、**每份旧文档的效力表**。**开工前第一份读它**；与任何旧文档冲突时以它为准 |
+| **`audit/geology/GeoGenesis-需求对齐基线-20261121.md`** | ★ **冻结需求对齐基线**：目标（地质可信 + MC 尺度 + 无限世界）、12 条硬约束、分层链条、5 阶段实施、每份旧文档的效力表；H1–H13 与阶段划分仍有效。**用户口径以 `docs/C001-用户需求与设计口径总表.md` 为准**，与任何旧文档冲突时以 C001 为准 |
 | `README.md` | 仓库门面：特性 · 安装 · 使用（快捷键/预览操作）· 构建 · 门禁 · 许可。★ 2026-11-11 重写：开发向目录地图与历史纠错注记已移入 `_archive/readme-2026-notes-20261111.md`，**不再复述代码结构与数值** |
 | `docs/reference/HYDROLOGY.md` | ★ **水文唯一事实来源**：§〇 用户口径 · §二 生产唯一链 · §三 铁律 · §四 正典规格 · §〇b* 最近实施记录 · §七 接手须知 |
 | `_archive/ARCHITECTURE.md` | ⚠ **2026-11-21 起已加失效横幅**：本文描述 legacy 链（`TypeLandShape`/`SeaBedDetail`/`eFromC` 样条），**均已删除**；只作历史架构背景，当前地形链见需求对齐基线与结构核查 |
