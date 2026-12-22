@@ -300,6 +300,12 @@ W4 应只把海岸能量作为现有粒子的输入条件，不新增 SoilMachin
     ⚠ 该 `-0.05` 下限是侵蚀核输入口径，**不影响 `Cell.height` 落块**（`CellGenerator`
     用 raw B + delta），但会进入 `SurfaceTile` 的深海 `groundY` 与依赖它的预览/表层分类；
     列为既存技术债，是否给 `SurfaceTile` 保留一份 raw 海床深度需另行决策。
+  - **再修正（用户二次指出“长弧线/桌面”）**：`GeoPalette.RELIEF` 图层不绘制水面，
+    整个海面被映射成同一绿色 ⇒ 看起来像“桌子”；同一窗口的 `ELEVATION` 层显示海面为蓝色、
+    海底有深度（`getChunkCells` 高度 40.8~153.5，不是平面）。页面完整生产链预览已改用
+    `ELEVATION`。**海岸线本身的平滑弧**在 A/B 两臂一致，属 B 场大陆 FBM
+    （`continentWarp=0`、scale=4000、6 octave，最高频约 125 块），不是 W4 造成；
+    若要加碎岸细节需单独改 B 岸线并面对 P1 冻结高度基线，不与 W4 混做。
 
 ---
 
