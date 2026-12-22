@@ -80,9 +80,16 @@ public final class CoastalProcessProbe {
         // 三联图：A(关) / B(开) / 变化叠加，便于直接目检。
         int scale = 6, gap = 8, header = 26;
         int w = side * scale;
-        BufferedImage imgOff = ShRender.hillshade(off[0], side, scale, 2.0);
-        BufferedImage imgOn = ShRender.hillshade(on[0], side, scale, 2.0);
-        BufferedImage imgChg = ShRender.changePanel(on[0], off[0], on[0], side, scale);
+        // 必须画出海面：否则平坦的海床会被误读成“被钳制的地面”。
+        double seaY = HeightProfile.v2().seaLevelY();
+        float[] noGate = new float[side * side];
+        BufferedImage imgOff = ShRender.waterPanel(off[0], noGate, (float) seaY,
+                side, scale, 0x3E8FBF);
+        BufferedImage imgOn = ShRender.waterPanel(on[0], noGate, (float) seaY,
+                side, scale, 0x3E8FBF);
+        BufferedImage imgChg = ShRender.waterPanel(on[0], noGate, (float) seaY,
+                side, scale, 0x3E8FBF);
+        ShRender.change(imgChg, side, scale, off[0], on[0], 0.8f);
         BufferedImage sheet = new BufferedImage(w * 3 + gap * 2, w + header,
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D g = sheet.createGraphics();
@@ -95,7 +102,8 @@ public final class CoastalProcessProbe {
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
         g.drawString("A: coastalProcess=off", 6, 18);
         g.drawString("B: coastalProcess=on", w + gap + 6, 18);
-        g.drawString("change: blue=cut, red=raise", 2 * (w + gap) + 6, 18);
+        g.drawString("change: light blue=cut, red=raise, dark blue=sea",
+                2 * (w + gap) + 6, 18);
         g.dispose();
         ImageIO.write(sheet, "png", new File(out, "ab-" + onTag + "-" + offTag + ".png"));
         String summary = String.format(Locale.ROOT,
@@ -147,12 +155,19 @@ public final class CoastalProcessProbe {
                     for (int i = 0; i < 48; i++) {
                         int wx = x + i, wz = z + j;
                         int k = (tj * 48 + j) * n + (ti * 48 + i);
-                        y[k] = s.groundY(wx, wz);
-                        delta[k] = pt.at(wx, wz);
+                        double d = pt.at(wx, wz);
+                        double gy = s.groundY(wx, wz);
+                        if (s.seaMask(wx, wz)) {
+                            // SurfaceTile 的深海被子采用侵蚀核的 B 下限（e=-0.05），
+                            // 不是游戏落块高度；预览必须用游戏同源的 P：raw B e + delta。
+                            gy = ctx.height(ctx.assemble(ctx.baseE(wx, wz), d));
+                        }
+                        y[k] = gy;
+                        delta[k] = d;
                         wave[k] = s.waveEnergy(wx, wz);
                         wet[k] = s.shoreWetness(wx, wz);
-                        deltaAbs += Math.abs(delta[k]);
-                        deltaMax = Math.max(deltaMax, Math.abs(delta[k]));
+                        deltaAbs += Math.abs(d);
+                        deltaMax = Math.max(deltaMax, Math.abs(d));
                         if (s.seaMask(wx, wz)) {
                             sea++;
                             water[k] = 1f;
@@ -165,7 +180,8 @@ public final class CoastalProcessProbe {
         }
         File out = ProbePaths.outputDir("build/coastal-process");
         saveField(new File(out, "field-" + tag + ".bin"), y, delta);
-        ShRender.save(ShRender.hillshade(y, n, 6, 2.0), new File(out, "height-" + tag + ".png"));
+        ShRender.save(ShRender.waterPanel(y, water, (float) seaY, n, 6, 0x3E8FBF),
+                new File(out, "height-" + tag + ".png"));
         ShRender.save(ShRender.waterPanel(y, water, (float) seaY, n, 6, 0x3E8FBF),
                 new File(out, "water-" + tag + ".png"));
         String summary = String.format(Locale.ROOT,

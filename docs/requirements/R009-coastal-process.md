@@ -292,6 +292,14 @@ W4 应只把海岸能量作为现有粒子的输入条件，不新增 SoilMachin
     高风/干风岸；`ab-w*on-w*off.png` 三联图见 `build/coastal-process/`。
   - 说明：变化的“单元占比”包含液滴轨迹改变带来的下游连锁小差异（meanAbs ≈ 1e-4 e），
     主要形态变化仍在海岸带；W4d 待用户看图后决定 `MARINE_GAIN` / 湿岸阻尼是否调整。
+  - **W4d 图像口径修正（2026-12-23，用户指出）**：初版 A/B 高度取自
+    `SurfaceTile.groundY`，而深海格继承侵蚀核 B 下限 `ParticleTile.input(eB)=max(eB,-0.05)`
+    （v2-512 对应 Y≈54.4），在图上被压成一张平面；且初版未画海面，平坦海床被误读为
+    “被硬钳制的地面”。现 `CoastalProcessProbe` 改为游戏同源 `raw B + delta`
+    （w4 最低点 54.41→51.92），A/B 三联图按 seaLevel 上色海面。
+    ⚠ 该 `-0.05` 下限是侵蚀核输入口径，**不影响 `Cell.height` 落块**（`CellGenerator`
+    用 raw B + delta），但会进入 `SurfaceTile` 的深海 `groundY` 与依赖它的预览/表层分类；
+    列为既存技术债，是否给 `SurfaceTile` 保留一份 raw 海床深度需另行决策。
 
 ---
 
