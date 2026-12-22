@@ -75,6 +75,21 @@ public final class V2InfiniteTerrain {
     private final double horizontalScale;
     /** 陆架/浅滩起伏噪声（游戏性：陆基不要一块平板）。 */
     private final V2ReferencePlanet.Simplex3 shelfReliefNoise;
+    /** 自由海岸 A/B：无固定海岸锚/浅滩地板时的独立起伏。 */
+    private final V2ReferencePlanet.Simplex3 freeReliefNoise;
+    private final V2ReferencePlanet.Simplex3 freeReliefFine;
+
+    /**
+     * A/B（默认关，{@code -Dgeogenesis.freeCoast=true} 打开）：<b>自由海岸高度</b>。
+     *
+     * <p>背景（2026-12-23 用户裁定）：海岸线不应是任何大陆参数/固定剖面的等值线；
+     * 现实海岸线就是海平面灌水线与地形高度场的交点。打开后：
+     * ① 旁路 {@code ramp(c)} 的固定 abyss/shelf/coast/inland 锚点；
+     * ② 旁路 {@code bankFloor/shelfRelief} 的人造浅滩地板；
+     * ③ 用连续单调高度场（c 只作低频分布）＋独立多尺度起伏，让 0m 穿越自然发生。
+     * 默认关闭 ⇒ 当前生产逐位不变。</p>
+     */
+    public static final boolean FREE_COAST = "true".equals(System.getProperty("geogenesis.freeCoast"));
 
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
@@ -114,6 +129,8 @@ public final class V2InfiniteTerrain {
         crust = new V2InfiniteCrustField(worldSeed, continentGridBlocks,
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
         shelfReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 61);
+        freeReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 71);
+        freeReliefFine = new V2ReferencePlanet.Simplex3(worldSeed + 73);
         this.tectonic = tectonic;
         this.horizontalScale = horizontalScale;
     }
@@ -162,8 +179,10 @@ public final class V2InfiniteTerrain {
         //   否则构造带会在陆地/岛屿边缘被“另一套几何”截断（layout.png 红圈断裂）。
         TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
-        double ramp = bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
-                xBlocks, zBlocks);
+        double ramp = FREE_COAST
+                ? freeRamp(c, xBlocks, zBlocks)
+                : bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
+                        xBlocks, zBlocks);
         // ★ 2026-12-06：整体层不再加构造带高度（见上方注释）；构造只走站点份额/高度上下限。
         return new LayoutSample(ramp, c,
                 V2InfiniteUpliftField.layoutOf(ts, c, horizontalScale, BELT_REACH_BLOCKS), ramp);
@@ -305,8 +324,11 @@ public final class V2InfiniteTerrain {
         TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
         // ★ 2026-12-06：belt 恒为 0（整体层不再加构造带高度）。保留字段供探针分解/对拍。
-        return new BaseComponents(bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
-                xBlocks, zBlocks), 0.0);
+        double rampM = FREE_COAST
+                ? freeRamp(c, xBlocks, zBlocks)
+                : bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
+                        xBlocks, zBlocks);
+        return new BaseComponents(rampM, 0.0);
     }
 
     /**
@@ -412,6 +434,65 @@ public final class V2InfiniteTerrain {
     private static double smooth(double low, double high, double value) {
         double t = Math.max(0.0, Math.min(1.0, (value - low) / (high - low)));
         return t * t * (3.0 - 2.0 * t);
+    }
+
+    // ==================== 自由海岸（A/B；见 FREE_COAST） ====================
+    //
+    // 与 ramp(c) 的固定三段锚点不同：这里只有一条连续单调的高度曲线
+    //   (c=0, 深海) → (c=0.56, 0m) → (c=1, 内陆)
+    // 且两段在 c=0.56 处一阶连续；再加独立多尺度起伏。海岸线不再是
+    // 任何 c 等值线的模板：它只是 height=0m 的交点，水按现有 groundY<seaLevel 灌。
+
+    /** 自由高度曲线的海/陆分界（仅作为连续曲线的过零点，不是地形模板）。 */
+    private static final double FREE_COAST_C = 0.56;
+    /** 深海锚：与 V2BaseProvider 的 SEA_DEPTH_M 对齐，用满 0.32e 海深（Y≈20~22）。 */
+    private static final double FREE_ABYSS_M = -7_358.0;
+    /** 内陆锚：与旧 ramp 相同，给 Morph 留高度余量。 */
+    private static final double FREE_INLAND_M = 560.0;
+    /** 两段端点斜率（米 / c），满足 Fritsch–Carlson 单调条件，C1 连续。 */
+    private static final double FREE_SLOPE_SEA_M = 3_000.0;
+    private static final double FREE_SLOPE_COAST_M = 2_500.0;
+    private static final double FREE_SLOPE_INLAND_M = 300.0;
+    /** 独立起伏：粗 1600 块 + 细 420 块；幅度足以让 0m 穿越偏离 c 等值线。 */
+    private static final double FREE_RELIEF_COARSE_M = 400.0;
+    private static final double FREE_RELIEF_FINE_M = 120.0;
+    private static final double FREE_RELIEF_COARSE_BLOCKS = 1_600.0;
+    private static final double FREE_RELIEF_FINE_BLOCKS = 420.0;
+
+    /**
+     * 自由海岸高度（米）：连续单调曲线 + 独立起伏。没有 shelf/coast/inland 的
+     * 固定分段，没有 bankFloor 浅滩地板；海平面 0m 的穿越由高度场自己产生。
+     */
+    private double freeRamp(double c, double xBlocks, double zBlocks) {
+        double t = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
+        double base;
+        if (t <= FREE_COAST_C) {
+            double s = t / FREE_COAST_C;
+            base = hermiteSegment(FREE_ABYSS_M, 0.0, FREE_SLOPE_SEA_M,
+                    FREE_SLOPE_COAST_M, s, FREE_COAST_C);
+        } else {
+            double s = (t - FREE_COAST_C) / (1.0 - FREE_COAST_C);
+            base = hermiteSegment(0.0, FREE_INLAND_M, FREE_SLOPE_COAST_M,
+                    FREE_SLOPE_INLAND_M, s, 1.0 - FREE_COAST_C);
+        }
+        double relief = FREE_RELIEF_COARSE_M
+                * fbm3(freeReliefNoise, xBlocks / FREE_RELIEF_COARSE_BLOCKS,
+                        zBlocks / FREE_RELIEF_COARSE_BLOCKS, 0.0, 4, 2.0, 0.55)
+                + FREE_RELIEF_FINE_M
+                * fbm3(freeReliefFine, xBlocks / FREE_RELIEF_FINE_BLOCKS,
+                        zBlocks / FREE_RELIEF_FINE_BLOCKS, 0.0, 4, 2.1, 0.50);
+        return base + relief;
+    }
+
+    /** Hermite 三次段：{@code p0→p1}，端点斜率 {@code m0/m1}（米/c），{@code span} 为 c 跨度。 */
+    private static double hermiteSegment(double p0, double p1, double m0, double m1,
+                                         double t, double span) {
+        double t2 = t * t, t3 = t2 * t;
+        double h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+        double h10 = t3 - 2.0 * t2 + t;
+        double h01 = -2.0 * t3 + 3.0 * t2;
+        double h11 = t3 - t2;
+        return h00 * p0 + h10 * m0 * span + h01 * p1 + h11 * m1 * span;
     }
 
     private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,

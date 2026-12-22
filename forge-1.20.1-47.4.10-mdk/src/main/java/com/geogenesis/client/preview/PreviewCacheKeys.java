@@ -52,7 +52,9 @@ public final class PreviewCacheKeys {
                 + (ProcessContext.basinSedimentDefault() ? 16L : 0L)
                 + (WeatheringField.DRY_SAND_SUPPLY ? 32L : 0L)
                 + (PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L)
-                + (ProcessContext.coastalProcessDefault() ? 128L : 0L);
+                + (ProcessContext.coastalProcessDefault() ? 128L : 0L)
+                // 自由海岸 A/B（实验，默认关）同样隔离预览缓存。
+                + ("true".equals(System.getProperty("geogenesis.freeCoast")) ? 256L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

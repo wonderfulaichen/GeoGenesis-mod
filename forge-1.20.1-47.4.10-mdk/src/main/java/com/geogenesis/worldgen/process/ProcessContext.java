@@ -208,7 +208,11 @@ public final class ProcessContext {
                 //   换成 V2 成因链 ⇒ 同一 identity 下的地形输入不同，缓存必须按模式隔离。
                 //   生产模式不加后缀 —— identity 逐字符不变，生产缓存零失效。
                 //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
-                + (base.usesV2BaseProvider() ? "|base=v2-envelope-37" : "");
+                + (base.usesV2BaseProvider() ? "|base=v2-envelope-37" : "")
+                // 2026-12-23：自由海岸 A/B（-Dgeogenesis.freeCoast=true）改 B 高度，
+                // 必须隔离缓存；默认不带后缀 ⇒ 生产 identity 逐字符不变。
+                + ("true".equals(System.getProperty("geogenesis.freeCoast"))
+                        ? "|freeCoast=on" : "");
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="

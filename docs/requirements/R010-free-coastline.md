@@ -1,0 +1,72 @@
+---
+编号: R010
+状态: 🧪 实验臂（`-Dgeogenesis.freeCoast=true`，默认关；A/B 图已出，待用户看图后决定是否切默认）
+建立: 2026-12-23
+最后核实: 2026-12-23
+---
+
+# R010 自由海岸线：删除固定海岸锚/浅滩地板
+
+> **用户裁定（2026-12-23 原话）**：
+> 「不行，这完全不自然啊。不应该存在真的海岸线，现实里面的海岸线其实就是按海平面填水去定的海岸线。
+> 你这感觉就是有代码弄了人为限制。请把关于地形的相关代码都检查一遍，水文也是，因为会改变地形。」
+
+## 一、审计结论（含 `src/v2` 与水文）
+
+### 1. 直接进入生产高度的“人为海岸线”
+
+| 位置 | 作用 | 状态 |
+|---|---|---|
+| `src/v2/.../V2InfiniteTerrain.java:398-409` `ramp(c)` | 把大陆值 `c` 固定映射为 `深海 −4500m → 陆架 −900m → 海岸 +40m → 内陆 +560m`；海岸锚 `COAST_C=0.56` | **生产 v2-512 默认路径**；海岸线= c 等值线 + 固定剖面 |
+| `V2InfiniteTerrain.java:361-383` `bankFloor()` | 按 `shelfMaskAt/bankValueAt` 把岛/陆外围海床抬到固定浅滩地板 `−880m/−380m`，硬上限 `−200/−80m` | **生产**；平坦浅台/桌面边来源 |
+| `V2InfiniteTerrain.java:342-350` `shelfRelief()` | 只在固定陆架带加 ±420m 纹理 | **生产**；作用于固定陆架 |
+| `V2BaseProvider.java:166-174` `toE()` | 海侧按 `7358m→0.32e` 标定，但 `ramp` 深海只到 `−4500m` → 实际只到 `≈−0.196e`（Y≈38） | **生产**；深海被压浅、水线斜率差 4.7 倍 |
+| `MorphTerrainSampler.java:569-580` 海床守护 | `headroomToSea=max(0,-base.eBase()-0.02)`；用 `baseE` 而非最终 `e` 钳制正向海底增量 | **生产**；近岸平等值线平顶/浅环 |
+
+### 2. 死代码 / 不进入当前高度，但需清理防回流
+
+- `MorphOceanAssembler` 的三段海岸 `coastalProfile`、`cliffFactor`、`worldDistToCoast`、`cpShore≈0.444`、`COAST_RAMP_WU=200`、`shoreWidthWU/shoreShape/oceanDetail/shallowDetail/oceanBlocks`：
+  已被 `withUnifiedHeight(this::sampleE)` 旁路（`heightBlocks/e` 直接返回最终 e），当前不改高度；
+  但任何绕过绑定的新调用点会立刻恢复独立海岸模板。
+- `Cell.coastCoord = (continent+1)/2`（`MorphTerrainSampler.java:668`）：被传入 `CellGenerator.classifyTerrain`，
+  但该形参在方法体内**完全未使用**；独立海岸字段已死。
+- `TerrainParams.coastlineWarpAmp/Scale/Octaves/...`：全仓无生产读取（假旋钮）。
+- `V2ReferenceCoastal` 的整网格海岸清理（removeSpecks/fillInlandSeas/carveCoastalLandforms/applyNearShoreShelf）：
+  只在 `V2InfiniteTileTerrain` 预览/探针路径，不进生产 chunk 高度。
+
+### 3. 水文
+
+- `GeoGenesisGenerator.fillTerrainColumn:1274-1277`：`groundY < seaLevel` 就灌海；
+- `GeoGenesisTerrain.writeSurfaceWater:638`：`originalGroundY <= seaLevel` 判海；
+- `ModelHydrologyProvider` 的 `shoreHit` 是**湖口/河道岸边**归属，不是海岸线雕刻；
+- `WindowOutlets` / `DeterministicSkeleton` / `WaterSurfaceUnifier` 均按地形高度判海。
+⇒ **水文没有独立海岸线**；它只是雕刻被地形基底给定形状的地面。
+
+## 二、实验臂（默认关）
+
+- 开关：`-Dgeogenesis.freeCoast=true`（`V2InfiniteTerrain.FREE_COAST`）。
+- 打开后：
+  1. 旁路 `ramp(c)` 固定锚点与 `bankFloor/shelfRelief` 浅滩地板；
+  2. 基面高度 = 连续单调 Hermite 曲线 `(c=0, −7358m) → (c=0.56, 0m) → (c=1, +560m)`
+     + 独立多尺度起伏（1600 块 ±400m、420 块 ±120m）；
+  3. 海水仍按现有 `groundY < seaLevel` 灌注；海岸线只是高度场与 0m 的交点。
+- 缓存隔离：`ProcessContext.baseIdentity` 追加 `|freeCoast=on`；
+  `PreviewCacheKeys` post 位 `256L`。默认不带 ⇒ 生产 identity/缓存逐字符不变。
+
+## 三、A/B 结果（同 seed / 同窗口 / 仅开关不同）
+
+- seed `9139912035078620160`，窗口 block `(-24096,-8736)`，`192×192`，`getChunkCells` 生产链（含水文）。
+- 高度范围：A（关）`40.8~153.5`；B（开）`23.0~143.2`（深海从约 25 格深变为约 40 格深）。
+- 图：A/B 的 ELEVATION / RELIEF / SURFACE 六图已在 artifact
+  `http://127.0.0.1:3425/a/ps5lm3rooleiushuqhur4v3kti/`；本地
+  `build/coastal-process/{preview-off,preview-free}/`。
+- 默认产出不变：`runErosionDeltaHashProbe` 仍 `05636248…`；`verifyV2Purity` PASS。
+
+## 四、待用户裁定后（切默认时）
+
+1. 将 `FREE_COAST` 默认改开、删除旧 `ramp/bankFloor/shelfRelief` 分支；
+2. 清理 `MorphOceanAssembler` 退役海岸分支（保留按高度分类）、`coastCoord`、`coastlineWarp*` 死参数；
+3. 处理 `V2ContinentLobeFields` 的 `seaFloor` 固定内海地板与 `MorphTerrainSampler` 的海床守护（改为按最终 e 的余量）；
+4. 校准陆地占比/起伏幅度（当前参数见 §二）；升 `SCHEMA_VERSION`、补 identity；
+5. 跑 `runWorldgenGate` + `verifyBaseCore`；P1 冻结资产走 production 模式，预期不受影响但需实测；
+6. 用户实机/生产图复核后再宣布验收。

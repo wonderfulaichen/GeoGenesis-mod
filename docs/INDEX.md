@@ -44,6 +44,7 @@
 | D034 | [C001-APPENDIX 用户原话全录](C001-APPENDIX-用户原话全录.md) | docs/ | 2026-12-23 | 全仓 156 份已跟踪 md 中 166 条用户原话/批注，按 49 份来源文件与行号分组，不去重 |
 | D035 | [docs 文档库登记簿](INDEX.md) | docs/ | 2026-12-23 | 本文件自身：文档库插件扫描入口、编号唯一登记簿 |
 | D036 | [R009 海岸过程设计（W4）](requirements/R009-coastal-process.md) | docs/requirements/ | 2026-12-23 | 统一环境内的海岸过程方案稿：不独立计算、不建类型检测器；只给现有水蚀/风蚀/水文/沉积增只读海岸驱动 |
+| D037 | [R010 自由海岸线](requirements/R010-free-coastline.md) | docs/requirements/ | 2026-12-23 | 海岸线必须是海平面灌水线：审计 V2 `ramp(c)`/`bankFloor` 固定海岸锚；实验臂去锚 + 独立起伏，A/B 待裁定 |
 
 ## V2 地形技术文档（forge-1.20.1-47.4.10-mdk/docs/）
 
