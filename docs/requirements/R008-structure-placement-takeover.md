@@ -256,6 +256,25 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
     ⇒ 睡莲/海草/甘蔗三类原版沼泽水生内容均已在实机方块中存在（甘蔗为稀有边缘特征）。
   - 完整 `runWorldgenGate` 在最终代码上 BUILD SUCCESSFUL（31 actionable tasks，7m27s）。
 
+### 4.7 海滩群系可达性（2026-12-23）
+
+- **根因**：`TerrainClass.BEACH` 当前结构性不可达 ⇒ `BiomeClassifier` 的 `case BEACH`
+  分支实际是死代码，`beach`/`snowy_beach`/`stony_shore` 群系不出现；
+  审计 `buried_treasures biomeOK=0`，搁浅沉船同样依赖海滩落点。
+- **修复**：不改高度、不复活 `TerrainClass.BEACH`；`BiomeClassifier.beachVariant` 在
+  群系层用 B 场几何判定：`terrainType == PLAIN` 且 `e ∈ (0, 0.03]` 判定为海岸带，
+  按 `temperature` 映射 `<-0.6 → SNOWY_BEACH`、`<-0.2 → STONY_SHORE`、否则 `BEACH`；
+  放在 `pickLandKey` 最前（优先于湿地/变体）。`surfaceOf` 为 `BEACH` 返回 SAND
+  （`SNOWY_BEACH` 已有；`STONY_SHORE` 已有 GRAVEL）。`SCHEMA_VERSION 225`。
+- **验证（seed 42）**：
+  - `runBiomeAdditionProbe` 合成：`beach` / `snowy_beach` / `stony_shore` / 内陆 e=0.05
+    对照全部 PASS；真实扫描（200wu 网格，land=2359）：`beach=15`、`snowy_beach=8`、
+    `stony_shore=2`（海滩族不泛滥）。
+  - 结构审计 seed42 / 4096：`buried_treasures` 681 候选、`biomeOK=4`、门控
+    `accepted=4`（`biome=beach`）；`shipwrecks` 110 个海洋候选仍全部放行；
+    `shipwreck_beached` 本窗口无候选（随机散布密度低，不影响分类）。
+  - 完整 `runWorldgenGate` 在最终代码上 BUILD SUCCESSFUL（31 actionable tasks，8m12s）。
+
 ## 五、后续
 
 - 实机目检剩余地表结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）在缓坡与陡坡上的观感；

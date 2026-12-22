@@ -96,12 +96,29 @@ public final class BiomeAdditionProbe {
                 0.0, 0.2, 0.7, -1, 0.0, 0.0);
         dryPlain.wetland = 0.0;
         checkKey(Biomes.PLAINS, dryPlain, "non-wetland plain stays plains");
+        Cell beach = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.GRASSLAND,
+                0.1, 0.2, 0.7, -1, 0.0, 0.0, 0.01);
+        beach.e = 0.01;
+        checkKey(Biomes.BEACH, beach, "coastal lowland plain -> beach");
+        Cell snowyBeach = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.TUNDRA,
+                0.1, -0.8, 0.7, -1, 0.0, 0.0, 0.01);
+        snowyBeach.e = 0.01;
+        checkKey(Biomes.SNOWY_BEACH, snowyBeach, "cold coastal lowland -> snowy_beach");
+        Cell stonyShore = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.TAIGA,
+                0.1, -0.3, 0.7, -1, 0.0, 0.0, 0.01);
+        stonyShore.e = 0.01;
+        checkKey(Biomes.STONY_SHORE, stonyShore, "cold non-frozen coast -> stony_shore");
+        Cell inland = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.GRASSLAND,
+                0.1, 0.2, 0.7, -1, 0.0, 0.0, 0.05);
+        inland.e = 0.05;
+        checkKey(Biomes.PLAINS, inland, "inland plain (e=0.05) is not beach");
 
         // 扫描赤道到极地：dark_forest 必须在真实气候分布里出现。
         TerrainParams tp = TerrainParams.defaults();
         CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(42L);
         int land = 0, dark = 0, forest = 0, windsweptForest = 0, swampCount = 0, mangroveCount = 0;
+        int beachCount = 0, snowyBeachCount = 0, stonyShoreCount = 0;
         int pool45 = 0, pool65 = 0, pool85 = 0;
         double maxWetland = 0.0;
         java.util.Map<String, Integer> keyCounts = new java.util.HashMap<>();
@@ -121,11 +138,16 @@ public final class BiomeAdditionProbe {
                 if (Biomes.WINDSWEPT_FOREST.equals(k)) windsweptForest++;
                 if (Biomes.SWAMP.equals(k)) swampCount++;
                 if (Biomes.MANGROVE_SWAMP.equals(k)) mangroveCount++;
+                if (Biomes.BEACH.equals(k)) beachCount++;
+                if (Biomes.SNOWY_BEACH.equals(k)) snowyBeachCount++;
+                if (Biomes.STONY_SHORE.equals(k)) stonyShoreCount++;
             }
         }
         System.out.printf("  scan: land=%d forest=%d windswept_forest=%d dark_forest=%d"
                         + " swamp=%d mangrove_swamp=%d maxWetland=%.3f%n",
                 land, forest, windsweptForest, dark, swampCount, mangroveCount, maxWetland);
+        System.out.printf("  beachScan: beach=%d snowy_beach=%d stony_shore=%d%n",
+                beachCount, snowyBeachCount, stonyShoreCount);
         System.out.printf("  wetlandPool: >=.45=%d >=.65=%d >=.85=%d%n",
                 pool45, pool65, pool85);
         System.out.println("  biomes(top): " + top(keyCounts));
@@ -135,6 +157,11 @@ public final class BiomeAdditionProbe {
         check(swampCount + mangroveCount > 0, "swamp family appears in world climate scan");
         check(swampCount + mangroveCount < Math.max(1, land / 5),
                 "swamp family does not flood the land (" + (swampCount + mangroveCount) + "/" + land + ")");
+        check(beachCount + snowyBeachCount + stonyShoreCount > 0,
+                "beach family appears in world climate scan");
+        check(beachCount + snowyBeachCount + stonyShoreCount < Math.max(1, land / 5),
+                "beach family stays coastal (" + (beachCount + snowyBeachCount + stonyShoreCount)
+                        + "/" + land + ")");
 
         // 洞穴几何相关配置保持默认可用（deep_dark 只在洞穴群系开启时返回）。
         check(CaveShape.config().caveBiomes, "default cave biomes enabled");

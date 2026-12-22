@@ -178,7 +178,7 @@ public final class BiomeClassifier {
         ResourceKey<Biome> k = pickKey(cell);
         if (k.equals(Biomes.DESERT) || k.equals(Biomes.BADLANDS)
                 || k.equals(Biomes.ERODED_BADLANDS) || k.equals(Biomes.WOODED_BADLANDS)
-                || k.equals(Biomes.SNOWY_BEACH)) {
+                || k.equals(Biomes.BEACH) || k.equals(Biomes.SNOWY_BEACH)) {
             return SurfaceType.SAND;
         }
         if (k.equals(Biomes.STONY_PEAKS) || k.equals(Biomes.JAGGED_PEAKS)
@@ -211,6 +211,8 @@ public final class BiomeClassifier {
      * 且只在气候等价的同族内切换，不引入新的邻接对。</p>
      */
     private static ResourceKey<Biome> pickLandKey(Cell cell, Climate climate) {
+        ResourceKey<Biome> beach = beachVariant(cell, climate);
+        if (beach != null) return beach;
         WhittakerType wt = cell.biomeType;   // 区域层群区（区内恒定）
         // 雪线与垂直带谱统一取自 Cell（CellGenerator 按配置算），高度用侵蚀前 eClimate：
         // 否则预览（含侵蚀）与实机（不含侵蚀）不一致，且垂直带边界会沿 48wu 侵蚀 tile 缝成直线。
@@ -240,6 +242,24 @@ public final class BiomeClassifier {
                 yield wetlandVariant(cell, soilVariant(cell, base));
             }
         };
+    }
+
+    /**
+     * 海滩群系（★ 2026-12-23）：`TerrainClass.BEACH` 当前结构性不可达，原
+     * {@code case BEACH} 分支是死代码，导致 beach/snowy_beach 群系、
+     * 埋藏宝藏与搁浅沉船没有落点。这里改用 B 场几何重映射：低海拔陆上平原
+     * （e ∈ (0, 0.03] + PLAIN）即海岸带；温度决定 beach / stony_shore / snowy_beach。
+     * 不改高度、不复活 TerrainClass.BEACH。
+     */
+    private static final double BEACH_MAX_E = 0.03;
+
+    private static ResourceKey<Biome> beachVariant(Cell cell, Climate climate) {
+        if (cell == null || cell.terrainType != TerrainClass.PLAIN) return null;
+        if (!(cell.e > 0.0) || cell.e > BEACH_MAX_E) return null;
+        double temp = climate != null ? climate.temperature() : cell.temperature;
+        if (temp < -0.6) return Biomes.SNOWY_BEACH;
+        if (temp < -0.2) return Biomes.STONY_SHORE;
+        return Biomes.BEACH;
     }
 
     /**

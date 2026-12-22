@@ -22,8 +22,9 @@ public final class PreviewCacheKeys {
      * <p>223（2026-12-16）：v2 高度曲线改 512 预算（surfaceMaxY 400→496、陆地斜率不再沿用 320）；
      * 风场改为纬向带方向 + 气压调速度；群系气候改为区域/局地混合并加入强风变体。</p>
      * <p>224（2026-12-23）：新增 B 场 {@code wetland} 潜力 → 原版沼泽/红树林沼泽群系可达。</p>
+     * <p>225（2026-12-23）：海滩群系改为 B 场几何判定（低海拔 PLAIN），恢复 beach/stony_shore/snowy_beach。</p>
      */
-    public static final int SCHEMA_VERSION = 224;
+    public static final int SCHEMA_VERSION = 225;
 
     private PreviewCacheKeys() { }
 
