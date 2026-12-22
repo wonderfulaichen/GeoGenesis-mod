@@ -12,9 +12,11 @@
 ## 1. 当前分支与提交
 
 - 分支：`redesign/terrain-v2`
-- HEAD：`4a8632e5 docs: 新增 R009 海岸过程设计（统一环境内，不独立计算）`
+- HEAD：`7644a325 feat(coastal): W4b/W4c 海岸驱动接入水蚀与风蚀`
 - 远端：`origin/redesign/terrain-v2` 已同步（本文建立时工作区干净）
 - 最近相关提交（由新到旧）：
+  - `7644a325` W4b/W4c 水蚀+风蚀接入（`-Dgeogenesis.coastalProcess=false` A/B 关闭臂）
+  - `944f6ee0` W4a 只读海岸驱动 + `CoastalDriverProbe`（纳入门禁）
   - `4a8632e5` R009 方案稿
   - `ce769b4e` 按用户裁定废弃 R005 q=0.9 侵蚀留样优化
   - `44ae302f` 文档维护闭环与 `runDocGuard`
@@ -57,18 +59,27 @@
 - `docs/INDEX.md`：D001–D036；`tools/doc-guard.py` + `gradlew runDocGuard` 守黑户/死链/
   编号/C001+APPENDIX/旧清单作废标注。当前 `DOC GUARD PASS`（36 ids / 0 dead links）。
 
-## 3. 下一阶段：W4 海岸过程（方案已写，未编码）
+## 3. W4 海岸过程（W4a–W4c 已落地，W4d 图已出，待用户看图裁定）
 
 - 方案：[`docs/requirements/R009-coastal-process.md`](../../docs/requirements/R009-coastal-process.md)
 - 核心：**不建独立海岸模块/类型检测器/目标形状**；只在现有
   `SurfaceTile`/`ErosionEngine`/`WindErosion`/水文/沉积/材料管线增加只读连续驱动
   `waveEnergy`/`shoreWetness`，海岸形态作为多过程输出现象。
-- 用户已同意先做 **W4a**：只在 A/B 使用驱动读取路径（不改变视觉默认），确认有界、连续、
-  跨 tile 一致后再接水蚀/风蚀。
-- 实施顺序（方案 §5.3）：W4a 只读驱动 → W4b 水蚀能量门控 + 账本对拍 → W4c 风蚀湿岸/
-  后滨材料再分配 → W4d 生产多窗口 A/B 图 → 用户看图裁定。
-- 改动产出时必须升 `SCHEMA_VERSION` 与 `ProcessContext` 身份；A/B 关闭只允许
-  `-Dgeogenesis.coastalProcess=false`，不是交付开关。
+- 已落地：
+  - W4a：`CoastalDrivers`（局部开敞度 16 方向×4 半径 6..36wu × 风速；近海程度×6 格高度带），
+    `SurfaceTile.waveEnergy/shoreWetness`，`CoastalDriverProbe` 纳入 `runWorldgenGate`。
+  - W4b：世界对齐 8wu B 格点 SeaField；`marineGrid = wave×wet`；
+    `ErosionEngine.setMarineEnergy` 在侵蚀侧乘 `1+1.5×marine`。
+  - W4c：`WindErosion` 湿岸阻尼并入 `shoreWetness`；`SurfaceHalo.Column` 扩字段；
+    146² post-delta 湿润网格。
+  - 开关 `-Dgeogenesis.coastalProcess=false`（默认开）；`|coastal=` identity；
+    `SCHEMA_VERSION 226`。
+  - 验证：`runWorldgenGate` PASS(7m58s)、`verifyBaseCore` PASS、账本关/开 PASS；
+    deltaSha 关=`5c5cad41…` / 开=`05636248…`。
+- W4d A/B 图：artifact `http://127.0.0.1:3425/a/w4sssblhmw7phuk5465fskhoo4/`
+  （四窗口三联图 + 统计）；本地输出 `build/coastal-process/ab-w*on-w*off.png`。
+- 下一步：等用户看图裁定响应强度（`MARINE_GAIN=1.5`、湿岸阻尼、海岸带宽度），
+  必要时调参；之后按 R009 §6 校准 `beachVariant` 阈值并做实机验证。
 
 ## 4. 参考项目研究（用户 2026-12-23 指定，已完成）
 
