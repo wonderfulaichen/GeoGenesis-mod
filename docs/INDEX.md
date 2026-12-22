@@ -43,6 +43,7 @@
 | D033 | [DOC-MAINTENANCE 文档维护与技能归类说明](guides/DOC-MAINTENANCE.md) | docs/guides/ | 2026-12-23 | 文档维护统一入口：职责总表、技能归类（`doc-archive`）、分类决策树、落笔/巡检清单 |
 | D034 | [C001-APPENDIX 用户原话全录](C001-APPENDIX-用户原话全录.md) | docs/ | 2026-12-23 | 全仓 156 份已跟踪 md 中 166 条用户原话/批注，按 49 份来源文件与行号分组，不去重 |
 | D035 | [docs 文档库登记簿](INDEX.md) | docs/ | 2026-12-23 | 本文件自身：文档库插件扫描入口、编号唯一登记簿 |
+| D036 | [R009 海岸过程设计（W4）](requirements/R009-coastal-process.md) | docs/requirements/ | 2026-12-23 | 统一环境内的海岸过程方案稿：不独立计算、不建类型检测器；只给现有水蚀/风蚀/水文/沉积增只读海岸驱动 |
 
 ## V2 地形技术文档（forge-1.20.1-47.4.10-mdk/docs/）
 
