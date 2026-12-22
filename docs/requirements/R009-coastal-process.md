@@ -138,6 +138,55 @@ B 场 → SurfaceInput（风/气候/海面/材料）
 | SimpleHydrology / SoilMachine | 水/风统一粒子搬运与材料粒度账本 | 不新造第二个粒子世界；全部走现有 `ErosionEngine`/`WindErosion` |
 | `参考/analysis` 群系/海岸资料 | 海岸带连续过渡、河口/沙滩/潮间带生态观感 | 不按现象写检测器或窗口扫描 |
 
+### 4.1 SoilMachine 源码研究（MIT，同作者，2026-12-23）
+
+源码位置：`参考/survey/SoilMachine/source/`。关键事实：
+
+| 机制 | SoilMachine 做法 | 与本项目的关系 |
+|---|---|---|
+| **统一地图** | `layermap.h`：每个格子是 RLE 土层链（`type/size/floor/saturation`），水蚀粒子和风蚀粒子都读写同一 `Layermap`；主循环交替跑 `NWATER` / `NWIND` 粒子（`SoilMachine.cpp`） | 与本项目 `SurfaceTile` + “水蚀 kernel → 风蚀”同向；强化“不是独立海岸仿真”的依据 |
+| **水蚀** | `particle/water.h`：`WaterParticle` 有 `volume/sediment`；`c_eq = solubility*(height差)`，按 `equrate` 侵蚀/沉积；`erodes/erosionrate` 形成**侵蚀链**；`flood/seep/cascade` 处理余水和重力塌落 | 这些能力本项目已有对应：`ErosionEngine` 平衡浓度、`GrainTracker` 磨损链（砾→砂→粉砂/黏土）、`cascadeLocal`；**不重复实现**。可借“侵蚀链”思想检查我们粒度转换是否完整 |
+| **风蚀** | `particle/wind.h`：粒子携带一种粒度，贴地/飞行两种状态；接触取料、飞行沉降，`suspension` 按粒度控制沉降；与 `LbmWind` 风场分离 | 本项目 `WindErosion` 已实现同类机制（接触侵蚀/飞行沉降/粒度绑定/湿岸阻尼），并已接 `SurfaceTile`；W4 只增加海岸湿岸输入，不另写风沙系统 |
+| **材料/土层** | 多层土柱含孔隙率、饱和度、水位（`saturation` / Air 层）；`cascade` 用“水位差”而非裸高度差 | 本项目目前只有表层材料 + `regolithBlocks`，没有多层孔隙/饱和水；W4 v1 **不引入完整多层土柱**（会变成新的平行状态）。若未来做海滩地下水/潮间带，应以 `SurfaceTile` 材料字段扩展，而不是海岸专用层 |
+| **频率场** | `frequency` 记录近期水/风作用强度，用于摩擦/蒸发/风蚀门控，是一张局部历史代理 | 本项目已有 `discharge`/`precipitation`/`windX/Z` 共享场，**不再新增历史频率场** |
+
+**结论**：SoilMachine 证明“水/风/材料同图、粒子共享账本”的路线正确；本项目已具备核心对应物。
+W4 应只把海岸能量作为现有粒子的输入条件，不新增 SoilMachine 式的第二套图层/粒子系统。
+可另立小项（不属于 W4）：评估多层孔隙/饱和水是否值得做；当前不做。
+
+### 4.2 geotransport 源码研究（MIT，同作者，2026-12-23）
+
+源码位置：`参考/hydrology/geotransport-main/source/geotransport/`。关键事实：
+
+- `path.cu` 是**随机线性输运估计**：从随机格内位置出发，`source` 作为源强、`flow` 作为速度场，
+  沿流线用 `__stepsize` 积分；进入新格时把 `S * att` 累加到 `flux`；`decay` 按真实时间
+  衰减（`att *= exp(-dlambda*decay)`），最后 `__normalize` 用格面积/法向流量归一。
+- 它是“源→通量”的无状态 Monte-Carlo 估计器，粒子的历史只存在于一次积分内；
+  README 明确**不解决洼地**，依赖速度场本身结构良好。
+- `gradient.cu` 用中心差分 + 边界 NaN 回退求地形梯度，是流场/侵蚀的输入原语。
+
+**对本项目的取舍**：
+
+1. **不替换 `ErosionEngine`**：现有液滴引擎已经承担水蚀/沉积、粒度账本、确定性 hash、
+   tile owner/halo；geotransport 的 GPU 随机估计是另一条数值路线，直接替换会违反
+   “不另造轮子”，也会破坏既有 P/账本口径。
+2. **借“源项 + 流场 + 衰减”的记账思路**：把海岸波浪作用视为对现有水蚀/风蚀的
+   **源强/能量门控**，让已有 `ErosionEngine` 的流场/搬运和 `GrainTracker` 的沉降/磨损
+   完成输运；只增加“海岸供沙/侵蚀源”这一个连续输入，不新增 flux 求解器。
+3. **借守恒/归一意识**：任何 waveEnergy 引起的侵蚀/沉积都必须落在同一 `delta` 与
+   `ErosionLedger`/`GrainTracker` 账上；不做“影子沉积图”。
+4. **不搬 CUDA/全局网格**：本项目无限流式、tile owner/halo；geotransport 的全域 tensor
+   扫描不能直接用于生产，最多作为离线诊断/对照。
+
+### 4.3 研究结论对 W4 的约束
+
+- W4a 的 `waveEnergy`/`shoreWetness` 必须只是**现有过程的只读输入**，不是新的地形/水位/
+  材料权威；
+- 材料变化只走现有 `GrainTracker`（含已有砾→砂→粉砂/黏土磨损链），不新增粒度类别；
+- 不引入多层土柱/孔隙水/独立潮汐求解器；若未来需要，另立需求并以 `SurfaceTile` 扩展；
+- 不引入 geotransport 式全局 flux 求解器；只借鉴“源项→现有流场→衰减/沉降”的记账思想；
+- 所有海岸输出必须能由 A/B 生产图与账本闭合解释，不能靠“目标形状”反推。
+
 ---
 
 ## 五、A/B 验收与边界（先方案，后出图）
