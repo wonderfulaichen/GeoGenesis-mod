@@ -84,31 +84,57 @@ public final class BiomeAdditionProbe {
         Cell wooded = cell(TerrainClass.PLAIN, TerrainClass.PLATEAU, WhittakerType.DESERT,
                 0.0, 0.7, 0.7, -1, 0.9, 0.0);
         checkKey(Biomes.WOODED_BADLANDS, wooded, "badlands + noise -> wooded_badlands");
+        Cell swamp = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.GRASSLAND,
+                0.0, 0.2, 0.7, -1, 0.0, 0.0);
+        swamp.wetland = 0.9;
+        checkKey(Biomes.SWAMP, swamp, "wetland (temperate) -> swamp");
+        Cell mangrove = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.TROPICAL_RAINFOREST,
+                0.5, 0.7, 0.7, -1, 0.0, 0.0);
+        mangrove.wetland = 0.9;
+        checkKey(Biomes.MANGROVE_SWAMP, mangrove, "wetland (hot) -> mangrove_swamp");
+        Cell dryPlain = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.GRASSLAND,
+                0.0, 0.2, 0.7, -1, 0.0, 0.0);
+        dryPlain.wetland = 0.0;
+        checkKey(Biomes.PLAINS, dryPlain, "non-wetland plain stays plains");
 
         // 扫描赤道到极地：dark_forest 必须在真实气候分布里出现。
         TerrainParams tp = TerrainParams.defaults();
         CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(42L);
-        int land = 0, dark = 0, forest = 0, windsweptForest = 0;
+        int land = 0, dark = 0, forest = 0, windsweptForest = 0, swampCount = 0, mangroveCount = 0;
+        int pool45 = 0, pool65 = 0, pool85 = 0;
+        double maxWetland = 0.0;
         java.util.Map<String, Integer> keyCounts = new java.util.HashMap<>();
-        for (int wz = -8000; wz <= 12000; wz += 400) {
-            for (int wx = -8000; wx <= 8000; wx += 400) {
+        for (int wz = -8000; wz <= 12000; wz += 200) {
+            for (int wx = -8000; wx <= 8000; wx += 200) {
                 Cell c = gen.sample(wx, wz);
                 if (c == null || c.terrainType.isWater() || c.terrainType == TerrainClass.LAKE) continue;
+                if (c.wetland > maxWetland) maxWetland = c.wetland;
+                if (c.wetland >= 0.45) pool45++;
+                if (c.wetland >= 0.65) pool65++;
+                if (c.wetland >= 0.85) pool85++;
                 ResourceKey<Biome> k = BiomeClassifier.pickKey(c);
                 land++;
                 keyCounts.merge(keyName(k), 1, Integer::sum);
                 if (Biomes.DARK_FOREST.equals(k)) dark++;
                 if (Biomes.FOREST.equals(k)) forest++;
                 if (Biomes.WINDSWEPT_FOREST.equals(k)) windsweptForest++;
+                if (Biomes.SWAMP.equals(k)) swampCount++;
+                if (Biomes.MANGROVE_SWAMP.equals(k)) mangroveCount++;
             }
         }
-        System.out.printf("  scan: land=%d forest=%d windswept_forest=%d dark_forest=%d%n",
-                land, forest, windsweptForest, dark);
+        System.out.printf("  scan: land=%d forest=%d windswept_forest=%d dark_forest=%d"
+                        + " swamp=%d mangrove_swamp=%d maxWetland=%.3f%n",
+                land, forest, windsweptForest, dark, swampCount, mangroveCount, maxWetland);
+        System.out.printf("  wetlandPool: >=.45=%d >=.65=%d >=.85=%d%n",
+                pool45, pool65, pool85);
         System.out.println("  biomes(top): " + top(keyCounts));
         check(dark > 0, "dark_forest appears in world climate scan");
         check(forest + windsweptForest > 0,
                 "ordinary forest family still appears after dark_forest variant");
+        check(swampCount + mangroveCount > 0, "swamp family appears in world climate scan");
+        check(swampCount + mangroveCount < Math.max(1, land / 5),
+                "swamp family does not flood the land (" + (swampCount + mangroveCount) + "/" + land + ")");
 
         // 洞穴几何相关配置保持默认可用（deep_dark 只在洞穴群系开启时返回）。
         check(CaveShape.config().caveBiomes, "default cave biomes enabled");

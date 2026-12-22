@@ -1315,7 +1315,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     top = GRASS;
                     fill = DIRT;
                 } else if (riverWater) {
-                    if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }
+                    if (cell.wetland >= 0.45) {
+                        top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
+                        fill = top;
+                    } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }
                     else if (groundY < waterTop) { top = SAND; fill = SAND; }
                     else { top = DIRT; fill = DIRT; }
                 } else {
@@ -1327,7 +1330,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
             top  = GRASS;  // 墙顶 = 岸顶草皮（DW：y==repairTopY && originalY<=top+2 → 草）
             fill = DIRT;
         } else if (riverWater) {
-            if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }   // 河床
+            if (cell.wetland >= 0.45) {
+                top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
+                fill = top;
+            } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }   // 河床
             else if (groundY < waterTop) { top = SAND; fill = SAND; }      // 浅岸
             else { top = DIRT; fill = DIRT; }                              // 露出河岸裸土
         } else if (water) {

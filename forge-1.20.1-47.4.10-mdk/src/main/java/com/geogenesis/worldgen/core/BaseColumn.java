@@ -12,6 +12,12 @@ public final class BaseColumn {
     public TerrainClass terrainType, variantTerrain;
     public double temperature, humidity, climateContinentality, precipitation, snowLineE, oasisNoise;
     /**
+     * 湿地潜力 [0,1]（★ 2026-12-23）：低海拔、湿润、低地平原 + 斑块噪声的连续场。
+     * 群系分类用它产出原版 {@code swamp}/{@code mangrove_swamp}；不改高度。
+     * B 场同源字段（{@code sampleCellLight} 与完整管线都带），保证预览 = 游戏。
+     */
+    public double wetland;
+    /**
      * 盛行风强度 [0,1]（★ 2026-12-16）：取纬度风带基准速度，不含天气扰动。
      * 供群系强风变体（风袭丘陵/森林/稀树草原）使用；不改地形。
      */

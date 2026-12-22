@@ -41,10 +41,11 @@ public final class PreviewDiskCache {
 
     private static final Logger LOGGER = LogManager.getLogger("geogenesis");
     private static final String MAGIC = "GGPC";
-    /** 4 = 增加 riverDistance / oasisNoise 两个 float（2026-09-10 河流绿洲）。
+    /** 5 = 增加 wetland 潜力 float（2026-12-23 沼泽群系可达）。
+     *  4 = 增加 riverDistance / oasisNoise 两个 float（2026-09-10 河流绿洲）。
      *  3 = 增加 variantTerrain 字节（2026-09-10 群系变体抖动）。
      *  2 = 增加 biomeType 字节（2026-09-10 气候双轨改造）。格式变更必须递增，否则旧缓存会错读。 */
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final Path CACHE_DIR = Path.of("config/geogenesis/preview_cache");
 
     private static final int FLAG_LAKE_MASK = 2;
@@ -264,6 +265,7 @@ public final class PreviewDiskCache {
         //   旧格式未存 ⇒ 磁盘回填的 Cell 永远没河。追加在末尾并由 CACHE_SCHEMA_VERSION 隔离。
         out.writeByte(c.riverType);
         out.writeFloat((float) c.riverSurfaceY);
+        out.writeFloat((float) c.wetland);
     }
 
     private static Cell readCell(DataInputStream in) throws IOException {
@@ -295,10 +297,12 @@ public final class PreviewDiskCache {
             c.riverType = in.readByte();
             c.riverSurfaceY = in.readFloat();
             c.riverLipY = c.riverSurfaceY;   // 当前 model 链唇口 = 水面
+            c.wetland = in.readFloat();
         } catch (java.io.EOFException oldFormat) {
             // 理论上 schema 已隔离，不会走到这里；留作显式兼容，绝不假装新格式。
             c.riverType = 0;
             c.riverSurfaceY = 0.0;
+            c.wetland = 0.0;
         }
         // 兼容旧 API：同步别名字段
         c.isLake = c.lakeMask;

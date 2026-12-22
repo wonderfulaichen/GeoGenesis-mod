@@ -57,7 +57,7 @@
 | D029 | [R004 地表方块与植被形态系统](requirements/R004-surface-visual-vegetation.md) | docs/requirements/ | 2026-12-21 | 地表分类器/全群系树已接 MC 世界生成；配置面板 15 页签分组、性能页/缓存页、面板内 3D 缩略树预览；2026-12-21 树形/叶簇/青年树/底部叶/预览 i18n 验收通过 |
 | D030 | [R007 模组接管系统与统一模块化架构](requirements/R007-mod-takeover-modularization.md) | docs/requirements/ | 2026-12-21 | 用户设想：核心=无限流式地形建模软件；可配置接管系统（群系/植被/结构放置）统一适配其它模组；统一模块化；§2.5 群系/气候驱动树态方向已获认可，P1/P2 实施中 |
 | D031 | [C001 用户需求与设计口径总表](C001-用户需求与设计口径总表.md) | docs/ | 2026-12-21 | ✅ 现行权威：用户历次需求/裁定按主题收敛成一份，每条带来源与日期；解决需求散落被忘记的问题 |
-| D032 | [R008 结构生成与放置接管](requirements/R008-structure-placement-takeover.md) | docs/requirements/ | 2026-12-22 | 结构放置元数据驱动门控 + 缺失群系补齐：原版 type/terrain_adaptation/step/is_beached + 坡度/水深；村庄按坡度分档规模；补 13 个主世界结构群系；P3 扩面待后续 |
+| D032 | [R008 结构生成与放置接管](requirements/R008-structure-placement-takeover.md) | docs/requirements/ | 2026-12-23 | 结构放置元数据驱动门控 + 缺失群系补齐 + P3 扩面/配置化/实机方块验收 + 湿地群系可达性与浅水水面 |
 
 ## 使用纪律
 

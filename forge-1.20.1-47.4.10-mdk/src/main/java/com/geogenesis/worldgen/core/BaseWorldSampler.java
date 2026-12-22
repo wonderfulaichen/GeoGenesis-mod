@@ -13,7 +13,7 @@ public final class BaseWorldSampler {
     private final MorphTerrainSampler terrain;
     private final TectonicField tectonic;
     private final StratumField strata;
-    private final Noise tempWarp, humidityNoise, regionWarp, oasisNoise;
+    private final Noise tempWarp, humidityNoise, regionWarp, oasisNoise, wetlandNoise;
     private final ClimateRegion regions;
     private final PrecipField precipitation;
     private final double tempFreq, regionSize;
@@ -69,10 +69,12 @@ public final class BaseWorldSampler {
         humidityNoise = new Frequency(new Simplex(502), 1.0 / params.humidityScale());
         regionWarp = new Frequency(new Simplex(503), 1.0 / (regionSize * 1.5));
         oasisNoise = new Frequency(new Simplex(504), 1.0 / (regionSize * 0.75));
+        wetlandNoise = new Frequency(new Simplex(505), 1.0 / Math.max(64.0, regionSize * 0.9));
         Noises.seedAll(tempWarp, seed, 0);
         Noises.seedAll(humidityNoise, seed, 0);
         Noises.seedAll(regionWarp, seed, 0);
         Noises.seedAll(oasisNoise, seed, 0);
+        Noises.seedAll(wetlandNoise, seed, 0);
         regions = new ClimateRegion(regionSize);
         regions.seed(seed);
         precipitation = new PrecipField(seed, terrain::height, params.latitudeScale(),
@@ -214,6 +216,7 @@ public final class BaseWorldSampler {
         c.snowLineE = snowLineE(c.temperature, c.humidity);
         c.snow = isSnow(c.e, c.snowLineE, c.temperature);
         c.oasisNoise = oasisNoise.compute(x, z);
+        c.wetland = wetlandPotential(c, x, z);
         // S2.1：只写材料，不参与高度。气候/岩性/积雪已在本方法就绪。
         c.material = WeatheringField.sample(c.e, c.temperature, c.humidity,
                 c.precipitation, c.rockTypeId, c.snow);
@@ -307,6 +310,35 @@ public final class BaseWorldSampler {
         double tempGate = 0.55 + 0.45 * ((temp + 1.0) * 0.5);
         double v = base * (1.0 + pm.orographicGain()) * (1.0 - pm.shadowLoss()) * tempGate;
         return clamp(v, 0.0, 1.5);
+    }
+
+    /**
+     * 湿地潜力 [0,1]（★ 2026-12-23，参考 FreeTerraForged 的“低地/近水/成斑块”观感，
+     * 但只用 B 场可用输入，不触发侵蚀/水文）：低海拔陆上平原 × 高湿/高降水 × 非严寒 ×
+     * 低频湿地噪声斑块。群系分类据此产出 {@code swamp}/{@code mangrove_swamp}；
+     * 本字段不参与高度，故 P1 高度资产不变。
+     */
+    private double wetlandPotential(BaseColumn c, double x, double z) {
+        if (!(c.e > 0.0) || c.e >= 0.28 || c.terrainType == null) return 0.0;
+        double plain;
+        if (c.typeWeights != null && c.typeWeights.length > TerrainClass.PLAIN.ordinal()) {
+            plain = smoothstep(0.08, 0.30, c.typeWeights[TerrainClass.PLAIN.ordinal()]);
+        } else {
+            plain = c.terrainType == TerrainClass.PLAIN ? 1.0 : 0.0;
+        }
+        if (plain <= 0.0) return 0.0;
+        double elev = 1.0 - smoothstep(0.12, 0.28, c.e);
+        double humid = smoothstep(-0.40, 0.05, c.humidity)
+                * smoothstep(0.10, 0.45, c.precipitation);
+        double warm = smoothstep(-0.35, -0.05, c.temperature);
+        if (humid <= 0.0 || warm <= 0.0) return 0.0;
+        double patch = smoothstep(-0.35, 0.15, wetlandNoise.compute(x, z));
+        return elev * plain * humid * warm * patch;
+    }
+
+    private static double smoothstep(double e0, double e1, double x) {
+        double t = clamp((x - e0) / Math.max(1e-9, e1 - e0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
     }
 
     private static double clamp(double v, double lo, double hi) {

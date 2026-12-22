@@ -120,6 +120,11 @@ public class Cell {
     /** 绿洲斑块噪声 ∈[-1,1]：让河流绿洲成断续斑块而非连续绿带（RTG SurfaceRiverOasis 范式）。 */
     public double oasisNoise;
     /**
+     * 湿地潜力 [0,1]（★ 2026-12-23）：低海拔湿润平原的连续场，群系分类映射到
+     * 原版 {@code swamp}/{@code mangrove_swamp}。来自 B 场，不含侵蚀/水文后处理。
+     */
+    public double wetland;
+    /**
      * 盛行风强度 [0,1]（★ 2026-12-16）：纬度风带基准速度，不含天气扰动。
      * 群系用它选“风袭”变体（风袭丘陵/森林/稀树草原），不改地形高度。
      */

@@ -1,6 +1,6 @@
 ---
 编号: R008
-状态: 🔨 P2/P3 已落地（实机修复高度/底座/树木避让；地表单体结构与要塞环探针；门控配置化；实机方块验收与单体整平）
+状态: 🔨 P2/P3 已落地（实机修复高度/底座/树木避让；地表单体结构与要塞环探针；门控配置化；实机方块验收与单体整平；湿地群系可达性与浅水水面）
 建立: 2026-12-21
 最后核实: 2026-12-22
 ---
@@ -225,10 +225,39 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
   （92 LIVE）、`runConfigPanelCoverageProbe`（16 页签 / STRUCTURE 3 键）、
   `verifyBaseCore`（核心 172 文件）全部 PASS；完整 `runWorldgenGate` BUILD SUCCESSFUL（31 actionable tasks，6m59s），确认整平改动与既有门禁兼容。
 
+### 4.6 湿地群系可达性与浅水水面（2026-12-23）
+
+- **根因**：`SWAMP`/`MANGROVE_SWAMP` 只从不可达的 `TerrainClass.LAKE` 产生，沼泽群系
+  与沼泽小屋实际不存在。按参考 FreeTerraForged 的“低地 + 成斑块”观感与 Wegener 的
+  “湿地需真实水面”结论，分两步补齐：
+- **B 场湿地潜力（核心）**：`BaseWorldSampler.wetlandPotential` 计算连续
+  `wetland ∈ [0,1]`：低海拔陆上平原（`e < 0.28` + `PLAIN` 权重）× 高湿/高降水 ×
+  非严寒 × 低频 `wetlandNoise`（Simplex 505）斑块；经 `BaseColumn`/`MorphCellAdapter`
+  传入 `Cell.wetland`。`BiomeClassifier.wetlandVariant` 在 `wetland >= 0.03` 时映射
+  `temperature > 0.50 → MANGROVE_SWAMP`，否则 `SWAMP`。不改高度，`runP1CellRenderProbe`
+  仍 PASS；预览磁盘缓存新增 `wetland` 字段（VERSION 5，`SCHEMA_VERSION` 224）。
+- **浅水水面（完整管线）**：`GeoGenesisTerrain.applyWetlandWater` 在
+  `riversEnabled` 时对 `wetland >= 0.45` 的内陆低地列下挖 1 格（`>=0.75` 为 2 格），
+  写入 `riverType=1`/`riverSurfaceY` 复用既有落块水柱；`writeWetlandSurface` 同步
+  `SurfaceTile` 水面/深度/类型，保持 3D 预览与实机一致。保留 `riversEnabled=false`
+  的冻结 P1 高度资产不变。
+- **验证（seed 42）**：
+  - 气候扫描（200 wu 网格，land=2359）：`swamp=55`（2.3%）、`mangrove_swamp=86`（3.6%），
+    `wetland>=0.45` 52 格；`runBiomeAdditionProbe` PASS（含合成沼泽/红树林/非湿地对照）。
+  - 结构审计 seed42 / 中心 (-8000,-10000) / 4096：`swamp_huts` 60 候选、`biomeOK=13`、
+    门控 `accepted=13`。
+  - 实机方块（`runStructureInspect -PinspectOriginX=-8000 -PinspectOriginZ=-10000`）：
+    命中 `swamp_hut` chunk(-522,-668) locate(-8352,-10688)，`terrainTop` 全 120 /
+    relief=0；4 根 `oak_log` 立柱从 y=121 落到 y=120 沙地，地板 y=123，水面 y=121；
+    周围 ±24 格：`water=2528`、`lily_pad=104`、`seagrass=264`、`sugar_cane=0`；
+    扩到 ±64 格：`water=8979`、`lily_pad=351`、`seagrass=883`、`sugar_cane=11`
+    ⇒ 睡莲/海草/甘蔗三类原版沼泽水生内容均已在实机方块中存在（甘蔗为稀有边缘特征）。
+  - 完整 `runWorldgenGate` 在最终代码上 BUILD SUCCESSFUL（31 actionable tasks，8m22s）。
+
 ## 五、后续
 
 - 实机目检剩余地表结构（沙漠神殿/丛林神庙/雪屋/沼泽小屋/林地府邸）在缓坡与陡坡上的观感；
-  其中沼泽小屋需先解决沼泽群系可达性（见 §4.5 末条）；
+  沼泽群系可达性与浅水已补（§4.6），后续可继续观察甘蔗/沼泽树密度；
 - P3 后续：评估 `ruined_portal` 是否按 setup 细分；必要时补其他原版结构的 3D 预览；
 - 配置化已完成（见 §3.4）；后续若需要更细粒度阈值（按结构类别分别调），可再拆键；
 - P4：模组结构接管（用户已明确暂缓）。

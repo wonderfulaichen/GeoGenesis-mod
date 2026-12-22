@@ -82,6 +82,12 @@ public final class StructureBlockAcceptance {
     private static final long SEED = Long.getLong("geogenesis.structureInspect.seed", 2L);
     private static final int SEARCH_RADIUS =
             Integer.getInteger("geogenesis.structureInspect.radius", 12);
+    private static final int ORIGIN_X =
+            Integer.getInteger("geogenesis.structureInspect.originX", 0);
+    private static final int ORIGIN_Z =
+            Integer.getInteger("geogenesis.structureInspect.originZ", 0);
+    private static final int AREA_RADIUS =
+            Integer.getInteger("geogenesis.structureInspect.areaRadius", 24);
     private static final String WORLD_ID = System.getProperty("geogenesis.structureInspect.world");
     private static final String TARGETS_PROP =
             System.getProperty("geogenesis.structureInspect.targets");
@@ -258,7 +264,7 @@ public final class StructureBlockAcceptance {
         }
         try {
             Pair<BlockPos, Holder<Structure>> pair = generator.findNearestMapStructure(
-                    level, HolderSet.direct(holderOpt.get()), new BlockPos(0, 64, 0),
+                    level, HolderSet.direct(holderOpt.get()), new BlockPos(ORIGIN_X, 64, ORIGIN_Z),
                     SEARCH_RADIUS, false);
             if (pair == null) {
                 missing.add("[missing] " + id + " within radius " + SEARCH_RADIUS);
@@ -378,6 +384,7 @@ public final class StructureBlockAcceptance {
         int columns = 0, contact = 0, gapColumns = 0, noAbove = 0, maxGap = 0;
         double minTop = Double.MAX_VALUE, maxTop = -Double.MAX_VALUE, sumTop = 0;
         List<String> gapSamples = new ArrayList<>();
+        List<int[]> contactSamples = new ArrayList<>();
         for (int z = union.minZ(); z <= union.maxZ(); z++) {
             for (int x = union.minX(); x <= union.maxX(); x++) {
                 if (!insideAnyPiece(pieces, x, z)) continue;
@@ -406,6 +413,7 @@ public final class StructureBlockAcceptance {
                     }
                 } else {
                     contact++;
+                    if (contactSamples.size() < 2) contactSamples.add(new int[]{x, z});
                 }
             }
         }
@@ -436,7 +444,6 @@ public final class StructureBlockAcceptance {
                     shownCols++;
                     StringBuilder col = new StringBuilder();
                     for (int y = top - 2; y <= Math.min(yEnd, firstSolid + 1); y++) {
-                        if (y >= top + 1 && y < firstSolid) continue;
                         BlockState st = level.getBlockState(new BlockPos(x, y, z));
                         col.append(y).append('=')
                                 .append(net.minecraft.core.registries.BuiltInRegistries.BLOCK
@@ -446,6 +453,18 @@ public final class StructureBlockAcceptance {
                             + " firstSolid=" + firstSolid + " :: " + col.toString().trim());
                 }
             }
+        }
+        for (int[] cpos : contactSamples) {
+            int top = terrainTop(level, cpos[0], cpos[1]);
+            StringBuilder col = new StringBuilder();
+            for (int y = top - 1; y <= Math.min(level.getMaxBuildHeight() - 1, maxY + 1); y++) {
+                BlockState st = level.getBlockState(new BlockPos(cpos[0], y, cpos[1]));
+                col.append(y).append('=')
+                        .append(net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                                .getKey(st.getBlock())).append(' ');
+            }
+            report.add("  contactColumn(" + cpos[0] + "," + cpos[1] + ") terrainTop=" + top
+                    + " :: " + col.toString().trim());
         }
         List<String> pieceDesc = new ArrayList<>();
         for (int i = 0; i < Math.min(6, pieces.size()); i++) pieceDesc.add(pieces.get(i).getBoundingBox().toString());
@@ -464,6 +483,25 @@ public final class StructureBlockAcceptance {
         }
         report.add("  bboxVolume leaves=" + leaves + " logs=" + logs
                 + " (includes structure template's own logs/leaves)");
+        int waterBlocks = 0, lily = 0, seagrass = 0, sugarCane = 0;
+        int rx0 = union.minX() - AREA_RADIUS, rx1 = union.maxX() + AREA_RADIUS;
+        int rz0 = union.minZ() - AREA_RADIUS, rz1 = union.maxZ() + AREA_RADIUS;
+        int ry0 = Math.max(level.getMinBuildHeight(), minY - 24);
+        int ry1 = Math.min(level.getMaxBuildHeight() - 1, maxY + 24);
+        for (int y = ry0; y <= ry1; y++) {
+            for (int z = rz0; z <= rz1; z++) {
+                for (int x = rx0; x <= rx1; x++) {
+                    var b = level.getBlockState(new BlockPos(x, y, z)).getBlock();
+                    if (b == net.minecraft.world.level.block.Blocks.WATER) waterBlocks++;
+                    else if (b == net.minecraft.world.level.block.Blocks.LILY_PAD) lily++;
+                    else if (b == net.minecraft.world.level.block.Blocks.SEAGRASS
+                            || b == net.minecraft.world.level.block.Blocks.TALL_SEAGRASS) seagrass++;
+                    else if (b == net.minecraft.world.level.block.Blocks.SUGAR_CANE) sugarCane++;
+                }
+            }
+        }
+        report.add("  areaPm" + AREA_RADIUS + " water=" + waterBlocks + " lily_pad=" + lily
+                + " seagrass=" + seagrass + " sugar_cane=" + sugarCane);
     }
 
     private static boolean insideAnyPiece(List<StructurePiece> pieces, int x, int z) {

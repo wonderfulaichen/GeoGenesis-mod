@@ -14,7 +14,7 @@
 | [R005 侵蚀采样与加速升级设计](R005-erosion-sampling-upgrade.md) | K1 实测与参考思路；Phase 0 只读测量（条件留样不成立、79% 格在 owner 外、halo 40 是紧约束）；Phase 1 最小步 q=0.9 实验臂（−13.7% CPU、高度 max 差 2.19 块，默认关）；综合 A/B 验收（用户判定生产渲染图） | 📋 方案稿（Phase 0 完成；q=0.9 默认关实验臂已编码，待多窗口看图） |
 | [R006 流式运行层智能调度设计](R006-streaming-scheduler.md) | 借鉴 CPU 调度：阶段依赖图（sample→侵蚀/水文列→写回→落块）、可并行/异构判定、待验证的争用假设、模块化接口（StageGraph/Scheduler/Executor）、S0~S4 落地与验收；S0 结论：水文首 chunk 23s=9 region 676 tiles、扩散式对 B 无收益、GrainTracker 为 CPU 热点；未编码 | 📋 方案稿（设计 + S0 已测，后续搁置） |
 | [R007 模组接管系统与统一模块化架构](R007-mod-takeover-modularization.md) | 用户 2026-12-21 设想：核心=无限流式地形建模软件（地形/气候/水文/选块/植被/结构），MC=应用落地层；对其它模组（如 Oh The Biomes We've Gone）设计可配置接管系统（群系/植被/结构放置），统一模块化；A+C 不做 B；含 §2.5 群系/气候驱动树态（用户认可） | 🚧 P1 TreeForm + P2 BiomeFormResolver 已落地（15 形态）；P3 模组树特征接管后续再实现 |
-| [R008 结构生成与放置接管](R008-structure-placement-takeover.md) | 2026-12-22 按用户纠偏重构：不按地形名黑名单，改由原版 `type/terrain_adaptation/step/is_beached` 元数据 + 坡度/水深判定；村庄/前哨按坡度分档规模（100/75/55，用原版 codec 复制更小 size 的临时副本生成完整结构）；`bury/underground` 不放行地表坡度门控；补 13 个主世界结构群系（仅 `mushroom_fields` 与下界/末地未产） | 🔨 P2 已落地并重构（P3 扩面/要塞/模组接管待后续） |
+| [R008 结构生成与放置接管](R008-structure-placement-takeover.md) | 2026-12-22 按用户纠偏重构：原版元数据驱动门控 + 坡度分档；P3 扩面、配置化、实机方块验收；2026-12-23 补湿地群系可达性与浅水水面（恢复原版睡莲/海草/甘蔗） | 🔨 P2/P3 已落地（P4 模组结构接管暂缓） |
 
 ## 纪律
 

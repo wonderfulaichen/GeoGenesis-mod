@@ -3422,6 +3422,15 @@ minecraft {
             if (project.hasProperty('inspectTargets')) {
                 jvmArgs "-Dgeogenesis.structureInspect.targets=${project.property('inspectTargets')}"
             }
+            if (project.hasProperty('inspectOriginX')) {
+                jvmArgs "-Dgeogenesis.structureInspect.originX=${project.property('inspectOriginX')}"
+            }
+            if (project.hasProperty('inspectOriginZ')) {
+                jvmArgs "-Dgeogenesis.structureInspect.originZ=${project.property('inspectOriginZ')}"
+            }
+            if (project.hasProperty('inspectAreaRadius')) {
+                jvmArgs "-Dgeogenesis.structureInspect.areaRadius=${project.property('inspectAreaRadius')}"
+            }
             mods {
                 geogenesis { source sourceSets.acceptance }
             }

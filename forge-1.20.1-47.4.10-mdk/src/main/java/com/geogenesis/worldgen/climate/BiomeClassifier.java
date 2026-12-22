@@ -237,7 +237,7 @@ public final class BiomeClassifier {
                 base = erodedBadlandsVariant(cell, base, vt);
                 base = badlandsVariant(cell, base);
                 base = gravellyVariant(cell, base);
-                yield soilVariant(cell, base);
+                yield wetlandVariant(cell, soilVariant(cell, base));
             }
         };
     }
@@ -368,6 +368,20 @@ public final class BiomeClassifier {
     private static ResourceKey<Biome> gravellyVariant(Cell cell, ResourceKey<Biome> base) {
         if (!base.equals(Biomes.WINDSWEPT_HILLS)) return base;
         return cell.oasisNoise > 0.55 ? Biomes.WINDSWEPT_GRAVELLY_HILLS : base;
+    }
+
+    /**
+     * 湿地群系（★ 2026-12-23）：低海拔湿润平原的连续 {@code wetland} 场达到阈值时
+     * 切到原版 {@code swamp}/{@code mangrove_swamp}。这是让原版沼泽群系与其结构/树/化石
+     * 真正可达的入口；不带地形高度改变。
+     */
+    private static final double WETLAND_THRESHOLD = 0.03;
+
+    private static ResourceKey<Biome> wetlandVariant(Cell cell, ResourceKey<Biome> base) {
+        if (cell.wetland < WETLAND_THRESHOLD) return base;
+        // 常温带 → swamp，热带（温度 > 0.50）→ mangrove_swamp。
+        double temp = cell.climate != null ? cell.climate.temperature() : cell.temperature;
+        return temp > 0.50 ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP;
     }
 
     /**

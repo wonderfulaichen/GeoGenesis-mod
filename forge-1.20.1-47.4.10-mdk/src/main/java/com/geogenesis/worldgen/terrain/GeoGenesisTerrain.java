@@ -716,6 +716,30 @@ public final class GeoGenesisTerrain {
                 : kind == SurfaceTile.WATER_RIVER ? 1 : 0;
     }
 
+    /**
+     * 湿地浅水（★ 2026-12-23）：B 场 {@code cell.wetland} 达阈值的内陆低地列，
+     * 下挖 1~2 格并写入 riverType/riverSurfaceY，复用现有落块水柱管线形成浅水塘。
+     * 原版沼泽的水面特征（睡莲/海草/甘蔗）因此有真实水面可落；
+     * 不触湖/河/海列，不改 B 高度资产（只在完整管线、且 riversEnabled 时执行）。
+     */
+    private void applyWetlandWater(Cell[] cells) {
+        double sea = generator.seaLevel();
+        for (Cell cell : cells) {
+            if (cell == null || cell.wetland < 0.45) continue;
+            if (cell.isLake || cell.riverType != 0 || cell.terrainType == null
+                    || cell.terrainType.isWater() || cell.height <= sea + 1.0) continue;
+            int topY = (int) Math.floor(cell.height);
+            double surface = topY + 0.9;
+            int depth = cell.wetland >= 0.75 ? 2 : 1;
+            double newGround = topY - depth + 0.5;
+            if (newGround <= sea + 0.2) continue;
+            cell.height = newGround;
+            cell.riverType = 1;
+            cell.riverSurfaceY = surface;
+            cell.riverLipY = surface;
+        }
+    }
+
     private void applyHydrologyValley(Cell[] cells, int cx, int cz, double[] originalHeights) {
         // ★ 2026-09-19 诊断：水文雕刻子项 ① —— 计算（河网 region 懒建 / FlowField / 雕刻计划）
         long hy0 = com.geogenesis.diagnostics.WorldGenProfiler.begin();
@@ -849,9 +873,38 @@ public final class GeoGenesisTerrain {
                 cell.riverLipY = curve.clampNaturalSurface(cell.riverLipY);
             }
         }
+        applyWetlandWater(cells);
+        writeWetlandSurface(cells, cx, cz);
         // ★ 2026-12-17：把水文雕刻+沉积后的最终地面回写 SurfaceTile，
         //   否则地表视觉分类器读到的仍是雕刻前 groundY/groundE（河谷两岸坡度/雪线错判）。
         writeSurfaceGround(cells, cx, cz);
+    }
+
+    /** 湿地浅水面同步到共享 {@link SurfaceTile}（与 writeSurfaceGround 同一首方块/owner 规则）。 */
+    private void writeWetlandSurface(Cell[] cells, int cx, int cz) {
+        var runtime = generator.processRuntime();
+        if (runtime == null) return;
+        double hs = runtime.context().definition().terrain().horizontalScale();
+        if (!(hs > 0.0)) return;
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                Cell cell = cells[lx * 16 + lz];
+                if (cell == null || cell.riverType == 0 || cell.wetland < 0.45) continue;
+                int bx = cx * 16 + lx, bz = cz * 16 + lz;
+                int wuX = (int) Math.floor(bx / hs);
+                int wuZ = (int) Math.floor(bz / hs);
+                if (bx != (int) Math.ceil(wuX * hs) || bz != (int) Math.ceil(wuZ * hs)) continue;
+                SurfaceTile surface = runtime.surfaceTileIfCached(wuX, wuZ);
+                if (surface == null) continue;
+                double depth = cell.riverSurfaceY - cell.height;
+                if (depth <= 0.0) continue;
+                if (depth > surface.waterDepth(wuX, wuZ)) {
+                    surface.setWaterDepth(wuX, wuZ, depth);
+                }
+                surface.setWaterSurfaceY(wuX, wuZ, cell.riverSurfaceY);
+                surface.setWaterKind(wuX, wuZ, SurfaceTile.WATER_LAKE);
+            }
+        }
     }
 
     /**
