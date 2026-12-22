@@ -3757,6 +3757,13 @@ tasks.register('runPreviewMapProbe', JavaExec) {
     }
 }
 
+// 文档库守卫：黑户/死链/编号重复/C001 与 APPENDIX 入口检查。
+//   gradlew runDocGuard
+tasks.register('runDocGuard', Exec) {
+    workingDir project.projectDir.parentFile
+    commandLine 'python', '-I', 'tools/doc-guard.py'
+}
+
 // 一次性工具：用 Forge spec 校正 run/config 的 TOML（删残留键 + 补齐注释）。
 //   gradlew runConfigAlign
 tasks.register('runConfigAlign', JavaExec) {

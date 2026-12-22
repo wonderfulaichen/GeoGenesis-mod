@@ -33,6 +33,16 @@
 | D010 | [guides 子索引](guides/INDEX.md) | docs/guides/ | 2026-12-08 | 使用/操作指南索引 |
 | D011 | [architecture 子索引](architecture/INDEX.md) | docs/architecture/ | 2026-12-08 | 架构文档索引 |
 | D012 | [参考库索引（参考/）](../参考/INDEX.md) | 参考/ | 2026-12-10 | 参考项目唯一登记簿：terrain/hydrology/preview/survey/archive/analysis + 许可证矩阵 + 效力（参考目录不进 git） |
+| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-20 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
+| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-17 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含综合验收口径 |
+| D028 | [R006 流式运行层智能调度设计](requirements/R006-streaming-scheduler.md) | docs/requirements/ | 2026-12-17 | 借鉴 CPU 调度的阶段依赖图、可并行/异构判定、待验证争用假设、模块化接口与 S0~S4；设计稿，未编码 |
+| D029 | [R004 地表方块与植被形态系统](requirements/R004-surface-visual-vegetation.md) | docs/requirements/ | 2026-12-21 | 地表分类器/全群系树已接 MC 世界生成；配置面板 15 页签分组、性能页/缓存页、面板内 3D 缩略树预览；2026-12-21 树形/叶簇/青年树/底部叶/预览 i18n 验收通过 |
+| D030 | [R007 模组接管系统与统一模块化架构](requirements/R007-mod-takeover-modularization.md) | docs/requirements/ | 2026-12-21 | 用户设想：核心=无限流式地形建模软件；可配置接管系统（群系/植被/结构放置）统一适配其它模组；统一模块化；§2.5 群系/气候驱动树态方向已获认可，P1/P2 实施中 |
+| D031 | [C001 用户需求与设计口径总表](C001-用户需求与设计口径总表.md) | docs/ | 2026-12-23 | ✅ 现行权威：§零速查 11 条 + 主题表；用户口径唯一入口，逐字原文见 D034 |
+| D032 | [R008 结构生成与放置接管](requirements/R008-structure-placement-takeover.md) | docs/requirements/ | 2026-12-23 | 结构放置元数据驱动门控 + 缺失群系补齐 + P3 扩面/配置化/实机方块验收 + 湿地/海滩群系可达性与浅水水面 |
+| D033 | [DOC-MAINTENANCE 文档维护与技能归类说明](guides/DOC-MAINTENANCE.md) | docs/guides/ | 2026-12-23 | 文档维护统一入口：职责总表、技能归类（`doc-archive`）、分类决策树、落笔/巡检清单 |
+| D034 | [C001-APPENDIX 用户原话全录](C001-APPENDIX-用户原话全录.md) | docs/ | 2026-12-23 | 全仓 156 份已跟踪 md 中 166 条用户原话/批注，按 49 份来源文件与行号分组，不去重 |
+| D035 | [docs 文档库登记簿](INDEX.md) | docs/ | 2026-12-23 | 本文件自身：文档库插件扫描入口、编号唯一登记簿 |
 
 ## V2 地形技术文档（forge-1.20.1-47.4.10-mdk/docs/）
 
@@ -51,15 +61,6 @@
 | D023 | [V2 定位与完整性审计](../forge-1.20.1-47.4.10-mdk/docs/design/v2-position-and-completeness-audit.md) | forge-.../docs/design/ | 2026-12-08 | V2 在架构中的定位与完整度 |
 | D024 | [V2 源码清理方案](../forge-1.20.1-47.4.10-mdk/docs/design/v2-source-cleanup-plan.md) | forge-.../docs/design/ | 2026-12-08 | 死代码/重复实现清理计划 |
 | D025 | [自我纠错清单](../forge-1.20.1-47.4.10-mdk/docs/design/my-mistakes-selfcheck.md) | forge-.../docs/design/ | 2026-12-08 | 过往错误与检查项 |
-| D026 | [R003 第二阶段地表过程设计](requirements/stage2-surface-processes.md) | docs/requirements/ | 2026-12-20 | 第二阶段整体系统分析与设计：现状矩阵、交互顺序、路线；W1~W3 已随后处理阶段默认进生产（`PostProcess.ON`，见 §〇.0），W0.5 终止结算仍为实验（默认关） |
-| D027 | [R005 侵蚀采样与加速升级设计](requirements/R005-erosion-sampling-upgrade.md) | docs/requirements/ | 2026-12-17 | Phase 0 结论 + Phase 1 最小步 q=0.9 实测（−13.7% CPU、高度 max 差 2.19 块，默认关）；含综合验收口径 |
-| D028 | [R006 流式运行层智能调度设计](requirements/R006-streaming-scheduler.md) | docs/requirements/ | 2026-12-17 | 借鉴 CPU 调度的阶段依赖图、可并行/异构判定、待验证争用假设、模块化接口与 S0~S4；设计稿，未编码 |
-| D029 | [R004 地表方块与植被形态系统](requirements/R004-surface-visual-vegetation.md) | docs/requirements/ | 2026-12-21 | 地表分类器/全群系树已接 MC 世界生成；配置面板 15 页签分组、性能页/缓存页、面板内 3D 缩略树预览；2026-12-21 树形/叶簇/青年树/底部叶/预览 i18n 验收通过 |
-| D030 | [R007 模组接管系统与统一模块化架构](requirements/R007-mod-takeover-modularization.md) | docs/requirements/ | 2026-12-21 | 用户设想：核心=无限流式地形建模软件；可配置接管系统（群系/植被/结构放置）统一适配其它模组；统一模块化；§2.5 群系/气候驱动树态方向已获认可，P1/P2 实施中 |
-| D031 | [C001 用户需求与设计口径总表](C001-用户需求与设计口径总表.md) | docs/ | 2026-12-23 | ✅ 现行权威：§零速查 11 条 + 主题表；用户口径唯一入口，逐字原文见 D034 |
-| D032 | [R008 结构生成与放置接管](requirements/R008-structure-placement-takeover.md) | docs/requirements/ | 2026-12-23 | 结构放置元数据驱动门控 + 缺失群系补齐 + P3 扩面/配置化/实机方块验收 + 湿地/海滩群系可达性与浅水水面 |
-| D033 | [DOC-MAINTENANCE 文档维护与技能归类说明](guides/DOC-MAINTENANCE.md) | docs/guides/ | 2026-12-23 | 文档维护统一入口：职责总表、技能归类（`doc-archive`）、分类决策树、落笔/巡检清单 |
-| D034 | [C001-APPENDIX 用户原话全录](C001-APPENDIX-用户原话全录.md) | docs/ | 2026-12-23 | 全仓 156 份已跟踪 md 中 166 条用户原话/批注，按 49 份来源文件与行号分组，不去重 |
 
 ## 使用纪律
 
