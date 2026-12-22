@@ -1,6 +1,7 @@
 package com.geogenesis.client.preview;
 
 import com.geogenesis.diagnostics.ProbePaths;
+import com.geogenesis.worldgen.climate.BiomeClassifier;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
@@ -54,6 +55,8 @@ public final class PreviewMapProbe {
         int cz = a.length >= 3 ? Integer.parseInt(a[2]) : 160000;
         int size = a.length >= 4 ? Integer.parseInt(a[3]) : 512;
         boolean precise = a.length >= 5 && "precise".equalsIgnoreCase(a[4].trim());
+        boolean wetlandMode = a.length >= 6 && "wetland".equalsIgnoreCase(a[5].trim());
+        bootstrapRegistry();
 
         try (TerrainProbeConfig config = TerrainProbeConfig.openDefault()) {
             TerrainParams params = config.params();
@@ -69,6 +72,7 @@ public final class PreviewMapProbe {
             int originX = cx - size / 2;
             int originZ = cz - size / 2;
             TerrainMapRenderer.PixelSource source;
+            TerrainFieldData fieldData = null;
             String mode;
             boolean complete = true;
             double bpp = 1.0;
@@ -99,6 +103,7 @@ public final class PreviewMapProbe {
                 }
                 TerrainFieldData d = sampler.data();
                 if (d == null) throw new IllegalStateException("ProgressiveSampler 无数据");
+                fieldData = d;
                 int gw = d.gridW, gh = d.gridH;
                 Cell reuse = new Cell();
                 source = (px, py, wx, wz) -> d.toDisplayCell(
@@ -148,9 +153,12 @@ public final class PreviewMapProbe {
                     ImageIO.write(img, "png", new File(out, name + ".png"));
                     summary.append(String.format(Locale.ROOT, "%s painted=%d%n", name, painted));
                 } catch (Throwable t) {
-                    // BIOME 等图层依赖 MC 注册表（探针无 Bootstrap）——跳过并说明，不影响其余图层。
+                    // 个别图层依赖缺失的注册表/环境时跳过并说明，不影响其余图层。
                     summary.append(layer.name()).append(" SKIP: ").append(t).append('\n');
                 }
+            }
+            if (wetlandMode) {
+                writeWetlandMap(source, fieldData, size, originX, originZ, out, summary);
             }
             Files.writeString(out.toPath().resolve("summary.txt"), summary.toString());
             System.out.print(summary);
@@ -161,5 +169,110 @@ public final class PreviewMapProbe {
 
     private static long pack(int cx, int cz) {
         return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+    }
+
+    /** 高亮湿地群系（swamp / mangrove_swamp）的清晰预览图，供目检分布与斑块形态。 */
+    private static void writeWetlandMap(TerrainMapRenderer.PixelSource source,
+                                        TerrainFieldData fieldData, int size,
+                                        int originX, int originZ, File out,
+                                        StringBuilder summary) throws Exception {
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        BiomeClassifier.BiomeClass[] classes = BiomeClassifier.BiomeClass.values();
+        int swamp = 0, mangrove = 0, water = 0;
+        for (int py = 0; py < size; py++) {
+            for (int px = 0; px < size; px++) {
+                Cell c = source.cellAt(px, py, originX + px, originZ + py);
+                int rgb;
+                if (c == null) {
+                    rgb = 0x202020;
+                } else {
+                    BiomeClassifier.BiomeClass bc;
+                    if (fieldData != null) {
+                        int gx = Math.min(fieldData.gridW - 1, px * fieldData.gridW / size);
+                        int gz = Math.min(fieldData.gridH - 1, py * fieldData.gridH / size);
+                        int idx = fieldData.index(gx, gz);
+                        int id = idx < 0 ? 0 : fieldData.biomeClassId[idx];
+                        bc = id >= 0 && id < classes.length
+                                ? classes[id] : BiomeClassifier.BiomeClass.PLAINS;
+                    } else {
+                        try {
+                            bc = BiomeClassifier.classify(c);
+                        } catch (Throwable t) {
+                            bc = BiomeClassifier.BiomeClass.PLAINS;
+                        }
+                    }
+                    if (bc == BiomeClassifier.BiomeClass.SWAMP) {
+                        rgb = 0x4E6B2E;
+                        swamp++;
+                    } else if (bc == BiomeClassifier.BiomeClass.MANGROVE_SWAMP) {
+                        rgb = 0x2F8F8A;
+                        mangrove++;
+                    } else if (c.isWater() || c.isLake || c.riverType != 0) {
+                        rgb = 0x2E6FD6;
+                        water++;
+                    } else {
+                        rgb = 0xD8D0B8;
+                    }
+                }
+                img.setRGB(px, py, rgb);
+            }
+        }
+        var g = img.createGraphics();
+        g.setColor(new java.awt.Color(0, 0, 0, 185));
+        g.fillRect(10, 10, 260, 92);
+        g.setColor(java.awt.Color.WHITE);
+        g.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 13));
+        g.drawString("SWAMP (olive)  MANGROVE_SWAMP (teal)", 20, 30);
+        g.drawString("WATER (blue)    OTHER LAND (beige)", 20, 48);
+        g.setColor(new java.awt.Color(0x4E6B2E));
+        g.fillRect(20, 60, 14, 14);
+        g.setColor(new java.awt.Color(0x2F8F8A));
+        g.fillRect(78, 60, 14, 14);
+        g.setColor(new java.awt.Color(0x2E6FD6));
+        g.fillRect(136, 60, 14, 14);
+        g.setColor(new java.awt.Color(0xD8D0B8));
+        g.fillRect(194, 60, 14, 14);
+        g.dispose();
+        ImageIO.write(img, "png", new File(out, "wetland.png"));
+        summary.append(String.format(Locale.ROOT,
+                "wetland painted=%d swamp=%d mangrove_swamp=%d water=%d%n",
+                size * size, swamp, mangrove, water));
+    }
+
+    /**
+     * 引导 MC 静态注册表（BiomeClassifier 的 BIOME 图层需要 {@code Biomes}）。
+     * 与 BiomeAdditionProbe/StructurePlacementAuditProbe 同款：跳过 Forge 网络通道初始化。
+     */
+    private static void bootstrapRegistry() {
+        try {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            java.lang.reflect.Field f = net.minecraft.server.Bootstrap.class
+                    .getDeclaredField("isBootstrapped");
+            f.setAccessible(true);
+            f.setBoolean(null, true);
+            Class<?> bir = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
+            bir.getField("REGISTRY").get(null);
+            String[] bootstraps = {
+                    "net.minecraft.world.level.block.FireBlock",
+                    "net.minecraft.world.level.block.ComposterBlock",
+                    "net.minecraft.world.item.alchemy.PotionBrewing",
+                    "net.minecraft.commands.arguments.selector.options.EntitySelectorOptions",
+                    "net.minecraft.core.dispenser.DispenseItemBehavior",
+                    "net.minecraft.core.cauldron.CauldronInteraction",
+                    "net.minecraft.core.registries.BuiltInRegistries"
+            };
+            for (String cn : bootstraps) {
+                try {
+                    Class<?> c = Class.forName(cn);
+                    var m = c.getDeclaredMethod("bootStrap");
+                    m.setAccessible(true);
+                    m.invoke(null);
+                } catch (NoSuchMethodException ignored) {
+                    // 版本方法名差异不阻塞其余步骤
+                }
+            }
+        } catch (Throwable t) {
+            System.err.println("registry bootstrap skipped: " + t);
+        }
     }
 }
