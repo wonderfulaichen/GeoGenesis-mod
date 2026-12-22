@@ -58,18 +58,24 @@ public final class CoastalDriverProbe {
         for (int z = oz; z <= oz + span; z += step) {
             for (int x = ox; x <= ox + span; x += step) {
                 int sea = 0, total = 0;
+                double hMin = Double.MAX_VALUE, hMax = -Double.MAX_VALUE;
                 for (int j = 0; j < 4; j++) {
                     for (int i = 0; i < 4; i++) {
                         double e = ctx.baseE(x + i * 16, z + j * 16);
                         if (e < seaE) sea++;
+                        double y = ctx.height(e);
+                        hMin = Math.min(hMin, y);
+                        hMax = Math.max(hMax, y);
                         total++;
                     }
                 }
                 double frac = sea / (double) total;
                 if (frac >= 0.15 && frac <= 0.85) {
                     double wind = ctx.sampleWind(x + 24, z + 24).speed();
+                    double precip = ctx.samplePrecip(x + 24, z + 24);
                     hits.add(String.format(Locale.ROOT,
-                            "owner=(%d,%d) seaFrac=%.2f wind=%.3f", x, z, frac, wind));
+                            "owner=(%d,%d) seaFrac=%.2f wind=%.3f precip=%.2f relief=%.1f",
+                            x, z, frac, wind, precip, hMax - hMin));
                 }
             }
         }
@@ -83,6 +89,8 @@ public final class CoastalDriverProbe {
         double[] wet = new double[cellN * cellN];
         int seaCells = 0, landCells = 0;
         double windMin = Double.MAX_VALUE, windMax = 0, windSum = 0;
+        double landWaveSum = 0, landWaveMax = 0, landWetSum = 0, landWetMax = 0;
+        double landProdSum = 0, landProdMax = 0;
         SurfaceTile[][] surfaces = new SurfaceTile[tiles][tiles];
         for (int tj = 0; tj < tiles; tj++) {
             for (int ti = 0; ti < tiles; ti++) {
@@ -105,7 +113,18 @@ public final class CoastalDriverProbe {
                         windMin = Math.min(windMin, ws);
                         windMax = Math.max(windMax, ws);
                         windSum += ws;
-                        if (s.seaMask(wx, wz)) seaCells++; else landCells++;
+                        if (s.seaMask(wx, wz)) {
+                            seaCells++;
+                        } else {
+                            landCells++;
+                            double wv = wave[k], wt = wet[k];
+                            landWaveSum += wv;
+                            landWaveMax = Math.max(landWaveMax, wv);
+                            landWetSum += wt;
+                            landWetMax = Math.max(landWetMax, wt);
+                            landProdSum += wv * wt;
+                            landProdMax = Math.max(landProdMax, wv * wt);
+                        }
                     }
                 }
             }
@@ -175,6 +194,8 @@ public final class CoastalDriverProbe {
                 + "windSpeed min=%.3f mean=%.3f max=%.3f%n"
                 + "waveEnergy  max=%.4f mean=%.4f >0.05 cells=%d%n"
                 + "shoreWetness max=%.4f mean=%.4f >0.05 cells=%d%n"
+                + "land: wave(mean=%.4f max=%.4f) wet(mean=%.4f max=%.4f) "
+                + "marine(mean=%.4f max=%.4f)%n"
                 + "wave  step: inner(p50=%.4f p99=%.4f max=%.4f) seam(p50=%.4f p99=%.4f max=%.4f)%n"
                 + "wet   step: inner(p50=%.4f p99=%.4f max=%.4f) seam(p50=%.4f p99=%.4f max=%.4f)%n"
                 + "determinism: wave=%.1e wet=%.1e synthetic=%s seamOk=%s%n",
@@ -182,6 +203,9 @@ public final class CoastalDriverProbe {
                 windMin, windSum / Math.max(1, wave.length), windMax,
                 waveMax, mean(wave), waveCells,
                 wetMax, mean(wet), wetCells,
+                landWaveSum / Math.max(1, landCells), landWaveMax,
+                landWetSum / Math.max(1, landCells), landWetMax,
+                landProdSum / Math.max(1, landCells), landProdMax,
                 innerW.p50(), innerW.p99(), innerW.max(), seamW.p50(), seamW.p99(), seamW.max(),
                 innerS.p50(), innerS.p99(), innerS.max(), seamS.p50(), seamS.p99(), seamS.max(),
                 detW, detS, synthetic, seamOk);

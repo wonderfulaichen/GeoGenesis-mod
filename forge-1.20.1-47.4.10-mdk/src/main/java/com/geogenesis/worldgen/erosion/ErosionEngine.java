@@ -180,6 +180,19 @@ public class ErosionEngine {
         return this;
     }
 
+    /**
+     * W4b 海岸只读驱动：逐格 {@code waveEnergy × shoreWetness}（0..1，146² 对齐 flat）。
+     * 只调制【侵蚀】（delta&gt;0），不改沉积、不改落点/顺序、不写独立海岸公式；
+     * {@code null} = 不耦合（A/B 关闭臂）。
+     */
+    private float[] marineEnergy;
+    /** 海岸侵蚀增益：高波能海岸把水蚀速率提升到最多 (1+GAIN)。 */
+    private static final float MARINE_GAIN = 1.5f;
+    public ErosionEngine setMarineEnergy(float[] grid) {
+        this.marineEnergy = grid;
+        return this;
+    }
+
 
     /**
      * P3：SoilMachine 型水层（诊断，不跨 tile）。水滴终止把剩余 volume 作为水层加回；
@@ -1046,6 +1059,12 @@ public class ErosionEngine {
                             hwx, hwz);
                 }
                 if (resistance >= 0f) delta *= hardnessFactor(resistance);
+                // W4b：海岸只读驱动调制【同一侵蚀 delta】——只作用于侵蚀侧，不改沉积，
+                // 物质仍走同一笔刷/粒度账本/级联（不另写海岸塑形公式）。
+                if (marineEnergy != null) {
+                    float marine = marineEnergy[idx];
+                    if (marine > 0f) delta *= 1f + MARINE_GAIN * marine;
+                }
             }
             float brushDelta = delta;                // 笔刷前增量快照（early-exit 判定用）
 

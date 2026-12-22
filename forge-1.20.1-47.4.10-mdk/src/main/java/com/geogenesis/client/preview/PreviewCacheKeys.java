@@ -23,8 +23,10 @@ public final class PreviewCacheKeys {
      * 风场改为纬向带方向 + 气压调速度；群系气候改为区域/局地混合并加入强风变体。</p>
      * <p>224（2026-12-23）：新增 B 场 {@code wetland} 潜力 → 原版沼泽/红树林沼泽群系可达。</p>
      * <p>225（2026-12-23）：海滩群系改为 B 场几何判定（低海拔 PLAIN），恢复 beach/stony_shore/snowy_beach。</p>
+     * <p>226（2026-12-23）：W4b 海岸过程（waveEnergy/shoreWetness 调制水蚀/风蚀，默认开；
+     * {@code -Dgeogenesis.coastalProcess=false} 为 A/B 关闭臂）。</p>
      */
-    public static final int SCHEMA_VERSION = 225;
+    public static final int SCHEMA_VERSION = 226;
 
     private PreviewCacheKeys() { }
 
@@ -49,7 +51,8 @@ public final class PreviewCacheKeys {
                 + (ProcessContext.grainTransportDefault() ? 8L : 0L)
                 + (ProcessContext.basinSedimentDefault() ? 16L : 0L)
                 + (WeatheringField.DRY_SAND_SUPPLY ? 32L : 0L)
-                + (PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L);
+                + (PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L)
+                + (ProcessContext.coastalProcessDefault() ? 128L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

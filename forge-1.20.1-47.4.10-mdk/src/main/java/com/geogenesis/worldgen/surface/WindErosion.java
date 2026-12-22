@@ -268,10 +268,14 @@ public final class WindErosion {
                                     || tile.channelMask(wx, wz)
                             : c.water();
                     // W1-A：湿岸阻尼（汇流场代理）—— 只降低可蚀度，不做水面捕获。
+                    // W4c：海岸带湿润（共享环境 shoreWetness）并入同一湿岸阻尼；只降低
+                    // 起沙可蚀度，不改水面捕获/落水卸载，不另写风沙公式。
                     double wet = wetness(inOwner ? tile.discharge(wx, wz) : c.discharge());
+                    double shore = inOwner ? tile.shoreWetness(wx, wz) : c.shoreWetness();
+                    double damp = 1.0 - (1.0 - wet) * (1.0 - shore);
                     erodible[i] = water[i] ? 0
                             : climateFactor(inOwner ? tile.precipitation(wx, wz) : c.precipitation(),
-                                    Math.hypot(windX[i], windZ[i])) * (1.0 - wet);
+                                    Math.hypot(windX[i], windZ[i])) * (1.0 - damp);
                     mass[SAND][i] = reg * (inOwner ? tile.sand(wx, wz) : c.material().sand());
                     mass[SILT][i] = reg * (inOwner ? tile.silt(wx, wz) : c.material().silt());
                     mass[CLAY][i] = reg * (inOwner ? tile.clay(wx, wz) : c.material().clay());

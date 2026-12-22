@@ -86,6 +86,16 @@ public final class ProcessContext {
     public static boolean grainTransportDefault() { return GRAIN_TRANSPORT_DEFAULT; }
 
     /**
+     * W4 海岸过程：把只读驱动 {@code waveEnergy}/{@code shoreWetness} 接入现有水蚀/风蚀
+     * （R009）。<b>默认开</b>；{@code -Dgeogenesis.coastalProcess=false} 仅 A/B 关闭，
+     * 不是交付形态。identity 写入 {@code |coastal=on|off}，两臂不共用缓存。
+     */
+    static final boolean COASTAL_PROCESS_DEFAULT =
+            !"false".equals(System.getProperty("geogenesis.coastalProcess"));
+
+    public static boolean coastalProcessDefault() { return COASTAL_PROCESS_DEFAULT; }
+
+    /**
      * S2.5e：盆地沉积（湖底/河床加积）—— 同时改变床高与材料。
      * <b>默认随后处理阶段开</b>；{@code -Dgeogenesis.basinSediment=false} 仅 A/B。
      * 只在水文雕刻后逐列处理，加积量按水深比例、上限保证仍有一格水柱。
@@ -210,6 +220,7 @@ public final class ProcessContext {
                 + "|surfaceTile=" + (SURFACE_TILE_DEFAULT ? "on" : "off")
                 + "|wind=" + (WIND_EROSION_DEFAULT ? "on" : "off")
                 + "|grain=" + (GRAIN_TRANSPORT_DEFAULT ? "on" : "off")
+                + "|coastal=" + (COASTAL_PROCESS_DEFAULT ? "on" : "off")
                 + "|basinSed=" + (BASIN_SEDIMENT_DEFAULT ? "on" : "off")
                 + "|drySand=" + (com.geogenesis.worldgen.surface.WeatheringField.DRY_SAND_SUPPLY ? "on" : "off")
                 + "|" + definition.mode() + "|"

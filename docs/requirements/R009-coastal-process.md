@@ -1,6 +1,6 @@
 ---
 编号: R009
-状态: 🚧 实施中（2026-12-23：W4a 只读驱动已落地并通过探针；W4b–W4d 待做）
+状态: 🚧 实施中（2026-12-23：W4a–W4c 已落地；W4d 多窗口 A/B 图已出，待用户看图裁定）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -66,14 +66,14 @@
 （不增加独立求解、不写自己的高度/材料）：
 
 1. **`waveEnergy`（波浪/风浪能量，0..1）**
-   - 输入：已有 `windX/windZ`（生产风场）、`precipitation`（间接湿度）、`seaMask`/水面、
-     `groundY` 与局地海面高差、局部开敞度（在有限半径内对 `seaMask` 的连续性采样）；
-   - 做法：风速映射 + 水域深度/离岸开敞度平滑（smoothstep），不是风向/距离量化，
+   - 输入：已有 `windX/windZ`（生产风场 → 归一化风速）、`seaMask`/水面、局部开敞度
+     （有限半径内对水陆的连续性采样）；不用风向做 fetch（避免背风岸恒为 0），
      不使用全局统计；
-   - 范围：仅作为“暴露海岸的能量强度”，内陆为 0（smoothstep 渐隐，无硬阈值）；
-   - 实现位置：`SurfaceInput` 逐格派生或 `SurfaceTile` 增加只读派生访问器；
-     **不新增全局缓存**，若需邻域曝光，半径必须 ≤ 现有提取 halo（40wu），
-     保证每 tile 计算同一世界坐标结果一致。
+   - 实现（W4a/W4b 最终口径）：`smoothstep(0.10, 0.65, |wind|) ×
+     smoothstep(0.04, 0.45, 16 方向 × 4 半径[6,14,24,36wu] 的水陆软判别均值)`；
+     半径 ≤ 提取 halo（40wu）；湾内低、开敞海岸/海面高、内陆 36wu 外为 0；
+   - 实现位置：纯 Java `CoastalDrivers`，由 `ParticleTile` 在构建共享环境时派生并写入
+     `SurfaceTile`；**不新增全局缓存**，保证每 tile 计算同一世界坐标结果一致。
 2. **`shoreWetness`（海岸带湿润/过渡权重，0..1）**
    - 由 B 场近海程度（8 方向 × 半径 4/9wu 水陆软判别）与 `|groundY − seaY|` 高度带
      （海平面上下 6 格 smoothstep 渐隐）相乘；海面浅水与低岸同时覆盖；
@@ -88,20 +88,28 @@
 ### 3.2 水蚀阶段（`ErosionEngine`）：沿用同一液滴/同一账本
 
 - 在 `ErosionEngine` 现有 `precipitation`、`hardness`、`regolith` 同一接口旁增加
-  `marineEnergy` 只读输入（类似降雨门控的连续因子），只作用于**水陆边界带**：
+  `marineEnergy` 只读输入（146² 网格，对齐 `flat`），只作用于**水陆边界带**：
+  - `marineEnergy = waveEnergy × shoreWetness`（B 高度判水陆，世界对齐 8wu 格点 +
+    逐格风/高度 ⇒ 跨 tile 同值）；
+  - 在 `simulateDrop` 的 `delta > 0`（侵蚀侧）分支、硬度调制之后乘
+    `1 + MARINE_GAIN × marine`（`MARINE_GAIN=1.5`）；沉积侧不动；
   - 高 `waveEnergy` + 裸露硬岩/低 regolith → 提高海岸侵蚀与物质搬运（同一 `delta`/ledger）；
   - 低能量海湾 + 细粒/浅水 → 不额外侵蚀，允许原有搬运/沉积自然堆积；
   - 进入液滴模拟后仍走原有 `sed`、`GrainTracker.exchange`、`cascadeLocal`，
-    不写独立海岸塑形公式、不改落点/顺序以外的东西。
+    不写独立海岸塑形公式、不改落点/顺序。
 - 侵蚀物质按现有粒度账本进入 sand/silt/clay/gravel；不凭空增加供给。
 - 海岸侵蚀是**同一水蚀粒子**的一部分，只是其能量门控受海岸驱动量调制。
 
 ### 3.3 风蚀阶段（`WindErosion`）：沿用现有风沙粒子与湿岸逻辑
 
 - `WindErosion` 已读共享环境的风、降水、湿度、`surface` 材料与海面捕获；
-- 只把 `shoreWetness`（湿岸/海水）接入已有湿岸阻尼与水面捕获，不另写“沙丘生成器”：
-  - 干滩/后滨的沙在现有风沙输运中自然再分配；
-  - 湿岸/浅水继续按已有“落水就地卸载”规则保存质量；
+- 只把 `shoreWetness`（湿岸/海水）接入已有湿岸阻尼，不另写“沙丘生成器”：
+  - 在 `Domain.fill` 里与汇流场湿岸权重相乘合成阻尼：
+    `damp = 1 − (1 − wetness(discharge)) × (1 − shoreWetness)`，只降低 `erodible`；
+  - owner 内读 `SurfaceTile.shoreWetness`，halo 读 `SurfaceHalo.Column.shoreWetness`
+    （由 146² post-delta 湿润网格提供，与 owner 同口径）；
+  - 干滩/后滨的沙在现有风沙输运中自然再分配；湿岸/浅水继续按已有“落水就地卸载”
+    规则保存质量；水面捕获逻辑不变；
 - 风蚀净质量变化继续 `applyWindHeights` 回灌同一条 `delta`；
   不调风蚀强度去硬凑“想要的沙丘高度”。
 
@@ -231,18 +239,59 @@ W4 应只把海岸能量作为现有粒子的输入条件，不新增 SoilMachin
     （风、post-delta `groundY`）与 B 场（`SurfaceInput.bAt` 双线性，侵蚀前高度）派生两个
     0..1 连续量；
   - `ParticleTile.buildSurface` 在填完共享环境后调用 `CoastalDrivers.derive(...)`；
-  - `waveEnergy = smoothstep(0.10, 0.65, |wind|) × 上风向 1..36wu 逐 wu 水陆占比`；
+  - `waveEnergy = smoothstep(0.10, 0.65, |wind|) × smoothstep(0.04, 0.45, 16 方向 ×
+    4 半径[6,14,24,36wu] 的水陆软判别均值)`（W4b 起取代最初的“上风向 fetch”：
+    后者使背风岸恒为 0；现口径与 R009 §3.1 的“局部开敞度”一致）；
   - `shoreWetness = smoothstep(0.04, 0.40, 近海程度) × (1 − smoothstep(0, 6 blocks, |groundY − seaY|))`；
-  - **B 场只用于判水陆**（fetch/近海程度），不含 delta ⇒ 同一世界点在任意 tile 里取值
+  - **B 场只用于判水陆**（开敞度/近海程度），不含 delta ⇒ 同一世界点在任意 tile 里取值
     一致；格子自身高度用本 tile 的 post-delta `groundY`。
 - 探针 `CoastalDriverProbe`（`runCoastalDriverProbe`，已纳入 `runWorldgenGate`）：
-  - 默认窗口 `owner=(-8160,-7200)` 2×2：`windSpeed≈0.44`，`waveEnergy max=0.731`、
-    `shoreWetness max=1.000`；`wave` 相邻步长 inner p99=0.039/max=0.041，seam p99=0.037/
-    max=0.039；`wet` inner p99=0.280/max=0.591，seam p99=0.358/max=0.417（大跳变来自
-    真实陡崖高度差，不是阈值/接缝）；两次构建逐位一致；合成全陆/全海断言通过；
-  - 低风窗口 `owner=(-8160,-9120)`：`windSpeed≈0.225`，`waveEnergy max=0.153`，同样 PASS。
-- 默认视觉产出不变：`runErosionDeltaHashProbe` 仍为 `5c5cad41…`（R005 移除后的基线）；
-  `verifyBaseCore` PASS（`CoastalDrivers` 纯 Java）。未升 `SCHEMA_VERSION`（无产出变化）。
+  - 默认窗口 `owner=(-8160,-7200)` 2×2（W4b/W4c 后复测）：`windSpeed≈0.44`，
+    `waveEnergy max=0.731`、`shoreWetness max=1.000`；陆地侧 `wave mean=0.182 /
+    max=0.707`、`shoreWetness mean=0.035 / max=0.999`、`marine max=0.693`；
+    `wave` 相邻步长 inner p99=0.069/max=0.163，seam p99=0.102/max=0.106；
+    `wet` inner p99=0.306/max=0.612，seam p99=0.385/max=0.434（大跳变来自真实陡崖
+    高度差，不是阈值/接缝）；两次构建逐位一致；合成全陆/全海断言通过；
+  - 低风窗口 `owner=(-8160,-9120)` 同样 PASS（W4a 初测 `wave max=0.153`）。
+- 默认视觉产出不变（W4a 提交时）：`runErosionDeltaHashProbe` 仍为 `5c5cad41…`
+  （R005 移除后的基线）；`verifyBaseCore` PASS（`CoastalDrivers` 纯 Java）。
+  未升 `SCHEMA_VERSION`（W4a 无产出变化）；W4b/W4c 起升 `226` 并写入 `|coastal=` identity。
+
+### 5.5 W4b/W4c 实施记录（2026-12-23）
+
+- 开关：`ProcessContext.COASTAL_PROCESS_DEFAULT`（默认开；`-Dgeogenesis.coastalProcess=false`
+  仅 A/B 关闭），写入 `ProcessContext.identity()` 的 `|coastal=on|off`；
+  `PreviewCacheKeys.SCHEMA_VERSION` 升 `226` 并在 post 位加 `128L`。
+- W4b（水蚀）：
+  - `ParticleTile` 用世界对齐 8wu B 格点（`coastalSeaField`，缓冲内读 `pre`、缓冲外经
+    B 采样器取同坐标值）构造 `CoastalDrivers.SeaField`；`marineGrid` 生成 146²
+    `marineEnergy = waveEnergy × shoreWetness`（B 高度，侵蚀前阶段）；
+  - `ErosionEngine.setMarineEnergy` 在 `simulateDrop` 的 `delta > 0` 分支、硬度调制后
+    乘 `1 + 1.5 × marine`；沉积侧、落点、顺序、`GrainTracker`、`cascadeLocal` 不变；
+  - `SurfaceTile` 的驱动改用同一 SeaField，保证发布值与侵蚀核同源。
+- W4c（风蚀）：
+  - `SurfaceHalo.Column` 新增 `shoreWetness`；`ParticleTile` 生成 146² post-delta
+    湿润网格（`shoreWetnessGrid`，同一 SeaField），owner 读 `SurfaceTile`、halo 读网格；
+  - `WindErosion.Domain.fill` 把 `shoreWetness` 与汇流场湿岸权重合并：
+    `damp = 1 − (1 − wetness(discharge)) × (1 − shoreWetness)`，只降低 `erodible`；
+    水面捕获/落水卸载逻辑不变。
+- 验证：
+  - `runWorldgenGate` PASS（7m58s）；`verifyBaseCore` PASS；
+  - 账本 `runErosionLedgerProbe`（窗口 96wu @ -8136,-7176）关/开均 PASS，
+    closure=0.000376 / 0.000412，eroded=398.67 / 402.60（+1.0%）；
+  - `runErosionDeltaHashProbe`：关闭臂 `5c5cad41…`（与 W4a 前基线逐位一致）；
+    开启臂 `05636248…`（W4b+W4c 后的新基线）；
+  - A/B 窗口（`runCoastalProcessProbe`，2×2 owner，96×96wu）：
+    | 窗口 | 位置 | wind/precip/relief | delta max diff | height max diff | 变化单元 |
+    |---|---|---|---|---|---|
+    | w1 高风硬岩岸 | (-12000,-4320) | 0.96 / 0.50 / 96.6 | 0.0117 | 2.57 块 | 54.9% |
+    | w2 低风海岸 | (-8160,-9120) | 0.22 / 0.02 / 24.6 | 0.0018 | 0.44 块 | 46.5% |
+    | w3 低缓高风岸 | (6240,-4320) | 0.92 / 0.42 / 24.4 | 0.0188 | 3.50 块 | 65.0% |
+    | w4 干风海岸 | (-12000,4320) | 0.94 / 0.05 / 47.1 | 0.0099 | 1.98 块 | 56.9% |
+    变化集中在海岸带（蓝=侵蚀下切，红=抬升/沉积或风蚀减弱），低能岸响应明显弱于
+    高风/干风岸；`ab-w*on-w*off.png` 三联图见 `build/coastal-process/`。
+  - 说明：变化的“单元占比”包含液滴轨迹改变带来的下游连锁小差异（meanAbs ≈ 1e-4 e），
+    主要形态变化仍在海岸带；W4d 待用户看图后决定 `MARINE_GAIN` / 湿岸阻尼是否调整。
 
 ---
 

@@ -7,9 +7,9 @@ package com.geogenesis.worldgen.surface;
  * 权威；只把“波浪能量 / 海岸湿润”作为连续 [0,1] 环境输入写进 {@link SurfaceTile}，供现有
  * 水蚀/风蚀在各自既有管线里消费。无全局统计、无最近邻配对，只用局地函数与有界半径采样。</p>
  *
- * <p>水陆判别固定读 <b>B 场</b>（侵蚀前高度，经 {@link SeaField} 双线性取值）：fetch 与
- * 近海程度是区域尺度属性，用 B 保证同一世界点在任意 tile 里取值一致；格子自身的高度/坡度
- * 读 {@link SurfaceTile}（本 tile 的 post-delta 地形）。</p>
+ * <p>水陆判别固定读 <b>B 场</b>（侵蚀前高度，经 {@link SeaField} 取值）：开敞度与近海程度
+ * 是区域尺度属性，用 B 保证同一世界点在任意 tile 里取值一致；格子自身高度由调用方给出
+ * ——{@link SurfaceTile} 用 post-delta 地形（风蚀阶段），水蚀核用 B 高度（侵蚀前阶段）。</p>
  */
 public final class CoastalDrivers {
     /** B 场高度取值（双线性，世界 wu 坐标）；只用于判断水陆，不参与地形。 */
@@ -19,10 +19,21 @@ public final class CoastalDrivers {
     }
 
     /**
-     * 上风向 fetch 采样距离（wu）：1..36 每 1wu 一点（≤ 提取 halo 40wu，落在 owner 四周
-     * 49wu 缓冲内）。逐 wu 积分水陆占比 ⇒ 开敞度随离岸距离连续变化，不出现分段台阶。
+     * 局部开敞度采样：16 方向 × 4 半径（wu）与半径权重。最远 36wu（≤ 提取 halo 40wu，
+     * 落在 owner 四周 49wu 缓冲内）；各向平均水陆占比 ⇒ 湾内低、开敞海岸/海面高。
      */
-    private static final int FETCH_STEPS = 36;
+    private static final double[] OPEN_DIST = {6.0, 14.0, 24.0, 36.0};
+    private static final double[] OPEN_WEIGHT = {0.15, 0.25, 0.30, 0.30};
+    private static final double[] OPEN_DX = new double[16];
+    private static final double[] OPEN_DZ = new double[16];
+    static {
+        for (int d = 0; d < 16; d++) {
+            double ang = d * (Math.PI / 8.0);
+            OPEN_DX[d] = Math.cos(ang);
+            OPEN_DZ[d] = Math.sin(ang);
+        }
+    }
+    private static final double OPEN_LO = 0.04, OPEN_HI = 0.45;
     /** 风浪启动风速（归一化 0..1）的 smoothstep 区间。 */
     private static final double WIND_LO = 0.10, WIND_HI = 0.65;
     /** 水陆判别软带（e 单位），避免二值海岸线产生阶跃。 */
@@ -61,32 +72,38 @@ public final class CoastalDrivers {
                 int wx = ox + i, wz = oz + j;
                 tile.setWaveEnergy(wx, wz, waveEnergy(tile.windX(wx, wz), tile.windZ(wx, wz),
                         wx, wz, seaE, sea));
-                tile.setShoreWetness(wx, wz, shoreWetness(tile, i, j, seaE, seaY, sea));
+                tile.setShoreWetness(wx, wz, shoreWetness(tile.groundY(wx, wz), seaY,
+                        wx, wz, seaE, sea));
             }
         }
     }
 
-    /** 波能 = 风速因子 × 上风向开敞度（fetch）。 */
-    static double waveEnergy(double vx, double vz, int wx, int wz, double seaE, SeaField sea) {
+    /** 波能 = 风速因子 × 局部开敞度（各向水陆占比；与风向无关，背风岸也有涌浪底能）。 */
+    public static double waveEnergy(double vx, double vz, int wx, int wz, double seaE,
+                                    SeaField sea) {
         double speed = Math.hypot(vx, vz);
         if (!(speed > 1e-12)) return 0.0;
         double wind = smoothstep(WIND_LO, WIND_HI, speed);
         if (!(wind > 0.0)) return 0.0;
-        // 风的去向 (vx,vz)/speed ⇒ 上风方向取负。
-        double ux = -vx / speed, uz = -vz / speed;
-        double fetch = 0.0;
-        for (int k = 1; k <= FETCH_STEPS; k++) {
-            double e = sea.eAt(wx + ux * k, wz + uz * k);
-            fetch += waterness(e, seaE);
+        double open = 0.0;
+        for (int d = 0; d < OPEN_DX.length; d++) {
+            for (int r = 0; r < OPEN_DIST.length; r++) {
+                double e = sea.eAt(wx + OPEN_DX[d] * OPEN_DIST[r],
+                        wz + OPEN_DZ[d] * OPEN_DIST[r]);
+                open += OPEN_WEIGHT[r] * waterness(e, seaE);
+            }
         }
-        fetch /= FETCH_STEPS;
-        return clamp01(wind * fetch);
+        open /= OPEN_DX.length;
+        return clamp01(wind * smoothstep(OPEN_LO, OPEN_HI, open));
     }
 
-    /** 海岸湿润 = 近海程度 × 海平面高度带；海面浅水与低岸同时覆盖。 */
-    private static double shoreWetness(SurfaceTile tile, int i, int j, double seaE,
-                                       double seaY, SeaField sea) {
-        int wx = tile.originX() + i, wz = tile.originZ() + j;
+    /**
+     * 海岸湿润 = 近海程度 × 海平面高度带；海面浅水与低岸同时覆盖。
+     *
+     * @param groundY 该格地面世界 Y（block；SurfaceTile 用 post-delta，水蚀核用 B）
+     */
+    public static double shoreWetness(double groundY, double seaY, int wx, int wz,
+                                      double seaE, SeaField sea) {
         double prox = waterness(sea.eAt(wx, wz), seaE);
         for (int d = 0; d < 8; d++) {
             for (int r = 0; r < PROX_DIST.length; r++) {
@@ -99,7 +116,7 @@ public final class CoastalDrivers {
         double nearSea = smoothstep(NEAR_SEA_LO, NEAR_SEA_HI, prox);
         if (!(nearSea > 0.0)) return 0.0;
         double band = 1.0 - smoothstep(0.0, SHORE_BAND_BLOCKS,
-                Math.abs(tile.groundY(wx, wz) - seaY));
+                Math.abs(groundY - seaY));
         if (!(band > 0.0)) return 0.0;
         return clamp01(band * nearSea);
     }

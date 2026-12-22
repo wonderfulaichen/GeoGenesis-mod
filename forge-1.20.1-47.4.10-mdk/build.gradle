@@ -3643,6 +3643,19 @@ tasks.register('runCoastalDriverProbe', JavaExec) {
     }
 }
 
+// W4b/W4d：海岸过程生产窗口诊断（高度/水面图 + 逐格 delta 二进制 + 账本闭合）。
+//   gradlew runCoastalProcessProbe -PprobeArgs="cx,cz,tiles,tag"
+//   A/B：默认开 vs -Dgeogenesis.coastalProcess=false
+tasks.register('runCoastalProcessProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.CoastalProcessProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // S2.5b：合成水文列 → SurfaceTile 水面/掩膜写回夹具（不跑 region）。
 tasks.register('runSurfaceWaterWritebackProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath

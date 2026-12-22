@@ -217,6 +217,14 @@ final class ParticleTile {
                 kernel.setGrainTracker(grain);
             }
         }
+        // W4b：海岸只读驱动接入水蚀（marineEnergy = waveEnergy × shoreWetness）。
+        // 用世界对齐 B 格点（8wu）保证同一世界点在任意 tile 的侵蚀核里取值一致；
+        // 关闭臂（-Dgeogenesis.coastalProcess=false）为 null，逐位退回 W4a 之前的行为。
+        CoastalDrivers.SeaField sea = null;
+        if (shared && ProcessContext.coastalProcessDefault()) {
+            sea = coastalSeaField(ctx, owner, pre, cancelled);
+            kernel.setMarineEnergy(marineGrid(ctx, owner, pre, sea, cancelled));
+        }
         check(cancelled);
         long kernelStart = now(timed);
         kernel.runErosionOnFlat(flat, pre, 146, 128, owner.originX(), owner.originZ(),
@@ -252,9 +260,11 @@ final class ParticleTile {
         }
         if (ledger != null) ledger.limit(ledRaw, ledApplied, 128L * 128L);
         check(cancelled);
+        // W4c：146² 海岸带湿润网格（post-delta 高度，同一 SeaField）供风蚀 halo 读取。
+        if (sea != null) input.setShoreGrid(shoreWetnessGrid(ctx, owner, pre, delta, sea, cancelled));
         SurfaceTile surface = null;
         if (shared) {
-            surface = buildSurface(ctx, owner, input, supply, cancelled);
+            surface = buildSurface(ctx, owner, input, supply, sea, cancelled);
             if (ProcessContext.windErosionDefault()) {
                 // 粒子身份 = （世界种子, 世界格, 序号），与 tile 无关；本 tile 只写回自己的 owner。
                 // 风蚀同时改材料与高度：净质量变化回灌同一条 delta 场（与水蚀同一管线）。
@@ -297,6 +307,7 @@ final class ParticleTile {
      */
     private static SurfaceTile buildSurface(ProcessContext ctx, TileGeometry.Owner owner,
                                             SurfaceInput input, float[] supply,
+                                            CoastalDrivers.SeaField sea,
                                             BooleanSupplier cancelled) {
         int ox = owner.x(), oz = owner.z();
         double hs = ctx.definition().terrain().horizontalScale();
@@ -331,8 +342,106 @@ final class ParticleTile {
             }
         }
         // W4a：只读海岸驱动量（波能/海岸湿润）；只写这两个派生标量，不参与地形与材料。
-        CoastalDrivers.derive(tile, seaE, seaY, input::bAt);
+        // W4b：与侵蚀核共用同一世界对齐 B 格点（sea），关闭海岸过程时为 0。
+        if (sea != null) CoastalDrivers.derive(tile, seaE, seaY, sea);
         return tile;
+    }
+
+    /**
+     * W4b 世界对齐 B 格点（8wu）：覆盖提取缓冲 + fetch 半径（36wu），供海岸驱动判水陆。
+     * 格点值 = {@link #input(double)}（与 pre 同口径）；缓冲内直接读 pre，缓冲外经 B 采样器
+     * 取同一世界坐标的值 ⇒ 同一世界点在任意 tile 上完全一致（侵蚀核跨 tile 无缝的前提）。
+     */
+    private static final int SEA_LATTICE = 8;
+    private static final int SEA_LATTICE_MARGIN = 36;
+
+    private static CoastalDrivers.SeaField coastalSeaField(ProcessContext ctx,
+                                                           TileGeometry.Owner owner, float[] pre,
+                                                           BooleanSupplier cancelled) {
+        int ox = owner.inputX(), oz = owner.inputZ();
+        int x0 = Math.floorDiv(ox - SEA_LATTICE_MARGIN, SEA_LATTICE) * SEA_LATTICE;
+        int z0 = Math.floorDiv(oz - SEA_LATTICE_MARGIN, SEA_LATTICE) * SEA_LATTICE;
+        int x1 = Math.floorDiv(ox + SurfaceInput.SIDE - 1 + SEA_LATTICE_MARGIN, SEA_LATTICE)
+                * SEA_LATTICE + SEA_LATTICE;
+        int z1 = Math.floorDiv(oz + SurfaceInput.SIDE - 1 + SEA_LATTICE_MARGIN, SEA_LATTICE)
+                * SEA_LATTICE + SEA_LATTICE;
+        int nx = (x1 - x0) / SEA_LATTICE + 1, nz = (z1 - z0) / SEA_LATTICE + 1;
+        float[] nodes = new float[nx * nz];
+        for (int j = 0; j < nz; j++) {
+            for (int i = 0; i < nx; i++) {
+                check(cancelled);
+                int wx = x0 + i * SEA_LATTICE, wz = z0 + j * SEA_LATTICE;
+                int lx = wx - ox, lz = wz - oz;
+                nodes[j * nx + i] = lx >= 0 && lx < SurfaceInput.SIDE
+                        && lz >= 0 && lz < SurfaceInput.SIDE
+                        ? pre[lz * SurfaceInput.SIDE + lx]
+                        : input(ctx.baseInputE(wx, wz, null, null));
+            }
+        }
+        final int fnx = nx, fnz = nz, fx0 = x0, fz0 = z0;
+        return (x, z) -> {
+            double gx = (x - fx0) / SEA_LATTICE, gz = (z - fz0) / SEA_LATTICE;
+            int ix = Math.max(0, Math.min(fnx - 2, (int) Math.floor(gx)));
+            int iz = Math.max(0, Math.min(fnz - 2, (int) Math.floor(gz)));
+            double tx = gx - ix, tz = gz - iz;
+            int a = iz * fnx + ix, b = a + fnx;
+            double top = nodes[a] + (nodes[a + 1] - nodes[a]) * tx;
+            double bot = nodes[b] + (nodes[b + 1] - nodes[b]) * tx;
+            return top + (bot - top) * tz;
+        };
+    }
+
+    /**
+     * W4c 海岸带湿润网格（146²）：用 post-delta 高度与同一 SeaField，供风蚀 Domain
+     * 在 owner 外读 halo 时与 owner 内一致。
+     */
+    private static float[] shoreWetnessGrid(ProcessContext ctx, TileGeometry.Owner owner,
+                                            float[] pre, float[] delta,
+                                            CoastalDrivers.SeaField sea,
+                                            BooleanSupplier cancelled) {
+        int n = SurfaceInput.SIDE;
+        int ox = owner.inputX(), oz = owner.inputZ();
+        double seaE = ctx.seaE(), seaY = ctx.height(seaE);
+        float[] out = new float[n * n];
+        for (int lz = 0; lz < n; lz++) {
+            check(cancelled);
+            for (int lx = 0; lx < n; lx++) {
+                int i = lz * n + lx;
+                int ex = lx - SurfaceInput.PAD, ez = lz - SurfaceInput.PAD;
+                float d = ex >= 0 && ez >= 0 && ex < SurfaceInput.EXTRACT
+                        && ez < SurfaceInput.EXTRACT ? delta[ez * SurfaceInput.EXTRACT + ex] : 0f;
+                double gy = ctx.height(ctx.assemble(pre[i], d));
+                out[i] = (float) CoastalDrivers.shoreWetness(gy, seaY, ox + lx, oz + lz,
+                        seaE, sea);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * W4b 海岸侵蚀驱动网格（146²，对齐 flat）：{@code waveEnergy × shoreWetness}。
+     * 用 B 高度（侵蚀前地形）与同一世界对齐 SeaField ⇒ 世界确定性、跨 tile 一致。
+     */
+    private static float[] marineGrid(ProcessContext ctx, TileGeometry.Owner owner, float[] pre,
+                                      CoastalDrivers.SeaField sea, BooleanSupplier cancelled) {
+        int n = SurfaceInput.SIDE;
+        int ox = owner.inputX(), oz = owner.inputZ();
+        double seaE = ctx.seaE(), seaY = ctx.height(seaE);
+        float[] out = new float[n * n];
+        for (int lz = 0; lz < n; lz++) {
+            check(cancelled);
+            for (int lx = 0; lx < n; lx++) {
+                int i = lz * n + lx;
+                int wx = ox + lx, wz = oz + lz;
+                WindField.Wind wind = ctx.sampleWind(wx, wz);
+                double wave = CoastalDrivers.waveEnergy(wind.vx(), wind.vz(), wx, wz, seaE, sea);
+                if (!(wave > 0.0)) continue;
+                double wet = CoastalDrivers.shoreWetness(ctx.height(pre[i]), seaY,
+                        wx, wz, seaE, sea);
+                if (wet > 0.0) out[i] = (float) (wave * wet);
+            }
+        }
+        return out;
     }
 
     /**
@@ -384,6 +493,10 @@ final class ParticleTile {
         private final TectonicField.Sample[] tectonic = new TectonicField.Sample[BLOCKS * BLOCKS];
         /** W1-B 粒度账本；非 null 时材料读账本终态。 */
         private GrainTracker grain;
+        /** W4c：146² 海岸带湿润网格（post-delta 高度 + 同一 SeaField）；null = 关闭/未算。 */
+        private float[] shoreGrid;
+
+        void setShoreGrid(float[] grid) { this.shoreGrid = grid; }
 
         SurfaceInput(ProcessContext ctx, TileGeometry.Owner owner, float[] pre, float[] delta,
                      float[] dis, BooleanSupplier cancelled) {
@@ -416,10 +529,12 @@ final class ParticleTile {
         }
 
         @Override public Column column(int x, int z) {
-            if (!inRange(x, z)) return new Column(Double.NaN, 0, 0, 0, null, false, 0);
+            if (!inRange(x, z)) return new Column(Double.NaN, 0, 0, 0, null, false, 0, 0);
             Sample s = sample(x, z);
+            int lx = x - ox, lz = z - oz;
+            double shore = shoreGrid == null ? 0.0 : shoreGrid[lz * SIDE + lx];
             return new Column(s.groundY(), s.precipitation(), s.windX(), s.windZ(),
-                    s.material(), s.water(), dischargeAt(x - ox, z - oz));
+                    s.material(), s.water(), dischargeAt(lx, lz), shore);
         }
 
         /** 汇流场（格单位）；未收集时恒 0。 */
