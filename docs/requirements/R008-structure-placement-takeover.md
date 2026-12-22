@@ -232,7 +232,8 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
   “湿地需真实水面”结论，分两步补齐：
 - **B 场湿地潜力（核心）**：`BaseWorldSampler.wetlandPotential` 计算连续
   `wetland ∈ [0,1]`：低海拔陆上平原（`e < 0.28` + `PLAIN` 权重）× 高湿/高降水 ×
-  非严寒 × 低频 `wetlandNoise`（Simplex 505）斑块；经 `BaseColumn`/`MorphCellAdapter`
+  非严寒 × **域扭曲 + 两级噪声**（宽 `wetlandNoise` Simplex 505 控制分布、细
+  `wetlandDetailNoise` Simplex 506 破碎边缘）斑块；经 `BaseColumn`/`MorphCellAdapter`
   传入 `Cell.wetland`。`BiomeClassifier.wetlandVariant` 在 `wetland >= 0.03` 时映射
   `temperature > 0.50 → MANGROVE_SWAMP`，否则 `SWAMP`。不改高度，`runP1CellRenderProbe`
   仍 PASS；预览磁盘缓存新增 `wetland` 字段（VERSION 5，`SCHEMA_VERSION` 224）。
@@ -242,17 +243,18 @@ seed 42 / 4096：`villages` 4 个 `biomeOK` 中 2 个坡度超过 0.17/0.39；`t
   `SurfaceTile` 水面/深度/类型，保持 3D 预览与实机一致。保留 `riversEnabled=false`
   的冻结 P1 高度资产不变。
 - **验证（seed 42）**：
-  - 气候扫描（200 wu 网格，land=2359）：`swamp=55`（2.3%）、`mangrove_swamp=86`（3.6%），
-    `wetland>=0.45` 52 格；`runBiomeAdditionProbe` PASS（含合成沼泽/红树林/非湿地对照）。
-  - 结构审计 seed42 / 中心 (-8000,-10000) / 4096：`swamp_huts` 60 候选、`biomeOK=13`、
-    门控 `accepted=13`。
+  - 气候扫描（200 wu 网格，land=2359）：`swamp=35`（1.5%）、`mangrove_swamp=45`（1.9%），
+    `wetland>=0.45` 20 格；`runBiomeAdditionProbe` PASS（含合成沼泽/红树林/非湿地对照）。
+  - 预览图（`runPreviewMapProbe ... x wetland`）：3072 块总览中沼泽从“连续低地带”
+    变为大小不一的散布斑块，符合低地湿润区成斑块的地理观感。
+  - 结构审计 seed42 / 中心 (-8000,-10000) / 4096：`swamp_huts` 60 候选、`biomeOK=5`、
+    门控 `accepted=5`。
   - 实机方块（`runStructureInspect -PinspectOriginX=-8000 -PinspectOriginZ=-10000`）：
     命中 `swamp_hut` chunk(-522,-668) locate(-8352,-10688)，`terrainTop` 全 120 /
     relief=0；4 根 `oak_log` 立柱从 y=121 落到 y=120 沙地，地板 y=123，水面 y=121；
-    周围 ±24 格：`water=2528`、`lily_pad=104`、`seagrass=264`、`sugar_cane=0`；
-    扩到 ±64 格：`water=8979`、`lily_pad=351`、`seagrass=883`、`sugar_cane=11`
+    周围 ±64 格：`water=8261`、`lily_pad=323`、`seagrass=839`、`sugar_cane=15`
     ⇒ 睡莲/海草/甘蔗三类原版沼泽水生内容均已在实机方块中存在（甘蔗为稀有边缘特征）。
-  - 完整 `runWorldgenGate` 在最终代码上 BUILD SUCCESSFUL（31 actionable tasks，8m22s）。
+  - 完整 `runWorldgenGate` 在最终代码上 BUILD SUCCESSFUL（31 actionable tasks，7m27s）。
 
 ## 五、后续
 
