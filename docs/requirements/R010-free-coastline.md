@@ -57,9 +57,12 @@
 
 - seed `9139912035078620160`，窗口 block `(-24096,-8736)`，`192×192`，`getChunkCells` 生产链（含水文）。
 - 高度范围：A（关）`40.8~153.5`；B（开）`23.0~143.2`（深海从约 25 格深变为约 40 格深）。
-- 图：A/B 的 ELEVATION / RELIEF / SURFACE 六图已在 artifact
+- 第二窗口（群岛/浅滩岸，block `(-16320,-12480)`）：
+  - A（关）高度 `53.2~149.7`（海面下只有约 10 格：bankFloor 把宽平浅滩抬住）；
+  - B（开）高度 `25.7~144.6`（海床约 37 格深，随高度场自由起伏；岸线更碎）。
+- 图：A/B 的 ELEVATION / RELIEF / SURFACE 图 + 第二窗口 ELEVATION 已在 artifact
   `http://127.0.0.1:3425/a/ps5lm3rooleiushuqhur4v3kti/`；本地
-  `build/coastal-process/{preview-off,preview-free}/`。
+  `build/coastal-process/{preview-off,preview-free,preview2-off,preview2-free}/`。
 - 默认产出不变：`runErosionDeltaHashProbe` 仍 `05636248…`；`verifyV2Purity` PASS。
 
 ## 四、待用户裁定后（切默认时）
