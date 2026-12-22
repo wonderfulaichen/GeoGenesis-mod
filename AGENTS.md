@@ -74,9 +74,10 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 - 已落地（逐位不变）：`ContinentField.shellValue` 由内向外 + 保守剪枝（创建世界冷启动
   30.4s→26.2s，−13.7%，`-Dgeogenesis.shellPrune=false` 可关）、`prewarmTiles` 前并行预填
   B block（768² wall −10.7%，`-Dgeogenesis.prefetchB=false` 可关）。
-- 侵蚀侧：`runSpawnContributionProbe`（Phase 0 逐滴测量）、`runSpawnKeepAbProbe`
-  （同 JVM A/B）；q=0.9 均匀留样 `-Dgeogenesis.spawnKeepC=0.9` 默认关（CPU −13.7%，
-  高度/材料亚格级）；regolith 分层已证负，只作对照。
+- 侵蚀侧：`runSpawnContributionProbe`（Phase 0 逐滴测量）保留为诊断；
+  **q=0.9 均匀留样/regolith 分层实验已按用户 2026-12-23 裁定废弃**，
+  `SpawnPolicy`/`SpawnPolicies`/`SpawnKeepAbProbe`/`-Dgeogenesis.spawnKeepC` 已删除，
+  生产始终全量保留（R005 仅留 Phase 0 记录）。
 - `runOnDemandBProbe`：按需 `exactP` 的 B 缓存 evaluations 等于唯一格数（无重复计算），
   B 非瓶颈；tile 内部 CPU 热点是 `GrainTracker.erode`。
 - 调度设计见 [`docs/requirements/R006-streaming-scheduler.md`](docs/requirements/R006-streaming-scheduler.md)（📋 方案稿，未实现）。
