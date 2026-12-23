@@ -125,9 +125,17 @@ public final class V2ContinentLobeFields {
     /** 岛架浅滩掩膜（只供高度层浅滩地板；不进 value 的地壳合成）。 */
     private final LongObjectCache<BankIsland[]> bankCache = new LongObjectCache<>();
     /**
+     * 内海底软地板参数（2026-12-23）：旧 {@code Math.max(val, seaFloor)} 会在内海
+     * 压出整片等值平台（固定深度地板）。改为 C¹ 软地板：低于地板时按 25% 斜率
+     * 保留原始变化、在地板附近 knee 内平滑过渡 ⇒ 不再出现固定深度平板/折线。
+     */
+    private static final double SEA_FLOOR_KNEE = 0.06;
+    private static final double SEA_FLOOR_SLOPE = 0.25;
+
+    /**
      * 内海下限（rawCrust）：由 {@code V2InfiniteCrustField} 在分位标定后注入，
      * 取 {@code shift - 0.02}。内海负瓣不得把地壳压到深渊带，否则大陆内部会出现
-     * “深蓝洞”（用户圈图）。
+     * “深蓝洞”（用户圈图）；2026-12-23 起经 {@link #softSeaFloor} 软施加。
      */
     private double seaFloor = Double.NEGATIVE_INFINITY;
 
@@ -181,7 +189,7 @@ public final class V2ContinentLobeFields {
         double best = smoothMax(best1, best2, LOBE_BLEND);
         double val = best - Math.min(Math.max(0.0, best), seaCut * 0.32);
         if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
-            val = Math.max(val, seaFloor);
+            val = softSeaFloor(val, seaFloor);
         }
         double[] wq = winner.diagQ(x, z);
         return new double[]{best, seaCut, val, wq[1], wq[0]};
@@ -222,7 +230,7 @@ public final class V2ContinentLobeFields {
         double best = smoothMax(best1, best2, LOBE_BLEND);
         double val = best - Math.min(Math.max(0.0, best), seaCut * 0.32);
         if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
-            val = Math.max(val, seaFloor);
+            val = softSeaFloor(val, seaFloor);
         }
         return val;
     }
@@ -408,7 +416,7 @@ public final class V2ContinentLobeFields {
         double best = smoothMax(best1, best2, LOBE_BLEND);
         double val = best - Math.min(Math.max(0.0, best), seaCut * SEA_DEPTH);
         if (best > 0.0 && seaCut > 0.0 && seaFloor > -1.0e9) {
-            val = Math.max(val, seaFloor);
+            val = softSeaFloor(val, seaFloor);
         }
         return val;
     }
@@ -425,6 +433,26 @@ public final class V2ContinentLobeFields {
         return best;
     }
 
+
+    /**
+     * 内海底 C¹ 软地板：val ≥ floor+knee 原样；val ≤ floor−knee 为
+     * {@code floor + slope·(val-floor)}（保留 25% 起伏，不是常数平板）；
+     * 中间用三次 Hermite 连接（端点斜率 slope / 1）。
+     */
+    private static double softSeaFloor(double val, double floor) {
+        double x = val - floor;
+        double k = SEA_FLOOR_KNEE, s = SEA_FLOOR_SLOPE;
+        if (x >= k) return val;
+        if (x <= -k) return floor + s * x;
+        double t = (x + k) / (2.0 * k);
+        double t2 = t * t, t3 = t2 * t;
+        double h00 = 2 * t3 - 3 * t2 + 1;
+        double h10 = t3 - 2 * t2 + t;
+        double h01 = -2 * t3 + 3 * t2;
+        double h11 = t3 - t2;
+        double h = 2.0 * k;
+        return floor + h00 * (-s * k) + h10 * h * s + h01 * k + h11 * h;
+    }
 
     static double smoothMax(double a, double b, double k) {
         if (a - b >= k) return a;

@@ -195,6 +195,17 @@
 - 验证：`runWorldgenGate` PASS（8m33s，33 任务，含新 `runTerrainNaturalnessProbe`）、
   `verifyBaseCore`/`verifyV2Purity`/`runDocGuard` PASS。
 
+## 三·补六、剩余固定海床地板/守护清理（2026-12-23，接 P3）
+
+| 位置 | 旧实现 | 新实现 |
+|---|---|---|
+| `V2ContinentLobeFields.seaFloor` | 三处 `val = Math.max(val, seaFloor)`：内海被压成固定 rawCrust 平台/折点 | `softSeaFloor(val, floor)`：C¹ 软地板；低于地板按 25% 斜率保留原始起伏（不是常数平板），±0.06 内三次 Hermite 过渡 |
+| `MorphTerrainSampler` 海床守护 | `headroom = max(0, -base.eBase() - 0.02) + emergeAllow`，只看 baseE，忽略 landWeight/landLocal | **仅 V2** 先算 `preOceanE = base + landMix*landLocal`（最终 e 去掉 oceanLocal），允许海洋正部 = `max(0, -preOceanE - 0.02)/seaWeight + emergeAllow`，按最终 e 余量软收束；非 V2 保留旧口径（P1 冻结资产逐位不变） |
+
+验证：`deltaSha` 仍为 `8c1a1216…`（默认窗口未触发；已由 P3 多窗口覆盖），
+P3 `runTerrainNaturalnessProbe` PASS；`runWorldgenGate` PASS（8m14s，33 任务）；`runP1CellRenderProbe` PASS。
+W4 四窗口在新基线重出见 R009 §5.5（w2 旧窗已全海，换 `(3200,-10400)`）。
+
 ## 四、待用户裁定后（切默认时）
 
 - [x] 1. `FREE_COAST` 默认改开（旧 `ramp/bankFloor/shelfRelief` 保留在 `-Dgeogenesis.freeCoast=false` 臂）；

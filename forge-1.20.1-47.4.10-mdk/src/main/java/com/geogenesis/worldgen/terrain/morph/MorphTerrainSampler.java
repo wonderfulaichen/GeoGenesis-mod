@@ -567,12 +567,23 @@ public final class MorphTerrainSampler {
         // 热点岛/弧岛已改由陆块尺寸类（Lobe）产生，不再有海洋特征侧的出水许可。
         double emergeAllow = features == null ? 0.0 : features.emerge;
         double oceanLocal = crustDeltaRelativeBase + oceanFeature;
-        // ★ 海床守护：海洋局部抬升最多把「该点最终高度」抬到海平面以下
-        //   {@link #SEABED_MARGIN}。用与基底同量纲的差值做上限，而不是拿绝对高度
-        //   当基准（后者会把整片深海顶成平板）。只限制正部，负部（海沟/深盆）原样保留。
-        //   ★ 2026-12-09：允许岛弧链峰/热点最新锥在 emergeAllow 内越过海平面
-        //   （只有 v2 会给非零；洋中脊/海山仍受原余量约束）。
-        double headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN) + emergeAllow;
+        // ★ 海床守护（2026-12-23 改为按最终 e 余量）：
+        //   旧式用 base.eBase() 与固定 SEABED_MARGIN，忽略 landWeight/landLocal 与
+        //   混合权重，海岸附近等价于一条固定 baseE 等值线；现先算「不含海洋局部层」
+        //   的最终高度 preOceanE = base + landMix*landLocal，再按海洋权重换算允许的
+        //   oceanLocal 正部上限，使最终 e 不超过 -SEABED_MARGIN（+ emergeAllow）。
+        //   只限制正部，负部（海沟/深盆）原样保留。
+        double headroomToSea;
+        if (v2Mode) {
+            double landMix = Math.max(0.0, Math.min(1.0, landWeight));
+            double seaWeight = 1.0 - landMix;
+            double preOceanE = base.eBase() + landMix * landLocal;
+            double allowedFinal = Math.max(0.0, -preOceanE - SEABED_MARGIN) + emergeAllow;
+            headroomToSea = seaWeight > 1.0e-9 ? allowedFinal / seaWeight : 0.0;
+        } else {
+            // 非 V2（P1 冻结资产生成等）保持旧口径逐位不变。
+            headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN) + emergeAllow;
+        }
         double positive = Math.max(oceanLocal, 0.0);
         if (positive > headroomToSea) {
             positive = headroomToSea + TectonicField.smoothMin(
