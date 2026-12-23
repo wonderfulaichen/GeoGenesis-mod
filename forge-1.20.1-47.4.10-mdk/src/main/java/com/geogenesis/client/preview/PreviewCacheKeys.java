@@ -25,8 +25,10 @@ public final class PreviewCacheKeys {
      * <p>225（2026-12-23）：海滩群系改为 B 场几何判定（低海拔 PLAIN），恢复 beach/stony_shore/snowy_beach。</p>
      * <p>226（2026-12-23）：W4b 海岸过程（waveEnergy/shoreWetness 调制水蚀/风蚀，默认开；
      * {@code -Dgeogenesis.coastalProcess=false} 为 A/B 关闭臂）。</p>
+     * <p>227（2026-12-23）：V2 默认改为自由海岸高度（去固定 c 海岸锚/浅滩地板），
+     * B 高度整体变化；旧固定海岸臂为 {@code -Dgeogenesis.freeCoast=false}。</p>
      */
-    public static final int SCHEMA_VERSION = 226;
+    public static final int SCHEMA_VERSION = 227;
 
     private PreviewCacheKeys() { }
 
@@ -53,8 +55,8 @@ public final class PreviewCacheKeys {
                 + (WeatheringField.DRY_SAND_SUPPLY ? 32L : 0L)
                 + (PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L)
                 + (ProcessContext.coastalProcessDefault() ? 128L : 0L)
-                // 自由海岸 A/B（实验，默认关）同样隔离预览缓存。
-                + ("true".equals(System.getProperty("geogenesis.freeCoast")) ? 256L : 0L);
+                // 自由海岸（默认）/旧固定海岸臂隔离预览缓存。
+                + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST ? 256L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

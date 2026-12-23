@@ -1,6 +1,6 @@
 ---
 编号: R010
-状态: 🧪 实验臂（`-Dgeogenesis.freeCoast=true`，默认关；A/B 图已出，待用户看图后决定是否切默认）
+状态: ✅ 默认已切自由海岸（2026-12-23；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂；`runWorldgenGate` PASS）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -44,14 +44,16 @@
 
 ## 二、实验臂（默认关）
 
-- 开关：`-Dgeogenesis.freeCoast=true`（`V2InfiniteTerrain.FREE_COAST`）。
+- 开关：`V2InfiniteTerrain.FREE_COAST` **默认开**；`-Dgeogenesis.freeCoast=false`
+  保留旧固定海岸臂（A/B/回滚）。
 - 打开后：
   1. 旁路 `ramp(c)` 固定锚点与 `bankFloor/shelfRelief` 浅滩地板；
   2. 基面高度 = 连续单调 Hermite 曲线 `(c=0, −7358m) → (c=0.56, 0m) → (c=1, +560m)`
      + 独立多尺度起伏（1600 块 ±400m、420 块 ±120m）；
   3. 海水仍按现有 `groundY < seaLevel` 灌注；海岸线只是高度场与 0m 的交点。
-- 缓存隔离：`ProcessContext.baseIdentity` 追加 `|freeCoast=on`；
-  `PreviewCacheKeys` post 位 `256L`。默认不带 ⇒ 生产 identity/缓存逐字符不变。
+- 缓存隔离：`ProcessContext.baseIdentity` 固定写入 `|coast=free|anchored`；
+  `PreviewCacheKeys` post 位 `256L`（free）；`SCHEMA_VERSION` 升 `227`。
+- 默认产出切换：`deltaSha` 旧臂 `05636248…` → 自由海岸 `b53921f1…`。
 
 ## 三、A/B 结果（同 seed / 同窗口 / 仅开关不同）
 
@@ -63,13 +65,15 @@
 - 图：A/B 的 ELEVATION / RELIEF / SURFACE 图 + 第二窗口 ELEVATION 已在 artifact
   `http://127.0.0.1:3425/a/ps5lm3rooleiushuqhur4v3kti/`；本地
   `build/coastal-process/{preview-off,preview-free,preview2-off,preview2-free}/`。
-- 默认产出不变：`runErosionDeltaHashProbe` 仍 `05636248…`；`verifyV2Purity` PASS。
+- 默认产出：自由海岸 `deltaSha=b53921f1…`；旧臂 `-Dgeogenesis.freeCoast=false` 仍
+  `05636248…`；`verifyV2Purity` PASS；`runWorldgenGate` **PASS**（8m27s，含 P1/PlateKinematics/
+  Volcano/OceanFeatures/Biome/Structure/CoastalDriver 等 32 任务），`verifyBaseCore` PASS。
 
 ## 四、待用户裁定后（切默认时）
 
-1. 将 `FREE_COAST` 默认改开、删除旧 `ramp/bankFloor/shelfRelief` 分支；
-2. 清理 `MorphOceanAssembler` 退役海岸分支（保留按高度分类）、`coastCoord`、`coastlineWarp*` 死参数；
-3. 处理 `V2ContinentLobeFields` 的 `seaFloor` 固定内海地板与 `MorphTerrainSampler` 的海床守护（改为按最终 e 的余量）；
-4. 校准陆地占比/起伏幅度（当前参数见 §二）；升 `SCHEMA_VERSION`、补 identity；
-5. 跑 `runWorldgenGate` + `verifyBaseCore`；P1 冻结资产走 production 模式，预期不受影响但需实测；
-6. 用户实机/生产图复核后再宣布验收。
+- [x] 1. `FREE_COAST` 默认改开（旧 `ramp/bankFloor/shelfRelief` 保留在 `-Dgeogenesis.freeCoast=false` 臂）；
+- [x] 2. 升 `SCHEMA_VERSION=227`、identity 写 `|coast=free|anchored`；
+- [x] 3. `runWorldgenGate` PASS（8m27s）+ `verifyBaseCore` PASS；P1 冻结资产未受影响；
+- [ ] 4. 清理 `MorphOceanAssembler` 退役海岸分支（保留按高度分类）、`coastCoord`、`coastlineWarp*` 死参数；
+- [ ] 5. 处理 `V2ContinentLobeFields` 的 `seaFloor` 固定内海地板与 `MorphTerrainSampler` 的海床守护（改为按最终 e 的余量）；
+- [ ] 6. 用户实机/生产图复核后再宣布验收；W4 四窗口 A/B 需在新 B 基线上重出。

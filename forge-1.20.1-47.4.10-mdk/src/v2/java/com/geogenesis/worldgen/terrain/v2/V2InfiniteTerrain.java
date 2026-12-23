@@ -87,9 +87,11 @@ public final class V2InfiniteTerrain {
      * ① 旁路 {@code ramp(c)} 的固定 abyss/shelf/coast/inland 锚点；
      * ② 旁路 {@code bankFloor/shelfRelief} 的人造浅滩地板；
      * ③ 用连续单调高度场（c 只作低频分布）＋独立多尺度起伏，让 0m 穿越自然发生。
-     * 默认关闭 ⇒ 当前生产逐位不变。</p>
+     * <b>默认开</b>（2026-12-23 用户批准切默认）；{@code -Dgeogenesis.freeCoast=false}
+     * 保留旧固定海岸臂用于 A/B/回滚。</p>
      */
-    public static final boolean FREE_COAST = "true".equals(System.getProperty("geogenesis.freeCoast"));
+    public static final boolean FREE_COAST =
+            !"false".equals(System.getProperty("geogenesis.freeCoast"));
 
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
