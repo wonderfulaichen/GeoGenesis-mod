@@ -423,6 +423,9 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
     - 违反案例（已删除，不得重犯）：独立 `WaterField` 水场、`HydrologyWaterProjector`
       把水文投影成平行水场、`I2WaterSteeringProbe` 水面注入、`ShReferenceProbe`
       从 B 独立重跑 SH 粒子。它们的问题不是“算错了”，而是**另造了轮子**。
+11. **★ 精度 / 窗口必须写单位**（2026-12-24 用户要求）：任何方案、文档、讨论里出现精度、步长、
+    窗口、半径等数字时，必须明确写出单位（`MC block` / `wu` / 水文格 等），禁止只写「2格」这类
+    歧义表述；示例：「STEP = 2 blocks（= 1 wu）」「粗格 pass1 每格 16 blocks（= 8 wu）」。
 
 ## 文档地图
 

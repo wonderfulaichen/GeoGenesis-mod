@@ -2,6 +2,10 @@ package com.geogenesis.worldgen.terrain;
 
 import com.geogenesis.diagnostics.WorldGenProfiler;
 
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Locale;
 
 /**
@@ -33,17 +37,34 @@ public final class FullChainProbe {
         WorldGenProfiler.configure(true, 1_000_000);
         WorldGenProfiler.reset();
 
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
         long t0 = System.nanoTime();
         for (int z = 0; z < n; z++) {
             for (int x = 0; x < n; x++) {
-                terrain.getChunkCells(cx + x, cz + z);
+                Cell[] cells = terrain.getChunkCells(cx + x, cz + z);
+                ByteBuffer buf = ByteBuffer.allocate(16);
+                for (int i = 0; i < cells.length; i++) {
+                    Cell c = cells[i];
+                    buf.clear();
+                    buf.putDouble(c.height);
+                    buf.putInt(c.riverType & 0xFF);
+                    buf.putFloat((float) c.riverSurfaceY);
+                    digest.update(buf.array(), 0, 16);
+                }
             }
         }
         long coldMs = (System.nanoTime() - t0) / 1_000_000L;
+        String cellHash = HexFormat.of().formatHex(digest.digest()).substring(0, 16);
 
         System.out.printf(Locale.ROOT,
-                "=== FullChainProbe seed=%d window=%d,%d %dx%d chunks coldMs=%d ===%n",
-                seed, cx, cz, n, n, coldMs);
+                "=== FullChainProbe seed=%d window=%d,%d %dx%d profile=%s coldMs=%d ===%n",
+                seed, cx, cz, n, n, v2 ? "v2" : "legacy", coldMs);
+        System.out.println("cellHash=" + cellHash);
         WorldGenProfiler.reportNow("fullchain");
 
         long t1 = System.nanoTime();

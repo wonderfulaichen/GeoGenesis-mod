@@ -144,3 +144,64 @@ JFR 热点（v2）：
 3. **默认并发预算取舍**：测 6/8 worker 的墙钟与 CPU/温度，再决定默认值；不要直接上 16。
 4. **B 采样重复项**：V2 mode 仍同时采样生产 `UnifiedBaseField`（为 age/properties）与 V2 瓣场；
    统一属性来源后才有下一轮 B 提速。
+
+
+## 五、第一步实现与 A/B（2026-12-24）：邻区 pass-1 粗格 B 代理
+
+### 5.1 实现（默认关，`-Dgeogenesis.hydroCoarseNeighbors=true` 才启用）
+
+- 新增 `CoarseHydroProxy`（`hydrology/model/`）：对请求矩形按粗格步长（默认
+  `16 blocks` = `8 wu`，可配 `-Dgeogenesis.hydroCoarseNeighborStep`）采样
+  `coarseBaseHeightAtBlock` 再双线性插值；纯函数、零 P tile。
+- `ModelHydrologyProvider.neighborPass1`：开启时邻区 pass-1 走
+  `solvePass1Coarse` —— 仍是 `STEP = 2 blocks`（= 1 wu）的细格 `HydrologyPipeline`
+  网格结构（n=353），但床面用粗代理、碳酸盐标记按粗格最近邻放大；骨架只走
+  `DeterministicSkeleton.build` 轻量路径（CoreBounds + 粗床面 OutsideContinuation，
+  不做塑形/宽度 profile），并单独缓存 `P1_COARSE_CACHE`（上限 32，避免 16 个邻区反复淘汰）。
+- 本区 pass-1、最终 region 求解与 3×3 columns 判定不变；开关默认关，
+  策略指纹包含 `hydroCoarseNeighbors`/`hydroCoarseNeighborStep` 两键。
+- 清理：`FullChainProbe` 可选输出 `cellHash`（height/riverType/riverSurfaceY，
+  SHA-256 前 16 hex）用于水文 A/B；`runFullChainProbe -PprobeArgs="...,v2"` 选生产 profile。
+
+### 5.2 实测（seed 9139912035078620160，生产 V2 profile）
+
+| 项 | 基线 OFF | 粗代理 ON |
+|---|---:|---:|
+| 1 chunk 2811,-258 冷启动（同机当日） | 115.1–120.5 s（HEAD 版本同 119.8 s，机器热态） | **51.5–53.4 s** |
+| 同 chunk P tile 数（stutterDiag） | 625 | **196** |
+| 区域求解统计 `reaches/lake/channel` | (33,4,1535)/(18,3400,431)/(59,0,2344)/(16,984,979) | 大多同值；前两者 reaches 34/17 与 18/17 仅诊断级差 |
+| 1×1 chunk `cellHash` | `a6a94d3aab180005` | **`a6a94d3aab180005`（逐位一致）** |
+| 5×5 跨区窗口（2813,-260）`cellHash` | `d09014ba7d5c2c0a` | **`d09014ba7d5c2c0a`（逐位一致）** |
+
+（较早热态下的 1 chunk 基线为 77.5s；同机当日基线复测整体变慢约 1.5×，但 ON/OFF
+相对关系稳定：约 **2.2× 加速**。粗代理骨架 16 邻区并集仍拉 196 个本区 P tile，
+因为 4 个 region 各自 fine pass-1 是正视求解成本。开启粗代理跑完整 `runWorldgenGate`
+33 任务 PASS（8m16s）。默认 OFF 路径 `deltaSha=8c1a1216…`、P1/ProcessRuntime PASS。）
+
+### 5.3 当前限制与下一步
+
+- 粗代理邻区 `Pass1` 的 `widths` 为空（只求端口/出口种子），`agreedOutletHalves`
+  等宽度继承对邻区退化为无；当前测试窗口输出哈希一致，但需在 1401² 生产图/W4
+  四窗口做视觉 A/B 后才能切默认。
+- 粗骨架端口/出口仅为粗代理近似（本次 1 chunk 运行共 54 次粗 pass 调用：
+  634 traces / 10 ports / 10 exits）；跨区端口敏感窗口还需追加 A/B。
+- 下一步若切默认：把 `COARSE_NEIGHBORS` 默认改为开并升预览 schema；若继续深挖：
+  按 wegener 路线把本区 fine pass-1（196 tile）进一步降到 coarse 骨架 + 局部细雕刻。
+
+
+### 5.4 生产精确渲染 A/B 图（2026-12-24 补）
+
+窗口：`PreviewMapProbe` precise 模式（逐 chunk `getChunkCells`），seed `9139912035078620160`，
+中心 block `(45056,-4096)`，`256×256 blocks`（跨 x/z region 缝），生产 V2 profile。
+
+- OFF（`hydroCoarseNeighbors` 未开）：`runPreviewMapProbe` 全任务 **1m59s**；
+  ON（`-Dgeogenesis.hydroCoarseNeighbors=true`）：**1m02s**（约 1.9×）。
+- 12 个图层逐像素差异 170–185 / 65536（约 **0.28%**）；`elevation` 最大通道差 **21/255**；
+  差异集中在 block `x=44954..45015, z=-4103..-4031` 的一小段河道（约 1 px 水缘/阴影偏移），
+  目检接近无差别。
+- 产物（已入库）：
+  [整窗 A/B/差异](attachments/coarse-neighbor-ab-20261224/ab-surface.png) ·
+  [河道差异放大](attachments/coarse-neighbor-ab-20261224/ab-surface-zoom.png) ·
+  [高度 A/B](attachments/coarse-neighbor-ab-20261224/ab-elevation.png) ·
+  [高度差异放大](attachments/coarse-neighbor-ab-20261224/ab-elevation-zoom.png)。
+- 开关仍保持默认关闭，等待看图确认后再决定切换生产基线。

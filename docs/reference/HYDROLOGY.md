@@ -48,6 +48,13 @@ sea=452778 lake=71340 (3.63%) channel=25503
 - 因此：**legacy 的既有优点（如跨区机制）必须被 model 继承**，而不是丢掉
 - 我此前"先回退到 legacy"的做法方向错了
 
+### ④ 单位书写规则（2026-12-24 用户要求）
+
+方案、文档、讨论中任何精度/步长/窗口/半径数字都必须明确单位：**`MC block`（方块格）、`wu`、
+水文网格格** 不得只写「2格」。水文现行口径示例（以代码常量为准）：
+`STEP = 2 blocks`（默认 `horizontalScale = 2 blocks/wu` ⇒ 水文格距 = 1 wu）、
+`REGION = 512 blocks`、`HALO = 96 blocks`、`RADIUS = REGION/2 + HALO = 352 blocks`。
+
 ### ⇒ 由此推出的正确工作方向
 
 1. **让 model 链进游戏并能跑**（`hydrologyModelPipelineEnabled=true`），

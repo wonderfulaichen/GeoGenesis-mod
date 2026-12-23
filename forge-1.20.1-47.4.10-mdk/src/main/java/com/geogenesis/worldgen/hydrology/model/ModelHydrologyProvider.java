@@ -93,6 +93,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         final ConcurrentHashMap<CacheKey, CompletableFuture<RegionData>> regionsFlight = new ConcurrentHashMap<>();
         final LinkedHashMap<CacheKey, Pass1> pass1 = new LinkedHashMap<>(32, .75f, true);
         final ConcurrentHashMap<CacheKey, Pass1Task> pass1Flight = new ConcurrentHashMap<>();
+        final LinkedHashMap<CacheKey, Pass1> coarsePass1 = new LinkedHashMap<>(32, .75f, true);
+        final ConcurrentHashMap<CacheKey, CompletableFuture<Pass1>> coarsePass1Flight = new ConcurrentHashMap<>();
         final LinkedHashMap<CacheKey, HierarchicalHydrology.Coarse> coarse = new LinkedHashMap<>(32, .75f, true);
         final ConcurrentHashMap<CacheKey, CompletableFuture<HierarchicalHydrology.Coarse>> coarseFlight = new ConcurrentHashMap<>();
         final LinkedHashMap<DomKey, SharedLakeDomain.Domain> domains = new LinkedHashMap<>(32, .75f, true);
@@ -168,6 +170,23 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * <p>回退/前进：{@code -Dgeogenesis.modelStep=4}（快）或 {@code =1}（最细）。</p>
      */
     private static final int STEP = Integer.getInteger("geogenesis.modelStep", 2);
+    /**
+     * 实验 A/B：邻区 pass-1 改用粗格 B 床面代理（默认关；不改变生产基线）。
+     *
+     * <p>{@code -Dgeogenesis.hydroCoarseNeighbors=true} 打开；粗格采样步长由
+     * {@code -Dgeogenesis.hydroCoarseNeighborStep} 控制，单位 <b>MC block</b>，默认
+     * {@code 16 blocks}（= 8 wu，默认 {@code horizontalScale = 2 blocks/wu}）。
+     * 邻区不再在侵蚀 P tile 上跑完整 353×353 细格 pass-1/skeleton/width（会拉起约
+     * 625 个 P tile），改为 {@link CoarseHydroProxy}（B 粗采 + 双线性，不建任何 P tile）
+     * 提供床面、细格网格结构不变，只求出口端口/出口种子；本区 pass-1 与最终 region
+     * 仍保持 {@code STEP = 2 blocks}（= 1 wu）细格。仅用于量化冷启动与端口偏移。</p>
+     */
+    private static final boolean COARSE_NEIGHBORS =
+            Boolean.getBoolean("geogenesis.hydroCoarseNeighbors");
+    private static final int COARSE_NEIGHBOR_STEP_BLOCKS =
+            Math.max(STEP, Integer.getInteger("geogenesis.hydroCoarseNeighborStep", 16));
+    /** 粗代理缓存上限（至少覆盖 3×3 邻区；否则会反复淘汰重算）。 */
+    private static final int COARSE_PASS1_CAP = 32;
     /** 流线采样数（生产形态实测 5.6s 的档位）。 */
     private static final int SAMPLES = 50_000;
     /** 窗口半径 = region 半 + halo。 */
@@ -524,6 +543,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             // ---- 后处理阶段（默认开；override 只用于 A/B）----
             "geogenesis.postProcess", "geogenesis.hydrologyRunoff", "geogenesis.karstTarn",
             "geogenesis.riverBend", "geogenesis.riverMeander",
+            "geogenesis.hydroCoarseNeighbors", "geogenesis.hydroCoarseNeighborStep",
     };
 
     /**
@@ -1054,6 +1074,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 让"排队未开跑"的任务可被需求线程原子接管执行（见 {@link Pass1Task}）。
      */
     private final ConcurrentHashMap<CacheKey, Pass1Task> P1_INFLIGHT;
+    /** 邻区粗代理 pass-1 缓存（与细格 P1_CACHE 隔离；空 widths，只供端口/出口种子）。 */
+    private final LinkedHashMap<CacheKey, Pass1> P1_COARSE_CACHE;
+    private final ConcurrentHashMap<CacheKey, CompletableFuture<Pass1>> P1_COARSE_INFLIGHT;
 
     /**
      * pass-1 产物：管线结果 + 出口种子（无接力时的骨架产出）。
@@ -1313,6 +1336,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         this.SHARED_INFLIGHT = stores.regionsFlight;
         this.P1_CACHE = stores.pass1;
         this.P1_INFLIGHT = stores.pass1Flight;
+        this.P1_COARSE_CACHE = stores.coarsePass1;
+        this.P1_COARSE_INFLIGHT = stores.coarsePass1Flight;
         this.COARSE_CACHE = stores.coarse;
         this.COARSE_INFLIGHT = stores.coarseFlight;
         this.DOMAIN_CACHE = stores.domains;
@@ -3662,6 +3687,135 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 双 pass 的 pass-1：跑本区管线 + 无接力骨架，产出出口种子。
      * <b>绝不取任何邻区</b>（扇出恒为 1）；缓存/inflight 范式同 {@link #regionFor}。
      */
+    /** 邻区 pass-1：A/B 开关打开时走粗格 B 代理（零 P tile），默认仍走细格。 */
+    private Pass1 neighborPass1(int rx, int rz) {
+        return COARSE_NEIGHBORS ? regionPass1Coarse(rx, rz) : regionPass1(rx, rz);
+    }
+
+    /** 粗代理邻区 pass-1：细格网格结构不变，只把 bed 换成粗格 B 上采样，且骨架只建 build（不做塑形/宽度/窗外续追）。 */
+    private Pass1 regionPass1Coarse(int rx, int rz) {
+        if (!COARSE_NEIGHBORS) return regionPass1(rx, rz);
+        CacheKey key = cacheKey(rx, rz);
+        synchronized (P1_COARSE_CACHE) {
+            Pass1 hit = P1_COARSE_CACHE.get(key);
+            if (hit != null) {
+                HydrologyMetrics.cache(Cache.PASS1, Outcome.HIT);
+                return hit;
+            }
+        }
+        HydrologyMetrics.cache(Cache.PASS1, Outcome.MISS);
+        CompletableFuture<Pass1> mine = new CompletableFuture<>();
+        CompletableFuture<Pass1> raced = P1_COARSE_INFLIGHT.putIfAbsent(key, mine);
+        if (raced != null) return awaitCoarsePass1(raced);
+        try {
+            Pass1 data = solvePass1Coarse(rx, rz);
+            synchronized (P1_COARSE_CACHE) {
+                checkOpen();
+                P1_COARSE_CACHE.put(key, data);
+                while (P1_COARSE_CACHE.size() > COARSE_PASS1_CAP) {
+                    P1_COARSE_CACHE.remove(P1_COARSE_CACHE.keySet().iterator().next());
+                    HydrologyMetrics.cache(Cache.PASS1, Outcome.EVICT);
+                }
+            }
+            mine.complete(data);
+            return data;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            P1_COARSE_INFLIGHT.remove(key, mine);
+        }
+    }
+
+    private Pass1 awaitCoarsePass1(CompletableFuture<Pass1> f) {
+        try {
+            return f.join();
+        } catch (CompletionException e) {
+            Throwable c = e.getCause();
+            if (c instanceof RuntimeException re) throw re;
+            if (c instanceof Error er) throw er;
+            throw e;
+        }
+    }
+
+    private Pass1 solvePass1Coarse(int rx, int rz) {
+        int centerX = rx * REGION + REGION / 2;
+        int centerZ = rz * REGION + REGION / 2;
+        int originX = centerX - RADIUS, originZ = centerZ - RADIUS;
+        long t0 = System.nanoTime();
+        int n = 2 * RADIUS / STEP + 1;
+        double[] extra = new double[n * n];
+        var req = new HydrologyPipeline.Request(centerX, centerZ, RADIUS, STEP,
+                climateFor(centerX, centerZ), 0, riverModel(), SAMPLES, extra);
+        CoarseHydroProxy proxy = CoarseHydroProxy.sample(input, originX, originZ,
+                2 * RADIUS, STEP, COARSE_NEIGHBOR_STEP_BLOCKS);
+        var layer = new HydrologyPipeline.Layer(proxy, null, false,
+                "coarse-pass1-(" + COARSE_NEIGHBOR_STEP_BLOCKS + "blocks)");
+        HydrologyPipeline.Result p;
+        var pipeScope = HydrologyMetrics.begin("hydro.pass1.coarse.pipeline", rx, rz);
+        try {
+            p = HydrologyPipeline.run(input, input.params(), req, layer,
+                    runoffWeight(centerX, centerZ, RADIUS, STEP),
+                    coarseCarbonateGrid(centerX, centerZ, RADIUS, STEP, COARSE_NEIGHBOR_STEP_BLOCKS));
+        } finally {
+            HydrologyMetrics.end(pipeScope);
+        }
+        long pipelineDone = System.nanoTime();
+        double runoff = p.lakeResult() == null ? 0.0 : p.lakeResult().runoffPerCell();
+        var skParams = productionParams(runoff, input.shaping());
+        DeterministicSkeleton.Result sk;
+        var skelScope = HydrologyMetrics.begin("hydro.pass1.coarse.skeleton", rx, rz);
+        try {
+            sk = DeterministicSkeleton.build(
+                    p.level(), p.parent(), p.resolved(), p.lake(), p.sea(),
+                    p.discharge(), p.lakeResult() == null ? null : p.lakeResult().basinOutlet(),
+                    n, n, skParams, List.of(), List.of(), p.bed(), null,
+                    new DeterministicSkeleton.OutsideContinuation(
+                            (bx, bz) -> proxy.height(bx, bz), originX, originZ, STEP,
+                            Integer.getInteger("geogenesis.outsideSteps", 2048), input.seaLevel()),
+                    null, DeterministicSkeleton.PassRole.PRIMARY,
+                    new DeterministicSkeleton.CoreBounds(originX + HALO, originZ + HALO,
+                            originX + HALO + REGION, originZ + HALO + REGION),
+                    p.lakeResult());
+        } finally {
+            HydrologyMetrics.end(skelScope);
+        }
+        com.geogenesis.diagnostics.WorldGenProfiler.stutterLog("A", "hydro-pass1-coarse-" + rx + "-" + rz,
+                "seed=" + seed + " stepBlocks=" + COARSE_NEIGHBOR_STEP_BLOCKS
+                        + " pipelineMs=" + (pipelineDone - t0) / 1e6
+                        + " skeletonMs=" + (System.nanoTime() - pipelineDone) / 1e6
+                        + " traces=" + sk.traces.size() + " ports=" + sk.ports.size()
+                        + " exits=" + sk.exitSeeds.size());
+        return new Pass1(p, sk.exitSeeds, originX, originZ, sk, Map.of());
+    }
+
+    /** 邻区粗代理的碳酸盐标记：按粗格步长采样 + 最近邻放大。 */
+    private double[] coarseCarbonateGrid(int centerX, int centerZ, int radius, int step,
+                                         int coarseStepBlocks) {
+        if (!KARST_TARNS) return null;
+        int n = 2 * radius / step + 1;
+        int stride = Math.max(1, coarseStepBlocks / step);
+        int m = (n - 1) / stride + 1;
+        int limestone = RockType.LIMESTONE.ordinal();
+        double[] node = new double[m * m];
+        for (int j = 0; j < m; j++) {
+            int bz = centerZ - radius + j * stride * step;
+            for (int i = 0; i < m; i++) {
+                int bx = centerX - radius + i * stride * step;
+                node[j * m + i] = input.rockTypeAtBlockLand(bx, bz) == limestone ? 1.0 : 0.0;
+            }
+        }
+        double[] carb = new double[n * n];
+        for (int i = 0; i < n; i++) {
+            int ci = Math.min(m - 1, (i + stride / 2) / stride);
+            for (int j = 0; j < n; j++) {
+                int cj = Math.min(m - 1, (j + stride / 2) / stride);
+                carb[i * n + j] = node[cj * m + ci];
+            }
+        }
+        return carb;
+    }
+
     private Pass1 regionPass1(int rx, int rz) {
         // ★ 分层实验：pass-1 内容 = 本 tract 的粗层固定域（零 sampleWu/零预热/零邻区）。
         //   直接短路到粗层缓存，避免与 P1_CACHE 重复计算同一份粗产物。
@@ -3816,14 +3970,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      */
     private List<Integer> collectIncoming(int rx, int rz, int n) {
         List<Integer> out = new ArrayList<>();
+        int myOriginX = rx * REGION + REGION / 2 - RADIUS;
+        int myOriginZ = rz * REGION + REGION / 2 - RADIUS;
         for (int dRX = -1; dRX <= 1; dRX++) {
             for (int dRZ = -1; dRZ <= 1; dRZ++) {
                 if (dRX == 0 && dRZ == 0) continue;
-                Pass1 nb = regionPass1(rx + dRX, rz + dRZ);
+                Pass1 nb = neighborPass1(rx + dRX, rz + dRZ);
                 int dOriginX = (rx + dRX) * REGION + REGION / 2 - RADIUS;
                 int dOriginZ = (rz + dRZ) * REGION + REGION / 2 - RADIUS;
-                int myOriginX = rx * REGION + REGION / 2 - RADIUS;
-                int myOriginZ = rz * REGION + REGION / 2 - RADIUS;
                 for (DeterministicSkeleton.ExitSeed s : nb.exitSeeds()) {
                     // 只收"朝本区"的方向：邻区相对本区的偏移是 (-dRX,-dRZ)，
                     // 故其出口方向须为 (-dRX,-dRZ)。
@@ -3840,7 +3994,6 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         }
         return out;
     }
-
 
     /**
      * ★ ports 模块：显式边界计数日志（发送端口 / 锚点精确率 / 未决出口 / 合并数）。
@@ -3972,7 +4125,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         for (int dRX = -1; dRX <= 1; dRX++) {
             for (int dRZ = -1; dRZ <= 1; dRZ++) {
                 if (dRX == 0 && dRZ == 0) continue;
-                Pass1 nb = regionPass1(rx + dRX, rz + dRZ);
+                Pass1 nb = neighborPass1(rx + dRX, rz + dRZ);
                 if (nb.skeleton() == null) continue;
                 for (BoundaryPort raw : nb.skeleton().ports) {
                     BoundaryPort p = raw.stamp(rx + dRX, rz + dRZ, REGION);
@@ -4043,7 +4196,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         int rx = Math.floorDiv(ox + HALO, REGION), rz = Math.floorDiv(oz + HALO, REGION);
         Map<WidthEdge, double[]> shared = new HashMap<>();
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            var base = regionPass1(rx + dx, rz + dz);
+            var base = (dx == 0 && dz == 0) ? regionPass1(rx, rz)
+                    : neighborPass1(rx + dx, rz + dz);
             for (var e : base.widths().entrySet()) shared.merge(e.getKey(), e.getValue(),
                     ModelHydrologyProvider::mergeWidthEdge);
         }
@@ -4083,7 +4237,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         collectOutletHalves(agreed, sk, pipe, ox, oz, n);
         int rx = Math.floorDiv(ox + HALO, REGION), rz = Math.floorDiv(oz + HALO, REGION);
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            var base = regionPass1(rx + dx, rz + dz);
+            var base = (dx == 0 && dz == 0) ? regionPass1(rx, rz)
+                    : neighborPass1(rx + dx, rz + dz);
             if (base == null || base.skeleton() == null) continue;
             collectOutletHalves(agreed, base.skeleton(), base.pipe(),
                     base.originX(), base.originZ(), base.pipe() == null ? n : base.pipe().nz());
@@ -4109,7 +4264,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         int rx = Math.floorDiv(ox + HALO, REGION), rz = Math.floorDiv(oz + HALO, REGION);
         for (var raw : sk.ports) {
             var p = raw.stamp(rx, rz, REGION);
-            pins.merge(raw.cell(), portHalf(p.anchorX(), p.anchorZ(), p.nextX(), p.nextZ()), Math::max);
+            pins.merge(raw.cell(), portHalf(p.anchorX(), p.anchorZ(), p.nextX(), p.nextZ(), rx, rz), Math::max);
         }
         for (var w : wires) {
             boolean accepted = sk.mergeEvidence.stream().anyMatch(e -> e.anchor() == w.anchorCell()
@@ -4117,7 +4272,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             accepted |= sk.traces.stream().anyMatch(t -> t.cell.length > 1
                     && t.cell[0] == w.anchorCell() && t.cell[1] == w.nextCell());
             if (!accepted) continue;
-            double half = portHalf(w.anchorX(), w.anchorZ(), w.nextX(), w.nextZ());
+            double half = portHalf(w.anchorX(), w.anchorZ(), w.nextX(), w.nextZ(), rx, rz);
             pins.merge(w.anchorCell(), half, Math::max);
             inherited.half().merge(w.anchorCell(), half, Math::max);
             inherited.continued().add(w.anchorCell());
@@ -4133,12 +4288,12 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * （单调收束启用后实测 21 处 gap）。取 {@code min} 时双方都等于"所有候选里最细的那个"，
      * 只要可见集合相同就<b>逐位相等</b>，与"下游不得比上游宽"的单向语义也一致。</p>
      */
-    private double portHalf(int ax, int az, int nx, int nz) {
+    private double portHalf(int ax, int az, int nx, int nz, int ownRx, int ownRz) {
         double half = Double.POSITIVE_INFINITY, limit = 6.0;
         int minRx = Math.floorDiv(ax - HALO - 1, REGION), maxRx = Math.floorDiv(ax + HALO, REGION);
         int minRz = Math.floorDiv(az - HALO - 1, REGION), maxRz = Math.floorDiv(az + HALO, REGION);
         for (int rx = minRx; rx <= maxRx; rx++) for (int rz = minRz; rz <= maxRz; rz++) {
-            var base = regionPass1(rx, rz);
+            var base = (rx == ownRx && rz == ownRz) ? regionPass1(rx, rz) : neighborPass1(rx, rz);
             for (var e : base.widths().entrySet()) {
                 if (e.getKey().x() == ax && e.getKey().z() == az) limit = Math.min(limit, e.getValue()[3]);
                 if (e.getKey().nx() == ax && e.getKey().nz() == az) limit = Math.min(limit, e.getValue()[4]);
@@ -4532,7 +4687,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         if (BOUNDARY_PORTS && CROSS_PASS) {
             for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                Pass1 neighbor = regionPass1(rx + dx, rz + dz);
+                Pass1 neighbor = neighborPass1(rx + dx, rz + dz);
                 RiverBankHeight.mergeWater(water, p, base.originX(), base.originZ(),
                         neighbor.pipe(), neighbor.originX(), neighbor.originZ());
             }
