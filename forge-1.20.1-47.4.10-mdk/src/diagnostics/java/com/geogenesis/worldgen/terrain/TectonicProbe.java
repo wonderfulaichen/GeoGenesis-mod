@@ -330,15 +330,15 @@ public final class TectonicProbe {
                 if (isVol) {
                     vPoints++;
                     if (CellGenerator.classifyTerrain(cc.e, cc.eLand, ct, cc.temperature,
-                            cc.humidity, cc.typeWeights, cc.coastCoord, cc.landFeat)
+                            cc.humidity, cc.typeWeights, cc.landFeat)
                             == TerrainClass.VOLCANO) keepWithFeat++;
                     if (CellGenerator.classifyTerrain(cc.e, cc.eLand, ct, cc.temperature,
-                            cc.humidity, cc.typeWeights, cc.coastCoord)
+                            cc.humidity, cc.typeWeights)
                             == TerrainClass.VOLCANO) keepWithoutFeat++;
                 } else {
                     vfPoints++;
                     if (CellGenerator.classifyTerrain(cc.e, cc.eLand, ct, cc.temperature,
-                            cc.humidity, cc.typeWeights, cc.coastCoord, cc.landFeat)
+                            cc.humidity, cc.typeWeights, cc.landFeat)
                             == TerrainClass.VOLCANIC_FIELD) keepFieldWith++;
                 }
             }
@@ -369,7 +369,7 @@ public final class TectonicProbe {
                 centers++;
                 TerrainClass t = CellGenerator.classifyTerrain(cc.e, cc.eLand,
                         TerrainClass.dominantFromWeights(cc.typeWeights), cc.temperature,
-                        cc.humidity, cc.typeWeights, cc.coastCoord, cc.landFeat);
+                        cc.humidity, cc.typeWeights, cc.landFeat);
                 if (t == TerrainClass.VOLCANO) centersVol++;
                 // 旧判据（净抬升）在同一中心的结果 —— 用于复现"环形"
                 if (netC <= 0.05) centersRingOld++;

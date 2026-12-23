@@ -11,8 +11,7 @@ import java.util.Locale;
  * <h2>★ 铁律：这里<b>不许出现数字</b>（默认值/范围一律由 {@link ConfigSpecRanges} 现取）</h2>
  * <p>2026-11-07 审计抓到 5 处真实漂移，全部是"把默认值抄进说明文字"：
  * {@code cAffinityStrength} 写 1.5 实际 0.0、{@code oceanFadeStart} 写 -0.15 实际 -0.13、
- * {@code landRampEnd} 写 0.08 实际 0.05、{@code coastlineWarpOctaves} 写 5 实际 6、
- * {@code coastlineWarpPersistence} 写 0.5 实际 0.6。</p>
+ * {@code landRampEnd} 写 0.08 实际 0.05（{@code coastlineWarp*} 已随死参数删除）。</p>
  * <p>这类漂移<b>每改一次默认值就新增一处</b>，靠 review 抓不住。所以：
  * 说明只写"改它会发生什么"，<b>数量信息走 {@link #tooltip(String)} 的自动后缀</b>。</p>
  *

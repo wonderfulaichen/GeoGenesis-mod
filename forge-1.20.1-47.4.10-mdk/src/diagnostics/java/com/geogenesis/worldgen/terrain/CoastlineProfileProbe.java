@@ -13,8 +13,7 @@ public final class CoastlineProfileProbe {
         gen.seed(seed);
 
         System.out.println("=== CoastlineProfileProbe seed=" + seed + " ===");
-        System.out.printf("continentScale=%.1f coastlineWarpAmp=%.3f%n",
-            p.continentScale(), p.coastlineWarpAmp());
+        System.out.printf("continentScale=%.1f%n", p.continentScale());
         System.out.printf("oceanFadeStart=%.3f landRampEnd=%.3f coastLoc=%.3f%n",
             p.oceanFadeStart(), p.landRampEnd(), p.coastLoc());
 
@@ -47,8 +46,8 @@ public final class CoastlineProfileProbe {
                     for (int d2 = Math.max(-R, dist - STEP * 2); d2 <= Math.min(R, dist + STEP * 2); d2 += STEP) {
                         Cell cc = gen.sample(d2 * dx, d2 * dz);
                         double[] w = cc.typeWeights;
-                        System.out.printf("  d=%5d e=%7.4f eOcean=%7.4f eLand=%7.4f oceanW=%5.3f cEdge=%6.3f dom=%s w[%s/%s/%s/%s/%s]=[%.2f,%.2f,%.2f,%.2f,%.2f]%n",
-                            d2, cc.e, cc.eOcean, cc.eLand, cc.blendCont, cc.coastCoord,
+                        System.out.printf("  d=%5d e=%7.4f eOcean=%7.4f eLand=%7.4f oceanW=%5.3f dom=%s w[%s/%s/%s/%s/%s]=[%.2f,%.2f,%.2f,%.2f,%.2f]%n",
+                            d2, cc.e, cc.eOcean, cc.eLand, cc.blendCont,
                             cc.terrainType,
                             tn[0], tn[1], tn[2], tn[3], tn[4],
                             w[lt[0]], w[lt[1]], w[lt[2]], w[lt[3]], w[lt[4]]);

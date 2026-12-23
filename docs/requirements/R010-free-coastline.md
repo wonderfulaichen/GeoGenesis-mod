@@ -1,6 +1,6 @@
 ---
 编号: R010
-状态: ✅ 默认自由海岸 + P0/P1 统一高度尺度 + P2 入海衰减（2026-12-23，SCHEMA 230；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂）
+状态: ✅ 默认自由海岸 + P0/P1/P2/P3 落地 + 死代码清理（2026-12-23，SCHEMA 230；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -167,6 +167,33 @@
 | 海陆局部权重 | `MorphTerrainSampler` 的 V2 `landWeight` 改由高度域派生：`smoothstep(-0.06, 0.12, base.eBase())`（不再读 c）；`seamountDepthChecker` 同步用该高度权重；非 V2 仍用 `continental01`（P1 冻结不变） |
 | 验证 | 8 条剖面 coast `landW` 0.29~0.32（稳定由高度决定）；`deltaSha` 229 `5fcfecb3…` → 230 `8c1a1216…`；`runWorldgenGate` PASS（7m15s）、`verifyBaseCore`/`verifyV2Purity` PASS、`runProcessRuntimeCheck` ALL PASS |
 | 探针修正 | `CoastalDriverProbe` 接缝判据原拿 ~200 样本的 seam p99 比 ~2万样本的 inner p99；改为同秩分位参考（`1−0.01·n_seam/n_inner`），非放宽阈值 |
+
+## 三·补五、P3 多窗口自然度门禁 + 死代码清理（2026-12-23）
+
+### P3 探针
+新增 `runTerrainNaturalnessProbe`（已纳入 `runWorldgenGate`）：3 个种子（canonical/12345/42），
+每个自动找海岸窗口并取 2 个，共 6 个窗口 × 40×40 网格（步长 4wu），只读生产
+`MorphTerrainSampler.sampleE + HeightCurve`，检查：
+
+| 判据 | 阈值 | 当前实测 |
+|---|---|---|
+| 海床触底饱和（Y≤20.5 占海格） | ≤0.15 | 0.0000 |
+| 深海低坡占比（e<−0.06 内 ∥∇Y∥<0.05 块/wu） | ≤0.20 | 0.055 |
+| 跨岸浅带宽度离散系数 CV（Y≥50 至岸） | ≥0.25 | 0.768（372 条） |
+| 海岸两侧坡度比中位数（陆/海） | ≤4.0 | 1.11 |
+| 侵蚀核海床输入未被重新钳平 | 直接断言 `input(-0.2)==-0.2` | PASS |
+
+### 死代码清理
+- `MorphOceanAssembler`：删除已退役的三段海岸 `coastalProfile`/`cliffFactor`/
+  `worldDistToCoast`/`shoreWidthWU`/`shoreShape`/`oceanDetail`/`shallowDetail` 及
+  `enableCoastalDetail`/`enableShallowDetail`；只保留生产 `withUnifiedHeight` 路径与
+  旧诊断线性参考（`OceanLayerProbe`/`OceanABProbe` 同步去掉调用）。
+- `coastCoord`：从 `Cell`、`BaseColumn`、`MorphCellAdapter`、`MorphTerrainSampler` 删除；
+  `CellGenerator.classifyTerrain` 删除死形参，相关探针更新。
+- `TerrainParams.coastlineWarp*`（5 个死参数）删除；`GeoGenesisConfig`/探针构造同步。
+- 清理后默认产出逐位不变：`deltaSha` 仍为 `8c1a1216…`，`runP1CellRenderProbe` PASS。
+- 验证：`runWorldgenGate` PASS（8m33s，33 任务，含新 `runTerrainNaturalnessProbe`）、
+  `verifyBaseCore`/`verifyV2Purity`/`runDocGuard` PASS。
 
 ## 四、待用户裁定后（切默认时）
 

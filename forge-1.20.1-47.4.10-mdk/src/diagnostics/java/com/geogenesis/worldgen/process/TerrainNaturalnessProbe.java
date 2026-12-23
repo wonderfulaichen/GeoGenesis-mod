@@ -1,0 +1,243 @@
+package com.geogenesis.worldgen.process;
+
+import com.geogenesis.worldgen.terrain.HeightCurve;
+import com.geogenesis.worldgen.terrain.HeightProfile;
+import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * P3 多窗口自然度门禁（2026-12-23）：以防「人为痕迹」回归为目的，在多个种子 × 多个
+ * 海岸窗口上消费生产高度场（{@link MorphTerrainSampler#sampleE} + HeightCurve），检查：
+ * <ol>
+ *   <li>无触底饱和：海侧 Y≤20.5 的地板占比不能过高（旧深海平板/压浅会抬高它）；</li>
+ *   <li>深海不是平面：深海格（e&lt;−0.06）中极低坡度占比受限；</li>
+ *   <li>海岸浅带不是等宽：跨岸 50~63 格浅水带宽度需随位置变化（CV 下限）；</li>
+ *   <li>岸坡不是硬折点：海岸两侧坡度比（陆/海）中位数受限；</li>
+ *   <li>必要时附带颗粒核海侧衰减检查（深水 delta 很小）。</li>
+ * </ol>
+ * 探针只读生产函数，不生成图片、不改任何产出；任一判据 FAIL 以非零退出码阻断门禁。
+ */
+public final class TerrainNaturalnessProbe {
+    private static final long[] SEEDS = {
+            9_139_912_035_078_620_160L, 12345L, 42L
+    };
+    private static final int GRID = 40;
+    private static final double STEP_WU = 4.0;
+    private static final int COARSE = 41;
+    private static final double COARSE_STEP_WU = 800.0;
+
+    public static void main(String[] args) {
+        boolean pass = true;
+        List<Double> allBandWidths = new ArrayList<>();
+        List<Double> allSlopeRatios = new ArrayList<>();
+        double worstFloor = 0, worstDeepFlat = 0;
+
+        for (long seed : SEEDS) {
+            TerrainParams params = TerrainParams.defaults();
+            MorphTerrainSampler terrain = new MorphTerrainSampler(seed, params, HeightProfile.v2());
+            HeightCurve curve = terrain.heightCurve();
+            List<double[]> centers = coastalCenters(terrain);
+            System.out.printf(Locale.ROOT, "seed=%d coastalCenters=%d%n", seed, centers.size());
+            if (centers.isEmpty()) {
+                System.out.println("FAIL: no coastal window found for seed " + seed);
+                pass = false;
+                continue;
+            }
+            int used = 0;
+            for (double[] center : centers) {
+                if (used >= 2) break;
+                WindowStats w = measure(terrain, curve, center[0], center[1]);
+                if (w.seaFrac < 0.03 || w.seaFrac > 0.97) continue;
+                used++;
+                System.out.printf(Locale.ROOT,
+                        "  window(%.0f,%.0f) sea=%.2f floor=%.4f deepFlat=%.3f "
+                                + "cross=%d band=%.0f..%.0fwu(cv=%.2f) slopeRatioP50=%.2f%n",
+                        center[0], center[1], w.seaFrac, w.floorFrac, w.deepFlatFrac,
+                        w.crossings, w.bandMin, w.bandMax, w.bandCv, w.slopeRatioP50);
+                allBandWidths.addAll(w.bandWidths);
+                allSlopeRatios.addAll(w.slopeRatios);
+                worstFloor = Math.max(worstFloor, w.floorFrac);
+                worstDeepFlat = Math.max(worstDeepFlat, w.deepFlatFrac);
+            }
+            if (used == 0) {
+                System.out.println("FAIL: no mixed window for seed " + seed);
+                pass = false;
+            }
+        }
+
+        double medianSlope = median(allSlopeRatios);
+        Stats bw = stats(allBandWidths);
+        System.out.printf(Locale.ROOT,
+                "AGG floorMax=%.4f deepFlatMax=%.3f bandN=%d band=%.0f..%.0fwu cv=%.3f "
+                        + "slopeRatioP50=%.2f%n",
+                worstFloor, worstDeepFlat, bw.n, bw.min, bw.max, bw.cv, medianSlope);
+
+        // 判据（阈值按 2026-12-23 实测留安全余量：floor 0 / deepFlat 0.055 /
+        // band CV 0.768 / slopeRatioP50 1.11；FAIL 时按退出码阻断门禁）
+        pass &= require(worstFloor <= 0.15, "ocean floor saturation too high: " + worstFloor);
+        pass &= require(worstDeepFlat <= 0.20, "deep ocean too flat: " + worstDeepFlat);
+        pass &= require(bw.n >= 12, "too few coastal transects: " + bw.n);
+        pass &= require(bw.cv >= 0.25, "coastal shallow band width too uniform: cv=" + bw.cv);
+        pass &= require(medianSlope > 0 && medianSlope <= 4.0, "coastal slope kink ratio: " + medianSlope);
+        // P2 守卫：侵蚀核输入必须是真实 e（海床不再被 max(eB,-0.05) 钳平）。
+        pass &= require(ParticleTile.input(-0.2) == -0.2f, "erosion input re-clamped");
+
+        System.out.println(pass ? "TERRAIN NATURALNESS PASS" : "TERRAIN NATURALNESS FAIL");
+        if (!pass) System.exit(1);
+    }
+
+    private static List<double[]> coastalCenters(MorphTerrainSampler terrain) {
+        double[] e = new double[COARSE * COARSE];
+        for (int iz = 0; iz < COARSE; iz++) {
+            for (int ix = 0; ix < COARSE; ix++) {
+                double x = (ix - COARSE / 2) * COARSE_STEP_WU;
+                double z = (iz - COARSE / 2) * COARSE_STEP_WU;
+                e[iz * COARSE + ix] = terrain.sampleE(x, z);
+            }
+        }
+        List<double[]> out = new ArrayList<>();
+        for (int iz = 1; iz < COARSE - 1 && out.size() < 8; iz++) {
+            for (int ix = 1; ix < COARSE - 1 && out.size() < 8; ix++) {
+                double v = e[iz * COARSE + ix];
+                boolean coast = (v >= 0) != (e[iz * COARSE + ix + 1] >= 0)
+                        || (v >= 0) != (e[(iz + 1) * COARSE + ix] >= 0);
+                if (!coast) continue;
+                double x = (ix - COARSE / 2) * COARSE_STEP_WU;
+                double z = (iz - COARSE / 2) * COARSE_STEP_WU;
+                boolean near = false;
+                for (double[] p : out) {
+                    if (Math.hypot(p[0] - x, p[1] - z) < 8000.0) { near = true; break; }
+                }
+                if (!near) out.add(new double[]{x, z});
+            }
+        }
+        return out;
+    }
+
+    private static WindowStats measure(MorphTerrainSampler terrain, HeightCurve curve,
+                                       double cx, double cz) {
+        double[][] e = new double[GRID][GRID];
+        double[][] y = new double[GRID][GRID];
+        int sea = 0, floor = 0, deep = 0, deepFlat = 0;
+        for (int iz = 0; iz < GRID; iz++) {
+            for (int ix = 0; ix < GRID; ix++) {
+                double x = cx + (ix - GRID / 2) * STEP_WU;
+                double z = cz + (iz - GRID / 2) * STEP_WU;
+                double ev = terrain.sampleE(x, z);
+                double yv = curve.heightFromE(ev);
+                e[iz][ix] = ev;
+                y[iz][ix] = yv;
+                if (ev < 0) {
+                    sea++;
+                    if (yv <= 20.5) floor++;
+                    if (ev < -0.06) deep++;
+                }
+            }
+        }
+        for (int iz = 0; iz < GRID; iz++) {
+            for (int ix = 0; ix < GRID; ix++) {
+                if (e[iz][ix] < -0.06) {
+                    double gx = Math.abs(y[iz][Math.min(GRID - 1, ix + 1)]
+                            - y[iz][Math.max(0, ix - 1)]) / (2 * STEP_WU);
+                    double gz = Math.abs(y[Math.min(GRID - 1, iz + 1)][ix]
+                            - y[Math.max(0, iz - 1)][ix]) / (2 * STEP_WU);
+                    if (Math.hypot(gx, gz) < 0.05) deepFlat++;
+                }
+            }
+        }
+        WindowStats w = new WindowStats();
+        w.seaFrac = sea / (double) (GRID * GRID);
+        w.floorFrac = sea == 0 ? 0 : floor / (double) sea;
+        w.deepFlatFrac = deep == 0 ? 0 : deepFlat / (double) deep;
+        int[][] dirs = {{1, 0}, {0, 1}};
+        for (int iz = 0; iz < GRID; iz++) {
+            for (int ix = 0; ix < GRID; ix++) {
+                for (int[] d : dirs) {
+                    int jx = ix + d[0], jz = iz + d[1];
+                    if (jx >= GRID || jz >= GRID) continue;
+                    boolean a = e[iz][ix] >= 0, b = e[jz][jx] >= 0;
+                    if (a == b) continue;
+                    int lx = a ? ix : jx, lz = a ? iz : jz;
+                    int sx = a ? jx : ix, sz = a ? jz : iz;
+                    w.crossings++;
+                    int sdx = sx - lx, sdz = sz - lz;
+                    double width = 0;
+                    int cx2 = sx, cz2 = sz;
+                    while (cx2 >= 0 && cx2 < GRID && cz2 >= 0 && cz2 < GRID
+                            && e[cz2][cx2] < 0 && y[cz2][cx2] >= 50.0) {
+                        width += STEP_WU;
+                        cx2 += sdx;
+                        cz2 += sdz;
+                    }
+                    w.bandWidths.add(width);
+                    double gl = grad(y, lx, lz), gs = grad(y, sx, sz);
+                    if (gl > 1e-6 && gs > 1e-6) w.slopeRatios.add(gl / gs);
+                }
+            }
+        }
+        w.bandMin = stats(w.bandWidths).min;
+        w.bandMax = stats(w.bandWidths).max;
+        w.bandCv = stats(w.bandWidths).cv;
+        w.slopeRatioP50 = median(w.slopeRatios);
+        return w;
+    }
+
+    private static double grad(double[][] y, int x, int z) {
+        double gx = (y[z][Math.min(GRID - 1, x + 1)] - y[z][Math.max(0, x - 1)]) / (2 * STEP_WU);
+        double gz = (y[Math.min(GRID - 1, z + 1)][x] - y[Math.max(0, z - 1)][x]) / (2 * STEP_WU);
+        return Math.hypot(gx, gz);
+    }
+
+    private static double median(List<Double> v) {
+        if (v.isEmpty()) return 0;
+        double[] a = new double[v.size()];
+        for (int i = 0; i < a.length; i++) a[i] = v.get(i);
+        Arrays.sort(a);
+        return a[a.length / 2];
+    }
+
+    private static Stats stats(List<Double> v) {
+        Stats s = new Stats();
+        s.n = v.size();
+        if (v.isEmpty()) return s;
+        double sum = 0;
+        s.min = Double.MAX_VALUE;
+        s.max = -Double.MAX_VALUE;
+        for (double d : v) {
+            sum += d;
+            s.min = Math.min(s.min, d);
+            s.max = Math.max(s.max, d);
+        }
+        s.mean = sum / v.size();
+        double var = 0;
+        for (double d : v) var += (d - s.mean) * (d - s.mean);
+        var /= v.size();
+        s.cv = Math.abs(s.mean) > 1e-9 ? Math.sqrt(var) / Math.abs(s.mean) : 0;
+        return s;
+    }
+
+    private static boolean require(boolean ok, String msg) {
+        if (!ok) System.out.println("FAIL: " + msg);
+        return ok;
+    }
+
+    private static final class WindowStats {
+        double seaFrac, floorFrac, deepFlatFrac;
+        int crossings;
+        double bandMin, bandMax, bandCv, slopeRatioP50;
+        final List<Double> bandWidths = new ArrayList<>();
+        final List<Double> slopeRatios = new ArrayList<>();
+    }
+
+    private static final class Stats {
+        int n;
+        double min, max, mean, cv;
+    }
+
+    private TerrainNaturalnessProbe() { }
+}

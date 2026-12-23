@@ -284,8 +284,6 @@ public final class PresetEffectivenessProbe {
                 d.mountainCap(),
                 val(v, "verticalScale", d.verticalScale()),
                 d.cAffinityStrength(),
-                d.coastlineWarpAmp(), d.coastlineWarpScale(), d.coastlineWarpOctaves(),
-                d.coastlineWarpLacunarity(), d.coastlineWarpPersistence(),
                 val(v, "latitudeScale", d.latitudeScale()),
                 val(v, "tempWarpScale", d.tempWarpScale()),
                 val(v, "humidityScale", d.humidityScale()),

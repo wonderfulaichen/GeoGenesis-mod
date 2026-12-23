@@ -13,8 +13,7 @@ public final class CoastlineSmoothnessProbe {
         gen.seed(seed);
 
         System.out.println("=== CoastlineSmoothnessProbe seed=" + seed + " ===");
-        System.out.printf("continentScale=%.1f, coastlineWarpAmp=%.3f%n",
-            p.continentScale(), p.coastlineWarpAmp());
+        System.out.printf("continentScale=%.1f%n", p.continentScale());
         System.out.printf("oceanFadeStart=%.3f, landRampEnd=%.3f, coastLoc=%.3f%n",
             p.oceanFadeStart(), p.landRampEnd(), p.coastLoc());
 
@@ -49,7 +48,7 @@ public final class CoastlineSmoothnessProbe {
                 double z = dist * dz;
 
                 Cell cell = gen.sample(x, z);
-                double cEdge = cell.coastCoord;
+                double cEdge = cell.e;
 
                 // 检测海岸线穿越（cEdge 从负到正或从正到负）
                 if (!Double.isNaN(prevCEdge) && prevCEdge < 0 && cEdge >= 0) {
@@ -64,7 +63,7 @@ public final class CoastlineSmoothnessProbe {
                     double prevPrevX = (dist - STEP * 2) * dx;
                     double prevPrevZ = (dist - STEP * 2) * dz;
                     Cell prevPrevCell = gen.sample(prevPrevX, prevPrevZ);
-                    double prevPrevCEdge = prevPrevCell.coastCoord;
+                    double prevPrevCEdge = prevPrevCell.e;
 
                     if (prevPrevCEdge < 0 && cEdge >= 0) {
                         // 计算曲率（cEdge 的二阶导数）
@@ -87,16 +86,6 @@ public final class CoastlineSmoothnessProbe {
         }
 
         // 测试海岸线分形化是否生效
-        System.out.printf("%n=== 海岸线分形化测试 ===%n");
-        System.out.printf("coastlineWarpAmp = %.3f%n", p.coastlineWarpAmp());
-        if (p.coastlineWarpAmp() == 0.0) {
-            System.out.println("[WARN] coastlineWarpAmp=0, coastline fractal disabled. Coastline = c=0 iso-line only.");
-            System.out.println("    This is the main cause of the perfect-arc coastline.");
-            System.out.println("    Fix: set coastlineWarpAmp to 0.03~0.1 to enable coastline fractal warping.");
-        } else {
-            System.out.println("[OK] coastlineWarpAmp > 0, coastline fractal enabled.");
-        }
-
         // 测试大陆性噪声的频率特性
         System.out.printf("%n=== 大陆性噪声频率特性 ===%n");
         System.out.printf("continentScale = %.1f 块 (基频 1/%.0f)%n",
@@ -117,7 +106,6 @@ public final class CoastlineSmoothnessProbe {
 
         System.out.println("\n=== 诊断完成 ===");
         System.out.println("如果海岸线呈现完美圆弧，主要原因是:");
-        System.out.println("1. coastlineWarpAmp = 0（海岸线分形化禁用）");
         System.out.println("2. 大陆性噪声频率过低（continentScale 过大）");
         System.out.println("3. 过渡带 smoothstep 导致的平滑边界");
     }

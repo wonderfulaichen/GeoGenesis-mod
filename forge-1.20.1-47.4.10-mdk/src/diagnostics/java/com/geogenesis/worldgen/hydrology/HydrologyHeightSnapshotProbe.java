@@ -476,7 +476,6 @@ public final class HydrologyHeightSnapshotProbe {
         sb.append("eLand=").append(dhex(c.eLand)).append(';');
         sb.append("eClimate=").append(dhex(c.eClimate)).append(';');
         sb.append("snowLineE=").append(dhex(c.snowLineE)).append(';');
-        sb.append("coastCoord=").append(dhex(c.coastCoord)).append(';');
         if (c.typeWeights == null) {
             sb.append("typeWeights=null;");
         } else {
@@ -748,7 +747,6 @@ public final class HydrologyHeightSnapshotProbe {
         c.eLand = 0.4;
         c.eClimate = 0.15;
         c.snowLineE = 0.8;
-        c.coastCoord = 0.25;
         c.typeWeights = new double[]{0.25, 0.25, 0.25, 0.125, 0.125};
         c.variantTerrain = c.terrainType;
         c.temperature = 0.2;

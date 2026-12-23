@@ -29,9 +29,7 @@ public final class HeightProfileProbe {
                 TerrainParams.defaults().minY(), TerrainParams.defaults().maxY(),
                 TerrainParams.defaults().peakHeightFraction(), TerrainParams.defaults().mountainCap(),
                 TerrainParams.defaults().verticalScale(), TerrainParams.defaults().cAffinityStrength(),
-                TerrainParams.defaults().coastlineWarpAmp(), TerrainParams.defaults().coastlineWarpScale(),
-                TerrainParams.defaults().coastlineWarpOctaves(), TerrainParams.defaults().coastlineWarpLacunarity(),
-                TerrainParams.defaults().coastlineWarpPersistence(), TerrainParams.defaults().latitudeScale(),
+                TerrainParams.defaults().latitudeScale(),
                 TerrainParams.defaults().tempWarpScale(), TerrainParams.defaults().humidityScale(),
                 TerrainParams.defaults().climateRegionSize());
         pass &= check(close(new HeightCurve(customLegacyParams, -64, 320).seaLevelY(), 70),

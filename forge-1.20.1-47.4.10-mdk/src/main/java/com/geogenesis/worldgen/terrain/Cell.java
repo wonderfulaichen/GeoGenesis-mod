@@ -70,7 +70,6 @@ public class Cell {
     public double[] typeWeights;
 
     /** 有效岸线坐标（cEdge = cBiased + warpDisplacement），供 classifyTerrain 做 BEACH 带约束 */
-    public double coastCoord;
 
     // === 气候 ===
     /**

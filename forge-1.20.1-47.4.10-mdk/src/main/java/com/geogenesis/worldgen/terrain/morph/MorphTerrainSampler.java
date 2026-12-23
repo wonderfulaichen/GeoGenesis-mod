@@ -42,11 +42,11 @@ import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
  *   MorphCatalog(seed)                          ← 18 条目的族种子 = seed + 固定偏移
  *   MorphAssembly.of(seed)                      ← 分区 / 45 票槽 / 山形遮罩 / 台地覆盖
  *   MorphLandField(catalog, assembly, scale)    ← 陆地 morph 场（tile 局部 Voronoi 几何）
- *   MorphOceanAssembler(land::e, continent::sample, seed + 3).enableCoastalDetail(seed)
+ *   MorphOceanAssembler(land::e, continent::sample, seed + 3).withUnifiedHeight(this::sampleE)
  *   HeightCurve(params, minY, maxY)
  * </pre>
- * <p>顺序与种子偏移必须与正典一致：{@code +3} 是深海噪声、{@code enableCoastalDetail(seed)}
- * 用<b>原</b>种子（不是 +3）。任何一处偏移改动都会换图。</p>
+ * <p>顺序与种子偏移必须与正典一致：{@code +3} 是深海噪声；2026-12-23 起退役的
+ * {@code enableCoastalDetail} 海岸模板已从本类调用与 {@link MorphOceanAssembler} 删除。</p>
  *
  * <h3>★ 海岸线位置<b>不是</b> {@code c = 0}</h3>
  * <p>这是最容易误读的一点。{@code c = 0} 只是大陆场的零点，<b>不等于</b>实际海岸线。
@@ -369,7 +369,6 @@ public final class MorphTerrainSampler {
             this.oceanFeatures = null;
         }
         this.ocean = new MorphOceanAssembler(land::e, continent::sample, seed + OCEAN_SEED_OFFSET)
-                .enableCoastalDetail(seed)
                 .withUnifiedHeight(this::sampleE);
         this.curve = new HeightCurve(params, profile);
     }
@@ -667,7 +666,6 @@ public final class MorphTerrainSampler {
         c.height = curve.heightFromE(c.e);
         c.continent = continentality(x, z);
         c.landE = landE(x, z);
-        c.coastCoord = (c.continent + 1.0) * 0.5;
         c.shape = c.landE * 2.0 - 1.0;
         c.typeWeights = new double[com.geogenesis.worldgen.terrain.TerrainClass.COUNT];
         if (c.e < 0.0) {

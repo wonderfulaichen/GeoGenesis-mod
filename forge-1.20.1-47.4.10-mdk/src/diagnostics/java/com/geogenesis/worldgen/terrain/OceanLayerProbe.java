@@ -75,7 +75,6 @@ public final class OceanLayerProbe {
         var tectLinear = new MorphOceanAssembler(smp::landE, smp::continentality, SEED + OCEAN_SEED_OFFSET)
                 .withCrustProfile(pureBind::apply);
         var tect3seg = new MorphOceanAssembler(smp::landE, smp::continentality, SEED + OCEAN_SEED_OFFSET)
-                .enableCoastalDetail(SEED)
                 .withCrustProfile(pureBind::apply);
 
         String[] names = {

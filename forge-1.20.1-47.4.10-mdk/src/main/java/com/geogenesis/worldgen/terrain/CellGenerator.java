@@ -241,7 +241,7 @@ public final class CellGenerator {
 
     /**
      * 采样单格地形场（不含气候与分类）。供 {@link #sample} 与 {@link #terrainE}/{@link #landE} 复用。
-     * 返回已设置 e/eLand/eOcean/blendCont/coastCoord/typeWeights/height/shape 的 Cell。
+     * 返回已设置 e/eLand/eOcean/blendCont/typeWeights/height/shape 的 Cell。
      *
      * <p><b>2026-08-10 wu 化（尺度解耦）</b>：坐标语义 = <b>wu（world unit）</b>，不再感知 MC 块。
      * 块→wu 换算只在 MC 门面 {@code GeoGenesisTerrain}（/horizontalScale）。噪声频率常量
@@ -509,7 +509,7 @@ public final class CellGenerator {
         //   火山分支同理（基线教训："侵蚀后火山消失"）。
         TerrainClass ct = TerrainClass.dominantFromWeights(cell.typeWeights);
         cell.terrainType = classifyTerrain(e, cell.eLand, ct, cell.temperature,
-                cell.humidity, cell.typeWeights, cell.coastCoord,
+                cell.humidity, cell.typeWeights,
                 cell.landFeat, cell.oceanFeat);
     }
 
@@ -606,11 +606,11 @@ public final class CellGenerator {
     public static TerrainClass classifyTerrain(double ne, double eLand,
                                                 TerrainClass cellType,
                                                 double temperature, double humidity) {
-        return classifyTerrain(ne, eLand, cellType, temperature, humidity, null, 0.0, null);
+        return classifyTerrain(ne, eLand, cellType, temperature, humidity, null, null);
     }
 
     /**
-     * 静态分类方法（带连续类型权重 + coastCoord 海岸约束）。
+     * 静态分类方法（带连续类型权重）。
      * PEAK/SNOW 使用 typeWeights 连续阈值，避免离散 argmax 跳变。
      * 海洋区域按深度细分：大陆架 / 海洋 / 深海（无特征分量，仅靠 e）。
      *
@@ -624,10 +624,9 @@ public final class CellGenerator {
                                                 double temperature,
                                                 double humidity,
                                                 double[] typeWeights,
-                                                double coastCoord,
                                                 LandFeatures.FeatureResult landFeat) {
         return classifyTerrain(ne, eLand, cellType, temperature, humidity, typeWeights,
-                coastCoord, landFeat, null);
+                landFeat, null);
     }
 
     /**
@@ -649,7 +648,6 @@ public final class CellGenerator {
                                                 double temperature,
                                                 double humidity,
                                                 double[] typeWeights,
-                                                double coastCoord,
                                                 LandFeatures.FeatureResult landFeat,
                                                 OceanFeatures.FeatureResult oceanFeat) {
         if (ne < 0.0) {
@@ -673,10 +671,9 @@ public final class CellGenerator {
                                                 TerrainClass cellType,
                                                 double temperature,
                                                 double humidity,
-                                                double[] typeWeights,
-                                                double coastCoord) {
+                                                double[] typeWeights) {
         return classifyTerrain(ne, eLand, cellType, temperature, humidity,
-                typeWeights, coastCoord, null);
+                typeWeights, null);
     }
 
     // ===== 内联工具 =====

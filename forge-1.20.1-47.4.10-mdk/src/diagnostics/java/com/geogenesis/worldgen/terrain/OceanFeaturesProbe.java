@@ -66,7 +66,7 @@ public final class OceanFeaturesProbe {
         OceanFeatures.FeatureResult valley =
                 new OceanFeatures.FeatureResult(0.04, 0.04, 0.0, 0.0, -0.30, 1.0);
         TerrainClass valleyType = CellGenerator.classifyTerrain(-0.30, 0.30,
-                TerrainClass.DEEP_OCEAN, 0.0, 0.0, null, 0.0, null, valley);
+                TerrainClass.DEEP_OCEAN, 0.0, 0.0, null, null, valley);
         boolean valleyOk = valleyType == TerrainClass.SUBMARINE_RIDGE;
         System.out.printf(Locale.ROOT,
                 "[合成回归] 谷底(包络=1,高度=0.04) 判为 %s（要求 SUBMARINE_RIDGE）%n",
@@ -110,7 +110,7 @@ public final class OceanFeaturesProbe {
                 if (c.e < 0.0) {
                     reclassChecked++;
                     TerrainClass re = CellGenerator.classifyTerrain(c.e, c.landE, c.terrainType,
-                            c.temperature, c.humidity, c.typeWeights, c.coastCoord, null, of);
+                            c.temperature, c.humidity, c.typeWeights, null, of);
                     if (re != c.terrainType) {
                         reclassMismatches++;
                         if (mismatchSamples < 5) {

@@ -93,18 +93,18 @@ public final class OceanABProbe {
         };
 
         MorphOceanAssembler asmA = new MorphOceanAssembler(land::e, continent::sample, seed + 3)
-                .enableCoastalDetail(seed).withCrustProfile(fnA);
+                .withCrustProfile(fnA);
         MorphOceanAssembler asmB = new MorphOceanAssembler(land::e, continent::sample, seed + 3)
-                .enableCoastalDetail(seed).withCrustProfile(fnB);
+                .withCrustProfile(fnB);
         MorphOceanAssembler asmC = new MorphOceanAssembler(land::e, continent::sample, seed + 3)
-                .enableCoastalDetail(seed).withCrustProfile(fnC);
+                .withCrustProfile(fnC);
 
         // D = 阶段三（大陆核链）：与 B/C 同底座但大陆场换旧 FBM（显式 legacy 路径）
         // ⇒ diff-D vs B = 大陆形状变化（FBM→核+地体+四层扭曲）
         ContinentField continentFbm = new ContinentField(TerrainParams.defaults(), true);
         continentFbm.seed(seed);
         MorphOceanAssembler asmD = new MorphOceanAssembler(land::e, continentFbm::sample, seed + 3)
-                .enableCoastalDetail(seed).withCrustProfile(fnC);
+                .withCrustProfile(fnC);
 
         double[][] hA = new double[n][n];
         double[][] hB = new double[n][n];

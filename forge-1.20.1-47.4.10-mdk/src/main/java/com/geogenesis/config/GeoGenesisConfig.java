@@ -972,8 +972,6 @@ public final class GeoGenesisConfig {
             maxY.get(), peakHeightFraction.get(), (int) Math.round(seaLevel.get() + (maxY.get() - seaLevel.get()) * peakHeightFraction.get() * landHi),
             verticalScale.get(),
             0.0,
-            // coastline diversification（archipelago*/coastTerrainInfluence 已随键删除）
-            0.15, 1200.0, 6, 2.0, 0.6,
             latitudeScale.get(), tempWarpScale.get(), humidityScale.get(), climateRegionSize.get()
         );
     }
@@ -1131,8 +1129,6 @@ public final class GeoGenesisConfig {
                     * peakHeightFraction.getDefault() * landHi),
             verticalScale.getDefault(),
             0.0,
-            // coastline diversification（archipelago*/coastTerrainInfluence 已随键删除）
-            0.15, 1200.0, 6, 2.0, 0.6,
             latitudeScale.getDefault(), tempWarpScale.getDefault(), humidityScale.getDefault(), climateRegionSize.getDefault()
         );
     }

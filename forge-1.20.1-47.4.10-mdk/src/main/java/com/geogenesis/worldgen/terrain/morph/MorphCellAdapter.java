@@ -15,7 +15,7 @@ public final class MorphCellAdapter {
         Cell cell = new Cell();
         cell.e = c.e; cell.eClimate = c.e; cell.height = c.height;
         cell.continent = c.continent; cell.continentNoise = c.continent;
-        cell.eLand = c.landE; cell.coastCoord = c.coastCoord;
+        cell.eLand = c.landE;
         cell.shape = c.shape; cell.eOcean = c.oceanE; cell.blendCont = c.oceanWeight;
         cell.typeWeights = c.typeWeights; cell.terrainType = c.terrainType;
         cell.variantTerrain = c.variantTerrain;

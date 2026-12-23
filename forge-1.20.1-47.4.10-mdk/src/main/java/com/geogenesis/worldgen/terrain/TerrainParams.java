@@ -113,18 +113,7 @@ public record TerrainParams(
      * 类型过渡带突变（弧形硬边）。禁用恢复纯 Voronoi 自然过渡。0=无 c 效应。 */
     double cAffinityStrength,
 
-    // ===== 海岸线多样化（CoastlineField 输入） =====
-    /** 多尺度分形 warp 总振幅（c 空间单位）。海岸线在 c 上的位移幅度，默认 0.03 */
-    double coastlineWarpAmp,
-    /** 多尺度分形 warp 基频世界坐标尺度（块），默认 300。越大海岸线变化越平缓 */
-    double coastlineWarpScale,
-    /** 多尺度分形 warp 倍频数（octaves），控制海岸线细节尺度层级数，默认 5。越大细节越丰富（自相似分形犬牙交错） */
-    int coastlineWarpOctaves,
-    /** FBM 频率倍增系数（lacunarity），每倍频频率×该值，默认 2.0 */
-    double coastlineWarpLacunarity,
-    /** FBM 振幅衰减系数（persistence），每倍频振幅×该值，默认 0.5 */
-    double coastlineWarpPersistence,
-    // coastTerrainInfluence / archipelago{Band,Density,Scale,Height} 已于 2026-11-07 随配置键删除
+    // coastlineWarp* 五参数已于 2026-12-23 删除：全仓无生产读取（CoastlineField 已退役）。
     // （CoastlineField 不读它们，只有预览面板展示 ⇒ 假旋钮）。
 
     // ===== 气候/纬度 xz 缩放（注入 CellGenerator 气候模型）=====
@@ -187,13 +176,6 @@ public record TerrainParams(
             2.0, 63, 0.70, -64, 320, 0.92, (int) Math.round(63 + (320 - 63) * 0.92 * 0.95),
             1.0,  // verticalScale
             0.0,              // cAffinityStrength（2026-08-06 默认 0 禁用：防类型过渡带硬边）
-            // coastline diversification
-            // 2026-08-06: warp 振幅 0.05→0.15、基频 300→1200、octaves 5→6、per 0.5→0.6
-            // 破圆弧实锤：穿越点 cont<0.1（eLand 参与<10%）→ 海岸线=c 等值线（4000 块波长大弧）；
-            // 旧 warp 位移仅 ~57 块@300 波长 → 大俯视图不可见。1200 块基频 → 半岛/海湾级弯曲
-            // （位移 ~120 块），octave 覆盖 600/300/150/75/37 多尺度锯齿。
-            0.15, 1200.0, 6, 2.0, 0.6,  // coastlineWarpAmp, coastlineWarpScale, octaves, lacunarity, persistence
-
             // climate / latitude xz scales (injected into CellGenerator)
             6000.0, 1500.0, 800.0,   // latitudeScale, tempWarpScale, humidityScale
             256.0                    // climateRegionSize
