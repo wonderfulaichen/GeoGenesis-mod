@@ -150,6 +150,8 @@ final class BInputBlockCache implements AutoCloseable {
         List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
         for (int bz = bz0; bz <= bz1; bz++) {
             for (int bx = bx0; bx <= bx1; bx++) {
+                // 重叠窗口常整块已在缓存：直接跳过，不占 executor、不重扫 1024 个点。
+                if (alreadyFilled(bx, bz, x0, z0, x1, z1)) continue;
                 final int fbx = bx, fbz = bz;
                 futures.add(executor.submit(() -> fillBlock(fbx, fbz, x0, z0, x1, z1, sampler, cancelled)));
                 // 大窗口的 block 数（1401² ≈ 1936）会超过调用方固定队列（512）：
@@ -164,6 +166,26 @@ final class BInputBlockCache implements AutoCloseable {
     }
 
     private static final int PREFETCH_BATCH = 64;
+
+    /** 该 block 与请求矩形的交集是否已全部有效（只读快照；不改 LRU/租约）。 */
+    private boolean alreadyFilled(int bx, int bz, int x0, int z0, int x1, int z1) {
+        int lx0 = Math.max(x0, bx * 32), lx1 = Math.min(x1, bx * 32 + 32);
+        int lz0 = Math.max(z0, bz * 32), lz1 = Math.min(z1, bz * 32 + 32);
+        if (lx0 >= lx1 || lz0 >= lz1) return true;
+        synchronized (metadata) {
+            Slot s = index.get(Slot.key(bx, bz));
+            if (s == null) return false;
+            int colOff = Math.floorMod(lx0, 32), colLen = lx1 - lx0;
+            long colMask = colLen == 32 ? 0xffffffffL : (((1L << colLen) - 1L) << colOff);
+            int row0 = Math.floorMod(lz0, 32), rows = lz1 - lz0;
+            for (int r = 0; r < rows; r++) {
+                int z = row0 + r;
+                long mask = colMask << ((z & 1) << 5);
+                if ((s.valid[z >>> 1] & mask) != mask) return false;
+            }
+            return true;
+        }
+    }
 
     private static void awaitPrefetch(List<java.util.concurrent.Future<?>> futures) {
         for (java.util.concurrent.Future<?> f : futures) {

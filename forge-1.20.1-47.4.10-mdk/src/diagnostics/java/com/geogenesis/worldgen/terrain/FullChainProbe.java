@@ -10,7 +10,8 @@ import java.util.Locale;
  *
  * <p>用途：回答"除侵蚀核外，水文/落块/采样还占多少"，避免只盯侵蚀核做局部优化。</p>
  *
- * <p>用法：{@code gradlew runFullChainProbe -PprobeArgs="seed cx cz n"}（n = chunk 边长）。</p>
+ * <p>用法：{@code gradlew runFullChainProbe -PprobeArgs="seed cx cz n [v2]"}（n = chunk 边长；
+ * 第五项写 {@code v2} 选生产 V2 profile，缺省 legacy 仅供旧基线对照）。</p>
  */
 public final class FullChainProbe {
 
@@ -20,9 +21,12 @@ public final class FullChainProbe {
         int cx = a.length >= 2 ? Integer.parseInt(a[1]) : 2811;
         int cz = a.length >= 3 ? Integer.parseInt(a[2]) : -258;
         int n = a.length >= 4 ? Math.max(1, Integer.parseInt(a[3])) : 5;
+        boolean v2 = a.length >= 5 && "v2".equalsIgnoreCase(a[4]);
 
         TerrainParams tp = TerrainParams.defaults();
-        CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
+        CellGenerator gen = v2
+                ? new CellGenerator(tp, HeightProfile.v2(), true)
+                : new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(seed);
         GeoGenesisTerrain terrain = new GeoGenesisTerrain(gen);
 

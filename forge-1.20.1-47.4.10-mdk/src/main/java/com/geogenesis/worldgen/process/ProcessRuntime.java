@@ -278,28 +278,52 @@ public final class ProcessRuntime implements AutoCloseable {
      */
     public int prewarmTiles(double x0, double z0, double x1, double z1) {
         if (context.definition().mode() == ProcessContext.Mode.OFF) return 0;
-        // An owner a renders [a-40, a+87]; only submit tiles whose own range really
-        // intersects the requested one, so the hint never wastes a cold tile build.
+        // 只提交／预填该矩形内采样真正会请求的 owner：主格 [a,a+48) 覆盖点，且距边界 10wu
+        // 内时 footprint 追加相邻 owner 做混合。旧实现按渲染 halo [a-40,a+87] 取交集，
+        // 会多预热点从不被 footprint 引用的边角 owner（352wu 窗从 81 涨到 100 个 tile）。
         double minX = Math.min(x0, x1), maxX = Math.max(x0, x1);
         double minZ = Math.min(z0, z1), maxZ = Math.max(z0, z1);
-        int fromX = Math.floorDiv((int) Math.floor(minX) - 88, 48) * 48;
-        int toX = Math.floorDiv((int) Math.floor(maxX) + 48, 48) * 48;
-        int fromZ = Math.floorDiv((int) Math.floor(minZ) - 88, 48) * 48;
-        int toZ = Math.floorDiv((int) Math.floor(maxZ) + 48, 48) * 48;
-        List<TileGeometry.Owner> owners = new ArrayList<>();
-        for (int ax = fromX; ax <= toX; ax += 48) {
-            if (ax - 40 > maxX || ax + 87 < minX) continue;
-            for (int az = fromZ; az <= toZ; az += 48) {
-                if (az - 40 > maxZ || az + 87 < minZ) continue;
-                owners.add(new TileGeometry.Owner(ax, az));
+        List<Integer> xs = ownersForAxis(minX, maxX);
+        List<Integer> zs = ownersForAxis(minZ, maxZ);
+        List<TileGeometry.Owner> owners = new ArrayList<>(xs.size() * zs.size());
+        for (int ax : xs) for (int az : zs) owners.add(new TileGeometry.Owner(ax, az));
+        // 已落定/在途 tile 的输入必然已有人负责；只对本批真正可能新建的 owner 预填。
+        List<TileGeometry.Owner> pending = new ArrayList<>();
+        synchronized (gate) {
+            if (!closed) {
+                for (TileGeometry.Owner owner : owners) {
+                    if (!completed.containsKey(owner) && !flights.containsKey(owner)) pending.add(owner);
+                }
             }
         }
-        prefetchInput(owners);
+        if (pending.isEmpty()) return 0;
+        prefetchInput(pending);
         int submitted = 0;
         for (TileGeometry.Owner owner : owners) {
             if (prewarmOwner(owner)) submitted++;
         }
         return submitted;
+    }
+
+    /**
+     * 会命中请求矩形的 owner 坐标（单轴，返回有序集合）。
+     *
+     * <p>与 {@link TileGeometry#footprint} 完全同源：主 owner = floorDiv(floor(x),48)*48；
+     * 当 x 落在 owner 边界 10wu 混合带内时还会引用 ax±48。因此这里只加入确有 x∈[minX,maxX]
+     * 会触发它们的 owner —— 不多算、不少算（少算会让采样回退到同步建 tile，仍正确但慢）。</p>
+     */
+    private static List<Integer> ownersForAxis(double min, double max) {
+        int first = Math.floorDiv((int) Math.floor(min), 48) * 48;
+        int last = Math.floorDiv((int) Math.floor(max), 48) * 48;
+        TreeSet<Integer> out = new TreeSet<>();
+        for (int a = first; a <= last; a += 48) {
+            out.add(a);
+            // footprint: ax+48-x <= 10 → 需要 a+48 侧邻。
+            if (max >= a + 38.0 && min < a + 48.0) out.add(a + 48);
+            // footprint: x-ax < 10 → 需要 a-48 侧邻。
+            if (min < a + 10.0 && max >= a) out.add(a - 48);
+        }
+        return new ArrayList<>(out);
     }
 
     /**

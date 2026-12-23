@@ -1,7 +1,7 @@
 ---
 状态: 现行评估（2026-12-23 实测；数值随代码变化，以探针重跑为准）
 建立: 2026-12-23
-最后核实: 2026-12-23
+最后核实: 2026-12-23（含性能调查续）
 ---
 
 # GeoGenesis 流式地形架构与性能评估（2026-12-23）
@@ -70,3 +70,77 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
 2. **门禁补全**：`ProcessRuntimeCheck` 纳入 gate；P3 扩展 P 层（入海衰减、海床输入、tile 接缝）与账本；加性能预算探针。
 3. **单位与阈值收口**：central `TerrainScale`/阈值表；逐步把 V2 之外的岩性与年龄统一到 V2 来源；禁止新增散落 e 常量。
 4. **过程耦合深化**：泥沙长期输运/守恒、侵蚀↔水文反馈、tile 接缝不变量；在现有 `ErosionEngine`/`HydrologyPipeline` 上演进，不另造引擎。
+
+
+## 四、性能调查续（2026-12-23 当天）
+
+### 4.1 先纠正口径：FullChainProbe 缺省跑的是 legacy profile
+
+`runFullChainProbe` 原来用 `new CellGenerator(tp, minY, maxY, true)`（`HeightProfile.legacy`），
+而新世界生产走 `HeightProfile.v2()`。已给探针加可选第五参 `v2`
+（`gradlew runFullChainProbe -PprobeArgs="seed cx cz n v2"`），缺省仍 legacy 供旧基线对照。
+两个 profile 的成本结构不同，不能混用：
+
+| profile（seed 9139912035078620160，chunk 2811,-258，1×1，4 worker） | 冷启动总耗时 | 水文 | 备注 |
+|---|---:|---:|---|
+| legacy（旧口径） | 33.3 s（优化前）→ 30.8 s（优化后） | 32.1 → 29.6 s | 海区，`reaches/lake/channel=0` |
+| **v2（生产口径）** | **81.9 s（优化前）→ 77.5 s（优化后）** | **80.1 → 75.8 s** | 陆地/河湖活跃；本次是 region 角上的最坏块（触碰 2×2 region） |
+
+v2 该 chunk 的 4 个 region 求解日志（4 worker）：
+`(87,-9) 39.4s reaches=33 lake=4 channel=1535`；
+`(88,-9) 25.6s reaches=18 lake=3400 channel=431`；
+`(87,-8) 6.4s reaches=59 channel=2344`；
+`(88,-8) 3.2s reaches=16 lake=984 channel=979`。
+合计约 74s，与单 chunk hydro 对齐。
+
+### 4.2 为什么 1 个 chunk 会拉起 625 个 P tile
+
+`stutterDiag` 实测（v2、1×1 chunk）：
+- 唯一 P tile owner = **625 个**（4×4 个邻区的并集）；
+- tile 构建总 CPU **223.4 s**：平均 build **357 ms**（input 3.9 / **kernel 258.4** / **buildOther 95.0**），最慢 1600 ms；
+- 16 条 pass1 管线（4 个 region × 各自 8 邻区，重叠后 16 个）：
+  `prewarmMs` 合计 12.7s、`outletsMs` 合计 58.3s、`surfaceMs` 0.8s、`skeletonMs` 1.8s；
+- 根因链：chunk 贴 region 边界 → 惰性邻区 `regionFor` 解 4 个 region → 每个 region 的
+  `solveProduction` 先算本区 pass1 再取 8 邻区 pass1（跨区出口种子）→ 每个 pass1 又整窗
+  采样 353² 个 P 点、预热 81~100 个 owner tile → 并集 625 tile。**这是水文模型口径决定的
+  冷启动成本，不是某一条公式慢**。
+
+JFR 热点（v2）：
+- `GrainTracker.erode/deposit/exchange` ≈ **49%** 采样（`erode` 与 `deposit` 各占约 1/4；
+  V2 陆地水滴活跃时每 tile 的粒度账本远重于海区）；
+- `V2ContinentLobeFields.value` 5.2% · `TectonicField.sample` 5.1% · ThreadLocal 4.8% ·
+  `CoastalDrivers.waveEnergy` + `hypot` + `shoreWetness` ≈7% · `WindErosion` ≈5%；
+- legacy 口径的 JFR 几乎不含 grain（海区无侵蚀），但 `OceanFeatures.seamountCompute` 的
+  中心深度检查对每个近邻海山中心重复调用完整 V2/旧壳搜索，`ContinentField.shellValue`
+  的 ThreadLocal + cell 查询占 legacy 采样 >44%。
+
+### 4.3 已落地的零产出改动（均不改变任何输出）
+
+1. `ProcessRuntime.prewarmTiles`：owner 集合改为与 `TileGeometry.footprint` 精确同源
+   （主格 `[a,a+48)` + 边界 10wu 邻格，而不是旧渲染 halo `[a-40,a+87]` 求交），
+   352wu 窗 100→81 tile；整组 676→625。只预填 pending owner（已完成/在途不重复预填）。
+2. `BInputBlockCache.prefetch`：已有 block 按请求矩形的有效位检查，整块有效直接跳过。
+3. `OceanFeatures.seamountCompute`：海山中心深度检查按中心坐标做有界纯缓存
+   （seed/setter 清空）；消除每世界点重复的 V2 + 旧壳属性搜索。
+4. `GrainTracker`：常量改字面量、液滴载荷改标量字段、步号分箱缓存（保持原除法顺序）。
+5. `FullChainProbe` 增加可选 `v2` profile 参数（诊断，不参与生产）。
+
+### 4.4 A/B：worker 数（v2，单 chunk 最坏块）
+
+| `-Dgeogenesis.processWorkers` | 冷启动总耗时 | 说明 |
+|---:|---:|---|
+| 4（默认） | 74–76 s | tile CPU 223s / 4 ≈ 56s + 串行预热/采样 |
+| 16 | **42.2 s** | 墙钟 −46%，但 CPU 效率下降 |
+
+结论：只靠加 worker 无法到「软件级秒级首块」，但默认 4 偏保守；配置页已可写
+`processWorkers`，是否把默认上限提到 8 属于产品取舍（后台 CPU vs 首块延迟），需明确决定。
+
+### 4.5 下一步（按杠杆排序）
+
+1. **砍掉 neighbor pass1 的整区 P tile 需求**：hierarchical/粗层 pass1 或让跨区端口
+   只要边界带（R006 方向）。当前 1 chunk → 625 tile 是最大结构浪费（约 10× 于当前 chunk 需要）。
+2. **GrainTracker 批处理/职责分离**：它是 V2 陆地 tile kernel 的 ~50% 热点；若要跳过它必须
+   同步决定「风蚀高度 / 表层材料」是否允许与水文 bed 解耦（会改基线，需用户裁定）。
+3. **默认并发预算取舍**：测 6/8 worker 的墙钟与 CPU/温度，再决定默认值；不要直接上 16。
+4. **B 采样重复项**：V2 mode 仍同时采样生产 `UnifiedBaseField`（为 age/properties）与 V2 瓣场；
+   统一属性来源后才有下一轮 B 提速。

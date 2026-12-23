@@ -1,7 +1,5 @@
 package com.geogenesis.worldgen.erosion;
 
-import java.util.Arrays;
-
 /**
  * W1-B：液滴载荷的粒度账本（纯 Java；只记账，不改高度）。
  *
@@ -54,8 +52,10 @@ public final class GrainTracker {
     /** attach 时的逐格松散层厚度（e）：对账时的期初值。 */
     private final float[] initial;
 
-    private final double[] load = new double[CLASSES];
+    private double lGravel, lSand, lSilt, lClay;
     private int step;
+    /** 当前步号对应的沉积分箱（步内不变；tick/beginDrop 时更新一次）。 */
+    private int stepBin;
 
     double removedLoose, removedBedrock, dissolved, deposited, settled, exported, cascaded;
     final double[][] depositByStep = new double[BINS][CLASSES];
@@ -99,20 +99,22 @@ public final class GrainTracker {
     // ===== 液滴生命周期 =====
 
     void beginDrop() {
-        Arrays.fill(load, 0.0);
+        lGravel = 0.0; lSand = 0.0; lSilt = 0.0; lClay = 0.0;
         step = 0;
+        stepBin = 0;
     }
 
     /** 液滴走了一步：计步 + 沿程磨损。 */
     void tick() {
         step++;
-        double toSand = load[GRAVEL] * ABRASION_GRAVEL;
-        load[GRAVEL] -= toSand;
-        load[SAND] += toSand;
-        double toFine = load[SAND] * ABRASION_SAND;
-        load[SAND] -= toFine;
-        load[SILT] += toFine * 0.75;
-        load[CLAY] += toFine * 0.25;
+        stepBin = bin(step);
+        double toSand = lGravel * ABRASION_GRAVEL;
+        lGravel -= toSand;
+        lSand += toSand;
+        double toFine = lSand * ABRASION_SAND;
+        lSand -= toFine;
+        lSilt += toFine * 0.75;
+        lClay += toFine * 0.25;
     }
 
     /**
@@ -131,9 +133,10 @@ public final class GrainTracker {
         float total = g0 + g1 + g2 + g3;
         float fromLoose = Math.min(amount, total);
         if (total - fromLoose < MIN_LOOSE) fromLoose = total;
+        double l0 = lGravel, l1 = lSand, l2 = lSilt, l3 = lClay;
         if (fromLoose > 0f) {
-            double w0 = g0 * MOBILITY[0], w1 = g1 * MOBILITY[1];
-            double w2 = g2 * MOBILITY[2], w3 = g3 * MOBILITY[3];
+            double w0 = g0 * 0.30f, w1 = g1 * 1.00f;
+            double w2 = g2 * 1.45f, w3 = g3 * 0.55f;
             double sum = w0 + w1 + w2 + w3;
             if (sum <= 0.0) { w0 = g0; w1 = g1; w2 = g2; w3 = g3; sum = total; }
             double t0 = Math.min(g0, fromLoose * w0 / sum);
@@ -144,7 +147,7 @@ public final class GrainTracker {
             loose[b + SAND] = (float) (g1 - t1);
             loose[b + SILT] = (float) (g2 - t2);
             loose[b + CLAY] = (float) (g3 - t3);
-            load[GRAVEL] += t0; load[SAND] += t1; load[SILT] += t2; load[CLAY] += t3;
+            l0 += t0; l1 += t1; l2 += t2; l3 += t3;
             removedLoose += t0 + t1 + t2 + t3;
         }
         float fromBedrock = amount - fromLoose;
@@ -152,37 +155,40 @@ public final class GrainTracker {
             double[] f = fresh[Math.max(0, Math.min(fresh.length - 1, rock[cell]))];
             double dissolve = Math.min(1.0, DISSOLUTION * Math.max(0.0, solute[cell]));
             double clastic = fromBedrock * (1.0 - dissolve);
-            for (int g = 0; g < CLASSES; g++) load[g] += clastic * f[g];
+            l0 += clastic * f[0]; l1 += clastic * f[1];
+            l2 += clastic * f[2]; l3 += clastic * f[3];
             removedBedrock += clastic;
             dissolved += fromBedrock * dissolve;
         }
+        lGravel = l0; lSand = l1; lSilt = l2; lClay = l3;
     }
 
     /** 沿程沉积（分选）或终止落回（不分选）。返回实际落下的量。 */
     void deposit(int cell, double amount, boolean bulk) {
-        double have = load[0] + load[1] + load[2] + load[3];
+        double l0 = lGravel, l1 = lSand, l2 = lSilt, l3 = lClay;
+        double have = l0 + l1 + l2 + l3;
         if (have <= 0.0) return;
         double put = Math.min(amount, have);
         double w0, w1, w2, w3;
         if (bulk) {
-            w0 = load[0]; w1 = load[1]; w2 = load[2]; w3 = load[3];
+            w0 = l0; w1 = l1; w2 = l2; w3 = l3;
         } else {
-            w0 = load[0] * SETTLING[0]; w1 = load[1] * SETTLING[1];
-            w2 = load[2] * SETTLING[2]; w3 = load[3] * SETTLING[3];
+            w0 = l0 * 2.20f; w1 = l1 * 1.00f;
+            w2 = l2 * 0.45f; w3 = l3 * 0.18f;
         }
         double sum = w0 + w1 + w2 + w3;
         if (sum <= 0.0) return;
-        double d0 = Math.min(load[0], put * w0 / sum);
-        double d1 = Math.min(load[1], put * w1 / sum);
-        double d2 = Math.min(load[2], put * w2 / sum);
-        double d3 = Math.min(load[3], put * w3 / sum);
+        double d0 = Math.min(l0, put * w0 / sum);
+        double d1 = Math.min(l1, put * w1 / sum);
+        double d2 = Math.min(l2, put * w2 / sum);
+        double d3 = Math.min(l3, put * w3 / sum);
         int b = cell * CLASSES;
         loose[b + GRAVEL] += (float) d0;
         loose[b + SAND] += (float) d1;
         loose[b + SILT] += (float) d2;
         loose[b + CLAY] += (float) d3;
-        load[0] -= d0; load[1] -= d1; load[2] -= d2; load[3] -= d3;
-        double[] bin = depositByStep[Math.min(BINS - 1, bin(step))];
+        lGravel = l0 - d0; lSand = l1 - d1; lSilt = l2 - d2; lClay = l3 - d3;
+        double[] bin = depositByStep[stepBin];
         bin[0] += d0; bin[1] += d1; bin[2] += d2; bin[3] += d3;
         if (bulk) settled += d0 + d1 + d2 + d3;
         else deposited += d0 + d1 + d2 + d3;
@@ -208,15 +214,18 @@ public final class GrainTracker {
 
     /** 液滴出界/被丢弃：载荷离开本 tile，记为输出。 */
     void export() {
-        double have = load[0] + load[1] + load[2] + load[3];
+        double have = lGravel + lSand + lSilt + lClay;
         if (have > 0.0) exported += have;
-        Arrays.fill(load, 0.0);
+        lGravel = 0.0; lSand = 0.0; lSilt = 0.0; lClay = 0.0;
     }
 
     // ===== 读数 =====
 
-    double load(int grain) { return load[grain]; }
-    double loadTotal() { return load[0] + load[1] + load[2] + load[3]; }
+    double load(int grain) {
+        return switch (grain) { case GRAVEL -> lGravel; case SAND -> lSand;
+            case SILT -> lSilt; case CLAY -> lClay; default -> 0.0; };
+    }
+    double loadTotal() { return lGravel + lSand + lSilt + lClay; }
     public float loose(int cell, int grain) { return loose[cell * CLASSES + grain]; }
     public float looseTotal(int cell) {
         int b = cell * CLASSES;

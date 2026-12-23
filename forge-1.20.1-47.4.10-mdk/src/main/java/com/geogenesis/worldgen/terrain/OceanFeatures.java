@@ -61,6 +61,13 @@ public final class OceanFeatures {
      * 若返回的 eOcean > -0.20，海山中心不够深 -> 跳过。
      */
     private DoubleBinaryOperator seamountCenterDepthCheck;
+    /**
+     * 海山中心深度检查的纯记忆化缓存（键 = 中心点 floor 坐标）。
+     * 中心位置只由 (cx,cz) 的确定性哈希给出，同一座海山的深度检查会被附近所有
+     * 世界点重复调用；缓存后每座海山只算一次，产出逐位不变。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Double> seamountDepthCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public OceanFeatures() {
         // ★ 2026-11-18：ridgeNoise（Ridge 1/600 + Warp 200）与 blockNoise（100wu）已删除。
@@ -93,6 +100,7 @@ public final class OceanFeatures {
      */
     public void setSeamountDepthChecker(DoubleBinaryOperator checker) {
         this.seamountCenterDepthCheck = checker;
+        seamountDepthCache.clear();
     }
 
     /**
@@ -165,6 +173,7 @@ public final class OceanFeatures {
         this.arcIslandSeed = worldSeed + 555_121L;
         this.worldSeed = worldSeed;
         this.seamountSeed = worldSeed + 987654321L;
+        seamountDepthCache.clear();
     }
 
     /**
@@ -568,7 +577,17 @@ public final class OceanFeatures {
 
                 // 海山中心水深检查：只有深水中心才允许生成
                 if (seamountCenterDepthCheck != null) {
-                    double eOceanAtCenter = seamountCenterDepthCheck.applyAsDouble(centerX, centerZ);
+                    long ck = (((long) Math.floor(centerX)) << 32)
+                            | ((long) Math.floor(centerZ) & 0xffffffffL);
+                    Double cached = seamountDepthCache.get(ck);
+                    double eOceanAtCenter;
+                    if (cached != null) {
+                        eOceanAtCenter = cached;
+                    } else {
+                        eOceanAtCenter = seamountCenterDepthCheck.applyAsDouble(centerX, centerZ);
+                        if (seamountDepthCache.size() > 8192) seamountDepthCache.clear();
+                        seamountDepthCache.put(ck, eOceanAtCenter);
+                    }
                     if (eOceanAtCenter > -0.20) continue;
                 }
 
