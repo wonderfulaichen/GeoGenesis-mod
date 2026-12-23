@@ -119,13 +119,15 @@ public final class V2BaseProvider implements BaseTerrainProvider {
         //   三个参考项目（planet-simulation / wegener / worldgen-master）都是同源的。
         //   {@code production} 被<b>有意忽略</b>：V2 世界的大陆位置与生产基本独立
         //   （影子采样实测海陆符号一致率仅 60.4%），生产值对 V2 无参考意义。
-        V2InfiniteTerrain.LayoutSample s = terrain.sampleLayout(
-                wuX * horizontalScale, wuZ * horizontalScale);
+        double bx = wuX * horizontalScale, bz = wuZ * horizontalScale;
+        V2InfiniteTerrain.LayoutSample s = terrain.sampleLayout(bx, bz);
         V2InfiniteUpliftField.Layout l = s.layout();
-        return new Sample(toE(s.metres()), s.crust(),
+        // 自由海岸：独立起伏在 e 空间（海陆同尺度）；旧固定海岸臂不加。
+        double reliefE = V2InfiniteTerrain.FREE_COAST ? terrain.freeReliefE(bx, bz) : 0.0;
+        return new Sample(toE(s.metres()) + reliefE, s.crust(),
                 new Layout(l.orogen(), l.collision(), l.rift()),
                 // ★ 2026-12-05：起伏预算用「不含构造带」的基面 —— 带高低不再挤压 Morph 余量。
-                toE(s.rampMetres()));
+                toE(s.rampMetres()) + reliefE);
     }
 
     /**

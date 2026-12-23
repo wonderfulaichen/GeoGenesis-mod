@@ -3656,6 +3656,19 @@ tasks.register('runCoastalProcessProbe', JavaExec) {
     }
 }
 
+// R010：海岸高度剖面（不同 z 横剖；判断固定浅台/平顶/钳制）。
+//   gradlew runFreeCoastProfileProbe -PprobeArgs="x0,x1,z0,z1,stepZ"（wu）
+//   A/B：默认自由海岸 vs -Dgeogenesis.freeCoast=false
+tasks.register('runFreeCoastProfileProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.FreeCoastProfileProbe'
+    maxHeapSize = '3g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // S2.5b：合成水文列 → SurfaceTile 水面/掩膜写回夹具（不跑 region）。
 tasks.register('runSurfaceWaterWritebackProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath

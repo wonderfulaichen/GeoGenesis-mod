@@ -1,6 +1,6 @@
 ---
 编号: R010
-状态: ✅ 默认已切自由海岸（2026-12-23；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂；`runWorldgenGate` PASS）
+状态: ✅ 默认已切自由海岸 + 剖面浅台修正（2026-12-23；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -48,32 +48,56 @@
   保留旧固定海岸臂（A/B/回滚）。
 - 打开后：
   1. 旁路 `ramp(c)` 固定锚点与 `bankFloor/shelfRelief` 浅滩地板；
-  2. 基面高度 = 连续单调 Hermite 曲线 `(c=0, −7358m) → (c=0.56, 0m) → (c=1, +560m)`
-     + 独立多尺度起伏（1600 块 ±400m、420 块 ±120m）；
+  2. 基面高度 = 两段线性 `(c=0, −7358m) → (c=0.56, 0m) → (c=1, +560m)`
+     + e 空间独立多尺度起伏（4000/1200/300 块，±0.18/0.07/0.025e）；
   3. 海水仍按现有 `groundY < seaLevel` 灌注；海岸线只是高度场与 0m 的交点。
 - 缓存隔离：`ProcessContext.baseIdentity` 固定写入 `|coast=free|anchored`；
-  `PreviewCacheKeys` post 位 `256L`（free）；`SCHEMA_VERSION` 升 `227`。
-- 默认产出切换：`deltaSha` 旧臂 `05636248…` → 自由海岸 `b53921f1…`。
+  `PreviewCacheKeys` post 位 `256L`（free）；`SCHEMA_VERSION` 升 `228`。
+- **2026-12-23 用户剖面反馈修正**：`HeightCurve.COAST_SLOPE_BAND_E` 0.10→0.02。
+  旧 0.10e 过渡带内 `slope` 从 127 抬向 413，`dY/de` 多出负项，在 e≈−0.05 处
+  比海侧斜率还低 ⇒ 沿岸固定宽浅台（剖面 dY 突然降到 0.2~0.4 格/wu）。
+  收窄后剖面恢复为海岸折点 + 正常海坡（dY≈−0.9~−1.2）；海岸仍由高度场 0 穿越。
+  独立起伏改在 **e 空间**（4000/1200/300 块，0.18/0.07/0.025e）；旧版按米加，
+  海侧被 `7358m→0.32e` 压缩 4.7 倍 ⇒ 海床几乎无起伏、岸线仍贴 c≈0.55。
+  现在剖面海岸 c 在 0.548~0.611 变化，不再固定。
+- 默认产出切换：`deltaSha` 旧臂 `05636248…` → 自由海岸 `b53921f1…`（227）；
+  228 后自由海岸为 `29f22710…`，旧臂为 `a84be80c…`（band 修正对两臂都生效）。
+- 228 验证：`runWorldgenGate` **PASS**（9m15s，32 任务）、`verifyBaseCore` PASS（核心 171 文件/白名单 66）、
+  `verifyV2Purity` PASS。
 
 ## 三、A/B 结果（同 seed / 同窗口 / 仅开关不同）
 
-- seed `9139912035078620160`，窗口 block `(-24096,-8736)`，`192×192`，`getChunkCells` 生产链（含水文）。
-- 高度范围：A（关）`40.8~153.5`；B（开）`23.0~143.2`（深海从约 25 格深变为约 40 格深）。
+- seed `9139912035078620160`，窗口 block `(-23830,-8736)`（剖面修正后岸线东移，改用此窗），`192×192`，`getChunkCells` 生产链（含水文）。
+- 高度范围（228）：A（关）`52.1~147.2`；B（开）`36.1~153.7`（旧臂海面下仅 11 格且大片浅青；自由臂海床可到 36 格深）。
 - 第二窗口（群岛/浅滩岸，block `(-16320,-12480)`）：
   - A（关）高度 `53.2~149.7`（海面下只有约 10 格：bankFloor 把宽平浅滩抬住）；
   - B（开）高度 `25.7~144.6`（海床约 37 格深，随高度场自由起伏；岸线更碎）。
-- 图：A/B 的 ELEVATION / RELIEF / SURFACE 图 + 第二窗口 ELEVATION 已在 artifact
+- 图：两窗口 ELEVATION A/B（228 修正后）已在 artifact
   `http://127.0.0.1:3425/a/ps5lm3rooleiushuqhur4v3kti/`；本地
   `build/coastal-process/{preview-off,preview-free,preview2-off,preview2-free}/`。
 - 默认产出：自由海岸 `deltaSha=b53921f1…`；旧臂 `-Dgeogenesis.freeCoast=false` 仍
   `05636248…`；`verifyV2Purity` PASS；`runWorldgenGate` **PASS**（8m27s，含 P1/PlateKinematics/
   Volcano/OceanFeatures/Biome/Structure/CoastalDriver 等 32 任务），`verifyBaseCore` PASS。
 
+## 三·补、剖面证据（2026-12-23 用户要求多位置剖面）
+
+`runFreeCoastProfileProbe -PprobeArgs=-8200,-8060,-6300,-6160,20`，第二窗口 8 条 z 剖面（x 步长 1）：
+
+| 指标 | 修正前（band 0.10 + 米制起伏） | 修正后（band 0.02 + e 空间起伏） |
+|---|---|---|
+| 海岸处 `landW(c)` 分布 | 0.537 ~ 0.567（几乎钉在 0.55） | 0.548 ~ 0.611（随剖面变化） |
+| `e≈−0.05` 处 `dY`（格/wu） | −0.19 ~ −0.88（最小明显变平） | −0.33 ~ −1.26（恢复连续海坡，河口岸除外） |
+| `Y 55~63` 浅水带宽度 | 4~22 px（在平坦区被拉宽） | 6~20 px（仅河口/湾头变宽） |
+| 浅台视觉 | 沿岸固定宽浅色带 | 浅带窄、宽度随岸形变化，外海显著更深 |
+
+说明：`landW(c)` 仍集中在 0.55 附近，是因为 c 仍是大陆骨架；但海岸 x 不再由 c 等值线决定，
+而是 `ramp(c)+reliefE = 0` 的交点，所以同一 c 在不同位置可落在海或陆。
+
 ## 四、待用户裁定后（切默认时）
 
 - [x] 1. `FREE_COAST` 默认改开（旧 `ramp/bankFloor/shelfRelief` 保留在 `-Dgeogenesis.freeCoast=false` 臂）；
 - [x] 2. 升 `SCHEMA_VERSION=227`、identity 写 `|coast=free|anchored`；
-- [x] 3. `runWorldgenGate` PASS（8m27s）+ `verifyBaseCore` PASS；P1 冻结资产未受影响；
+- [x] 3. `runWorldgenGate` PASS（227：8m27s；228：9m15s）+ `verifyBaseCore`/`verifyV2Purity` PASS；P1 冻结资产未受影响；
 - [ ] 4. 清理 `MorphOceanAssembler` 退役海岸分支（保留按高度分类）、`coastCoord`、`coastlineWarp*` 死参数；
 - [ ] 5. 处理 `V2ContinentLobeFields` 的 `seaFloor` 固定内海地板与 `MorphTerrainSampler` 的海床守护（改为按最终 e 的余量）；
 - [ ] 6. 用户实机/生产图复核后再宣布验收；W4 四窗口 A/B 需在新 B 基线上重出。

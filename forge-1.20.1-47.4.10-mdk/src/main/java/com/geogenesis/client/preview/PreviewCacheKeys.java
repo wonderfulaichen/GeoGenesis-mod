@@ -27,8 +27,10 @@ public final class PreviewCacheKeys {
      * {@code -Dgeogenesis.coastalProcess=false} 为 A/B 关闭臂）。</p>
      * <p>227（2026-12-23）：V2 默认改为自由海岸高度（去固定 c 海岸锚/浅滩地板），
      * B 高度整体变化；旧固定海岸臂为 {@code -Dgeogenesis.freeCoast=false}。</p>
+     * <p>228（2026-12-23）：按用户剖面反馈，海岸斜率过渡带 0.10e→0.02e（消除固定浅台），
+     * 独立起伏改为 e 空间三档（不再被海侧米→e 压缩）；自由海岸 B 高度再变。</p>
      */
-    public static final int SCHEMA_VERSION = 227;
+    public static final int SCHEMA_VERSION = 228;
 
     private PreviewCacheKeys() { }
 

@@ -152,7 +152,7 @@ public final class HeightCurve {
     }
 
     /** 水线两侧斜率过渡带半宽（e 单位；0.10e ≈ 近岸 12~24 格）。 */
-    private static final double COAST_SLOPE_BAND_E = 0.10;
+    private static final double COAST_SLOPE_BAND_E = 0.02;
 
     /** 旧海侧斜率（格/e）：海平面 → 旧世界底。 */
     private double legacySeaSlope() {
