@@ -75,10 +75,10 @@ public final class V2InfiniteTerrain {
     private final double horizontalScale;
     /** 陆架/浅滩起伏噪声（游戏性：陆基不要一块平板）。 */
     private final V2ReferencePlanet.Simplex3 shelfReliefNoise;
-    /** 自由海岸：三档独立起伏（4000/1200/300 块，e 单位）。 */
+    /** 自由海岸：多尺度独立起伏（wavelength 以 wu 定义）+ 两级域扭曲。 */
     private final V2ReferencePlanet.Simplex3 freeReliefNoise;
-    private final V2ReferencePlanet.Simplex3 freeReliefMid;
-    private final V2ReferencePlanet.Simplex3 freeReliefFine;
+    private final V2ReferencePlanet.Simplex3 freeWarpX;
+    private final V2ReferencePlanet.Simplex3 freeWarpZ;
 
     /**
      * A/B（默认关，{@code -Dgeogenesis.freeCoast=true} 打开）：<b>自由海岸高度</b>。
@@ -133,8 +133,8 @@ public final class V2InfiniteTerrain {
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
         shelfReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 61);
         freeReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 71);
-        freeReliefMid = new V2ReferencePlanet.Simplex3(worldSeed + 72);
-        freeReliefFine = new V2ReferencePlanet.Simplex3(worldSeed + 73);
+        freeWarpX = new V2ReferencePlanet.Simplex3(worldSeed + 75);
+        freeWarpZ = new V2ReferencePlanet.Simplex3(worldSeed + 76);
         this.tectonic = tectonic;
         this.horizontalScale = horizontalScale;
     }
@@ -183,8 +183,9 @@ public final class V2InfiniteTerrain {
         //   否则构造带会在陆地/岛屿边缘被“另一套几何”截断（layout.png 红圈断裂）。
         TectonicField.Sample ts = crust.sampleWarpedTectonics(xBlocks, zBlocks);
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
+        // free 生产高度已改走 freeBaseE（e 空间）；此处 metres 仅保留旧米制 API/诊断。
         double ramp = FREE_COAST
-                ? freeRamp(c)
+                ? freeRampLegacyMetres(c)
                 : bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
                         xBlocks, zBlocks);
         // ★ 2026-12-06：整体层不再加构造带高度（见上方注释）；构造只走站点份额/高度上下限。
@@ -329,7 +330,7 @@ public final class V2InfiniteTerrain {
         double passive = smooth(PASSIVE_LO_WU, PASSIVE_HI_WU, ts.dist());
         // ★ 2026-12-06：belt 恒为 0（整体层不再加构造带高度）。保留字段供探针分解/对拍。
         double rampM = FREE_COAST
-                ? freeRamp(c)
+                ? freeRampLegacyMetres(c)
                 : bankFloor(shelfRelief(ramp(c, passive), c, xBlocks, zBlocks),
                         xBlocks, zBlocks);
         return new BaseComponents(rampM, 0.0);
@@ -449,52 +450,86 @@ public final class V2InfiniteTerrain {
 
     /** 自由高度曲线的海/陆分界（仅作为连续曲线的过零点，不是地形模板）。 */
     private static final double FREE_COAST_C = 0.56;
-    /** 深海锚：与 V2BaseProvider 的 SEA_DEPTH_M 对齐，用满 0.32e 海深（Y≈20~22）。 */
-    private static final double FREE_ABYSS_M = -7_358.0;
-    /** 内陆锚：与旧 ramp 相同，给 Morph 留高度余量。 */
-    private static final double FREE_INLAND_M = 560.0;
+    /**
+     * 自由海岸基面锚点（<b>e 单位</b>，不再转米）。深海锚 −0.20e：
+     * 配合 P0 的斜率积分曲线 ≈ 31 格水深，给海底起伏留出余量（旧 −0.32e 几乎贴 Y20 地板）。
+     */
+    private static final double FREE_ABYSS_E = -0.20;
+    /** 内陆锚：与旧 560m 等效的 e（560/4500×0.92），给 Morph 留高度余量。 */
+    private static final double FREE_INLAND_E = 0.1145;
+    /** C¹ 三次 Hermite 的端点斜率（de/dc）：海盆→海岸→内陆连续变化，无固定折点。 */
+    private static final double FREE_SLOPE_SEA = 0.40;
+    private static final double FREE_SLOPE_COAST = 0.30;
+    private static final double FREE_SLOPE_INLAND = 0.17;
 
     /**
-     * 独立起伏（<b>e 单位</b>，不是米）：三档 4000/1200/300 块。
-     * <p>为什么用 e 而不是米：历史 bug —— 400m 在陆侧≈0.08e（33 格），
-     * 在海侧只≈0.017e（2 格）⇒ 海床几乎无起伏、岸线仍贴 c 等值线。这里直接
-     * 在 e 空间加，海陆两侧同一尺度；0m 穿越由它主导，不再被 c 钉住。</p>
+     * 独立起伏（<b>e 单位</b>）：单个 6-octave fBm，基波长 4000wu（1wu=2 格），
+     * 2.2 倍频 + 0.70 持续度 ⇒ 4000/1800/830/380/170/78wu 六档，幅度谱约 0.38e。
+     * 高持续度让 170/78wu 档仍有约 4/3 格海底起伏，足以打断“等宽浅带”。
+     * <p>细到 ~78wu 的细节让海床/陆坡都不是“平面”；e 空间叠加保证海陆同尺度。
+     * 域扭曲两级（1500wu/450wu）打散等值线，避免形成规则平行条带。</p>
      */
-    private static final double FREE_RELIEF_E_COARSE = 0.18;
-    private static final double FREE_RELIEF_E_MID = 0.07;
-    private static final double FREE_RELIEF_E_FINE = 0.025;
-    private static final double FREE_RELIEF_COARSE_BLOCKS = 4_000.0;
-    private static final double FREE_RELIEF_MID_BLOCKS = 1_200.0;
-    private static final double FREE_RELIEF_FINE_BLOCKS = 300.0;
+    private static final double FREE_RELIEF_E = 0.38;
+    private static final double FREE_RELIEF_WU = 4_000.0;
+    private static final int FREE_RELIEF_OCTAVES = 6;
+    private static final double FREE_RELIEF_LACUNARITY = 2.2;
+    private static final double FREE_RELIEF_PERSISTENCE = 0.70;
+    private static final double FREE_WARP_WU_1 = 1_500.0;
+    private static final double FREE_WARP_WU_2 = 450.0;
+    private static final double FREE_WARP_WU_AMPLITUDE_1 = 450.0;
+    private static final double FREE_WARP_WU_AMPLITUDE_2 = 130.0;
 
     /**
-     * 自由海岸基面（米）：<b>两段线性</b>，没有 Hermite 端部压平。
-     * <p>之前 Hermite 末端斜率 2500m/c 远低于平均 13139m/c，在地貌上产生
-     * 一条固定“浅台/缓坡”横带（剖面 dY 突然降到 0.2~0.4 格/wu）；线性段消除它。
-     * 独立起伏由 {@link #freeReliefE} 在 e 空间叠加。</p>
+     * 自由海岸基面（e）：C¹ 三次 Hermite，两段在 c=0.56 处斜率同为
+     * {@link #FREE_SLOPE_COAST}，因此没有固定折点/浅台；c=0 与 c=1 也保留非零斜率，
+     * 深海/内陆不会变成平台。生产 {@code V2BaseProvider} 直接使用本方法，不再经过
+     * 米制 {@code freeRamp}（后者只保留给旧诊断/米制 API）。
      */
-    private static double freeRamp(double c) {
+    public double freeBaseE(double c) {
         double t = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
         if (t <= FREE_COAST_C) {
-            return FREE_ABYSS_M * (1.0 - t / FREE_COAST_C);
+            double h = FREE_COAST_C, u = t / h;
+            return hermite(u, h, FREE_ABYSS_E, 0.0, FREE_SLOPE_SEA, FREE_SLOPE_COAST);
         }
-        return FREE_INLAND_M * ((t - FREE_COAST_C) / (1.0 - FREE_COAST_C));
+        double h = 1.0 - FREE_COAST_C, u = (t - FREE_COAST_C) / h;
+        return hermite(u, h, 0.0, FREE_INLAND_E, FREE_SLOPE_COAST, FREE_SLOPE_INLAND);
+    }
+
+    private static double hermite(double u, double h, double p0, double p1, double m0, double m1) {
+        double u2 = u * u, u3 = u2 * u;
+        double h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        double h10 = u3 - 2.0 * u2 + u;
+        double h01 = -2.0 * u3 + 3.0 * u2;
+        double h11 = u3 - u2;
+        return h00 * p0 + h10 * h * m0 + h01 * p1 + h11 * h * m1;
     }
 
     /**
-     * 自由海岸的独立起伏（e 单位）：三档多尺度、零中心。生产由 {@code V2BaseProvider}
-     * 直接加到 baseE 上；它决定 0m 穿越，c 只保留低频海陆偏置。
+     * 旧米制自由曲线：<b>仅保留给 {@code sampleLayout} 的 metres 字段与诊断探针</b>，
+     * 生产自由海岸已改用 {@link #freeBaseE}。两段线性不再作为权威高度。
+     */
+    private static double freeRampLegacyMetres(double c) {
+        double t = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
+        if (t <= FREE_COAST_C) return -7_358.0 * (1.0 - t / FREE_COAST_C);
+        return 560.0 * ((t - FREE_COAST_C) / (1.0 - FREE_COAST_C));
+    }
+
+    /**
+     * 自由海岸的独立起伏（e 单位）：六档多尺度 + 两级域扭曲、零中心。
+     * 生产由 {@code V2BaseProvider} 直接加到 baseE 上；它决定 0m 穿越，c 只保留低频海陆偏置。
      */
     public double freeReliefE(double xBlocks, double zBlocks) {
-        return FREE_RELIEF_E_COARSE
-                * fbm3(freeReliefNoise, xBlocks / FREE_RELIEF_COARSE_BLOCKS,
-                        zBlocks / FREE_RELIEF_COARSE_BLOCKS, 0.0, 4, 2.0, 0.55)
-                + FREE_RELIEF_E_MID
-                * fbm3(freeReliefMid, xBlocks / FREE_RELIEF_MID_BLOCKS,
-                        zBlocks / FREE_RELIEF_MID_BLOCKS, 0.0, 4, 2.0, 0.55)
-                + FREE_RELIEF_E_FINE
-                * fbm3(freeReliefFine, xBlocks / FREE_RELIEF_FINE_BLOCKS,
-                        zBlocks / FREE_RELIEF_FINE_BLOCKS, 0.0, 4, 2.1, 0.50);
+        double xw = xBlocks / horizontalScale, zw = zBlocks / horizontalScale; // wu
+        double wx = xw + FREE_WARP_WU_AMPLITUDE_1
+                * fbm3(freeWarpX, xw / FREE_WARP_WU_1, zw / FREE_WARP_WU_1, 0.0, 2, 2.0, 0.5);
+        double wz = zw + FREE_WARP_WU_AMPLITUDE_1
+                * fbm3(freeWarpZ, xw / FREE_WARP_WU_1, zw / FREE_WARP_WU_1, 0.0, 2, 2.0, 0.5);
+        wx += FREE_WARP_WU_AMPLITUDE_2
+                * fbm3(freeWarpX, wx / FREE_WARP_WU_2, wz / FREE_WARP_WU_2, 0.0, 2, 2.1, 0.5);
+        wz += FREE_WARP_WU_AMPLITUDE_2
+                * fbm3(freeWarpZ, wx / FREE_WARP_WU_2, wz / FREE_WARP_WU_2, 0.0, 2, 2.1, 0.5);
+        return FREE_RELIEF_E * fbm3(freeReliefNoise, wx / FREE_RELIEF_WU, wz / FREE_RELIEF_WU,
+                0.0, FREE_RELIEF_OCTAVES, FREE_RELIEF_LACUNARITY, FREE_RELIEF_PERSISTENCE);
     }
 
     private static double fbm3(V2ReferencePlanet.Simplex3 noise, double x, double y, double z,

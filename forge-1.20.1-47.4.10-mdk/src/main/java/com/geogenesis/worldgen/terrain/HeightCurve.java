@@ -112,9 +112,10 @@ public final class HeightCurve {
     /**
      * v2 预设的自然地表换算（处处连续、严格单调、C¹）：
      * <ul>
-     *   <li><b>海侧</b>：海平面 → 海床下限，斜率 = 旧海侧（127 格/e）；
-     *       接近下限处用 smoothMin 软收束 ⇒ 深海落在 Y≈21~22，永不低于下限。</li>
-     *   <li><b>陆侧</b>：斜率 = {@code (worldMaxY − 海平面) × peakFraction × VS}
+     *   <li><b>海侧</b>：远离海岸处斜率 = 旧海侧（127 格/e）；接近海床下限时用
+     *       smoothMin 软收束，深海落在 Y≈21~22，永不低于下限。
+     *       ★ 2026-12-23：海岸过渡带内斜率连续抬升，深海被平滑加深最多约 5 格。</li>
+     *   <li><b>陆侧</b>：远离海岸处斜率 = {@code (worldMaxY − 海平面) × peakFraction × VS}
      *       （★ 2026-12-16 从 legacy 320 预算改为 512 预算；默认 ≈413 格/e，
      *       e=0.88 的自然峰顶约 Y=427）。接近 496 上界后按 {@code 1−e^(−x)} 渐近，
      *       构造带里的高山能继续往上长，但永不触顶、没有平顶。</li>
@@ -125,34 +126,59 @@ public final class HeightCurve {
     /**
      * ★ 2026-12-08（用户口径：海陆交界也要像类型过渡一样自然）：
      * 水线斜率连续化。旧行为海侧 127 格/e、陆侧 236 格/e，在 e=0 处<b>导数跳变 86%</b>
-     * ⇒ 沿岸一条坡度折痕（C¹ 断裂）。现在 |e| &lt; {@link #COAST_SLOPE_BAND_E}
-     * 内用 smoothstep 把斜率从海侧值 C¹ 过渡到陆侧值；两端斜率与旧式逐位一致，
-     * 远离海岸的高度不变。仅 v2 预设（naturalSurfaceBounds）。
+     * ⇒ 沿岸一条坡度折痕（C¹ 断裂）。现在斜率在海岸带内连续过渡；两端斜率与旧式
+     * 逐位一致，远离海岸的高度不变。仅 v2 预设（naturalSurfaceBounds）。
+     * ★ 2026-12-23（P0）：过渡带扩到 ±0.12e，并改为对斜率积分（见下）。
+     */
+    /**
+     * ★ 2026-12-23（P0 统一高度尺度）：斜率连续积分，而不是 {@code e * slope(e)}。
+     *
+     * <p>旧式在 |e|&lt;band 内直接乘当前斜率，导数会多出 {@code e·d(slope)/de} 一项，
+     * 在 e≈−0.01 处掉到 91 格/e（低于海侧 127）——即使用 band=0.02 仍留一道浅台，
+     * 正是用户圈出的沿岸条带来源之一。现在把斜率写成 e 的光滑函数并<b>积分</b>：
+     * {@code Y(e)=seaLevel + e·sSea + (sLand−sSea)·∫0^e w(t)dt}，
+     * 导数严格等于 {@code sSea + (sLand−sSea)·w(e)}，没有负项、不会下凹。</p>
+     *
+     * <p>过渡带在 e 空间加宽到 ≈±0.12e（约 17 格水深 / 44 格陆地高度），斜率从
+     * 127 平滑升到 413 格/e；海岸线两侧不再有“先陡后缓”的折点。</p>
      */
     private double naturalSurfaceFromE(double e) {
-        double band = COAST_SLOPE_BAND_E;
-        if (e > -band && e < band) {
-            double t = (e + band) / (2.0 * band);
-            double w = t * t * (3.0 - 2.0 * t);
-            double slope = legacySeaSlope()
-                    + (landSlope() - legacySeaSlope()) * w;
-            return seaLevelY + e * slope;
-        }
-        if (e <= -band) {
-            double depth = -e * legacySeaSlope();
+        double raw = seaLevelY + e * legacySeaSlope()
+                + (landSlope() - legacySeaSlope()) * coastSlopeIntegral(e);
+        if (raw < seaLevelY) {
+            double depth = seaLevelY - raw;
             double maxDepth = seaLevelY - profile.surfaceMinY();
             double knee = Math.min(SEA_FLOOR_KNEE_BLOCKS, 0.5 * Math.max(1.0e-9, maxDepth));
             return seaLevelY - TectonicField.smoothMin(depth, maxDepth, knee);
         }
-        double linear = e * landSlope();
+        double over = raw - seaLevelY;
         double knee = landKneeBlocks();
-        if (linear <= knee) return seaLevelY + linear;
+        if (over <= knee) return raw;
         double room = profile.surfaceMaxY() - (seaLevelY + knee);
-        return seaLevelY + knee + room * (1.0 - Math.exp(-(linear - knee) / room));
+        return seaLevelY + knee + room * (1.0 - Math.exp(-(over - knee) / room));
     }
 
-    /** 水线两侧斜率过渡带半宽（e 单位；0.10e ≈ 近岸 12~24 格）。 */
-    private static final double COAST_SLOPE_BAND_E = 0.02;
+    /** 海岸斜率过渡带（e）：下界 → 全海侧斜率，上界 → 全陆侧斜率。 */
+    private static final double COAST_SLOPE_LO_E = -0.12;
+    private static final double COAST_SLOPE_HI_E = 0.12;
+    /** smootherstep 在 u=0.5 处的积分值（∫0^0.5 (6u^5−15u^4+10u^3)du）。 */
+    private static final double SMOOTH_HALF_INTEGRAL = 0.078125;
+
+    /**
+     * 斜率权函数 {@code w(t)} 从 0 到 e 的积分（e 单位）。
+     * <p>w = smootherstep((t−LO)/(HI−LO))；e≤LO 时为负常数（∫LO^0），
+     * e≥HI 后按 1 继续累加。两端与旧式斜率逐位一致，过渡带内导数 ≥ 127。</p>
+     */
+    private double coastSlopeIntegral(double e) {
+        double width = COAST_SLOPE_HI_E - COAST_SLOPE_LO_E;
+        if (e <= COAST_SLOPE_LO_E) return -width * SMOOTH_HALF_INTEGRAL;
+        if (e >= COAST_SLOPE_HI_E) {
+            return width * (0.5 - SMOOTH_HALF_INTEGRAL) + (e - COAST_SLOPE_HI_E);
+        }
+        double u = (e - COAST_SLOPE_LO_E) / width;
+        double poly = u * u * u * u * (u * u - 3.0 * u + 2.5); // ∫0^u w du
+        return width * (poly - SMOOTH_HALF_INTEGRAL);
+    }
 
     /** 旧海侧斜率（格/e）：海平面 → 旧世界底。 */
     private double legacySeaSlope() {

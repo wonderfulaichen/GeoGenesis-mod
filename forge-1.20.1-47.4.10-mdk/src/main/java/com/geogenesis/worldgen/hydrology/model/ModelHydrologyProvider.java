@@ -3025,8 +3025,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 morph = map.get(basin);
             }
             if (morph == null) continue; // UNKNOWN window/authority, never full-strength fallback.
-            double cut = morph.cut(a.blockX(),a.blockZ());
-            if (!morph.domain().wet()[morph.domain().index(a.blockX(),a.blockZ())]) continue;
+            // index 可返回 -1（列在湖区窗口外）；必须先守卫，否则 wet()[-1] 直接越界。
+            int morphIndex = morph.domain().index(a.blockX(), a.blockZ());
+            if (morphIndex < 0 || !morph.domain().wet()[morphIndex]) continue;
+            double cut = morph.cut(a.blockX(), a.blockZ());
             plans[i] = new ColumnPlan(a.blockX(),a.blockZ(),a.eroded(),a.surface(),
                     a.eroded()-cut,cut,a.half(),a.fill(),a.lake(),a.seaBed(),a.publishedLakeSurface());
         }

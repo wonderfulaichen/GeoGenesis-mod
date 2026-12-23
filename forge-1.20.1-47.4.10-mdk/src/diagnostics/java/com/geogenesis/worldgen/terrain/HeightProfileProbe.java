@@ -47,13 +47,19 @@ public final class HeightProfileProbe {
                 * (320 - 63) * TerrainParams.defaults().peakHeightFraction();
         pass &= check(close(oldCurve.heightFromE(1), legacyPeak),
                 "legacy peak mapping unchanged");
-        // ★ v2 新口径（2026-12-16）：陆地斜率按 512 世界预算，自然峰顶 300+ 格。
-        pass &= check(close(curve.heightFromE(-0.2), oldCurve.heightFromE(-0.2)),
-                "v2 ordinary sea slope equals legacy");
+        // ★ 2026-12-23（P0）：海岸斜率改为 ±0.12e 的连续积分，不再要求 e=-0.2 与
+        //   legacy 线性逐位相等；约束改为「远离海岸的深海斜率 = legacy 127 格/e，
+        //   过渡带只增加水深、不把深海压到地板」。
+        double seaSlope = v2.seaLevelY() - (-64.0); // legacy 海侧参考 = 127 格/e
+        pass &= check(close(slopeAt(curve, -0.2), seaSlope),
+                "v2 far-sea slope equals legacy 127 blocks/e");
+        pass &= check(curve.heightFromE(-0.2) > 20.0
+                        && curve.heightFromE(-0.2) < oldCurve.heightFromE(-0.2),
+                "v2 coast transition only adds depth (far sea above floor)");
         double v2Slope = (512 - 63) * TerrainParams.defaults().peakHeightFraction()
                 * TerrainParams.defaults().verticalScale();
-        pass &= check(close(curve.heightFromE(0.5), 63 + 0.5 * v2Slope),
-                "v2 land slope uses the 512 world budget");
+        pass &= check(Math.abs(slopeAt(curve, 0.8) - v2Slope) < 1.0e-6,
+                "v2 high land slope uses the 512 world budget");
         pass &= check(curve.heightFromE(0.88) > 400.0,
                 "v2 natural peak (e=0.88) is above Y=400");
         pass &= check(curve.heightFromE(3) > 490 && curve.heightFromE(3) < 496,
@@ -80,6 +86,11 @@ public final class HeightProfileProbe {
 
         System.out.println(pass ? "PASS HeightProfileProbe" : "FAIL HeightProfileProbe");
         System.exit(pass ? 0 : 1);
+    }
+
+    private static double slopeAt(HeightCurve curve, double e) {
+        double h = 1.0e-5;
+        return (curve.heightFromE(e + h) - curve.heightFromE(e - h)) / (2.0 * h);
     }
 
     private static boolean close(double a, double b) {

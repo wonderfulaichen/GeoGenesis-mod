@@ -127,6 +127,32 @@
 - [ ] D. 海陆局部混合权重改由最终高度（eBase 对海平面）而非 c 决定，消除按 c 的过渡带；
 - [ ] E. 以上改完再评估 `HypsoPalette` 是否需要缓一缓（不靠改色掩盖几何问题）。
 
+## 三·补三、P0+P1：统一高度尺度（2026-12-23 实施）
+
+用户裁定「像 Gaea/World Creator 那样无限、性能好；单位统一 wu、模块化」后，先做 P0+P1：
+
+| 层 | 改动 | 效果 |
+|---|---|---|
+| 高度换算 | `HeightCurve.naturalSurfaceFromE` 改为**斜率积分**：`Y=sea+e·sSea+(sLand−sSea)·∫0^e w(t)dt`，过渡带 ±0.12e | 导数恒 ≥127、无下凹；远离海岸仍是 127/413 格/e，岸边不再“先陡后缓”折点 |
+| 自由基面 | 新增 `V2InfiniteTerrain.freeBaseE(c)`：e 空间 C¹ 三次 Hermite，锚点 `−0.20e`(深海)→`0`(c=0.56)→`0.1145e`(内陆)，端点斜率 0.40/0.30/0.17 | 删除 c=0.56 的 10.3× 斜率折点；深海/内陆均非平台；生产直接走 e，**不再经过米制分段压缩** |
+| 独立起伏 | `freeReliefE` 改为单个 6-octave fBm（基波长 **4000wu**、lac 2.2、pers **0.70**、总幅 **0.38e**）+ 两级域扭曲（1500wu/450wu） | 覆盖 4000→~78wu；高持续度让 170/78wu 档仍有约 4/3 格海底起伏；每点噪声调用从约 30 次降到约 14 次；海陆同尺度，海床不再是平面 |
+| 缓存 | `SCHEMA_VERSION=229`；free/anchored identity 不变 | 预览缓存隔离 |
+
+**剖面证据（8 条 z，第二窗口）**：海岸 `landW(c)` 由 0.47~0.51 变为 **0.23~0.42**，
+不再集中在单一 c 等值线；`Y 50~63` 浅带宽度 **14~58wu** 且随位置变化；深海窗口高度
+31.8~44.5（约 13 格起伏，不再贴 Y20 地板）。
+
+**性能**：`runTileStageProbe` 4 个相邻 tile：avg input 458ms / kernel 554ms / build
+1,140ms（146² 侵蚀 tile，含新六档起伏）；未见输入阶段突破原有量级。
+
+**回归修复**：512 大窗口 `runPreviewMapProbe` 触发 `ModelHydrologyProvider.applyLakeMorphology`
+越界 —— `domain.index()` 对湖域窗口外的列返回 −1 后直接索引 `wet()[-1]`。已改为先判
+`index<0` 跳过（`cut()` 对域外本就返回 0，正常路径逐位不变）。修后 512 窗口（1024 chunks）
+完整生成，e=-0.134..0.407 / Y=40.6..225.8；第一窗口 Y=44.1..143.4。
+
+**验证（229 默认）**：`runWorldgenGate` PASS（7m38s，32 任务）、`verifyBaseCore` PASS、
+`verifyV2Purity` PASS；`deltaSha=5fcfecb3…`。
+
 ## 四、待用户裁定后（切默认时）
 
 - [x] 1. `FREE_COAST` 默认改开（旧 `ramp/bankFloor/shelfRelief` 保留在 `-Dgeogenesis.freeCoast=false` 臂）；

@@ -14,15 +14,12 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
  * {@link MorphLandField}（地形类型）负责，重复提供会叠加两套起伏。</p>
  *
  * <h2>单位</h2>
- * <p>V2 输出米，生产要 e ∈ [−1,+1]。换算用项目已有的裁定口径
- * （{@code V2MetreToE} 的常量，该类已归档故内联）：
- * <ul>
- *   <li>陆地 4500 m → e = 0.92（v2-512 预设的 HeightCurve 沿用旧斜率，
- *       默认参数下 Y≈281；之后由高度范围增益把带内高山继续抬向上界 400）</li>
- *   <li>海洋 7358 m → e = −0.55（预设曲线把深海压到海床下限附近，Y≈20~22）</li>
- *   <li>两者都是过原点比例映射 ⇒ {@code toE(0)=0}，海岸线仍由最终高度过零产生</li>
- * </ul>
- * </p>
+ * <p><b>自由海岸（默认）</b>：基面直接在 <b>e 空间</b>由 {@link V2InfiniteTerrain#freeBaseE(double)}
+ * 给出（C¹ 连续，无米制分段压缩），再加 {@link V2InfiniteTerrain#freeReliefE} 的
+ * 6-octave 起伏；海陆与起伏同处一个 e 尺度。海岸线仍由最终高度过零产生。</p>
+ * <p><b>旧固定海岸臂（{@code -Dgeogenesis.freeCoast=false}）</b>：V2 输出米，用
+ * {@code toE} 换成 e（陆地 4500m→0.92、海洋 7358m→0.32），保留供 A/B/回滚。
+ * 两条臂最终都走同一个 {@link com.geogenesis.worldgen.terrain.HeightCurve}。</p>
  *
  * <h2>与生产实现的差异</h2>
  * <table border="1">
@@ -122,12 +119,19 @@ public final class V2BaseProvider implements BaseTerrainProvider {
         double bx = wuX * horizontalScale, bz = wuZ * horizontalScale;
         V2InfiniteTerrain.LayoutSample s = terrain.sampleLayout(bx, bz);
         V2InfiniteUpliftField.Layout l = s.layout();
-        // 自由海岸：独立起伏在 e 空间（海陆同尺度）；旧固定海岸臂不加。
+        // 自由海岸：基面直接由 e 空间的光滑曲线给出（不再经过米制 toE 的分段压缩）；
+        // 旧固定海岸臂保持原 toE 路径，供 A/B/回滚。
         double reliefE = V2InfiniteTerrain.FREE_COAST ? terrain.freeReliefE(bx, bz) : 0.0;
-        return new Sample(toE(s.metres()) + reliefE, s.crust(),
+        double rampE = V2InfiniteTerrain.FREE_COAST
+                ? terrain.freeBaseE(s.crust()) + reliefE
+                : toE(s.rampMetres()) + reliefE;
+        double baseE = V2InfiniteTerrain.FREE_COAST
+                ? rampE
+                : toE(s.metres()) + reliefE;
+        return new Sample(baseE, s.crust(),
                 new Layout(l.orogen(), l.collision(), l.rift()),
                 // ★ 2026-12-05：起伏预算用「不含构造带」的基面 —— 带高低不再挤压 Morph 余量。
-                toE(s.rampMetres()) + reliefE);
+                rampE);
     }
 
     /**

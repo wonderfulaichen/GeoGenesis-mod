@@ -29,8 +29,12 @@ public final class PreviewCacheKeys {
      * B 高度整体变化；旧固定海岸臂为 {@code -Dgeogenesis.freeCoast=false}。</p>
      * <p>228（2026-12-23）：按用户剖面反馈，海岸斜率过渡带 0.10e→0.02e（消除固定浅台），
      * 独立起伏改为 e 空间三档（不再被海侧米→e 压缩）；自由海岸 B 高度再变。</p>
+     * <p>229（2026-12-23，P0+P1）：统一 e 空间高度尺度——自由基面改 C¹ Hermite（无固定
+     * c 折点）、HeightCurve 改斜率积分（过渡带 ±0.12e，无导数下凹）、独立起伏改为
+     * 6-octave fBm（4000→~78wu、pers 0.70、总幅 0.38e）+ 两级域扭曲；
+     * 去掉旧分段压缩与线性浅台。</p>
      */
-    public static final int SCHEMA_VERSION = 228;
+    public static final int SCHEMA_VERSION = 229;
 
     private PreviewCacheKeys() { }
 
