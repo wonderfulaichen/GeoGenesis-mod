@@ -178,35 +178,18 @@ final class ParticleTile {
         boolean needDis = collectDischarge || ProcessContext.windErosionDefault();
         float[] disBuf = needDis ? new float[146 * 146] : null;
         var d = ctx.definition();
-        var kernel = new ErosionEngine(d::particle, 8);
-        kernel.setTerminalDeposit(terminalDeposit);
-        kernel.setTerminalSingleCell(terminalSingleCell);
-        kernel.setShGate(shGate);
-        if (ProcessContext.erosionClimateDefault()) {
-            kernel.setPrecipitation(climateGrid(ctx, owner, cancelled));
+        boolean shared = ProcessContext.surfaceTileDefault();
+        CoastalDrivers.SeaField sea = null;
+        if (shared && ProcessContext.coastalProcessDefault()) {
+            sea = coastalSeaField(ctx, owner, pre, cancelled);
         }
-        if (flatCoverage) {
-            kernel.setSpawnAllLand(true);
-            kernel.setFlatDeposit(true);
-            kernel.setFlatSpawnFloor(0, 0.20f);
-            kernel.setFlatSpawnFloor(1, 0.30f);
-            kernel.setFlatSpawnFloor(2, 0.45f);
-        }
-        if (waterLayer) kernel.setWaterLayer(true);
-        if (d.material()) kernel.setHardnessProvider((x, z) -> {
-            check(cancelled);
-            return ctx.resistance(x, z);
-        });
-        if (regolithErosion) kernel.setRegolithProvider((x, z, out2) -> {
-            check(cancelled);
-            ctx.sampleRegolith(x, z, out2);
-        });
+        var kernel = createKernel(ctx, owner, pre, disBuf, terminalDeposit, terminalSingleCell,
+                shGate, flatCoverage, waterLayer, regolithErosion, shared, sea, cancelled);
         // 共享环境输入先于引擎构建：粒度账本要在引擎跑之前拿到每格的来源配比。
         // delta 只在引擎跑完之后才被读（地形取 pre+delta），这里先占好数组引用。
         float[] delta = new float[128 * 128];
         SurfaceInput input = null;
         GrainTracker grain = null;
-        boolean shared = ProcessContext.surfaceTileDefault();
         if (shared) {
             input = new SurfaceInput(ctx, owner, pre, delta, disBuf, cancelled);
             // W1-B：液滴载荷按粒度记账（只记账，不改高度）。需要 regolith 侵蚀同时启用。
@@ -216,14 +199,6 @@ final class ParticleTile {
                 input.seedGrain(grain, cancelled);
                 kernel.setGrainTracker(grain);
             }
-        }
-        // W4b：海岸只读驱动接入水蚀（marineEnergy = waveEnergy × shoreWetness）。
-        // 用世界对齐 B 格点（8wu）保证同一世界点在任意 tile 的侵蚀核里取值一致；
-        // 关闭臂（-Dgeogenesis.coastalProcess=false）为 null，逐位退回 W4a 之前的行为。
-        CoastalDrivers.SeaField sea = null;
-        if (shared && ProcessContext.coastalProcessDefault()) {
-            sea = coastalSeaField(ctx, owner, pre, cancelled);
-            kernel.setMarineEnergy(marineGrid(ctx, owner, pre, sea, cancelled));
         }
         check(cancelled);
         long kernelStart = now(timed);
@@ -355,7 +330,7 @@ final class ParticleTile {
     private static final int SEA_LATTICE = 8;
     private static final int SEA_LATTICE_MARGIN = 36;
 
-    private static CoastalDrivers.SeaField coastalSeaField(ProcessContext ctx,
+    static CoastalDrivers.SeaField coastalSeaField(ProcessContext ctx,
                                                            TileGeometry.Owner owner, float[] pre,
                                                            BooleanSupplier cancelled) {
         int ox = owner.inputX(), oz = owner.inputZ();
@@ -729,6 +704,45 @@ final class ParticleTile {
         return out;
     }
 
+    /**
+     * 生产 tile 与诊断探针共用的侵蚀核配置（同一条开关接线，避免测试漏项）。
+     * 不含 grain tracker（只影响材料，由调用方在 SurfaceInput 建好后挂上）。
+     */
+    static ErosionEngine createKernel(ProcessContext ctx, TileGeometry.Owner owner, float[] pre,
+                                      float[] disBuf, boolean terminalDeposit, boolean terminalSingleCell,
+                                      boolean shGate, boolean flatCoverage, boolean waterLayer,
+                                      boolean regolithErosion, boolean shared,
+                                      CoastalDrivers.SeaField sea, BooleanSupplier cancelled) {
+        var d = ctx.definition();
+        var kernel = new ErosionEngine(d::particle, 8);
+        kernel.setTerminalDeposit(terminalDeposit);
+        kernel.setTerminalSingleCell(terminalSingleCell);
+        kernel.setShGate(shGate);
+        if (ProcessContext.erosionClimateDefault()) {
+            kernel.setPrecipitation(climateGrid(ctx, owner, cancelled));
+        }
+        if (flatCoverage) {
+            kernel.setSpawnAllLand(true);
+            kernel.setFlatDeposit(true);
+            kernel.setFlatSpawnFloor(0, 0.20f);
+            kernel.setFlatSpawnFloor(1, 0.30f);
+            kernel.setFlatSpawnFloor(2, 0.45f);
+        }
+        if (waterLayer) kernel.setWaterLayer(true);
+        if (d.material()) kernel.setHardnessProvider((x, z) -> {
+            check(cancelled);
+            return ctx.resistance(x, z);
+        });
+        if (regolithErosion) kernel.setRegolithProvider((x, z, out2) -> {
+            check(cancelled);
+            ctx.sampleRegolith(x, z, out2);
+        });
+        if (shared && ProcessContext.coastalProcessDefault() && sea != null) {
+            kernel.setMarineEnergy(marineGrid(ctx, owner, pre, sea, cancelled));
+        }
+        return kernel;
+    }
+
     static float[] buildInput(ProcessContext ctx, TileGeometry.Owner owner, BooleanSupplier cancelled) {
         return buildInput(ctx, owner, cancelled, "runtime=direct");
     }
@@ -776,7 +790,12 @@ final class ParticleTile {
                     + " blockEvaluations=sampler_invocations_not_raw_B_computations " + diag.finish(scope));
         }
     }
-    static float input(double eB) { return (float) Math.max(eB, -.05); }
+    /**
+     * 侵蚀核输入（e）；★ 2026-12-23 删除旧的 {@code max(eB,-0.05)} 海床钳制：
+     * 海床真实深度直接进入液滴核，入海后的侵蚀衰减改由 {@code ErosionEngine}
+     * 的连续 {@code seaAtten=exp(-depth/0.08)} 完成（不再把海床压成平面）。
+     */
+    static float input(double eB) { return (float) eB; }
     /**
      * 侵蚀增量的限幅。★ 2026-11-21：硬钳制改 <b>tanh 软饱和</b>（修「钳制平板边沿错层」）。
      *

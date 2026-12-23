@@ -353,7 +353,8 @@ public final class MorphTerrainSampler {
                     return v2Sample.baseE() + CrustField.oceanLocalDeltaV2(
                             v2.oceanTectonics(x, z),
                             unifiedBase.crustProperties(x, z).age01(),
-                            v2Sample.continental01(), v2Sample.baseE(), x, z, seed);
+                            smoothstep(-0.06, 0.12, v2Sample.baseE()),
+                            v2Sample.baseE(), x, z, seed);
                 });
                 // ★ 2026-12-09：v2 弧带只保留水下剖面；弧岛/热点岛由陆块尺寸类产生
                 //   （V2ArcIslandFields / V2HotspotIslandFields，与群岛同一套复合瓣）。
@@ -467,16 +468,17 @@ public final class MorphTerrainSampler {
         //   （properties / crustProperties）仍走生产 —— Morph 局部层不受牵连
         //   （用户口径：局部由地形类型决定）。
         //
-        //   landWeight 与 eBase <b>必然同源</b>（同一个 provider、同一次采样）：
-        //   planet-simulation 用 crust 同时决定两者、wegener 用同一个 c、
-        //   worldgen-master 用 is_continental[pid]，没有一个是「高度用 A 场、权重用 B 场」。
-        //   它也同时用作海侧特征（oceanLocalDelta）的门控，否则岛链/海沟会被铺到 V2 的陆地上。
+        //   ★ 2026-12-23（P2）：V2 的海陆局部权重改由<b>高度域（base.eBase 相对海平面）</b>
+        //   派生（smoothstep −0.06..+0.12e），不再读地壳值 c —— c 等值线不再是海岸带；
+        //   非 V2（P1/CD）仍用 provider 的 continental01，冻结资产逐位不变。
         BaseTerrainProvider.Sample overridden =
                 baseProvider.sample(x, z, base);
         if (overridden.baseE() != base.eBase()) {
             base = base.withEBase(overridden.baseE());
         }
-        double landWeight = overridden.continental01();
+        double landWeight = v2Mode
+                ? smoothstep(-0.06, 0.12, base.eBase())
+                : overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
         // ★ 2026-12-08（第二轮纠偏）：v2 模式改用 V2 专用海洋局部层 + 同源扭曲采样。

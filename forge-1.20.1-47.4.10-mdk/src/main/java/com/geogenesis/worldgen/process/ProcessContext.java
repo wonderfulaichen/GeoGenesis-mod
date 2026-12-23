@@ -164,7 +164,8 @@ public final class ProcessContext {
     }
     public record BaseSample(String identity, double x, double z, double eB, double yB) {}
     public static final String ALGORITHM = "BP-particle-v1;wu-grid=1;owner=48;halo=40;pad=9;"
-            + "input=float(max(B,-.05));delta=float(clamped-post-minus-input);limit=.22;"
+            + "input=float(B);delta=float(clamped-post-minus-input);limit=.22;"
+            + "seaAtten=0.92^seasteps*exp(-max(0,seaE-h)/0.08);"
             + "blend=legacy-float-bilinear-double-symmetric10;softcap=legacy-second;"
             + "hardness=B-G-rock-at-16wu-center;hardgrid=16/11;coupling=.6;kernel=R0b;split=8";
     private final Definition definition;

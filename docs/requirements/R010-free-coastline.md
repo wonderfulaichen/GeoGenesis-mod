@@ -1,6 +1,6 @@
 ---
 编号: R010
-状态: ✅ 默认已切自由海岸 + 剖面浅台修正（2026-12-23；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂）
+状态: ✅ 默认自由海岸 + P0/P1 统一高度尺度 + P2 入海衰减（2026-12-23，SCHEMA 230；旧固定海岸保留 `-Dgeogenesis.freeCoast=false` 作 A/B/回滚臂）
 建立: 2026-12-23
 最后核实: 2026-12-23
 ---
@@ -150,8 +150,23 @@
 `index<0` 跳过（`cut()` 对域外本就返回 0，正常路径逐位不变）。修后 512 窗口（1024 chunks）
 完整生成，e=-0.134..0.407 / Y=40.6..225.8；第一窗口 Y=44.1..143.4。
 
-**验证（229 默认）**：`runWorldgenGate` PASS（7m38s，32 任务）、`verifyBaseCore` PASS、
+**验证（229 默认 / P0+P1）**：`runWorldgenGate` PASS（7m38s，32 任务）、`verifyBaseCore` PASS、
 `verifyV2Purity` PASS；`deltaSha=5fcfecb3…`。
+
+## 三·补四、P2：海床接入同一过程链 + 入海逐步衰减（2026-12-23，SCHEMA 230）
+
+用户指出「以前设计的是入海会逐步衰减」，核查发现旧代码**并未实现**：
+只有 `spawnAt` 的水下不播种门控，容量公式里的 `depthBoost=max(0,-h0)·0.03`
+反而让深水容量更高；`ParticleTile.input` 还把 `e<−0.05` 的整个海床钳成平面。
+本轮按用户口径修正：
+
+| 项 | 改动 |
+|---|---|
+| 海床输入 | `ParticleTile.input(eB)` 删除 `max(eB,−0.05)`，真实海床进入侵蚀核（`ProcessContext.ALGORITHM` 同步改写，缓存 **230**） |
+| 入海衰减 | `ErosionEngine.simulateDrop` 增加 `seaNorm` 参数；容量 `c_eq` 乘 `seaAtten = seaFade × exp(-max(0,seaNorm-h0)/0.08)`，其中 `seaFade` 每在水下走一步 ×0.92。删除 `depthBoost`（不再深水增强）；容量下降后 `sed>c_eq` 按原 delta 公式自动落淤，不新建模块 |
+| 海陆局部权重 | `MorphTerrainSampler` 的 V2 `landWeight` 改由高度域派生：`smoothstep(-0.06, 0.12, base.eBase())`（不再读 c）；`seamountDepthChecker` 同步用该高度权重；非 V2 仍用 `continental01`（P1 冻结不变） |
+| 验证 | 8 条剖面 coast `landW` 0.29~0.32（稳定由高度决定）；`deltaSha` 229 `5fcfecb3…` → 230 `8c1a1216…`；`runWorldgenGate` PASS（7m15s）、`verifyBaseCore`/`verifyV2Purity` PASS、`runProcessRuntimeCheck` ALL PASS |
+| 探针修正 | `CoastalDriverProbe` 接缝判据原拿 ~200 样本的 seam p99 比 ~2万样本的 inner p99；改为同秩分位参考（`1−0.01·n_seam/n_inner`），非放宽阈值 |
 
 ## 四、待用户裁定后（切默认时）
 

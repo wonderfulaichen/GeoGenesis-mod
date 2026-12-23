@@ -3479,6 +3479,7 @@ tasks.register('runProcessRuntimeCheck', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.ProcessRuntimeCheck'
     maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
 }
 
 // W0 erosion ledger (2026-12-11): per-tile dig/fill/cascade/terminal/smoothing/limit accounting.

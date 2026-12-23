@@ -180,10 +180,15 @@ public final class CoastalDriverProbe {
         }
         boolean spansCoast = seaCells > 0 && landCells > 0;
         ok &= spansCoast && waveMax > 0.05 && wetMax > 0.05;
+        // 2026-12-23：seam 样本数只有 ~2*tiles*48（≈2×10²），inner 有 ~2×10⁴；
+        // 直接拿 seam p99 比 inner p99 会因样本量不同把“正常海岸高梯度”误判为接缝。
+        // 改为同秩比较：seam p99 对应 inner 的 1−0.01·n_seam/n_inner 分位。
+        double seamWRef = Math.max(innerW.pct(1.0 - 0.01 * seamW.n / Math.max(1, innerW.n)) * 2.0, 0.01);
+        double seamSRef = Math.max(innerS.pct(1.0 - 0.01 * seamS.n / Math.max(1, innerS.n)) * 2.0, 0.02);
         boolean seamOk = seamW.max() <= Math.max(innerW.max() * 2.0, 0.01) + 1e-12
                 && seamS.max() <= Math.max(innerS.max() * 2.0, 0.02) + 1e-12
-                && seamW.p99() <= Math.max(innerW.p99() * 2.0, 0.01)
-                && seamS.p99() <= Math.max(innerS.p99() * 2.0, 0.02);
+                && seamW.p99() <= seamWRef
+                && seamS.p99() <= seamSRef;
         ok &= seamOk;
 
         File out = ProbePaths.outputDir("build/coastal-driver");
@@ -295,7 +300,7 @@ public final class CoastalDriverProbe {
 
     private static final class StepStats {
         private double[] values = new double[256];
-        private int n;
+        int n;
         void add(double v) {
             if (n == values.length) values = java.util.Arrays.copyOf(values, n * 2);
             values[n++] = v;

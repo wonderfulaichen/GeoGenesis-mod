@@ -12,8 +12,9 @@ import java.util.concurrent.CancellationException;
  * <p><b>升级概要（相对备份基线）</b>：
  * <ul>
  *   <li><b>多尺度层叠</b>（C/M/F，半径/寿命/密度不同）：宏观山谷→中脊→微冲沟。</li>
- *   <li><b>容量公式</b>：当前实际为 {@code c_eq=(1+ENTRAINMENT·flowGate)·heightDrop+depthBoost}，
- *       其中 {@code flowGate=ld/(ld+4)}；<b>不存在 localCharge 正反馈</b>
+ *   <li><b>容量公式</b>：当前实际为 {@code c_eq=(1+ENTRAINMENT·flowGate)·max(0,-dh)·seaAtten}，
+ *       其中 {@code flowGate=ld/(ld+4)}、{@code seaAtten=0.92^入海步数·exp(-depth/0.08)}
+ *       是入海逐步衰减（岸线=1，越深越远→0）；<b>不存在 localCharge 正反馈</b>
  *       （该键 2026-11-07 已删除，旧注释不得再引用）。</li>
  *   <li><b>局部 cascade 级联</b>：侵蚀后对 8 邻居按高度差做 settling，平滑河床底部。</li>
  *   <li><b>2026-08-14 河流系统整体清除</b>：StreamTracer/河流雕刻/水面棘轮/河道填水/河流配置
@@ -46,6 +47,15 @@ public class ErosionEngine {
 
     private static final float INERTIA = 0.005f, GRAVITY = 2.5f, EVAP_RATE = 0.001f;
     private static final float ENTRAINMENT = 10f;
+    /**
+     * 入海逐步衰减的特征水深（e 单位）：海平面以下侵蚀容量按
+     * {@code exp(-depth/SEA_ATTEN_DEPTH_E)} 连续衰减；岸线处为 1，深水趋近 0。
+     * <p>2026-12-23 用户口径：入海应逐步衰减（不是硬切，也不是全强度继续侵蚀）。
+     * 0.08e 在当前 v2 曲线约 10 格水深；仍保留海岸带浅水波浪驱动（W4b）。</p>
+     */
+    private static final float SEA_ATTEN_DEPTH_E = 0.08f;
+    /** 入海后每步（≈1wu）侵蚀容量再乘的衰减系数；与水深衰减同时生效（逐步衰减）。 */
+    private static final float SEA_ATTEN_PER_STEP = 0.92f;
     /** 汇聚门控尺度：flowGate = ld/(ld+FLOW_SCALE)。基于实测 dis 分布（非零93%、主质量2-8）定 4，
      *  源头(ld<2)弱、汇聚(ld≥8)全强。仅改侵蚀公式（ErosionEngine），不影响预览磁盘缓存
      *  （勿 bump CACHE_SCHEMA_VERSION——15 曾导致磁盘缓存失效 → QUARTER-only 网格伪影暴露）。 */
@@ -847,7 +857,7 @@ public class ErosionEngine {
                      bOff, bWgt, bn, locked, pad, baseSize,
                      dis, disT, momX, momY, momXT, momYT, momTransfer,
                      erodeSpeed, depositSpeed, lifetime, segLen, disExtra, ox, oz, hard, cas,
-                     cascadeStrength, hs, spdCap, stallSpeed, stallDelta,
+                     cascadeStrength, hs, seaNorm, spdCap, stallSpeed, stallDelta,
                      reg, regolith, scale, ledger, supplyOut, stats);
         if (stats != null) {
             int wx = ox + ix - pad, wz = oz + iy - pad;
@@ -872,12 +882,13 @@ public class ErosionEngine {
                               float momTransfer,
                              float erodeSpeed, float depositSpeed, int lifetime, int segLen, int disExtra,
                              int ox, int oz, HardGrid hard, CascadeScratch cas,
-                             float cascadeStrength, float hs,
+                             float cascadeStrength, float hs, float seaNorm,
                              float spdCap, float stallSpeed, float stallDelta,
                              RegolithGrid reg, float[] regolith, int scale,
                              ErosionLedger ledger, float[] supplyOut, DropStats stats) {
         if (grain != null) grain.beginDrop();
         float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
+        float seaFade = 1f; // 入海后逐步衰减（随水下步数）
 
         int spawnIx = (int) posX, spawnIy = (int) posY;
         int lastIdx = spawnIy * bufSize + spawnIx;
@@ -902,7 +913,7 @@ public class ErosionEngine {
             //   段界是确定性位置 → 任何 tile 算出同一接力点 → 无缝保持。
             if (seg > 0) {
                 if (ledger != null) ledger.segmentReset(sed);
-                spd = 1f; sed = 0f; wat = 1f;
+                spd = 1f; sed = 0f; wat = 1f; seaFade = 1f;
                 stall = 0; tracking = false;
             }
             // ★ 2026-08-14 蚀刻/dis 解耦：st ≥ stepLen 进入 disOnly 段（只累积 dis、不蚀刻）。
@@ -1019,23 +1030,25 @@ public class ErosionEngine {
                       + flat[nidx + 1] * nfx * (1 - nfy)
                       + flat[nidx + bufSize] * (1 - nfx) * nfy
                       + flat[nidx + bufSize + 1] * nfx * nfy;
-            // ==== SimpleHydrology 型统一平衡浓度公式（水下深度增强版） ====
+            // ==== SimpleHydrology 型统一平衡浓度公式（入海逐步衰减） ====
             // 原版：c_eq = (1 + e·discharge) · heightDrop
-            // 增强：加 depthBoost = max(0, -h0) · 0.01，模拟浊流物理：
-            //       水深越大→悬浮物沉降越慢→平衡浓度越高→水下侵蚀延续
-            //       浅水 (<5块): 无影响（heightDrop 主导）
-            //       中等水 (~25块): 略微提升（~0.25块/液滴寿命）
-            //       深水 (>50块): 显著（~5块/液滴寿命）
+            // ★ 2026-12-23（用户口径：入海会逐步衰减）：
+            //   旧实现用 depthBoost=max(0,-h0)·0.03 反而让深水容量更高（全强度继续侵蚀）；
+            //   现在改为海平面以下按水深连续指数衰减：
+            //     seaAtten = exp(-max(0, seaNorm - h0) / SEA_ATTEN_DEPTH_E)
+            //   岸线处 =1（无硬边），越深越小，深水趋近 0；容量下降后 sed > c_eq，
+            //   泥沙按原 delta 公式逐步沉积（不改沉积公式、不新建模块）。
             float dh = nH0 - h0;          // 保留供 NaN 守卫（line 340）使用
             // 2026-08-09 汇聚门控（最终形态）：纯 flowGate = ld/(ld+4)，线性无饱和。
             //   源头弱化（ld<2 弱、汇聚 ld≥8 全强）；水下坑洞由 spawn 陆地门控解决
             //   （spawnAndSim startH<seaNorm return），不再需要公式侧混合。
             float flowGate = shGate ? erfApprox(0.4f * ld) : ld / (ld + FLOW_SCALE);
-            // 真实水场启用时，水深已在 h0/nH0 的流动面里，旧的 -h0 深度增强不再叠加。
-            float depthBoost = Math.max(0f, -h0) * 0.03f;
-            float heightDrop = Math.max(0f, -dh) + depthBoost;
+            if (nH0 < seaNorm) seaFade *= SEA_ATTEN_PER_STEP;
+            float seaDepth = Math.max(0f, seaNorm - h0);
+            float seaAtten = seaFade * (float) Math.exp(-seaDepth / SEA_ATTEN_DEPTH_E);
+            float heightDrop = Math.max(0f, -dh);
             // 2026-08-01 两套粒子系统：液滴回归纯 SH 平衡浓度公式（河流职责移交 StreamTracer）
-            float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop;  // 平衡浓度
+            float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop * seaAtten;  // 平衡浓度
             float effD = 0.1f;                       // 松弛率 = depositionRate(=0.1)
             // 泥沙按"单位面积浓度"比较。
             float delta = effD * (c_eq - sed);       // >0=侵蚀, <0=沉积

@@ -155,8 +155,9 @@ public final class CellGenerator {
     /**
      * 新 P 层提供的侵蚀增量（e 单位，含 tile 边界 blend）。
      *
-     * <p>与旧路径的关键差异：新 P 的 delta 定义在 <b>B 的 floored 输入</b>上
-     * （{@code float(max(eB,-0.05))}），且 tile 为 48wu owner + 40wu halo。
+     * <p>与旧路径的关键差异：新 P 的 delta 定义在 <b>B 的真实高度</b>上
+     * （2026-12-23 起不再有 {@code max(eB,-0.05)} 海床钳制；入海衰减由
+     * {@code ErosionEngine} 连续完成），且 tile 为 48wu owner + 40wu halo。
      * 这里取 {@code exactP} 的 e 增量，由 {@link #applyProcessDelta} 施加到 cell。
      */
     private double processErosionDeltaE(double wuX, double wuZ) {

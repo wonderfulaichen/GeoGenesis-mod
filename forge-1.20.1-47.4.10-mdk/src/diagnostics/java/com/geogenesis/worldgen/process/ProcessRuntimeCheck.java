@@ -38,6 +38,10 @@ public final class ProcessRuntimeCheck {
         catch (ExecutionException | CancellationException expected) { System.out.println("expected " + expected); }
     }
     public static void main(String[] args) throws Exception {
+        // 本检查验证“水蚀核 → tile delta 装配”；风蚀是后处理阶段，会按默认开关
+        // 在同一 tile delta 上再加净质量（2026-12-23 P2 后海床入核后更明显）。
+        // 在触发 PostProcess/ProcessContext 类初始化前显式关闭，隔离被测链路。
+        System.setProperty("geogenesis.windErosion", "false");
         geometryAndOff();
         trueInputAndBlend();
         hsAndMaterial();
@@ -71,7 +75,7 @@ public final class ProcessRuntimeCheck {
             }
             require(r.metrics().builds() == 0 && r.metrics().completed() == 0, "OFF zero tiles");
         }
-        same(ParticleTile.input(-.7), (float) -.05, "floor explicit");
+        same(ParticleTile.input(-.7), (float) -.7, "bathymetry preserved");
         same(ParticleTile.input(.123456789), (float) .123456789, "float conversion");
         // 2026-11-21 起限幅是 0.22·tanh(v/0.22) 软饱和，不再是硬钳制（旧断言已过期）。
         float hi = ParticleTile.limitedDelta(.9f, .2f);
@@ -133,14 +137,18 @@ public final class ProcessRuntimeCheck {
         var base = new BaseWorldSampler(9139912035078620160L, TerrainParams.defaults(), -64, 320,
                 BaseWorldSettings.defaults());
         for (int z = 0; z < 146; z++) for (int x = 0; x < 146; x++) {
-            same(input[z * 146 + x], (float) Math.max(base.sampleE(owner.inputX()+x, owner.inputZ()+z), -.05), "true 146 input");
+            same(input[z * 146 + x], (float) base.sampleE(owner.inputX()+x, owner.inputZ()+z), "true 146 input");
         }
         AtomicInteger hardReads = new AtomicInteger();
-        var kernel = new com.geogenesis.worldgen.erosion.ErosionEngine(
-                () -> ctx.definition().particle(), 8);
-        // S2.2 起 regolith 侵蚀默认开启；独立 kernel 必须与 ParticleTile 同策略，
-        // 否则“kernel tile assembly”比较的是两条不同侵蚀路径（2026-12-11 修正）。
-        kernel.setRegolithProvider((x, z, out2) -> ctx.sampleRegolith(x, z, out2));
+        // ★ 2026-12-23：与生产 ParticleTile 共用 createKernel，逐项接线一致
+        // （rain/flatCoverage/marine/shared），避免“测试用另一套配置”假失败。
+        boolean shared = ProcessContext.surfaceTileDefault();
+        com.geogenesis.worldgen.surface.CoastalDrivers.SeaField sea = shared && ProcessContext.coastalProcessDefault()
+                ? ParticleTile.coastalSeaField(ctx, owner, input, () -> false) : null;
+        float[] dis = new float[146 * 146];
+        var kernel = ParticleTile.createKernel(ctx, owner, input, dis, false, false, false,
+                ProcessContext.flatCoverageDefault(), false, ProcessContext.REGOLITH_EROSION_DEFAULT,
+                shared, sea, () -> false);
         kernel.setHardnessProvider((x,z) -> {
             require(x >= owner.inputX() && x <= owner.hardnessLastX(), "hard x beyond input");
             require(z >= owner.inputZ() && z <= owner.hardnessLastZ(), "hard z beyond input");
@@ -148,7 +156,7 @@ public final class ProcessRuntimeCheck {
         });
         float[] flat = input.clone();
         kernel.runErosionOnFlat(flat, input.clone(), 146,128,owner.originX(),owner.originZ(),ctx.seaE(),1,null,
-                (float) ctx.definition().terrain().horizontalScale());
+                dis, (float) ctx.definition().terrain().horizontalScale(), null, null, null);
         require(hardReads.get() == 121, "actual hardgrid 11 squared");
         var tile = ParticleTile.build(ctx, owner, () -> false);
         for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++) {

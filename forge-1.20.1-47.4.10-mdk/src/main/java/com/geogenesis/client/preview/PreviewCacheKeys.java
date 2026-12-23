@@ -33,8 +33,11 @@ public final class PreviewCacheKeys {
      * c 折点）、HeightCurve 改斜率积分（过渡带 ±0.12e，无导数下凹）、独立起伏改为
      * 6-octave fBm（4000→~78wu、pers 0.70、总幅 0.38e）+ 两级域扭曲；
      * 去掉旧分段压缩与线性浅台。</p>
+     * <p>230（2026-12-23，P2）：解除侵蚀核 {@code max(eB,-0.05)} 海床钳制并加
+     * {@code seaAtten=exp(-depth/0.08)} 入海逐步衰减；V2 海陆局部权重改由高度域
+     * {@code base.eBase} 派生（不再读 c）；P 层高度再变。</p>
      */
-    public static final int SCHEMA_VERSION = 229;
+    public static final int SCHEMA_VERSION = 230;
 
     private PreviewCacheKeys() { }
 
