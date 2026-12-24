@@ -23,6 +23,11 @@ package com.geogenesis.worldgen.terrain;
  *   <tr><td>走滑</td><td>同"板块内部"</td><td>无垂向构造，不产生特征岩性</td></tr>
  * </table>
  *
+ * <p><b>2026-12-25 V2 年龄补充</b>（{@code -Dgeogenesis.v2RockSequence} 默认开，仅 V2 模式）：
+ * 陆壳仍按上表构造环境；非汇聚洋壳改为按 V2 年龄选序列——{@code age01 < V2_OCEAN_RIDGE_AGE_MAX}
+ * （0.35）→ 洋脊玄武岩序列，否则 → 深海平原灰岩盖层+玄武岩；汇聚洋壳仍走俯冲序列。
+ * 洋壳层厚随年龄 0.65×~1.35× 缩放，陆壳层厚不变。</p>
+ *
  * <h3>出露层（rockLayer）</h3>
  * <p>由<b>低频噪声</b>决定（代表剥蚀深度）：剥蚀越深，出露越深部的岩层。
  * 同一构造单元内 {layer} 随空间变化 → 不同岩层交替出露，形成<b>地层感</b>。
@@ -129,6 +134,21 @@ public final class StratumField {
      */
     public static int rockTypeId(TectonicField.Sample s, boolean isLand, int layer) {
         RockType[] seq = sequenceFor(s.btype(), isLand);
+        return seq[Math.floorMod(layer, seq.length)].ordinal();
+    }
+
+    /**
+     * V2 洋壳年龄上限（0..1，越小越年轻）：低于此值的非汇聚洋壳仍属新生洋脊玄武岩序列，
+     * 达到后进入深海灰岩沉积盖层 + 玄武岩基底序列。陆壳序列不由洋壳年龄决定。
+     */
+    public static final double V2_OCEAN_RIDGE_AGE_MAX = 0.35;
+
+    /**
+     * V2 岩性：陆壳按构造环境（btype），洋壳非汇聚段按 V2 年龄选洋脊/深海平原序列。
+     * 与 {@link #packSequenceV2} 共用同一 {@link #sequenceForV2}，保证出露岩性与打包序列一致。
+     */
+    public static int rockTypeIdV2(TectonicField.Sample s, boolean isLand, int layer, double age01) {
+        RockType[] seq = sequenceForV2(s.btype(), isLand, age01);
         return seq[Math.floorMod(layer, seq.length)].ordinal();
     }
 
@@ -280,17 +300,30 @@ public final class StratumField {
      * @param wx/wz 世界坐标（厚度随空间变化）
      */
     public int packSequence(TectonicField.Sample s, boolean isLand, double wx, double wz) {
-        // ★ 2026-09-14 性能修复：直接读 sequenceFor 的【静态数组】，不再经
-        //   sequenceIds（后者每 cell 分配一个 byte[] ⇒ 256 次/chunk 的短命垃圾）。
-        //   sequenceFor 返回类静态常量数组，零分配。
-        RockType[] seq = sequenceFor(s.btype(), isLand);
+        return packSequenceWith(isLand, wx, wz, sequenceFor(s.btype(), isLand), 1.0);
+    }
+
+    /**
+     * V2 地层打包：序列与 {@link #rockTypeIdV2} 同源；洋壳层厚随年龄（厚度来源）连续缩放
+     * （年轻 0.65×、老洋壳 1.35×，仍在 0..31 级内），陆壳层厚因子恒 1（与旧打包逐位一致）。
+     */
+    public int packSequenceV2(TectonicField.Sample s, boolean isLand, double wx, double wz, double age01) {
+        double thicknessScale = isLand ? 1.0 : 0.65 + 0.70 * clamp01Local(age01);
+        return packSequenceWith(isLand, wx, wz, sequenceForV2(s.btype(), isLand, age01), thicknessScale);
+    }
+
+    private int packSequenceWith(boolean isLand, double wx, double wz,
+                                 RockType[] seq, double thicknessScale) {
         int packed = 0;
         // ★ 必须【循环填充到 LAYER_COUNT】—— 序列长度不一（洋中脊仅 1 项、克拉通 3 项、
         //   裂谷 4 项）。若只写实际长度，{@link #seqAt} 按 LAYER_COUNT 取模会读到未写入的
         //   零位 ⇒ 第 2~3 层恒为 ordinal 0（片麻岩），产生错误岩层。
         for (int i = 0; i < LAYER_COUNT; i++) {
             packed |= (seq[i % seq.length].ordinal() & SEQ_MASK) << (i * SEQ_BITS);
-            packed |= (thicknessLevel(wx, wz, i) & THK_MASK) << (THK_SHIFT + i * THK_BITS);
+            int lv = (int) Math.round(thicknessLevel(wx, wz, i) * thicknessScale);
+            if (lv < 0) lv = 0;
+            else if (lv > THK_MASK) lv = THK_MASK;
+            packed |= (lv & THK_MASK) << (THK_SHIFT + i * THK_BITS);
         }
         return packed;
     }
@@ -305,6 +338,16 @@ public final class StratumField {
     public static int seqAt(int packed, int index) {
         int i = Math.floorMod(index, LAYER_COUNT);
         return (packed >>> (i * SEQ_BITS)) & SEQ_MASK;
+    }
+
+    private static RockType[] sequenceForV2(int btype, boolean isLand, double age01) {
+        if (isLand) return sequenceFor(btype, true);
+        if (btype == TectonicField.CONVERGENT) return SUBDUCTION;
+        return age01 < V2_OCEAN_RIDGE_AGE_MAX ? RIDGE : ABYSSAL;
+    }
+
+    private static double clamp01Local(double v) {
+        return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
     }
 
     /** 按构造环境选地层序列。走滑/内部归入"板块内部"。 */

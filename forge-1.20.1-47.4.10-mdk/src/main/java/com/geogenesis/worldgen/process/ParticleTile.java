@@ -581,7 +581,7 @@ final class ParticleTile {
             boolean land = eB >= 0;
             boolean snow = BaseWorldSampler.isSnow(eB, snowLine, t);
             int layer = ctx.rockLayerAt(x, z);
-            int rockId = ProcessContext.rockTypeId(tectonicAt(x, z), layer, land);
+            int rockId = ctx.rockTypeFor(tectonicAt(x, z), layer, land);
             return new Potential(WeatheringField.sample(eB, t, h, p, rockId, snow), rockId, layer);
         }
 

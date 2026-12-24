@@ -7,7 +7,7 @@ package com.geogenesis.worldgen.terrain;
  * 各类内部按成分或变质程度排列。这是"地层"系统的岩性维度。
  *
  * <p><b>与构造环境的关系</b>（本项目的核心设计）：岩性不是随机分配的，
- * 而由 {@link TectonicField} 判定的构造环境决定（见 {@link StratumField}）：
+ * 而由 {@link TectonicField} 判定的构造环境与洋壳年龄共同决定（见 {@link StratumField}）：
  * <ul>
  *   <li>克拉通/地盾 → {@link #GNEISS} {@link #GRANITE}（古老结晶基底）</li>
  *   <li>造山带 → {@link #SCHIST} {@link #GNEISS}（区域变质）</li>

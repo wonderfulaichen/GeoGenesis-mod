@@ -59,14 +59,14 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
    但仍有未登记常量（2026-12-24 已把 V2 自由海岸基面的 `FREE_COAST_C`、`FREE_ABYSS_E`、
    `FREE_INLAND_E`、`FREE_SLOPE_*` 迁入 `TerrainScale`；其他高度路径裸常量仍需继续排查），
    且新增阈值仍可能绕过契约 ⇒ **继续要求“先登记再使用”**，这不是未开始的事。
-2. **地质基底：构造骨架、V2 物性与岩性边界已同源，岩序仍独立**
+2. **地质基底：构造骨架、V2 物性、岩性边界与洋壳年龄岩序已同源**
    `BaseWorldSampler` 在 `usesV2BaseProvider()` 时用 `TectonicField.Parameters.v2ReferenceParameters()`，
    且高度与 `StratumField` 共享同一实例（2026-12-25）。
    V2 路径的 `age01` 已改为 `CrustField.ageProxy01(ts)`（V2 扭曲构造样本），`continental01`
    取 V2 实际陆壳，经 `CrustPropertyField.fromAge` 得 thickness/density（SCHEMA 233 默认开）；
    岩性/地层/侵蚀硬度的构造样本也已改走 V2 扭曲板界（SCHEMA 234 默认开）。
-   剩余：岩序仍由 `StratumField` 按构造 `btype` + 海陆/剥蚀层选定，尚未把 V2 age/thickness
-   映射进岩性序列（地质模型扩展）。
+   洋壳非汇聚岩序与洋壳层厚已映射 V2 年龄（SCHEMA 235）；陆壳岩序按构造 `btype`
+   （地质上陆壳不由洋壳年龄决定），剥蚀出露层号 `rockLayer` 仍由独立低频噪声给出。
 3. **过程链仍是顺序单向，但“泥沙/材料”并非空白**
    B → 水蚀 → 水文 → 材料/风蚀顺序执行，水文不反馈侵蚀（结构未变）。
    已有：`ErosionLedger` 质量账本（W0，只读诊断）、`GrainTracker` 粒度记账（只改材料）、
@@ -410,9 +410,9 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 
 ### 仍需整合（按优先级，后续不得再零散加阈值/平行链）
 
-1. **物性/岩性来源**：`age01/thickness/density` 已在 V2 路径统一到活跃 V2 链（§7.1 第二步，
-   SCHEMA 233）；岩性/地层构造采样已对齐 V2 扭曲板界（SCHEMA 234）；剩余岩序仍按 `btype`
-   选序列，未映射 V2 age/thickness。
+1. **物性/岩性来源**：物性/年龄（SCHEMA 233）、岩性构造采样（SCHEMA 234）与洋壳年龄岩序/层厚
+   （SCHEMA 235）均已统一到 V2 链；剩余只有陆壳剥蚀出露层号 `rockLayer` 仍为独立噪声
+   （可视为剥蚀历史输入，非构造物性重复）。
 2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；沉积/终端余沙、侵蚀↔水文反馈需在
    现有 `ParticleTile/HydrologyPipeline/SurfaceTile` 上闭环，不新建模块。
 3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
@@ -457,6 +457,29 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
   隔离两臂。新增只读探针 `RockWarpProbe`（纳入 `runWorldgenGate`）：31×31@4000wu 网格
   实测 btypeDiff=59、rockDiff=27（陆 9/海 18）；边界细扫 31×31@256wu btypeDiff=64、
   rockDiff=31；`v2RockTectonic=false` 时差异为 0。
+- **洋壳岩序/层厚映射 V2 年龄（2026-12-25，SCHEMA 235，默认开）**：
+  `StratumField.rockTypeIdV2` / `packSequenceV2` 共用 `sequenceForV2`：陆壳仍按构造环境
+  `btype`（造山/裂谷/克拉通），非汇聚洋壳按 V2 年龄 `ageProxy01` 选序列
+  （`age01 < 0.35` → 洋脊纯玄武岩 `RIDGE`，否则 → 深海灰岩盖层+玄武岩 `ABYSSAL`；
+  汇聚洋壳仍 `SUBDUCTION`）；洋壳层厚随年龄 `0.65×~1.35×` 缩放，陆壳层厚不变。
+  `BaseWorldSampler` 新增统一出口 `rockTypeFor` / `rockSequenceFor`；`sampleTerrain`、
+  `ProcessContext.rockTypeAt/rockTypeAtLand`、`ParticleTile` 共享环境岩性与侵蚀硬度
+  全部改走 `base.rockTypeFor`（旧 `ProcessContext.rockTypeId` 静态旧序列入口删除，
+  避免多口径分叉）；顺手删除 `BaseWorldSampler` 已无人读取的 `tectonic` 死字段，
+  `MorphTerrainSampler.crustProperties(x,z)` 公共读取改为返回当前模式实际生产物性，
+  修正 SCHEMA 233 后两处“V2 物性仍走 legacy”的过期注释。
+  开关 `geogenesis.v2RockSequence` 默认开（`=false` 回退 btype 序列），
+  `ProcessContext`/`PreviewCacheKeys` 隔离两臂。新增 `RockSequenceProbe` 纳入门禁：
+  - 合成+层厚：年轻/老洋壳序列与陆壳独立性通过；洋壳平均层厚级别（0–31 级）
+    young 10.37 → old 19.56，陆壳打包与 legacy 逐位相同。
+  - 生产一致性（41×41 @1200wu）：1681 点 `packMismatch=0`、陆壳 `landDiff=0`，
+    海洋 877 点中 `seaDiff=76`；开关 `=false` 时海/陆差异全 0。
+  - 广域洋壳年龄分布（41×41 @8000wu，±160,000wu）：非汇聚海洋 665 点中年轻洋壳 69 点
+    （**10.38%**，汇聚海洋另 125 点）→ 玄武岩带比例合理、无退化。
+  - 预览精确 256² @block(104096,-112064)（`PreviewMapProbe` 增出 `rock_type`/`rock_layer`）：
+    elevation 3.83%/maxCh134（diff 仅零星岸线/点）、terrain_type 3.55%/142、surface 11.28%/88、
+    rock_layer 2.95%/82、rock_type 59.00%/164（非汇聚洋壳由 btype 多边形玄武岩大块重排为
+    年龄玄武岩脊带+沉积盖层，陆壳岩性不变）。
   A/B：边界 chunk (6084,-7480) `cellHash=c7ea69b5…`→OFF `77ccd683…`；
   精确图 256² @block(104096,-112064)：elevation 25.8% 像素/maxCh156（diff 图仅零星
   河/岸/应力小点，轮廓一致）、surface 30.5%/158（岩性材料斑块沿板界移动）、

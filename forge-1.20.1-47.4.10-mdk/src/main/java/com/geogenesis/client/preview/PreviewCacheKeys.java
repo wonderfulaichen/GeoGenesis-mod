@@ -45,8 +45,10 @@ public final class PreviewCacheKeys {
      * B 海床丘陵幅度随年龄变化，B 高度与水文随之变化。</p>
      * <p>234（2026-12-25）：V2 岩性/地层/侵蚀硬度改用 V2 域扭曲构造采样（与高度/地壳同源），
      * 岩性带沿真实扭曲板界分布，抗蚀变化传导到 P 层高度/材料。</p>
+     * <p>235（2026-12-25）：V2 非汇聚洋壳岩序改按 V2 年龄选（年轻洋脊玄武岩 vs 老洋壳沉积盖层），
+     * 洋壳层厚随年龄调制；陆壳岩序/层厚不变。</p>
      */
-    public static final int SCHEMA_VERSION = 234;
+    public static final int SCHEMA_VERSION = 235;
 
     private PreviewCacheKeys() { }
 
@@ -80,7 +82,10 @@ public final class PreviewCacheKeys {
                         .v2CrustPropertiesEnabled() ? 512L : 0L)
                 // V2 岩性构造采样（默认扭曲；=false 回退原始）隔离预览缓存。
                 + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2RockTectonicEnabled() ? 1024L : 0L);
+                        .v2RockTectonicEnabled() ? 1024L : 0L)
+                // V2 洋壳年龄岩序（默认 V2；=false 回退 btype）隔离预览缓存。
+                + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2RockSequenceEnabled() ? 2048L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

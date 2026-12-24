@@ -11,8 +11,9 @@ public final class BaseWorldSampler {
     private final TerrainParams params;
     private final BaseWorldSettings settings;
     private final MorphTerrainSampler terrain;
-    private final TectonicField tectonic;
     private final StratumField strata;
+    /** V2 洋壳岩序/层厚按 V2 年龄派生（仅 V2 模式且开关开；legacy 恒 false）。 */
+    private final boolean v2RockSequence;
     private final Noise tempWarp, humidityNoise, regionWarp, oasisNoise, wetlandNoise, wetlandDetailNoise;
     private final ClimateRegion regions;
     private final PrecipField precipitation;
@@ -56,10 +57,9 @@ public final class BaseWorldSampler {
         //   （它读 geogenesis.baseProvider 并用<b>自己那份 tectonic</b> 建 V2 provider）。
         //   此前这里另建一份 ⇒ 两套板块骨架 ⇒ 海底特征与大陆错位。
         terrain = new MorphTerrainSampler(seed, params, heightProfile);
-        // 岩层/岩性用的构造场与地形侧共用<b>同一 TectonicField 实例</b>：
-        //   既保证 V2 布局/参数同源，也避免两套 cellConst/窗口缓存和重复采样。
-        tectonic = terrain.tectonicField();
+        // 岩层/岩性构造采样由 terrain.productionTectonicSample 统一出口（与地形同源）。
         strata = new StratumField(seed);
+        v2RockSequence = terrain.usesV2BaseProvider() && MorphTerrainSampler.v2RockSequenceEnabled();
         tempFreq = 1.0 / params.latitudeScale();
         regionSize = params.climateRegionSize();
         tempWarp = new Frequency(new Simplex(501), 1.0 / params.tempWarpScale());
@@ -155,10 +155,27 @@ public final class BaseWorldSampler {
         c.variantTerrain = variant(c.typeWeights, x, z);
         TectonicField.Sample ts = terrain.productionTectonicSample(x, z);
         c.rockLayer = strata.layerAt(x, z);
-        c.rockTypeId = StratumField.rockTypeId(ts, c.e >= 0.0, c.rockLayer);
-        c.rockSeqPacked = strata.packSequence(ts, c.e >= 0.0, x, z);
+        c.rockTypeId = rockTypeFor(ts, c.e >= 0.0, c.rockLayer);
+        c.rockSeqPacked = rockSequenceFor(ts, c.e >= 0.0, x, z);
         c.rockTilt = strata.tiltAt(x, z);
         return c;
+    }
+
+    /** V2 岩序开关是否对本实例生效（只读，供探针核对）。 */
+    public boolean v2RockSequenceActive() { return v2RockSequence; }
+
+    /** 生产唯一出露岩性入口：V2 年龄序列或 legacy btype 序列（岩层号 floorMod 一致）。 */
+    public int rockTypeFor(TectonicField.Sample ts, boolean land, int layer) {
+        return v2RockSequence
+                ? StratumField.rockTypeIdV2(ts, land, layer, CrustField.ageProxy01(ts))
+                : StratumField.rockTypeId(ts, land, layer);
+    }
+
+    /** 生产唯一地层打包入口：序列必须与 {@link #rockTypeFor} 同源。 */
+    public int rockSequenceFor(TectonicField.Sample ts, boolean land, double x, double z) {
+        return v2RockSequence
+                ? strata.packSequenceV2(ts, land, x, z, CrustField.ageProxy01(ts))
+                : strata.packSequence(ts, land, x, z);
     }
 
     /**

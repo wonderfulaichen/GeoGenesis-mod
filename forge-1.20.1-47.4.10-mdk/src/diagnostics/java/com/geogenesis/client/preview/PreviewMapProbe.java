@@ -39,6 +39,8 @@ public final class PreviewMapProbe {
             GeoPalette.PreviewLayer.RELIEF,
             GeoPalette.PreviewLayer.LATITUDE,
             GeoPalette.PreviewLayer.TERRAIN_TYPE,
+            GeoPalette.PreviewLayer.ROCK_TYPE,
+            GeoPalette.PreviewLayer.ROCK_LAYER,
             GeoPalette.PreviewLayer.SURFACE,
             GeoPalette.PreviewLayer.SNOW,
             GeoPalette.PreviewLayer.VEIN_MAP,

@@ -111,6 +111,15 @@ public final class MorphTerrainSampler {
     public static boolean v2RockTectonicEnabled() { return V2_ROCK_WARPED_TECTONIC; }
 
     /**
+     * V2 模式的洋壳岩序/层厚是否按 V2 年龄派生（年轻洋脊玄武岩 vs 老洋壳沉积盖层）。
+     * <b>默认开</b>；{@code -Dgeogenesis.v2RockSequence=false} 保留纯 btype 选岩序回退臂。
+     */
+    private static final boolean V2_ROCK_SEQUENCE =
+            !"false".equals(System.getProperty("geogenesis.v2RockSequence"));
+
+    public static boolean v2RockSequenceEnabled() { return V2_ROCK_SEQUENCE; }
+
+    /**
      * ★ 2026-12-03：<b>整体层提供者</b>（基底 + 陆壳占比）。
      *
      * <p>抽成接口是为了让 V2 的整体层实现可以替换生产实现，而不必改
@@ -366,7 +375,7 @@ public final class MorphTerrainSampler {
                 //
                 //   深度门控必须用 <b>V2 同源基底</b>：生产 eBase 的大陆位置与 V2
                 //   基本独立（影子实测一致率 60.4%），继续用会把海山撒到 V2 陆地上。
-                //   age01 仍取生产年龄场（V2 无等价物，只调沉积物厚度，不决定陆海）。
+                //   age01 默认取 V2 构造年龄代理（V2_CRUST_PROPERTIES），=false 时回退 legacy 年龄场。
                 V2BaseProvider v2 = (V2BaseProvider) baseProvider;
                 this.oceanFeatures.setSeamountDepthChecker((x, z) -> {
                     BaseTerrainProvider.Sample v2Sample = v2.sample(x, z, null);
@@ -423,7 +432,16 @@ public final class MorphTerrainSampler {
         return unifiedBase.sample(x, z);
     }
 
+    /**
+     * 当前模式生产实际使用的壳物性：V2 且物性来源开启时返回与地形一致派生的
+     * {@code fromAge}，否则返回 legacy {@link CrustPropertyField}。
+     */
     public CrustPropertyField.Sample crustProperties(double x, double z) {
+        if (v2Mode && V2_CRUST_PROPERTIES && v2Base != null) {
+            double continental01 = v2Base.sample(x, z, null).continental01();
+            double age01 = CrustField.ageProxy01(v2Base.oceanTectonics(x, z));
+            return CrustPropertyField.fromAge(continental01, age01);
+        }
         return unifiedBase.crustProperties(x, z);
     }
 
@@ -523,8 +541,8 @@ public final class MorphTerrainSampler {
         //
         //   默认 ProductionBaseProvider 直接返回传进去的生产样本（零额外开销），
         //   因此生产路径逐位不变。换成 V2 时，eBase 被替换，而 base 的其余分量
-        //   （properties / crustProperties）仍走生产 —— Morph 局部层不受牵连
-        //   （用户口径：局部由地形类型决定）。
+        //   （properties / crustProperties）默认由 V2 派生（V2_CRUST_PROPERTIES，SCHEMA 233），
+        //   仅参与海洋局部层 age 等物性，不参与陆壳类型高度（Morph 局部仍由类型决定）。
         //
         //   ★ 2026-12-23（P2）：V2 的海陆局部权重改由<b>高度域（base.eBase 相对海平面）</b>
         //   派生（smoothstep −0.06..+0.12e），不再读地壳值 c —— c 等值线不再是海岸带；

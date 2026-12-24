@@ -219,7 +219,10 @@ public final class ProcessContext {
                         .v2CrustPropertiesEnabled() ? "v2" : "legacy"))
                 // V2 岩性构造采样（默认 V2 扭曲板界；=false 回退未扭曲）改岩性/抗蚀 → 隔缓存。
                 + ("|rock=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2RockTectonicEnabled() ? "v2warp" : "raw"));
+                        .v2RockTectonicEnabled() ? "v2warp" : "raw"))
+                // V2 洋壳岩序（默认按 V2 年龄；=false 按 btype）改岩性/抗蚀 → 隔离缓存。
+                + ("|rockseq=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2RockSequenceEnabled() ? "v2age" : "btype"));
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
@@ -307,7 +310,7 @@ public final class ProcessContext {
         TectonicField.Sample s = tectonicAtBlock(bx, bz);
         int layer = base.rockLayerAt(x, z);
         boolean land = base.sampleE(x, z) >= 0;
-        return StratumField.rockTypeId(s, land, layer);
+        return base.rockTypeFor(s, land, layer);
     }
 
     /**
@@ -321,7 +324,7 @@ public final class ProcessContext {
         int bx = (int) Math.floor(x / 16), bz = (int) Math.floor(z / 16);
         TectonicField.Sample s = tectonicAtBlock(bx, bz);
         int layer = base.rockLayerAt(x, z);
-        return StratumField.rockTypeId(s, true, layer);
+        return base.rockTypeFor(s, true, layer);
     }
     double height(double e) {
         double y = curve.heightFromE(e);
@@ -362,8 +365,8 @@ public final class ProcessContext {
     }
 
     /** 由构造采样 + 逐格层号 + 陆/海口径取岩性（与 {@code sampleTerrain} 同一函数）。 */
-    static int rockTypeId(TectonicField.Sample s, int layer, boolean land) {
-        return StratumField.rockTypeId(s, land, layer);
+    int rockTypeFor(TectonicField.Sample s, int layer, boolean land) {
+        return base.rockTypeFor(s, land, layer);
     }
 
     /** 雪线（e 单位）：由温度/湿度算。树线/铺雪/装饰共用同一口径。 */
