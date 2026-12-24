@@ -973,6 +973,8 @@ task verifyV2ParameterRegistry {
                 // 缓存与网格实现
                 'CACHE_LIMIT', 'SEARCH', 'HEIGHT_BINS', 'GRID_WIDTH', 'GRID_HEIGHT',
                 'HALO_CELLS', 'TILE_WIDTH', 'TILE_HEIGHT',
+                'CONTINENT_CACHE_BITS', 'CONTINENT_CACHE_SIZE', 'CONTINENT_CACHE_MASK',
+                'TECTONIC_CACHE_BITS', 'TECTONIC_CACHE_SIZE', 'TECTONIC_CACHE_MASK',
                 // 预览/探针常量（不影响地形产出）
                 'SEED', 'MAX_SIZE', 'BANNER_HEIGHT', 'PROFILE_WIDTH', 'PROFILE_HEIGHT',
                 'PROFILE_LEFT', 'PROFILE_RIGHT', 'PROFILE_TOP', 'TRACK_HEIGHT', 'TRACK_GAP',

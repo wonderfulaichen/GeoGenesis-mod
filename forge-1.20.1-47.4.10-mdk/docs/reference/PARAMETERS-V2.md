@@ -1461,6 +1461,28 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 - 出图：B-only 与全链精确图 x=70–76 列亮度连续，原 x=72 暗列消失。
 - 缓存：`PreviewCacheKeys.SCHEMA_VERSION` 230→231。
 
+## 5.32 自由海岸高度曲线与内海软地板（2026-12-24 登记补全）
+
+> 这些常量自 R010 自由海岸默认化起已生效；本次按 `verifyV2ParameterRegistry`
+> 要求补齐登记（值均来自代码常量，单位按用户规则写全）。
+
+| 名称 | 含义 | 单位 | 默认值 | 来源 / 验收 |
+|---|---|---|---|---|
+| `FREE_COAST_C` | 自由高度曲线海/陆过零点（仅作连续曲线锚点，不是地形模板） | 地壳比值 c | 0.56 | 用户裁定自由海岸；验收看实际 height=0 岸线 |
+| `FREE_ABYSS_E` | 自由基面深海锚点 | e | −0.20 | R010；约 31 格水深，给海床起伏留余量 |
+| `FREE_INLAND_E` | 自由基面内陆锚点 | e | 0.1145 | R010；约 560 m 等效，给 Morph 留余量 |
+| `FREE_SLOPE_SEA` | C¹ Hermite 海侧端点斜率（de/dc） | e / c | 0.40 | R010；深海不压成平板 |
+| `FREE_SLOPE_COAST` | C¹ Hermite 海岸处公共斜率（de/dc） | e / c | 0.30 | R010；两段在 c=0.56 一阶连续 |
+| `FREE_SLOPE_INLAND` | C¹ Hermite 内陆端点斜率（de/dc） | e / c | 0.17 | R010；内陆不封顶成平台 |
+| `FREE_RELIEF_E` | 独立多尺度起伏总幅度 | e | 0.38 | R010/P1；6-octave fBm 振幅谱 |
+| `FREE_RELIEF_WU` | 独立起伏基波长 | wu | 4000 | R010/P1；1wu=2 格 |
+| `FREE_RELIEF_OCTAVES` | 独立起伏倍频数 | 个 | 6 | R010/P1 |
+| `FREE_RELIEF_LACUNARITY` | 独立起伏频率倍率 | 比值 | 2.2 | R010/P1 |
+| `FREE_RELIEF_PERSISTENCE` | 独立起伏振幅持续度 | 比值 | 0.70 | R010/P1；保留 170/78wu 细节 |
+| `FREE_WARP_WU_1` / `FREE_WARP_WU_2` | 两级域扭曲波长 | wu | 1500 / 450 | R010/P1；打散规则平行条带 |
+| `FREE_WARP_WU_AMPLITUDE_1` / `FREE_WARP_WU_AMPLITUDE_2` | 两级域扭曲幅度 | wu | 450 / 130 | R010/P1 |
+| `SEA_FLOOR_SLOPE` | `V2ContinentLobeFields.softSeaFloor` 低于内海地板时的保留斜率（C¹ 软地板） | 比值 | 0.25 | 2026-12-23 内海软地板；替代硬 `max` 平台 |
+
 ---
 
 ## 六、待办（P2 未完成部分）
