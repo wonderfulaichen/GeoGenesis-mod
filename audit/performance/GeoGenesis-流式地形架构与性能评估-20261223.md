@@ -391,3 +391,29 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 **验证（最终保留版本）**：`runWorldgenGate` PASS（9m31s）、`verifyV2` PASS（含
 `V2EnvelopeContractProbe`）、`runDocGuard` PASS；`runP1CellRenderProbe` PASS（冻结高度 SHA 不变）、
 `runErosionDeltaHashProbe` V2 9-owner `deltaSha=31b85c87…` 不变。
+
+## 七、主线性整合：V2 高度节点单一化（2026-12-25）
+
+> 主目标仍是「软件级流式地形建模」：统一节点式高度场，不再让两条高度链并存、零散加阈值。
+> 本轮先做**零产出**的结构清理（`deltaSha=31b85c87…`、P1、V2EnvelopeContractProbe 逐位不变）：
+
+- `MorphTerrainSampler.terrainSample` 在 **V2 生产路径不再调用** `UnifiedBaseField.sample`
+  （旧 `BackgroundReliefField + CrustField.base` 的 baseE 被 V2BaseProvider 完全忽略，纯丢弃计算）；
+  只取 `unifiedBase.crustProperties(x,z)`（age/物性），加 `V2BaseProvider` 的同源 `baseE/crust/layout`。
+  `terrainComponents` 仅诊断时补全旧 background/crust 分量，输出与之前一致；
+  `volcanoLandProbe` 改为 `v2.sample(x,z,null).baseE()`。
+- 现在 V2 高度节点链是单一路径：
+  `V2CrustField/V2InfiniteCrustField → V2BaseProvider(freeBaseE + freeReliefE + layout) → CrustField.oceanLocalDeltaV2/OceanFeatures → MorphLandField → MorphOceanAssembler`；
+  legacy `UnifiedBaseField` 只服务非 V2（P1 冻结）与诊断。
+
+### 仍需整合（按优先级，后续不得再零散加阈值/平行链）
+
+1. **物性/岩性来源**：`age01/thickness/density` 仍取 legacy `CrustPropertyField`，岩性仍取
+   `StratumField`；V2 的 `V2CrustField` 已有 age/thickness/density 但未接生产。下一步做成
+   V2 来源（或明确共享接口），改前先做 W4/精确图 A/B + 升 schema。
+2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；沉积/终端余沙、侵蚀↔水文反馈需在
+   现有 `ParticleTile/HydrologyPipeline/SurfaceTile` 上闭环，不新建模块。
+3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
+   继续迁入，并考虑加静态守卫（防止散落 e 常量复发）。
+4. **门禁/视觉不变量**：现有 P1 + V2Envelope + P3 + ProcessRuntime + Ledger/SurfaceWriteback +
+   W4/精确图 A/B；继续补终端沉积臂、生产 chunk 级材料映射、tile 接缝不变量、性能预算。

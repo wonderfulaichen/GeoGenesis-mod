@@ -322,7 +322,7 @@ public final class MorphTerrainSampler {
         if (v2Provider) {
             V2BaseProvider v2 = (V2BaseProvider) baseProvider;
             this.land.setVolcanoLandProbe((x, z) ->
-                    v2.sample(x, z, unifiedBase.sample(x, z)).baseE());
+                    v2.sample(x, z, null).baseE());
         } else {
             this.land.setVolcanoLandProbe((x, z) -> Math.min(continent.sample(x, z),
                     unifiedBase.sample(x, z).eBase()));
@@ -423,7 +423,12 @@ public final class MorphTerrainSampler {
 
     public TerrainComponents terrainComponents(double wuX, double wuZ) {
         TerrainSample sample = terrainSample(wuX, wuZ);
-        return new TerrainComponents(sample.base(), sample.landWeight(), sample.landLocalE(),
+        UnifiedBaseField.Sample base = sample.base();
+        if (v2Mode) {
+            // 诊断口径保持与 2026-12-25 前一致：补全 legacy background/crust 分量，仅诊断读取。
+            base = unifiedBase.sample(wuX, wuZ).withEBase(base.eBase());
+        }
+        return new TerrainComponents(base, sample.landWeight(), sample.landLocalE(),
                 sample.crustOceanLocalE(), sample.oceanFeatureE(), sample.features(), sample.e(),
                 sample.diagGate(), sample.diagMappedE(), sample.diagMappedWithTrendE(),
                 sample.diagBudget());
@@ -456,7 +461,15 @@ public final class MorphTerrainSampler {
 
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
-        UnifiedBaseField.Sample base = unifiedBase.sample(x, z);
+        // ★ 2026-12-25 统一高度节点：V2 生产只需要 properties（age/物性）；
+        //   V2BaseProvider 完全忽略生产 eBase，旧 BackgroundRelief + CrustField.base
+        //   在 V2 路径里是纯丢弃计算 ⇒ 不再采样。诊断 terrainComponents 仍可补齐全量 base。
+        UnifiedBaseField.Sample base;
+        if (v2Mode) {
+            base = new UnifiedBaseField.Sample(unifiedBase.crustProperties(x, z), 0.0, 0.0, 0.0);
+        } else {
+            base = unifiedBase.sample(x, z);
+        }
         // ★ 2026-12-03：整体层替换点（<b>单次采样</b>）。
         //
         //   接口已收敛为一个 sample()：一次拿到「高度」与「陆壳占比」。
