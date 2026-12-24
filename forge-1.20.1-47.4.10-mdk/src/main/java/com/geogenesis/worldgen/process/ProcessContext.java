@@ -216,7 +216,10 @@ public final class ProcessContext {
                         ? "free" : "anchored"))
                 // V2 物性来源（默认 V2；-Dgeogenesis.v2CrustProperties=false 回退 legacy）会改 B 高度，隔离缓存。
                 + ("|v2props=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2CrustPropertiesEnabled() ? "v2" : "legacy"));
+                        .v2CrustPropertiesEnabled() ? "v2" : "legacy"))
+                // V2 岩性构造采样（默认 V2 扭曲板界；=false 回退未扭曲）改岩性/抗蚀 → 隔缓存。
+                + ("|rock=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2RockTectonicEnabled() ? "v2warp" : "raw"));
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="

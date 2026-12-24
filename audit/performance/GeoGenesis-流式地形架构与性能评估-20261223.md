@@ -59,12 +59,14 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
    但仍有未登记常量（2026-12-24 已把 V2 自由海岸基面的 `FREE_COAST_C`、`FREE_ABYSS_E`、
    `FREE_INLAND_E`、`FREE_SLOPE_*` 迁入 `TerrainScale`；其他高度路径裸常量仍需继续排查），
    且新增阈值仍可能绕过契约 ⇒ **继续要求“先登记再使用”**，这不是未开始的事。
-2. **地质基底：构造骨架与 V2 物性已同源，岩性仍独立**
+2. **地质基底：构造骨架、V2 物性与岩性边界已同源，岩序仍独立**
    `BaseWorldSampler` 在 `usesV2BaseProvider()` 时用 `TectonicField.Parameters.v2ReferenceParameters()`，
    且高度与 `StratumField` 共享同一实例（2026-12-25）。
    V2 路径的 `age01` 已改为 `CrustField.ageProxy01(ts)`（V2 扭曲构造样本），`continental01`
    取 V2 实际陆壳，经 `CrustPropertyField.fromAge` 得 thickness/density（SCHEMA 233 默认开）；
-   岩性仍由独立 `StratumField`（构造 `btype` + 海陆/剥蚀层）产生，尚未映射到 V2 壳物性。
+   岩性/地层/侵蚀硬度的构造样本也已改走 V2 扭曲板界（SCHEMA 234 默认开）。
+   剩余：岩序仍由 `StratumField` 按构造 `btype` + 海陆/剥蚀层选定，尚未把 V2 age/thickness
+   映射进岩性序列（地质模型扩展）。
 3. **过程链仍是顺序单向，但“泥沙/材料”并非空白**
    B → 水蚀 → 水文 → 材料/风蚀顺序执行，水文不反馈侵蚀（结构未变）。
    已有：`ErosionLedger` 质量账本（W0，只读诊断）、`GrainTracker` 粒度记账（只改材料）、
@@ -409,7 +411,8 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 ### 仍需整合（按优先级，后续不得再零散加阈值/平行链）
 
 1. **物性/岩性来源**：`age01/thickness/density` 已在 V2 路径统一到活跃 V2 链（§7.1 第二步，
-   SCHEMA 233）；剩余岩性仍取 `StratumField`（构造 `btype` 已同源，但未映射 V2 age/thickness）。
+   SCHEMA 233）；岩性/地层构造采样已对齐 V2 扭曲板界（SCHEMA 234）；剩余岩序仍按 `btype`
+   选序列，未映射 V2 age/thickness。
 2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；沉积/终端余沙、侵蚀↔水文反馈需在
    现有 `ParticleTile/HydrologyPipeline/SurfaceTile` 上闭环，不新建模块。
 3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
@@ -444,5 +447,20 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
   - 门禁修正：`TerrainNaturalnessProbe` 选窗由粗格端点（距岸可达数百 wu，160wu 窗
     可能全海/全陆，种子 42 曾无混合窗）改为沿翻转粗边二分求岸线点再取窗（10 步≈0.8wu）；
     判据阈值不变，新窗 sea 0.13–0.55、P deep/land/seam 全 PASS。
+- **岩性/地层构造采样对齐 V2 扭曲板界（2026-12-25，SCHEMA 234，默认开）**：
+  `MorphTerrainSampler.productionTectonicSample(x,z)` 统一入口，V2 模式取
+  `v2Base.oceanTectonics(x,z)`（V2 域扭曲板界，与高度/地壳同源），非 V2 仍取
+  `tectonic.sample(x,z)`（P1 逐位不变）。`BaseWorldSampler.sampleTerrain` 与
+  `tectonicSample` 改走该入口 ⇒ `StratumField` 岩性序列、侵蚀硬度网格、共享环境
+  岩性一致；此前岩性沿未扭曲的直线 Voronoi 边界，与 V2 高度板界错位。
+  开关 `geogenesis.v2RockTectonic` 默认开（`=false` 回退），`ProcessContext`/`PreviewCacheKeys`
+  隔离两臂。新增只读探针 `RockWarpProbe`（纳入 `runWorldgenGate`）：31×31@4000wu 网格
+  实测 btypeDiff=59、rockDiff=27（陆 9/海 18）；边界细扫 31×31@256wu btypeDiff=64、
+  rockDiff=31；`v2RockTectonic=false` 时差异为 0。
+  A/B：边界 chunk (6084,-7480) `cellHash=c7ea69b5…`→OFF `77ccd683…`；
+  精确图 256² @block(104096,-112064)：elevation 25.8% 像素/maxCh156（diff 图仅零星
+  河/岸/应力小点，轮廓一致）、surface 30.5%/158（岩性材料斑块沿板界移动）、
+  terrain_type 23.8%/143；目检无新痕迹。V2 `deltaSha` 该窗口不变 `46f88bb0…`
+  （9-owner 窗口未跨岩性差异点，门禁另由 RockWarpProbe 守）。
 - `StratumField` 岩序目前只消费 `TectonicField.Sample.btype()` + 海陆/剥蚀层，已与高度共用
   同一构造实例；进一步把岩性映射到 V2 陆壳物性（age/thickness）属于地质模型扩展，需单独立项。

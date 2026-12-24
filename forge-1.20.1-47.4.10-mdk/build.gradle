@@ -1731,6 +1731,16 @@ task runTectonicWaveProbe(type: JavaExec) {
     }
 }
 
+// V2 rock-warp alignment probe (2026-12-25): gradlew runRockWarpProbe [seed]
+task runRockWarpProbe(type: JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.RockWarpProbe'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // Stratum / rock type probe (2026-09-12, geology Phase T4): gradlew runStratumProbe [seed]
 task runStratumProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
@@ -2499,6 +2509,8 @@ task runWorldgenGate {
     // 为什么必须纳入：CellGenerator 删死代码/任何地形改动都可能静默改变产出，
     // 而此前 P1CellRenderProbe 没有 gradle task、从未被门禁跑过。
     dependsOn 'runP1CellRenderProbe'
+    // V2 岩性/地层/侵蚀硬度构造采样对齐 V2 扭曲板界（默认开；=false 回退时差异应为 0）
+    dependsOn 'runRockWarpProbe'
     // 阶段二板块运动自洽性：生产与诊断必须同源，域扭曲飞地和分类分叉不得静默回归。
     dependsOn 'runPlateKinematicsGateProbe'
     // 火山形态（2026-11-17 阶段六修正）：类型层覆盖族的锥体几何 + 生产集成判据。

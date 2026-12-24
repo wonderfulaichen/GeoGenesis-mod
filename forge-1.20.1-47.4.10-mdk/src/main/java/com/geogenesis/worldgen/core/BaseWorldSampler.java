@@ -153,7 +153,7 @@ public final class BaseWorldSampler {
     public BaseColumn sampleTerrain(double x, double z) {
         BaseColumn c = terrain.sampleColumn(x, z);
         c.variantTerrain = variant(c.typeWeights, x, z);
-        TectonicField.Sample ts = tectonic.sample(x, z);
+        TectonicField.Sample ts = terrain.productionTectonicSample(x, z);
         c.rockLayer = strata.layerAt(x, z);
         c.rockTypeId = StratumField.rockTypeId(ts, c.e >= 0.0, c.rockLayer);
         c.rockSeqPacked = strata.packSequence(ts, c.e >= 0.0, x, z);
@@ -170,7 +170,9 @@ public final class BaseWorldSampler {
      * 板块构造采样（粗尺度）。共享环境按 16wu 块中心采样后块内共用：
      * 层号是细尺度（逐格），构造类型/走向是板块尺度（块内几乎不变）。
      */
-    public TectonicField.Sample tectonicSample(double x, double z) { return tectonic.sample(x, z); }
+    public TectonicField.Sample tectonicSample(double x, double z) {
+        return terrain.productionTectonicSample(x, z);
+    }
 
     /** 完整基础列；所有计算仍只依赖基础地形，后处理留待独立阶段。 */
     public BaseColumn sample(double x, double z) {

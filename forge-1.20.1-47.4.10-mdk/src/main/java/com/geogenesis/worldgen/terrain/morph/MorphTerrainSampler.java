@@ -102,6 +102,15 @@ public final class MorphTerrainSampler {
     public static boolean v2CrustPropertiesEnabled() { return V2_CRUST_PROPERTIES; }
 
     /**
+     * V2 模式的岩性/地层/侵蚀硬度构造采样是否跟随 V2 域扭曲板界（与高度/地壳同源）。
+     * <b>默认开</b>；{@code -Dgeogenesis.v2RockTectonic=false} 保留未扭曲原始采样回退臂。
+     */
+    private static final boolean V2_ROCK_WARPED_TECTONIC =
+            !"false".equals(System.getProperty("geogenesis.v2RockTectonic"));
+
+    public static boolean v2RockTectonicEnabled() { return V2_ROCK_WARPED_TECTONIC; }
+
+    /**
      * ★ 2026-12-03：<b>整体层提供者</b>（基底 + 陆壳占比）。
      *
      * <p>抽成接口是为了让 V2 的整体层实现可以替换生产实现，而不必改
@@ -424,6 +433,17 @@ public final class MorphTerrainSampler {
      */
     public TectonicField tectonicField() {
         return tectonic;
+    }
+
+    /**
+     * 生产用构造采样（统一入口）：V2 模式取与高度/地壳同源的 V2 域扭曲板界采样
+     * （{@link V2BaseProvider#oceanTectonics}），非 V2 维持未扭曲的 {@link TectonicField#sample}。
+     * 岩性/地层/侵蚀硬度必须走这里，否则岩性带会沿未扭曲的直线 Voronoi 边界分布。
+     */
+    public TectonicField.Sample productionTectonicSample(double x, double z) {
+        return v2Base != null && V2_ROCK_WARPED_TECTONIC
+                ? v2Base.oceanTectonics(x, z)
+                : tectonic.sample(x, z);
     }
 
     // ============================================================ 主查询

@@ -43,8 +43,10 @@ public final class PreviewCacheKeys {
      * 局部河缘/端口种子有微差，水文产出变化。</p>
      * <p>233（2026-12-25）：V2 物性/年龄改由活跃 V2 链派生（age=构造年龄代理，crust=V2 实际陆壳），
      * B 海床丘陵幅度随年龄变化，B 高度与水文随之变化。</p>
+     * <p>234（2026-12-25）：V2 岩性/地层/侵蚀硬度改用 V2 域扭曲构造采样（与高度/地壳同源），
+     * 岩性带沿真实扭曲板界分布，抗蚀变化传导到 P 层高度/材料。</p>
      */
-    public static final int SCHEMA_VERSION = 233;
+    public static final int SCHEMA_VERSION = 234;
 
     private PreviewCacheKeys() { }
 
@@ -73,9 +75,12 @@ public final class PreviewCacheKeys {
                 + (ProcessContext.coastalProcessDefault() ? 128L : 0L)
                 // 自由海岸（默认）/旧固定海岸臂隔离预览缓存。
                 + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST ? 256L : 0L)
-                // V2 物性来源实验臂（默认关）隔离预览缓存。
+                // V2 物性来源（默认 V2；=false 回退 legacy）隔离预览缓存。
                 + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2CrustPropertiesEnabled() ? 512L : 0L);
+                        .v2CrustPropertiesEnabled() ? 512L : 0L)
+                // V2 岩性构造采样（默认扭曲；=false 回退原始）隔离预览缓存。
+                + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2RockTectonicEnabled() ? 1024L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }
