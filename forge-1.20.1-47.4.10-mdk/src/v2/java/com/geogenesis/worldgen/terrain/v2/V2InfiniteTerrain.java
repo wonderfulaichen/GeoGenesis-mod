@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.terrain.v2;
 
 import com.geogenesis.worldgen.terrain.TectonicField;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 /**
  * The reference's elevation recipe as an endless point function: crust → base elevation →
@@ -448,19 +449,8 @@ public final class V2InfiniteTerrain {
     // 且两段在 c=0.56 处一阶连续；再加独立多尺度起伏。海岸线不再是
     // 任何 c 等值线的模板：它只是 height=0m 的交点，水按现有 groundY<seaLevel 灌。
 
-    /** 自由高度曲线的海/陆分界（仅作为连续曲线的过零点，不是地形模板）。 */
-    private static final double FREE_COAST_C = 0.56;
-    /**
-     * 自由海岸基面锚点（<b>e 单位</b>，不再转米）。深海锚 −0.20e：
-     * 配合 P0 的斜率积分曲线 ≈ 31 格水深，给海底起伏留出余量（旧 −0.32e 几乎贴 Y20 地板）。
-     */
-    private static final double FREE_ABYSS_E = -0.20;
-    /** 内陆锚：与旧 560m 等效的 e（560/4500×0.92），给 Morph 留高度余量。 */
-    private static final double FREE_INLAND_E = 0.1145;
-    /** C¹ 三次 Hermite 的端点斜率（de/dc）：海盆→海岸→内陆连续变化，无固定折点。 */
-    private static final double FREE_SLOPE_SEA = 0.40;
-    private static final double FREE_SLOPE_COAST = 0.30;
-    private static final double FREE_SLOPE_INLAND = 0.17;
+    // 自由海岸基面锚点/斜率已迁至 {@link TerrainScale}（2026-12-24）：
+    // FREE_COAST_C / FREE_ABYSS_E / FREE_INLAND_E / FREE_SLOPE_SEA/COAST/INLAND。
 
     /**
      * 独立起伏（<b>e 单位</b>）：单个 6-octave fBm，基波长 4000wu（1wu=2 格），
@@ -481,18 +471,20 @@ public final class V2InfiniteTerrain {
 
     /**
      * 自由海岸基面（e）：C¹ 三次 Hermite，两段在 c=0.56 处斜率同为
-     * {@link #FREE_SLOPE_COAST}，因此没有固定折点/浅台；c=0 与 c=1 也保留非零斜率，
+     * {@link TerrainScale#FREE_SLOPE_COAST}，因此没有固定折点/浅台；c=0 与 c=1 也保留非零斜率，
      * 深海/内陆不会变成平台。生产 {@code V2BaseProvider} 直接使用本方法，不再经过
      * 米制 {@code freeRamp}（后者只保留给旧诊断/米制 API）。
      */
     public double freeBaseE(double c) {
         double t = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
-        if (t <= FREE_COAST_C) {
-            double h = FREE_COAST_C, u = t / h;
-            return hermite(u, h, FREE_ABYSS_E, 0.0, FREE_SLOPE_SEA, FREE_SLOPE_COAST);
+        if (t <= TerrainScale.FREE_COAST_C) {
+            double h = TerrainScale.FREE_COAST_C, u = t / h;
+            return hermite(u, h, TerrainScale.FREE_ABYSS_E, 0.0,
+                    TerrainScale.FREE_SLOPE_SEA, TerrainScale.FREE_SLOPE_COAST);
         }
-        double h = 1.0 - FREE_COAST_C, u = (t - FREE_COAST_C) / h;
-        return hermite(u, h, 0.0, FREE_INLAND_E, FREE_SLOPE_COAST, FREE_SLOPE_INLAND);
+        double h = 1.0 - TerrainScale.FREE_COAST_C, u = (t - TerrainScale.FREE_COAST_C) / h;
+        return hermite(u, h, 0.0, TerrainScale.FREE_INLAND_E,
+                TerrainScale.FREE_SLOPE_COAST, TerrainScale.FREE_SLOPE_INLAND);
     }
 
     private static double hermite(double u, double h, double p0, double p1, double m0, double m1) {
@@ -510,8 +502,10 @@ public final class V2InfiniteTerrain {
      */
     private static double freeRampLegacyMetres(double c) {
         double t = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
-        if (t <= FREE_COAST_C) return -7_358.0 * (1.0 - t / FREE_COAST_C);
-        return 560.0 * ((t - FREE_COAST_C) / (1.0 - FREE_COAST_C));
+        if (t <= TerrainScale.FREE_COAST_C) {
+            return -7_358.0 * (1.0 - t / TerrainScale.FREE_COAST_C);
+        }
+        return 560.0 * ((t - TerrainScale.FREE_COAST_C) / (1.0 - TerrainScale.FREE_COAST_C));
     }
 
     /**

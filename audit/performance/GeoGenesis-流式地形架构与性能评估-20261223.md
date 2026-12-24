@@ -1,7 +1,7 @@
 ---
-状态: 现行评估（2026-12-23 实测；数值随代码变化，以探针重跑为准）
+状态: 现行评估（2026-12-24 按代码复核修正；数值随代码变化，以探针重跑为准）
 建立: 2026-12-23
-最后核实: 2026-12-23（含性能调查续）
+最后核实: 2026-12-24（代码逐项复核 §2.1/§2.2，修正已落地项与过期数字）
 ---
 
 # GeoGenesis 流式地形架构与性能评估（2026-12-23）
@@ -20,7 +20,7 @@
 | 后续 tile build | ≈ 1,086 ms（input 243 / kernel 710），alloc 30 MB |
 | 4 tile 平均 | input 466 ms / kernel 619 ms / build 1,230 ms |
 
-### 1.2 整链（`runFullChainProbe`，seed 9139912035078620160，chunk 2811,-258，5×5 = 25 chunks）
+### 1.2 整链（**legacy 口径**；生产 v2 口径见 §4.1/§5.2，2026-12-24 注）
 
 | 项 | 数值 |
 |---|---|
@@ -30,8 +30,9 @@
 | hydro region 日志 | (87,-9) 25,018 ms；(88,-9) 5,644 ms；(87,-8) 5,168 ms；(88,-8) 1,638 ms |
 | 热缓存重读 | 0 ms（chunk cache hit path） |
 
-结论：**当前最大瓶颈是水文 region 首次求解（冷启动 25s 级别 → 首 chunk 39s）**；B 采样与 P tile 侵蚀不是首要瓶颈。
+结论（仅 legacy 口径）：**最大瓶颈是水文 region 首次求解**；B 采样与 P tile 侵蚀不是首要瓶颈。
 `runTerrainNaturalnessProbe`（3 种子 × 2 海岸窗口 ≈ 14.6k 样点）整任务约 65–75s，也说明逐点 B 采样 + 多种子标定在预览/诊断场景仍偏重。
+⚠ 2026-12-24 复核：生产 profile 是 `HeightProfile.v2()`，本表数字不得当作当前生产口径；v2 实测与粗代理 A/B 见 §4.1、§5.2。
 
 ## 二、结构判断：够不够「软件级流式地形建模」？
 
@@ -45,33 +46,65 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
 2. P 层 tile-local 确定性侵蚀 + owner/halo + `ProcessRuntime` 预算/缓存；预览与实机共用 `getChunkCells`。
 3. `SurfaceTile` 统一共享环境，材料/风蚀/海岸驱动挂同一投影。
 4. R010 后高度链连续：C¹ 自由基面、斜率积分 `HeightCurve`、6-octave 域扭曲起伏、入海逐步衰减、高度派生海陆权重、内海软地板、按最终 e 的海床守护。
-5. 门禁：`verifyBaseCore`、P1 冻结资产、R010 P3 多种子自然度探针、`runWorldgenGate`（33 任务）。
+5. 门禁：`verifyBaseCore`、P1 冻结资产、R010 P3 多种子自然度探针（含 P 层衰减/接缝）、
+   `runProcessRuntimeCheck`、`runWorldgenGate`（含水文确定性与水量收支/岩层/矿/海岸驱动等判据任务）。
 
-### 2.2 结构性缺口（按严重度）
+### 2.2 结构性缺口（2026-12-24 按代码复核后的现状）
 
-1. **高度仍以 e 为事实单位，阈值散落各模块**
-   仍有 `HeightCurve ±0.12`、`ErosionEngine seaAtten 0.08/0.92`、`CoastalDrivers SHORE_BAND_BLOCKS=6`、
-   `SEABED_MARGIN=0.02`、`morphGate 0.45/1.05`、`seaFloor shift−0.02`、`FREE_COAST_C=0.56` 等固定 e/raw 常量。
-   单个都连续，但一旦改高度曲线/尺度就可能重新变成固定带。需要 central `TerrainScale`/单位契约，禁止高度路径新增散落魔法阈值。
-2. **地质基底仍是混合来源**
-   高度/陆壳权重来自 V2，但年龄/密度/岩性等 `CrustPropertyField` 仍来自生产链；海洋特征与岩性尚未完全由 V2 陆壳/洋壳成因链统一派生。
-3. **过程链分段单向，不是完整耦合模拟**
-   B → 侵蚀 → 水文 → 表面材料/风蚀顺序执行；水文不反馈侵蚀；侵蚀液滴寿命 20/30/20 步，终端泥沙大多丢弃（已有账本 ~91%）；
-   tile 接缝靠 halo + legacy blend，不是严格局部算子无缝证明；W4 海岸驱动是只读驱动而非完整水动力场。
-4. **流式性能未达软件级**
-   水文 region 首次求解 25s/首 chunk 39s，且无粗网格预计算/LOD、无面向 chunk 的异步预算/预热（当前 has `schedulePreheat` 但在默认 namespace 下可能不启用）；
-   B 采样逐点成本偏高；tile 首块 2.15s、后续 1.09s/48wu tile；缺少按 chunk 的延迟 SLO 与性能门禁。
-5. **门禁偏 B 层**（2026-12-24 已部分补全）
-   P3 只检查 B 高度几何；P 层侵蚀衰减、泥沙账本、水文/材料、tile 接缝未进门禁；`ProcessRuntimeCheck` 尚未纳入 `runWorldgenGate`。
-   → 2026-12-24：`runProcessRuntimeCheck` 已入门禁，P3 增加深水衰减 / 陆地阴性对照 / owner 边界接缝检查；
-   泥沙账本、水文/材料仍待补。
+1. **高度阈值已首步收口，但尚未全量登记**
+   `TerrainScale`（纯 Java）已集中登记 `COAST_SLOPE_BAND_E`、`SEA_ATTEN_DEPTH_E/PER_STEP`、
+   `SHORE_BAND_BLOCKS`、`SEABED_MARGIN_E`、`MORPH_GATE_*`、`LAND_WEIGHT_*_E`、
+   `INLAND_SEA_FLOOR_OFFSET_RAW` 等，`HeightCurve`/`ErosionEngine`/`CoastalDrivers`/
+   `MorphTerrainSampler`/`V2InfiniteCrustField` 已改为引用（全仓 15 处）。
+   但仍有未登记常量（2026-12-24 已把 V2 自由海岸基面的 `FREE_COAST_C`、`FREE_ABYSS_E`、
+   `FREE_INLAND_E`、`FREE_SLOPE_*` 迁入 `TerrainScale`；其他高度路径裸常量仍需继续排查），
+   且新增阈值仍可能绕过契约 ⇒ **继续要求“先登记再使用”**，这不是未开始的事。
+2. **地质基底：构造骨架已同源，物性/岩性尚未全部同源**
+   `BaseWorldSampler` 在 `usesV2BaseProvider()` 时用 `TectonicField.Parameters.v2ReferenceParameters()`，
+   岩层/岩性用的构造骨架已与 V2 同一套（2026-12-04 修）。
+   但 `CrustPropertyField` 的 `age01` 仍是独立 `SeededFbmField`、`continental01` 仍来自
+   `ContinentField`；岩性仍由独立 `StratumField` 产生 ⇒ 年龄/密度/岩性尚未完全由
+   V2 陆壳/洋壳成因链派生。
+3. **过程链仍是顺序单向，但“泥沙/材料”并非空白**
+   B → 水蚀 → 水文 → 材料/风蚀顺序执行，水文不反馈侵蚀（结构未变）。
+   已有：`ErosionLedger` 质量账本（W0，只读诊断）、`GrainTracker` 粒度记账（只改材料）、
+   `basinSediment` 河湖床加积（默认开，改床高+材料）、`WindErosion`（默认开，改高度+材料）。
+   仍缺：终端余沙默认丢弃（`-Dgeogenesis.erosionTerminalDeposit=true` 为实验臂，
+   用户已判“效果一般”）；当前 144wu V2 陆窗实测侵蚀 `158.02e` / 沉积 `49.75e` /
+   终端 `108.27e`（**68.5%**，2026-12-24 `runErosionLedgerProbe`）；旧文 91.1% 是
+   P1 flatCoverage 之前的数字。tile 接缝仍是 halo + blend，没有严格局部算子无缝证明。
+4. **水文冷启动仍是最大单项，但口径已变**
+   生产 v2 单 chunk 实测：同机多日基线 `77.5–135.8s`（2026-12-23/24，§4.1、§5.2 注，热态差异大），
+   `-Dgeogenesis.hydroCoarseNeighbors=true` 粗代理 `51.5–53.4s`（§5.2，默认关）；
+   1×1/5×5 `cellHash` 逐位一致，精确图 0.28% 像素差（§5.4）。已实现粗格 B 代理；
+   生产 `namespace != null` 时 `schedulePreheat` **主动返回**（demand-only，不向邻区 fan-out），
+   2026-12-24 加固为 `COARSE_NEIGHBORS` 也返回：最终 region solve 本身取 8 邻 pass-1，
+   预热 4 邻只会重复计算；粗代理下预热还会误走细格 pass-1。仍缺：按 chunk 的延迟 SLO、
+   默认开启的粗网格/异步预算；首 chunk 仍是 50s+ 级，未到“软件级秒级首块”。
+5. **门禁已部分补全，剩余缺口要说准确**
+   已在 `runWorldgenGate`：`runProcessRuntimeCheck`（P 层运行时契约）、P3 P 层
+   （入海衰减/海床输入/owner 接缝）、`runHydrologyDeterminismProbe`、`runLifecycleChainProbe`
+   （水量收支）、`runStratumProbe`/`runOre*`（岩层/矿）、`runCoastalDriverProbe`、
+   `runP1CellRenderProbe`（高度 SHA）、`runErosionLedgerProbe`（2026-12-24 入 gate，
+   V2 陆窗；开关账本 delta 逐位相同 + 账本闭合 + 重复/逆序一致）、
+   `runSurfaceWaterWritebackProbe`（水面写回 + 盆地沉积几何/材料夹具）。
+   仍缺：终端沉积臂（W0.5 默认关）的验收、生产 chunk 级地表材料映射验收、
+   tile 接缝不变量、按 chunk 的性能预算探针。
 
 ## 三、推荐路线
 
-1. **（先）水文 region 求解性能**：分段计时定位 25s 去向（B 采样 / D8 / 湖泊 / 骨架 / 缓存等待），优先粗网格缓存、按需降采样、异步预热/预算；目标首 chunk 不再出现 30s 级卡顿。
-2. **门禁补全**（2026-12-24 部分完成：P 层衰减/海床输入/接缝 + `ProcessRuntimeCheck` 入门禁）：`ProcessRuntimeCheck` 纳入 gate；P3 扩展 P 层（入海衰减、海床输入、tile 接缝）与账本；加性能预算探针。
-3. **单位与阈值收口**（2026-12-24 已完成 `TerrainScale` 首步）：central `TerrainScale`/阈值表；逐步把 V2 之外的岩性与年龄统一到 V2 来源；禁止新增散落 e 常量。
-4. **过程耦合深化**：泥沙长期输运/守恒、侵蚀↔水文反馈、tile 接缝不变量；在现有 `ErosionEngine`/`HydrologyPipeline` 上演进，不另造引擎。
+1. **（先）水文 region 求解性能**（进行中）：粗格 B 代理已实现并做 A/B（默认关，约 2.2×，§5.2/§5.4）；
+   下一步是生产图/W4 复核后切默认，或继续把本区 fine pass-1（约 196 tile）降为粗骨架 + 局部细雕刻；
+   同时补按 chunk 的延迟 SLO/性能预算探针。
+2. **门禁补全**（2026-12-24 已完成 P 层 + 泥沙账本 + 水面/盆地沉积夹具）：
+   `ProcessRuntimeCheck`、P3 深水衰减/陆地阴性/owner 接缝、`runErosionLedgerProbe`、
+   `runSurfaceWaterWritebackProbe` 已入 gate；剩终端沉积臂、生产 chunk 级地表材料映射、
+   tile 接缝不变量、性能预算探针。
+3. **单位与阈值收口**（2026-12-24 已完成 `TerrainScale` 首步 + V2 自由海岸 6 个基面常量迁入）：
+   继续排查未登记常量，逐步把年龄/岩性与构造骨架之外的物性统一到 V2 来源，
+   禁止新增散落 e 常量。
+4. **过程耦合深化**：终端余沙去向/长期输运、侵蚀↔水文反馈、tile 接缝不变量；
+   在现有 `ErosionEngine`/`HydrologyPipeline`/`ParticleTile` 上演进，不另造引擎。
 
 
 ## 四、性能调查续（2026-12-23 当天）
@@ -180,6 +213,13 @@ JFR 热点（v2）：
 因为 4 个 region 各自 fine pass-1 是正视求解成本。开启粗代理跑完整 `runWorldgenGate`
 33 任务 PASS（8m16s）。默认 OFF 路径 `deltaSha=8c1a1216…`、P1/ProcessRuntime PASS。）
 
+⚠ 绝对耗时受机器热态影响很大：2026-12-24 复测默认臂（同 seed/chunk，1×1 v2）
+`total=135.8s`、`hydro=133.9s`（四 region 71.0 / 45.8 / 11.5 / 5.5s）；
+同日粗代理 ON 为 `total=61.8s`、`hydro=59.7s`（四 region 22.7 / 16.3 / 15.8 / 4.8s）
+⇒ 同次 A/B **2.20×**。但该窗 `cellHash` 不同（默认 `1f325170…` / 粗代理 `b2e16268…`），
+与此前“1×1/5×5 cellHash 相同”不通用：粗代理确实会改局部河网，切默认前必须重做
+生产图/W4 视觉 A/B，不能只看性能数字。
+
 ### 5.3 当前限制与下一步
 
 - 粗代理邻区 `Pass1` 的 `widths` 为空（只求端口/出口种子），`agreedOutletHalves`
@@ -207,3 +247,40 @@ JFR 热点（v2）：
   [高度 A/B](attachments/coarse-neighbor-ab-20261224/ab-elevation.png) ·
   [高度差异放大](attachments/coarse-neighbor-ab-20261224/ab-elevation-zoom.png)。
 - 开关仍保持默认关闭，等待看图确认后再决定切换生产基线。
+
+## 六、性能优化现状（2026-12-24 收口）
+
+> 回答“最近性能优化到什么地步”。绝对秒数受机器热态影响很大，只有同日成对测量可比。
+
+### 6.1 当前数字（2026-12-24 同日）
+
+| 项 | 实测 |
+|---|---|
+| v2 1 chunk 默认 | `135.8s`（sample 215ms / extract 1,658ms / **hydro 133,924ms**；四 region 71.0 / 45.8 / 11.5 / 5.5s） |
+| v2 1 chunk 粗代理 ON | `61.8s`（**hydro 59,705ms**；四 region 22.7 / 16.3 / 15.8 / 4.8s）⇒ **2.20×** |
+| tile 四连建 | `2.21 / 1.39 / 1.16 / 0.70s`；avg input 446 / kernel 752 / build 1,365ms；alloc 首 136MB、后续 29MB |
+| `ProcessContext` 初始化 | ≈5.0s（2026-12-14 CPU 轮前 19.4s） |
+| 门禁 | `runWorldgenGate` 9m46s（其中 P3 1m28s、ProcessRuntimeCheck 52s） |
+
+### 6.2 已落地优化
+
+- **2026-12-14 CPU 效率轮**：`LongObjectCache` 消除 `Long` 装箱（JFR 分配占比 92.8%）、
+  `cellConst` 对称坐标哈希冲突修复（918 万 miss）；构造期 19.4→5.5s，首 tile 分配
+  392→137MB、后续 111→29MB（`deltaSha` 逐位不变）。
+- **2026-12-24 水文冷启动零产出轮**：`prewarmTiles` 按 `TileGeometry.footprint` 精确选 owner
+  （100→81，整组 676→625）、`BInputBlockCache.prefetch` 跳过已完整有效 block、
+  `OceanFeatures` 海山中心深度有界缓存、`GrainTracker` 标量/分箱（保持原除法顺序）。
+- **粗格 B 代理 `CoarseHydroProxy`**（16 blocks = 8 wu 粗采 + 双线性，默认关）：
+  625→196 P tile；同日 1 chunk 2.20×；256×256 精确图 1.9×、0.28% 像素差（§5.4）。
+- **preheat 决策**：生产 namespaced 会话保持 demand-only（最终 region solve 已取 8 邻 pass-1；
+  本轮再加 `COARSE_NEIGHBORS` 守卫，避免粗代理下误跑细格 pass-1）。
+
+### 6.3 瓶颈与结论
+
+- 最大瓶颈仍是**水文**：4 个 region 的 8 邻 pass-1 + 侵蚀 tile 并集，不是某条公式慢。
+- 默认 4 worker；16 worker 曾把 74–76s 降到 42.2s（墙钟 1.76×），但 CPU 效率下降，未改默认。
+- tile 内部 `GrainTracker.erode` 约占 50% 热点；首 tile 仍约 2.2s。
+- 粗代理同日 A/B 的 1×1 `cellHash` 与默认不同（`1f325170…` vs `b2e16268…`），
+  说明它会改局部河网；**不能只按性能切默认**，需生产图/W4 目检 + 升 schema。
+- 结论：默认路径首 chunk 仍是 50s+ 级，未到“软件级秒级首块”；但已有 2.2× 的可控加速臂，
+  瓶颈位置与下一步（粗代理视觉复核 / 本区 fine pass-1 降本 / worker 默认取舍）明确。

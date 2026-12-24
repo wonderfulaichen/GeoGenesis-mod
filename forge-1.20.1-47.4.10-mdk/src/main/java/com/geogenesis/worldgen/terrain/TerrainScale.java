@@ -73,4 +73,25 @@ public final class TerrainScale {
 
     /** 内海底相对分位标定 shift 的下移偏移（rawCrust 比值，无量纲）。 */
     public static final double INLAND_SEA_FLOOR_OFFSET_RAW = 0.02;
+
+    // ---- V2 自由海岸基面（V2InfiniteTerrain.freeBaseE）----
+    // 2026-12-24 从 V2InfiniteTerrain 迁入：自由基面是高度路径的一部分，阈值必须在这里登记。
+
+    /** 自由高度曲线海/陆过零点（raw 地壳比值 c；仅作连续曲线锚点，不是地形模板）。 */
+    public static final double FREE_COAST_C = 0.56;
+
+    /** 自由基面深海锚点（e）：给海床起伏留余量。 */
+    public static final double FREE_ABYSS_E = -0.20;
+
+    /** 自由基面内陆锚点（e）：给 Morph 留高度余量。 */
+    public static final double FREE_INLAND_E = 0.1145;
+
+    /** C¹ Hermite 海侧端点斜率（de/dc）。 */
+    public static final double FREE_SLOPE_SEA = 0.40;
+
+    /** C¹ Hermite 海岸处公共斜率（de/dc）：两段在 c=FREE_COAST_C 一阶连续。 */
+    public static final double FREE_SLOPE_COAST = 0.30;
+
+    /** C¹ Hermite 内陆端点斜率（de/dc）。 */
+    public static final double FREE_SLOPE_INLAND = 0.17;
 }

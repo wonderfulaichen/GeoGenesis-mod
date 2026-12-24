@@ -1465,6 +1465,10 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 
 > 这些常量自 R010 自由海岸默认化起已生效；本次按 `verifyV2ParameterRegistry`
 > 要求补齐登记（值均来自代码常量，单位按用户规则写全）。
+>
+> 2026-12-24：`FREE_COAST_C` / `FREE_ABYSS_E` / `FREE_INLAND_E` /
+> `FREE_SLOPE_SEA` / `FREE_SLOPE_COAST` / `FREE_SLOPE_INLAND` 已迁入
+> `TerrainScale`（高度阈值统一契约），数值不变；本表保留作参数索引。
 
 | 名称 | 含义 | 单位 | 默认值 | 来源 / 验收 |
 |---|---|---|---|---|

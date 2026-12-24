@@ -4733,7 +4733,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 名额先占、再建任务；建不成（输 putIfAbsent 竞争）立刻归还，否则计数会虚增并顶死上限。
      */
     private void schedulePreheat(int rx, int rz) {
-        if (namespace != null || closed) return; // New sessions are demand-only, no region fan-out.
+        // 生产 namespaced 会话 demand-only：最终 region solve 本身就会取 8 邻 pass-1，
+        // 再预热 4 邻只是重复计算并抢同一批 worker；粗代理模式下预热还会误走细格
+        // pass-1（重复拉起 P tile），因此这两条路径都明确不预热。
+        if (namespace != null || closed || COARSE_NEIGHBORS) return;
         if (preheatQueue.get() >= PREHEAT_QUEUE_CAP) return;
         int[][] d = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] dd : d) {

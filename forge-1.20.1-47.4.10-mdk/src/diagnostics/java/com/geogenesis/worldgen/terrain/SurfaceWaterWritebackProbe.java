@@ -24,19 +24,21 @@ public final class SurfaceWaterWritebackProbe {
         check(t.seaMask(0, 0), "sea mask");
         check(t.waterSurfaceY(0, 0) == seaLevel, "sea surface");
 
-        // 湖列：lakePlan=true，depth=5
-        GeoGenesisTerrain.writeColumn(t, col(10, 0, 65, 65, 70, true, true),
-                seaLevel, hs);
+        // 湖列：lakePlan=true，depth=5（basinSediment 默认开 ⇒ 写回深度要减沉积厚度）
+        var lakeCol = col(10, 0, 65, 65, 70, true, true);
+        GeoGenesisTerrain.writeColumn(t, lakeCol, seaLevel, hs);
         check(t.waterKind(5, 0) == SurfaceTile.WATER_LAKE, "lake kind");
         check(t.lakeMask(5, 0), "lake mask");
-        check(Math.abs(t.waterDepth(5, 0) - 5.0) < 1e-9, "lake depth");
+        double lakeDepth = 5.0 - GeoGenesisTerrain.sedimentThickness(lakeCol, seaLevel);
+        check(Math.abs(t.waterDepth(5, 0) - lakeDepth) < 1e-9, "lake depth");
 
         // 河列：fillWater + depth>0，非湖
-        GeoGenesisTerrain.writeColumn(t, col(20, 0, 66, 66, 68, false, true),
-                seaLevel, hs);
+        var riverCol = col(20, 0, 66, 66, 68, false, true);
+        GeoGenesisTerrain.writeColumn(t, riverCol, seaLevel, hs);
         check(t.waterKind(10, 0) == SurfaceTile.WATER_RIVER, "river kind");
         check(t.channelMask(10, 0), "river mask");
-        check(Math.abs(t.waterDepth(10, 0) - 2.0) < 1e-9, "river depth");
+        double riverDepth = 2.0 - GeoGenesisTerrain.sedimentThickness(riverCol, seaLevel);
+        check(Math.abs(t.waterDepth(10, 0) - riverDepth) < 1e-9, "river depth");
 
         // 干列：不写
         GeoGenesisTerrain.writeColumn(t, col(30, 0, 80, 80, 80, false, false),
@@ -44,16 +46,19 @@ public final class SurfaceWaterWritebackProbe {
         check(t.waterKind(15, 0) == SurfaceTile.WATER_NONE, "dry kind");
         check(!t.channelMask(15, 0) && !t.lakeMask(15, 0), "dry masks");
 
-        // 聚合：同一 wu 格先河(1) 后湖(4) → 深度 4、类型湖、两种掩膜都保留
-        GeoGenesisTerrain.writeColumn(t, col(40, 0, 70, 69, 70, false, true),
-                seaLevel, hs);
-        GeoGenesisTerrain.writeColumn(t, col(41, 0, 70, 70, 74, true, true),
-                seaLevel, hs);
+        // 聚合：同一 wu 格先河(1) 后湖(4) → 取较深者、类型湖、两种掩膜都保留
+        var aggRiver = col(40, 0, 70, 69, 70, false, true);
+        var aggLake = col(41, 0, 70, 70, 74, true, true);
+        GeoGenesisTerrain.writeColumn(t, aggRiver, seaLevel, hs);
+        GeoGenesisTerrain.writeColumn(t, aggLake, seaLevel, hs);
         check(t.waterKind(20, 0) == SurfaceTile.WATER_LAKE, "aggregate kind");
-        check(Math.abs(t.waterDepth(20, 0) - 4.0) < 1e-9, "aggregate depth");
+        double aggDepth = Math.max(
+                1.0 - GeoGenesisTerrain.sedimentThickness(aggRiver, seaLevel),
+                4.0 - GeoGenesisTerrain.sedimentThickness(aggLake, seaLevel));
+        check(Math.abs(t.waterDepth(20, 0) - aggDepth) < 1e-9, "aggregate depth");
         check(t.channelMask(20, 0) && t.lakeMask(20, 0), "aggregate masks");
 
-        // S2.5e 盆地沉积：纯几何厚度 + 沉积物材料（开关默认关；夹具测 raw 层）
+        // S2.5e 盆地沉积：纯几何厚度 + 沉积物材料（basinSediment 默认开；raw 层与开关无关）
         check(Math.abs(GeoGenesisTerrain.sedimentThicknessRaw(
                 col(0, 0, 65, 65, 70, true, true), seaLevel) - 0.6) < 1e-9, "lake sediment cap");
         check(Math.abs(GeoGenesisTerrain.sedimentThicknessRaw(
