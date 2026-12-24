@@ -79,7 +79,7 @@ public final class SpawnPositionHandler {
         int h;
         try {
             // ★ 1.20.1 签名：(x, z, Type, LevelHeightAccessor, RandomState)
-            //   我们的 GeoGenesisGenerator 重写了它，内部走 sampleHeightNonBlocking
+            //   我们的 GeoGenesisGenerator 重写了它，内部走 sampleHeightNonBlocking（确定性 B 面高度）
             //   （不触发侵蚀 tile、不加载区块）⇒ 建世界阶段可用。
             h = gen.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG,
                     level, level.getChunkSource().randomState());

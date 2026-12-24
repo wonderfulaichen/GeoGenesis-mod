@@ -39,12 +39,14 @@
 
 ### P0：会破坏“确定性/最终地形唯一”或核心边界
 
-1. **地物放置高度随缓存命中变化（直接违反地物放置铁律）**
-   - `GeoGenesisTerrain.java:304-316` `sampleHeightNonBlocking`：
-     ① 已缓存 chunk → 返回含侵蚀/水文雕刻的最终 `Cell.height`；
-     ② 未缓存 → 返回 `CellGenerator.sampleHeightNonBlocking` 的 B 高度（不含 P、不含河谷下切）。
-   - 调用方：`GeoGenesisGenerator.java:1991,2128,2151`（结构/地物高度查询）、`SpawnPositionHandler` 相关路径；`sampleCellLight`（`:266-282`）也默认走 B-only。
-   - 代码注释承认这是“绝不阻塞的近似”，但它与用户铁律“地物放置必须读最终地形，禁止按 tile 缓存命中决定”正面冲突。同一坐标在不同生成顺序下可能得到不同放置基高，正是“软件级”不能接受的隐性非确定性。
+1. **地物放置高度随缓存命中变化（直接违反地物放置铁律）—— ✅ 2026-12-25 已修复**
+   - 原缺陷：`GeoGenesisTerrain.sampleHeightNonBlocking` 已缓存 chunk 返回含侵蚀/水文雕刻的最终 `Cell.height`，
+     未缓存返回 B 高度；`sampleCellLight` 还有 `-Dgeogenesis.biomeExactP` 缓存依赖实验臂。
+   - 修复：`sampleHeightNonBlocking` 一律走 `CellGenerator.sampleHeightNonBlocking` 的确定性 B 面高度，
+     删除缓存分支与 tier 计数、删除 `biomeExactP`/`applyCachedTileDelta`；`getBaseHeight/getBaseColumn`
+     注释与契约同步。结构底座仍由 `fillFromNoise` 以同一 B 目标确定性整平。
+   - 验证：`ProductionMaterialProbe` 扩展为 64 个放置点冷态/已缓存/直采逐位一致、冷查询零 chunk 生成、
+     且窗口内最终地形 64/64 与 B 不同（防空过）；`P1CellRenderProbe` 三个 SHA 即可 → 不变。
 2. **`Cell → Climate → ForgeConfigSpec` 核心边界技术债仍在**
    - `Cell.java:3,78` 持有 `Climate`；`Climate.java:3-4` / `ClimateZone.java:3-4` import `ConfigSafe`、`GeoGenesisConfig`，并在 `Climate.java:35,52,133,191,200,214,226,238,250,262` 直接读 `GeoGenesisConfig.INSTANCE`；`ConfigSafe.java:3` / `GeoGenesisConfig.java:456-462` 依赖 Forge。
    - `CellGenerator.java:114,763,767`、`GeoGenesisTerrain.java:6,153` 也直读 Forge 配置；`verifyBaseCore` 靠白名单放行，核心实际无法脱离 Forge 独立运行。
@@ -116,7 +118,8 @@
 > 以下不含已归口水文升级的 §7.2 产沙耦合；水文自身巨型类/静态开关建议与水文升级合并处理，避免二次拆墙。
 
 ### 批次 A：确定性/边界 P0（约 2 回合，先案后码 + A/B）
-1. 解决 `sampleHeightNonBlocking` 缓存依赖：为结构/地物放置定义**确定性最终高度**契约（要么放置阶段用精确 P 的确定性函数并评估成本，要么把放置延后到最终地形确定后），同时统一 `sampleCellLight` 口径；加“缓存命中/未命中同值”门禁。
+1. ~~解决 `sampleHeightNonBlocking` 缓存依赖~~ ✅ 2026-12-25 已完成：确定性 B 面放置高度契约（缓存无关），
+   删除 `biomeExactP`/`applyCachedTileDelta`，`ProductionMaterialProbe` 守冷/缓存/直采同值与零 chunk 生成。
 2. 自定义 `HeightProfile` 推导：`V2_OCEAN_FLOOR_E`、`V2_SEA_DEPTH_E`、`HeightCurve.legacySeaSlope`、`MorphOceanAssembler` 旧 63/127/236 全部改为由 `HeightProfile`/`HeightCurve` 派生（默认 profile 数值逐位不变），加自定义 sea/min 世界探针。
 3. 对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界（先探针/出图量化，再改默认），并修正 `PrecipField` 使用 `BaseWorldSampler` 缓存 e 的同源回调。
 4. `Cell → Climate → ForgeConfigSpec` 解耦：把 `Climate`/`ClimateZone` 阈值改为显式 `Snapshot` 输入，从 `verifyBaseCore` 白名单删除 `Cell/Climate/ClimateZone/CellGenerator/GeoGenesisTerrain` 的 config 项（目标核心可脱离 Forge 编译）。

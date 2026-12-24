@@ -2113,12 +2113,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public int getBaseHeight(int x, int z, Heightmap.Types type,
                               LevelHeightAccessor levelHeightAccessor,
                               RandomState randomState) {
-        // ★ 2026-09-11 P0-1 止血：原走 terrain.sampleCell → getChunkCells → 冷侵蚀 tile
-        //   （实测 400~719 ms/次）。而 STRUCTURE_STARTS 早于 NOISE → 此处必然是未生成 chunk，
-        //   等于把全管线最贵的操作接到最热的调用点 → 世界生成卡死。
-        //   改走【非阻塞】两级降级：
-        //     ① 已生成 chunk → 取缓存 Cell，与落块完全一致（零额外成本）
-        //     ② 未生成 chunk → 廉价重算（基础场 + 已缓存侵蚀增量），绝不触发侵蚀 tile
+        // ★ 2026-09-11 P0-1 止血 + 2026-12-25 确定性收口：原走 terrain.sampleCell →
+        //   getChunkCells → 冷侵蚀 tile（400~719 ms/次），而 STRUCTURE_STARTS 早于 NOISE
+        //   ⇒ 世界生成卡死。现走【确定性 B 面高度】：同坐标无论 chunk 是否缓存都返回同一
+        //   B 高度（seed+params+profile），绝不触发侵蚀 tile、绝不按缓存改值。
         try (var diag = WorldGenProfiler.stutterEnabled()
                 ? com.geogenesis.diagnostics.FrontendAttribution.begin("getBaseHeight") : null) {
             if (diag != null) {
@@ -2147,7 +2145,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     private NoiseColumn baseColumnObserved(int x, int z) {
-        // 同 getBaseHeight：非阻塞两级降级，绝不触发侵蚀 tile（详见上方注释）
+        // 同 getBaseHeight：确定性 B 面高度，绝不触发侵蚀 tile（详见上方注释）
         double h = terrain != null ? terrain.sampleHeightNonBlocking(x, z) : getSeaLevel();
         int iy = (int) Math.floor(h) + 1;
         BlockState[] states = new BlockState[getGenDepth()];

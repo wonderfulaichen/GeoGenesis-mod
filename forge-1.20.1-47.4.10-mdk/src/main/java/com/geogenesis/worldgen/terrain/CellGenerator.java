@@ -487,16 +487,9 @@ public final class CellGenerator {
         return heightCurve.clampNaturalSurface(baseWorld.height(wuX, wuZ));
     }
 
-    /** 群系快速路径：直接按精确 P delta 装配 cell，不再查询旧 tile 缓存。 */
-    public boolean applyCachedTileDelta(Cell cell, double wuX, double wuZ) {
-        applyProcessDelta(cell, erosionDeltaE(wuX, wuZ));
-        cell.gradient = baseGradient(wuX, wuZ);
-        return true;
-    }
-
     /**
      * P 增量施加核心：e/height 更新 + NaN/Inf 守卫 + softCap + 陆地重分类。
-     * applyTileDelta / applyCachedTileDelta / sampleWu 共用；坡度由调用方按 B 差分计算。
+     * applyTileDelta / sampleWu 共用；坡度由调用方按 B 差分计算。
      */
     private void applyProcessDelta(Cell cell, double delta) {
         double newE = cell.e + delta;

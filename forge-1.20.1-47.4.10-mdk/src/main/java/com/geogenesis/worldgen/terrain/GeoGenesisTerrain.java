@@ -126,8 +126,6 @@ public final class GeoGenesisTerrain {
     private boolean hydrologyCacheWanted;
 
     /** 非阻塞高度查询降级计数（P0-3 埋点）：① 已生成 chunk 精确命中 / ② 廉价重算。 */
-    private final AtomicLong baseHeightTier1 = new AtomicLong();
-    private final AtomicLong baseHeightTier2 = new AtomicLong();
 
     /**
      * 底层 {@link CellGenerator}（★ 2026-11-08）。
@@ -168,8 +166,6 @@ public final class GeoGenesisTerrain {
     public void seed(long worldSeed) {
         generator.seed(worldSeed);
         cache.clear();
-        baseHeightTier1.set(0);   // 埋点按世界重置
-        baseHeightTier2.set(0);
         chunkCacheStats.reset();
         hydrologyExperiment.setSeed(worldSeed);
         hydrologyColumnCache = null;
@@ -267,61 +263,32 @@ public final class GeoGenesisTerrain {
      * 而 P 会把整块 48wu 侵蚀 tile 拉起来（冷态单 tile 的 B 输入采样约数十秒）。
      * 结构环生成在世界创建时会对上千个点调 {@code getNoiseBiome} ⇒ 启动可被拖到数十分钟。
      * 现在群系/结构查询<b>只读 B 场</b>：确定性、与缓存状态无关；精确 P 只属于 chunk 生产管线。
-     * 需要复现旧行为做 A/B 时用 {@code -Dgeogenesis.biomeExactP=true}。</p>
+     * （2026-12-25 起旧 {@code geogenesis.biomeExactP} 实验臂已删除，避免缓存依赖口径回流。）</p>
      */
     public Cell sampleCellLight(double wx, double wz) {
         double wux = toWu(wx), wuz = toWu(wz);
         Cell cell = generator.sample(wux, wuz);
-        if (BIOME_EXACT_P) generator.applyCachedTileDelta(cell, wux, wuz);
         fillRiverDistance(cell, wux, wuz);
         return cell;
     }
 
-    /** 群系/结构查询是否走精确 P（默认关；仅 A/B 复现旧行为）。 */
-    private static final boolean BIOME_EXACT_P =
-            "true".equals(System.getProperty("geogenesis.biomeExactP"));
-
     /**
-     * 【非阻塞】结构/特征放置专用高度查询（★ 2026-09-11 P0-1 止血）。
+     * 【确定性·非阻塞】结构/特征放置专用高度查询。
      *
-     * <p><b>为什么需要</b>：MC 的 {@code getBaseHeight}/{@code getBaseColumn} 在
-     * STRUCTURE_STARTS 阶段被高频调用，而该阶段<b>早于</b> NOISE —— 目标 chunk 必然尚未生成。
-     * 原实现走 {@link #sampleCell} → {@link #getChunkCells} → 冷侵蚀 tile
-     * （实测 400~719 ms/次），等于把全管线最贵的操作接到最热的调用点 → 世界生成卡死。</p>
+     * <p><b>契约（2026-12-25 收口）</b>：MC 的 {@code getBaseHeight}/{@code getBaseColumn}
+     * 在 STRUCTURE_STARTS 阶段被高频调用（早于 NOISE，目标 chunk 必然尚未生成）。
+     * 本方法<b>一律</b>返回只由 seed + params + heightProfile 决定的 B 面高度
+     * （不含侵蚀增量/水文河谷雕刻），<b>不按 chunk 是否已缓存改变结果</b>，也绝不触发
+     * 精确 P tile 构建。</p>
      *
-     * <p>两级降级（参考 FreeTerraForged {@code WorldLookup} 的 accurate / cached / cheap）：</p>
-     * <ol>
-     *   <li><b>① 已生成 chunk</b>：直接取缓存 Cell 的 height → <b>与落块完全一致</b>，零额外成本。</li>
-     *   <li><b>② 未生成 chunk</b>：走 {@link CellGenerator#sampleHeightNonBlocking} ——
-     *       明确返回 B 高度，绝不触发精确 P tile 构建。</li>
-     * </ol>
-     *
-     * <p><b>权衡（已知近似）</b>：② 在完全未探索区域不含<b>侵蚀增量</b>，也不含
-     * <b>水文河谷雕刻</b>（河道下切），故结构（村庄等）放置高度可能与最终地形相差一个
-     * 侵蚀/下切量级，河道处可能偏高。这是"绝不阻塞"的必然代价，与 RTF 的 cheap 降级同级。
-     * 已生成 chunk 的相邻区域走 ① 缓存 Cell，仍与落块完全一致。</p>
+     * <p>为什么删掉旧的“已缓存 chunk 返回最终 height”分支：同坐标会随 chunk 生成顺序/
+     * 缓存状态返回两个不同高度，违反同一确定性函数口径与地物放置铁律。需要最终高度的
+     * 后生成阶段（落块/装饰/地物）直接读 {@link #getChunkCells} 产出的 {@link Cell}；
+     * 结构底座由 {@code GeoGenesisGenerator.fillFromNoise} 以同一 B 目标高度确定性整平。</p>
      */
     public double sampleHeightNonBlocking(double wx, double wz) {
-        // ① 已生成 chunk → 精确（与落块完全一致）
-        Cell[] cells = cachedChunk(chunkCoord(wx), chunkCoord(wz));
-        if (cells != null) {
-            Cell c = cells[localCoord(wx) * 16 + localCoord(wz)];
-            if (c != null) {
-                baseHeightTier1.incrementAndGet();
-                return c.height;
-            }
-        }
-        // ② 未生成 → B 高度，绝不触发精确 P tile
-        baseHeightTier2.incrementAndGet();
         return generator.sampleHeightNonBlocking(toWu(wx), toWu(wz));
     }
-
-    /** 非阻塞高度查询降级统计（P0-3 埋点）：① 已生成 chunk 精确命中次数。 */
-    public long baseHeightTier1Count() { return baseHeightTier1.get(); }
-
-    /** 非阻塞高度查询降级统计（P0-3 埋点）：② 廉价重算次数。 */
-    public long baseHeightTier2Count() { return baseHeightTier2.get(); }
-
     /** chunk Cell 缓存命中统计（P0-3 埋点）：hit / miss / evict。 */
     public CacheStats chunkCacheStats() { return chunkCacheStats; }
 
