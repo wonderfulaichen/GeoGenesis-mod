@@ -401,16 +401,23 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 
 - `MorphTerrainSampler.terrainSample` 在 **V2 生产路径不再调用** `UnifiedBaseField.sample`
   （旧 `BackgroundReliefField + CrustField.base` 的 baseE 被 V2BaseProvider 完全忽略，纯丢弃计算）；
-  只取 `unifiedBase.crustProperties(x,z)`（age/物性），加 `V2BaseProvider` 的同源 `baseE/crust/layout`。
+  不取 legacy `unifiedBase` 物性，物性/age 由 `CrustPropertyField.fromAge(V2 实际陆壳占比,
+  CrustField.ageProxy01(ts))` 从活跃 V2 链派生（SCHEMA 233），加 `V2BaseProvider` 的 `baseE/crust/layout`。
   `terrainComponents` 仅诊断时补全旧 background/crust 分量，输出与之前一致；
   `volcanoLandProbe` 改为 `v2.sample(x,z,null).baseE()`。
 - 现在 V2 高度节点链是单一路径：
-  `V2CrustField/V2InfiniteCrustField → V2BaseProvider(freeBaseE + freeReliefE + layout) → CrustField.oceanLocalDeltaV2/OceanFeatures → MorphLandField → MorphOceanAssembler`；
+  `V2InfiniteCrustField → V2BaseProvider(freeBaseE + freeReliefE + layout) → CrustField.oceanLocalDeltaV2/OceanFeatures → MorphLandField → MorphOceanAssembler`（归档候选 `V2CrustField` 不参与生产）；
   legacy `UnifiedBaseField` 只服务非 V2（P1 冻结）与诊断。
 
-### 仍需整合（按优先级，后续不得再零散加阈值/平行链）
+### 整合清单与收口状态（2026-12-25 用户确认按方案一正式收口当前主线）
 
-1. **物性/岩性来源**：物性/年龄（SCHEMA 233）、岩性构造采样（SCHEMA 234）与洋壳年龄岩序/层厚
+> **收口裁定（2026-12-25）**：用户选择方案一——§7.1（物性/岩性来源）、§7.3（高度阈值契约与静态守卫）、
+> §7.4（门禁与不变量）在本主线内完成并全部通过门禁；**§7.2 剩余的“上游/流域侵蚀产沙 → 现有水文盆地/河床沉积”
+> 耦合正式归口到用户后续计划的水文升级阶段**（完整接口方案见下 §7.2 第 5 条与上方第 2 条；本轮不做无意义的半接）。
+> 因此当前主线整合任务到此结束；后续若启动水文升级，直接按 §7.2 接口方案接入，无需重查原型。
+> 本清单禁止后续再零散加阈值或另开平行链。
+
+1. **物性/岩性来源（已完成）**：物性/年龄（SCHEMA 233）、岩性构造采样（SCHEMA 234）与洋壳年龄岩序/层厚
    （SCHEMA 235）均已统一到 V2 链；剩余只有陆壳剥蚀出露层号 `rockLayer` 仍为独立噪声
    （可视为剥蚀历史输入，非构造物性重复）。
 2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；终端余沙默认丢弃（§7.2 已定位
