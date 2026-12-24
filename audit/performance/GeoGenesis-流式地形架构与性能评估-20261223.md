@@ -312,3 +312,27 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 - 验证：切默认后 `runWorldgenGate` **PASS（8m32s）**、`verifyV2`/`runDocGuard` PASS。
 - 切默认后默认路径复测（同 seed/chunk，1×1 v2）：`total=45.2s`（hydro 43.4s），
   `cellHash=b2e16268d545a3bd`，与粗代理 ON 臂逐位一致（确认 switch 生效）。
+
+### 5.6 已否决：邻区整区改用粗代理（2026-12-24，实验已回退）
+
+> 目的（下一步②的捷径）：1 chunk 在 region 角触发 3 个惰性邻区 `regionFor`，尝试把
+> 边界列合并的邻区换成“粗 pass1 组装的 RegionData”（lake/waterSurface + 粗骨架
+> `SegmentIndex`），不跑完整邻区 fine region。**已实测并否决，代码回退、不留开关。**
+
+| 测试 | 基线 | 邻区粗代理 |
+|---|---|---|
+| 1 chunk 2811,-258（`runFullChainProbe v2`） | 45.2s（hydro 43.4s，4 region） | **15.7s**（hydro 13.9s，1 region）；`cellHash` `b2e16268…`→`e20f720b…` |
+| 256×256 @(45056,-4096) precise（跨 region 四角） | 1m00s | 1m01s（**无加速**） |
+| 256×256 elevation 差异 | — | 2336/65536 = **3.56%**，maxCh **66/255** |
+| 256×256 surface 差异 | — | 2511/65536 = **3.83%**，maxCh **171/255** |
+| 256×256 terrain_type 差异 | — | 2534/65536 = **3.87%**，maxCh **154/255** |
+
+否决理由：
+1. **只是把邻区工作量推迟，不是消除**：1 chunk 省掉 3 邻区，但相邻 chunk 加载后它们仍要作为
+   目标 region 求解；256×256 覆盖 4 region 后两臂均需解 4 个 region，耗时相同（1m vs 1m01s）。
+2. **视觉不可接受**：边界列合并读邻区 `pipe.lake()/waterSurface` 与骨架段；粗代理床面是
+   未侵蚀 B（粗格 16 blocks=8 wu），河流路径与湖缘在缝带偏移 ⇒ 3.8% 像素差、最大通道差 171，
+   差异沿河道/湖缘成片（见 `build/coarse-region-ab/{elevation,surface}-abdiff.png`）。
+
+结论：下一步要降 196 tile，必须降**每个 region 自身**的 fine pass-1 成本（粗骨架 + 局部细雕刻），
+不能靠邻区近似跳过。
