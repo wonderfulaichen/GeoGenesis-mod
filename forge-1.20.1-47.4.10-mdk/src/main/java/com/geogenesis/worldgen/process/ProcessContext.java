@@ -213,7 +213,10 @@ public final class ProcessContext {
                 // 2026-12-23：自由海岸（默认）改 B 高度；旧固定海岸臂
                 // （-Dgeogenesis.freeCoast=false）与旧缓存必须隔离。
                 + ("|coast=" + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST
-                        ? "free" : "anchored"));
+                        ? "free" : "anchored"))
+                // V2 物性来源（默认 V2；-Dgeogenesis.v2CrustProperties=false 回退 legacy）会改 B 高度，隔离缓存。
+                + ("|v2props=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2CrustPropertiesEnabled() ? "v2" : "legacy"));
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="

@@ -56,6 +56,14 @@ public final class CrustPropertyField {
     public Sample sample(double x, double z) {
         double continental01 = smoothstep(CONTINENT_LO, CONTINENT_HI, continent.productionShell(x, z));
         double age01 = clamp01(0.5 + 0.5 * ageField.sample(x, z));
+        return fromAge(continental01, age01);
+    }
+
+    /**
+     * 从「陆壳占比 + 年龄」构造同口径物性（厚度/密度）；供 V2 成因链派生属性复用，
+     * 避免两套厚度/密度公式漂移。表达式与 {@link #sample} 完全一致。
+     */
+    public static Sample fromAge(double continental01, double age01) {
         double oceanThickness = 0.20 + 0.35 * age01;
         double oceanDensity = 0.62 + 0.30 * age01;
         double thickness = lerp(oceanThickness, CONTINENT_THICKNESS, continental01);

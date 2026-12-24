@@ -431,6 +431,22 @@ public final class CrustField {
     // ============================================================ 主查询
 
     /**
+     * 连续年龄代理（0=洋脊新壳，1=老洋壳）：只依赖构造样本的连续场（dist/conv/conv 衰减），
+     * V2 物性派生与 legacy {@link #of} 共用同一公式，避免年龄口径分叉。
+     */
+    public static double ageProxy01(TectonicField.Sample ts) {
+        double base = smoothstep(RIDGE_HALF_WU, RIDGE_HALF_WU + AGE_REACH_WU,
+                Math.max(0.0, ts.dist()));
+        // ★ 2026-11-19（剖面① 实证）：重置压到离散边界轴带（±150wu）——
+        //   交叉淡化区的杂散负 conv 不再产生年轻锯齿；跨脊剖面 = dist 对称
+        //   ⇒ age 对称坡（磁条带式结构）。见 AGE_AXIS_WU 注释。
+        double axisGate = Math.exp(-(ts.distRaw() * ts.distRaw())
+                / (AGE_AXIS_WU * AGE_AXIS_WU));
+        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -ts.conv()) * axisGate;
+        return 1.0 - (1.0 - base) * divProx;
+    }
+
+    /**
      * 由构造采样计算地壳物理量与 eBase。
      *
      * @param ts   构造场采样（用连续量 {@code dist}/{@code distRaw}/{@code conv}；
@@ -465,15 +481,7 @@ public final class CrustField {
         //   ② stress 负叶瓣直接整形 age——实测中位 stress ≤ −0.45，大半图二值化。
         //   两者共同教训：连续性必须来自【连续输入的组合】，而不是新造的
         //   min/切换型几何量。conv 的构造（成对混合）正是这一教训的落地。
-        double base = smoothstep(RIDGE_HALF_WU, RIDGE_HALF_WU + AGE_REACH_WU,
-                Math.max(0.0, ts.dist()));
-        // ★ 2026-11-19（剖面① 实证）：重置压到离散边界轴带（±150wu）——
-        //   交叉淡化区的杂散负 conv 不再产生年轻锯齿；跨脊剖面 = dist 对称
-        //   ⇒ age 对称坡（磁条带式结构）。见 AGE_AXIS_WU 注释。
-        double axisGate = Math.exp(-(ts.distRaw() * ts.distRaw())
-                / (AGE_AXIS_WU * AGE_AXIS_WU));
-        double divProx = smoothstep(AGE_RESET_MIN, AGE_RESET_MAX, -ts.conv()) * axisGate;
-        double age = 1.0 - (1.0 - base) * divProx;
+        double age = ageProxy01(ts);
 
         // ---- 2) 碰撞/陆化：conv 正侧整形（两端导数为 0，无硬截断折痕）----
         //   语义：conv>0 = 附近的边界在汇聚——造山带沿真实汇聚边界分布（不再

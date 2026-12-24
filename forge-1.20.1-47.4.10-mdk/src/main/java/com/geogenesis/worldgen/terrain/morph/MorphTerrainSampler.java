@@ -91,6 +91,17 @@ public final class MorphTerrainSampler {
     private final ContinentField continent;
     private final UnifiedBaseField unifiedBase;
     /**
+     * V2 模式的物性/年龄从活跃 V2 链派生（陆壳占比取 V2 实际 crust，
+     * age 由 {@link CrustField#ageProxy01} 对 V2 扭曲构造样本求值），不再读 legacy
+     * {@link CrustPropertyField} 的独立 ageFbm。<b>默认开</b>；
+     * {@code -Dgeogenesis.v2CrustProperties=false} 保留 legacy 物性回退臂。
+     */
+    private static final boolean V2_CRUST_PROPERTIES =
+            !"false".equals(System.getProperty("geogenesis.v2CrustProperties"));
+
+    public static boolean v2CrustPropertiesEnabled() { return V2_CRUST_PROPERTIES; }
+
+    /**
      * ★ 2026-12-03：<b>整体层提供者</b>（基底 + 陆壳占比）。
      *
      * <p>抽成接口是为了让 V2 的整体层实现可以替换生产实现，而不必改
@@ -350,10 +361,13 @@ public final class MorphTerrainSampler {
                 V2BaseProvider v2 = (V2BaseProvider) baseProvider;
                 this.oceanFeatures.setSeamountDepthChecker((x, z) -> {
                     BaseTerrainProvider.Sample v2Sample = v2.sample(x, z, null);
+                    TectonicField.Sample ts = v2.oceanTectonics(x, z);
+                    double age = V2_CRUST_PROPERTIES
+                            ? CrustField.ageProxy01(ts)
+                            : unifiedBase.crustProperties(x, z).age01();
                     // 与海洋局部层同一口径：扭曲板界 + V2 米→e 特征幅度。
                     return v2Sample.baseE() + CrustField.oceanLocalDeltaV2(
-                            v2.oceanTectonics(x, z),
-                            unifiedBase.crustProperties(x, z).age01(),
+                            ts, age,
                             smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, v2Sample.baseE()),
                             v2Sample.baseE(), x, z, seed);
                 });
@@ -404,6 +418,14 @@ public final class MorphTerrainSampler {
         return unifiedBase.crustProperties(x, z);
     }
 
+    /**
+     * 生产共享的构造骨架（只读）：高度侧与岩性/地层侧必须用<b>同一实例</b>，
+     * 避免两份 TectonicField 各自维护 cellConst/窗口缓存、以及参数口径分叉。
+     */
+    public TectonicField tectonicField() {
+        return tectonic;
+    }
+
     // ============================================================ 主查询
     /**
      * 世界点的高度场值 {@code e ∈ [−1, +1]}（0 = 海平面，负 = 水下）。
@@ -425,8 +447,11 @@ public final class MorphTerrainSampler {
         TerrainSample sample = terrainSample(wuX, wuZ);
         UnifiedBaseField.Sample base = sample.base();
         if (v2Mode) {
-            // 诊断口径保持与 2026-12-25 前一致：补全 legacy background/crust 分量，仅诊断读取。
-            base = unifiedBase.sample(wuX, wuZ).withEBase(base.eBase());
+            // 诊断口径保持与 2026-12-25 前一致：补全 legacy background/crust 分量，仅诊断读取；
+            // 物性保留生产路径实际使用的 properties（实验臂开启时为 V2 来源）。
+            UnifiedBaseField.Sample full = unifiedBase.sample(wuX, wuZ);
+            base = new UnifiedBaseField.Sample(base.properties(), full.backgroundE(), full.crustE(),
+                    base.eBase());
         }
         return new TerrainComponents(base, sample.landWeight(), sample.landLocalE(),
                 sample.crustOceanLocalE(), sample.oceanFeatureE(), sample.features(), sample.e(),
@@ -493,7 +518,17 @@ public final class MorphTerrainSampler {
                 ? smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, base.eBase())
                 : overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
-        CrustPropertyField.Sample properties = base.properties();
+        TectonicField.Sample ts = v2Base != null
+                ? v2Base.oceanTectonics(x, z)
+                : tectonic.sample(x, z);
+        CrustPropertyField.Sample properties;
+        if (v2Mode && V2_CRUST_PROPERTIES) {
+            properties = CrustPropertyField.fromAge(overridden.continental01(),
+                    CrustField.ageProxy01(ts));
+            base = new UnifiedBaseField.Sample(properties, base.backgroundE(), base.crustE(), base.eBase());
+        } else {
+            properties = base.properties();
+        }
         // ★ 2026-12-08（第二轮纠偏）：v2 模式改用 V2 专用海洋局部层 + 同源扭曲采样。
         //
         //   第一轮（同日早些）只是把生产链重新打开；归因探针（V2OceanComponentProbe）
@@ -503,9 +538,6 @@ public final class MorphTerrainSampler {
         //   现在：① ts 取 V2 地壳同源扭曲采样；② V2 用 oceanLocalDeltaV2
         //   （只保留深海丘陵 + 窄海沟；岛链/海山/洋中脊/弧交给 OceanFeatures
         //   的有限支撑剖面）；③ 生产路径仍走原方法 ⇒ P1 逐位不变。
-        TectonicField.Sample ts = v2Base != null
-                ? v2Base.oceanTectonics(x, z)
-                : tectonic.sample(x, z);
         double crustDelta = v2Base != null
                 ? CrustField.oceanLocalDeltaV2(ts, properties.age01(), landWeight,
                         base.eBase(), x, z, seed)

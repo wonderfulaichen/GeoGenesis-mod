@@ -117,19 +117,50 @@ public final class TerrainNaturalnessProbe {
         for (int iz = 1; iz < COARSE - 1 && out.size() < 8; iz++) {
             for (int ix = 1; ix < COARSE - 1 && out.size() < 8; ix++) {
                 double v = e[iz * COARSE + ix];
-                boolean coast = (v >= 0) != (e[iz * COARSE + ix + 1] >= 0)
-                        || (v >= 0) != (e[(iz + 1) * COARSE + ix] >= 0);
-                if (!coast) continue;
                 double x = (ix - COARSE / 2) * COARSE_STEP_WU;
                 double z = (iz - COARSE / 2) * COARSE_STEP_WU;
+                boolean coastH = (v >= 0) != (e[iz * COARSE + ix + 1] >= 0);
+                boolean coastV = (v >= 0) != (e[(iz + 1) * COARSE + ix] >= 0);
+                if (!coastH && !coastV) continue;
+                // 粗格端点可能距岸线数百 wu，160wu 窗会整个落在海或陆；
+                // 沿翻转粗边二分求岸线点（约 0.8wu 精度），再以岸线为中心取窗。
+                double[] anchor = coastH
+                        ? zeroCross(terrain, x, z, x + COARSE_STEP_WU, z, v)
+                        : zeroCross(terrain, x, z, x, z + COARSE_STEP_WU, v);
+                if (anchor == null) continue;
                 boolean near = false;
                 for (double[] p : out) {
-                    if (Math.hypot(p[0] - x, p[1] - z) < 8000.0) { near = true; break; }
+                    if (Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) < 8000.0) {
+                        near = true;
+                        break;
+                    }
                 }
-                if (!near) out.add(new double[]{x, z});
+                if (!near) out.add(anchor);
             }
         }
         return out;
+    }
+
+    /** 沿已知海陆翻转的粗边二分定位岸线（e=0 过零点）；10 步 ≈ 0.8wu 精度。 */
+    private static double[] zeroCross(MorphTerrainSampler terrain,
+                                      double x0, double z0, double x1, double z1, double e0) {
+        double lo = 0.0, hi = 1.0;
+        boolean sign0 = e0 >= 0;
+        for (int i = 0; i < 10; i++) {
+            double mid = 0.5 * (lo + hi);
+            double x = x0 + (x1 - x0) * mid;
+            double z = z0 + (z1 - z0) * mid;
+            if ((terrain.sampleE(x, z) >= 0) == sign0) lo = mid;
+            else hi = mid;
+        }
+        double t = 0.5 * (lo + hi);
+        double x = x0 + (x1 - x0) * t;
+        double z = z0 + (z1 - z0) * t;
+        // 端点 degenerate（整段都未真正跨零，例如浮点/采样抖动）时放弃。
+        if ((terrain.sampleE(x, z) >= 0) == sign0 && Math.abs(terrain.sampleE(x, z)) > 1e-4) {
+            return null;
+        }
+        return new double[]{x, z};
     }
 
     private static WindowStats measure(MorphTerrainSampler terrain, HeightCurve curve,

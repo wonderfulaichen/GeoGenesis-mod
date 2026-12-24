@@ -59,12 +59,12 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
    但仍有未登记常量（2026-12-24 已把 V2 自由海岸基面的 `FREE_COAST_C`、`FREE_ABYSS_E`、
    `FREE_INLAND_E`、`FREE_SLOPE_*` 迁入 `TerrainScale`；其他高度路径裸常量仍需继续排查），
    且新增阈值仍可能绕过契约 ⇒ **继续要求“先登记再使用”**，这不是未开始的事。
-2. **地质基底：构造骨架已同源，物性/岩性尚未全部同源**
+2. **地质基底：构造骨架与 V2 物性已同源，岩性仍独立**
    `BaseWorldSampler` 在 `usesV2BaseProvider()` 时用 `TectonicField.Parameters.v2ReferenceParameters()`，
-   岩层/岩性用的构造骨架已与 V2 同一套（2026-12-04 修）。
-   但 `CrustPropertyField` 的 `age01` 仍是独立 `SeededFbmField`、`continental01` 仍来自
-   `ContinentField`；岩性仍由独立 `StratumField` 产生 ⇒ 年龄/密度/岩性尚未完全由
-   V2 陆壳/洋壳成因链派生。
+   且高度与 `StratumField` 共享同一实例（2026-12-25）。
+   V2 路径的 `age01` 已改为 `CrustField.ageProxy01(ts)`（V2 扭曲构造样本），`continental01`
+   取 V2 实际陆壳，经 `CrustPropertyField.fromAge` 得 thickness/density（SCHEMA 233 默认开）；
+   岩性仍由独立 `StratumField`（构造 `btype` + 海陆/剥蚀层）产生，尚未映射到 V2 壳物性。
 3. **过程链仍是顺序单向，但“泥沙/材料”并非空白**
    B → 水蚀 → 水文 → 材料/风蚀顺序执行，水文不反馈侵蚀（结构未变）。
    已有：`ErosionLedger` 质量账本（W0，只读诊断）、`GrainTracker` 粒度记账（只改材料）、
@@ -408,12 +408,41 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 
 ### 仍需整合（按优先级，后续不得再零散加阈值/平行链）
 
-1. **物性/岩性来源**：`age01/thickness/density` 仍取 legacy `CrustPropertyField`，岩性仍取
-   `StratumField`；V2 的 `V2CrustField` 已有 age/thickness/density 但未接生产。下一步做成
-   V2 来源（或明确共享接口），改前先做 W4/精确图 A/B + 升 schema。
+1. **物性/岩性来源**：`age01/thickness/density` 已在 V2 路径统一到活跃 V2 链（§7.1 第二步，
+   SCHEMA 233）；剩余岩性仍取 `StratumField`（构造 `btype` 已同源，但未映射 V2 age/thickness）。
 2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；沉积/终端余沙、侵蚀↔水文反馈需在
    现有 `ParticleTile/HydrologyPipeline/SurfaceTile` 上闭环，不新建模块。
 3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
    继续迁入，并考虑加静态守卫（防止散落 e 常量复发）。
 4. **门禁/视觉不变量**：现有 P1 + V2Envelope + P3 + ProcessRuntime + Ledger/SurfaceWriteback +
    W4/精确图 A/B；继续补终端沉积臂、生产 chunk 级材料映射、tile 接缝不变量、性能预算。
+
+### 7.1 物性/岩性整合（2026-12-25 首步：共享构造骨架）
+
+- **核查修正**：`V2CrustField` 虽然文件里有 age/thickness/density，但它在 `build.gradle`
+  `v2ArchivedSources` 的归档清单里（注释：“地壳候选，活的是 V2InfiniteCrustField”），
+  **不参与生产编译**。因此不能把它当现成 V2 来源接进生产（那是复活平行候选），已回退该尝试。
+- 已落地（零产出）：`BaseWorldSampler` 不再另建第二份 `TectonicField`，改为
+  `terrain.tectonicField()` —— 高度侧与岩性/地层侧（`StratumField`）共享**同一实例**；
+  参数/布局同源，也省掉一套 cellConst/窗口缓存。`P1`/`V2Envelope`/`deltaSha=31b85c87…` 不变。
+- 下一步物性整合的正道：从**活跃的 V2 链**派生 age/物性（`V2InfiniteCrustField` 当前只暴露
+  `crust()`；age 需从 V2 构造/板块或 lobe 几何派生），或把 `V2CrustField` 背后的场合并进
+  `V2InfiniteCrustField` 而不是重新启用归档类；先设计 age 定义，再做 W4/精确图 A/B。
+- **已落地（2026-12-25，SCHEMA 233，默认开）**：`CrustPropertyField.fromAge` 拆出纯映射；
+  `CrustField.ageProxy01(TectonicField.Sample)` 抽出构造年龄代理（靠近板块边界→年轻、
+  板块内部→老），`CrustField.of` 复用；V2 生产路径 `MorphTerrainSampler.terrainSample`
+  改为 `CrustPropertyField.fromAge(overridden.continental01(), CrustField.ageProxy01(ts))`，
+  seamount checker/诊断属性同步。开关 `geogenesis.v2CrustProperties` 默认开
+  （`=false` 保留 legacy 物性回退臂），`ProcessContext.baseIdentity` 与
+  `PreviewCacheKeys` post 位隔离两臂。
+  - A/B：① 256² @(45056,-4096) 跨接缝陆窗：elevation 4.155% maxCh49 / surface 6.596%
+    maxCh174 / terrain_type 5.293% maxCh157；② 192² @(3200,-10400) 海岸/海洋窗：
+    elevation 99.596% maxCh136 / surface 84.817% maxCh182 / terrain_type 82.145% maxCh133
+    （深海丘陵幅度随 age 变化故逐像素高变化；off/on 目检海岸线形状一致、无新痕迹）。
+  1 chunk `cellHash` `b2e16268…`→`db3c4aa4…`；V2 `deltaSha` 新基线
+  `46f88bb035f5982b28f4468b5d224675a1ab8811b399494d9c7b3f4b585c44e26`。
+  - 门禁修正：`TerrainNaturalnessProbe` 选窗由粗格端点（距岸可达数百 wu，160wu 窗
+    可能全海/全陆，种子 42 曾无混合窗）改为沿翻转粗边二分求岸线点再取窗（10 步≈0.8wu）；
+    判据阈值不变，新窗 sea 0.13–0.55、P deep/land/seam 全 PASS。
+- `StratumField` 岩序目前只消费 `TectonicField.Sample.btype()` + 海陆/剥蚀层，已与高度共用
+  同一构造实例；进一步把岩性映射到 V2 陆壳物性（age/thickness）属于地质模型扩展，需单独立项。

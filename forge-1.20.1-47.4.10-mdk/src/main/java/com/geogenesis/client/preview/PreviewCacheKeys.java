@@ -41,8 +41,10 @@ public final class PreviewCacheKeys {
      * B 场面附近微小变化，P 层随之变化。</p>
      * <p>232（2026-12-24）：邻区 pass-1 粗格 B 代理切为默认开（W4 四窗口目检后）；
      * 局部河缘/端口种子有微差，水文产出变化。</p>
+     * <p>233（2026-12-25）：V2 物性/年龄改由活跃 V2 链派生（age=构造年龄代理，crust=V2 实际陆壳），
+     * B 海床丘陵幅度随年龄变化，B 高度与水文随之变化。</p>
      */
-    public static final int SCHEMA_VERSION = 232;
+    public static final int SCHEMA_VERSION = 233;
 
     private PreviewCacheKeys() { }
 
@@ -70,7 +72,10 @@ public final class PreviewCacheKeys {
                 + (PostProcess.on("geogenesis.surfaceCover") ? 64L : 0L)
                 + (ProcessContext.coastalProcessDefault() ? 128L : 0L)
                 // 自由海岸（默认）/旧固定海岸臂隔离预览缓存。
-                + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST ? 256L : 0L);
+                + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST ? 256L : 0L)
+                // V2 物性来源实验臂（默认关）隔离预览缓存。
+                + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
+                        .v2CrustPropertiesEnabled() ? 512L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

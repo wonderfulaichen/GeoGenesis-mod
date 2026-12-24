@@ -56,12 +56,9 @@ public final class BaseWorldSampler {
         //   （它读 geogenesis.baseProvider 并用<b>自己那份 tectonic</b> 建 V2 provider）。
         //   此前这里另建一份 ⇒ 两套板块骨架 ⇒ 海底特征与大陆错位。
         terrain = new MorphTerrainSampler(seed, params, heightProfile);
-        // ★ 2026-12-04 骨架归位：岩层/岩性用的构造场与地形侧<b>同一套骨架参数</b> ——
-        //   v2 模式跟随 V2 布局（否则岩性带又按旧板界摆，一个世界两套边界）；
-        //   生产模式保持单参构造（Parameters.DEFAULT），产出逐位不变。
-        tectonic = terrain.usesV2BaseProvider()
-                ? new TectonicField(seed, params, TectonicField.Parameters.v2ReferenceParameters())
-                : new TectonicField(seed);
+        // 岩层/岩性用的构造场与地形侧共用<b>同一 TectonicField 实例</b>：
+        //   既保证 V2 布局/参数同源，也避免两套 cellConst/窗口缓存和重复采样。
+        tectonic = terrain.tectonicField();
         strata = new StratumField(seed);
         tempFreq = 1.0 / params.latitudeScale();
         regionSize = params.climateRegionSize();
