@@ -1,0 +1,144 @@
+# GeoGenesis 全项目“软件级地形建模”核查（2026-12-25）
+
+> 范围：`forge-1.20.1-47.4.10-mdk/src/main`、`src/v2`、`src/diagnostics`（静态阅读为主）。
+> 不含用户已确认归口到后续“水文升级”的 §7.2 产沙耦合实现；但水文现有代码作为结构现状一并核查。
+> 方法：三路并行只读扫描（高度链/重复实现、单位量程/阈值、分层/状态/门禁/文档）+ 主代理逐条回读源码复核。
+> 本轮未改代码、未重新跑全量门禁；最近一次全量门禁为 `b9545465`（11m46s PASS）。
+
+## 一、结论（先给判断）
+
+**没有达到“整个项目已经统一化、模块化的地形建模软件级”。**
+**核心高度链（地形高度主路径）已基本统一，工程外围仍有明确结构欠账。**
+
+| 维度 | 评级 | 一句话判断 |
+|---|---|---|
+| 高度链唯一性 | **基本达标（B+）** | 生产 V2 高度主链单一路径；`HeightCurve` 是唯一 e↔Y 换算；预览已委托生产曲线；但 `PrecipField` 绕缓存、V2 站点布局未扭曲、`CrustField` 两套海洋局部层仍在 |
+| 分层与核心纯度 | **部分达标（B-/C+）** | 172 个核心文件独立编译、无真实 MC/Forge import（白名单 67 个）；但 `Cell → Climate → ForgeConfigSpec` 技术债仍在，`GeoGenesisTerrain` 应用门面放在核心包，水文 49 文件 2.55 万行整体豁免验证 |
+| 单位 / 量程一致性 | **未达标（C）** | e↔Y 与多数边界换算统一；但 Morph 的 `_BLOCKS` 常量实际按 wu 使用、`63/20/127` 硬编码进 V2 海床、legacy `11000 m/e` 与 V2 `4891 m/e` 并存、约 300 处裸阈值不在 `TerrainScale` |
+| 模块化 / 可维护性 | **未达标（C-）** | 75 个方法超过 80 行（最长 607 行）；5,617 行 `ModelHydrologyProvider`、4,740 行 `DeterministicSkeleton`、3,525 行 `PreviewDisplay`、2,285 行 `TectonicField`、2,162 行 `GeoGenesisGenerator`；死代码与 v2 归档残留仍在源码树 |
+| 确定性与缓存一致性 | **部分达标（B-/C+）** | 纯函数、缓存、`ProcessRuntime` 同步总体扎实；但 `sampleHeightNonBlocking` 的高度随 chunk 缓存命中与否变化，直接冲撞“地物放置读最终地形”铁律；另有 `surfaceTileIfCached` 材料投影、`TectonicField.setSeed` 漏清 ThreadLocal、全局静态可变状态 |
+| 门禁 / 文档可信度 | **部分达标（B-/C+）** | 门禁 33 个依赖覆盖面不小且有自测负控；但 `verifyV2` 不在主门禁、MC 落块/装饰/洞穴适配层无门禁、`AGENTS.md`/`PARAMETERS-V2.md`/`HYDROLOGY.md` 多处数值过期 |
+
+**总体判断**：最近 7.1/7.3/7.4 的方向是对的（统一高度节点、岩性来源、阈值守卫、门禁补强），没有再造平行高度链；但**离“以后升级不会再拆墙换墙”还差一轮结构性收口**，估计还需 **3 批 / 约 4–6 个推进回合**（见 §五）。不建议现在宣布整个项目达到软件级。
+
+---
+
+## 二、已经达标 / 值得保持的部分
+
+1. **生产高度链单一路径**（不含 legacy P1 冻结臂）：
+   `GeoGenesisGenerator.fillFromNoise → GeoGenesisTerrain.getChunkCells → CellGenerator.sample/extractFromTile → BaseWorldSampler → MorphTerrainSampler.terrainSample → V2BaseProvider/V2InfiniteTerrain → CrustField/MorphLandField/MorphOceanAssembler → HeightCurve`。
+   生产 `CellGenerator` 只建一份 `BaseWorldSampler`（`CellGenerator.java:216`），并传入 `ProcessContext`（`:128`、`ProcessContext.java:195-199`）；旧文档“每世界两份”已不成立。
+2. **e↔Y 换算统一**：`HeightCurve.heightFromE` / `eFromHeightF` / `clampNaturalSurface` 被 `CellGenerator`、`GeoGenesisTerrain`、`BaseWorldSampler`、`MorphTerrainSampler`、`ProcessContext` 共用；预览 `PreviewDisplay`/`PlanePainter`/`TerrainPreview` 已委托 `HeightCurve`，**不再有两份复制公式**。
+3. **核心纯度机制有效**：`verifyBaseCore` 实际核心闭包 **172 文件**、白名单 **67 文件**（18 显式 + 49 `hydrology/**`）；非白名单核心文件无真实 MC/Forge import（`com.mojang` 仅 DFU 序列化，允许）；`verifyV2Purity` 当前 0 违规。
+4. **V2 缓存与并发基础较稳**：`BaseWorldSampler` 原子发布缓存、`TectonicField` `VarHandle` 发布 + `ThreadLocal` scratch、`ProcessRuntime` 用 `synchronized(gate)` 保护完成表/请求表；诊断计时与地形输出分离；生产无 `Math.random`。
+5. **门禁与守卫有真实抓手**：`runWorldgenGate` 33 个依赖；`verifyTerrainScale` 有 5 条自测负控；`ProductionMaterialProbe` 做生产材料与正/逆序逐位一致；`RockSequenceProbe`/`RockWarpProbe` 守住岩性两处口径；精确预览走生产 `getChunkCells`。
+
+---
+
+## 三、问题清单（按严重度）
+
+### P0：会破坏“确定性/最终地形唯一”或核心边界
+
+1. **地物放置高度随缓存命中变化（直接违反地物放置铁律）**
+   - `GeoGenesisTerrain.java:304-316` `sampleHeightNonBlocking`：
+     ① 已缓存 chunk → 返回含侵蚀/水文雕刻的最终 `Cell.height`；
+     ② 未缓存 → 返回 `CellGenerator.sampleHeightNonBlocking` 的 B 高度（不含 P、不含河谷下切）。
+   - 调用方：`GeoGenesisGenerator.java:1991,2128,2151`（结构/地物高度查询）、`SpawnPositionHandler` 相关路径；`sampleCellLight`（`:266-282`）也默认走 B-only。
+   - 代码注释承认这是“绝不阻塞的近似”，但它与用户铁律“地物放置必须读最终地形，禁止按 tile 缓存命中决定”正面冲突。同一坐标在不同生成顺序下可能得到不同放置基高，正是“软件级”不能接受的隐性非确定性。
+2. **`Cell → Climate → ForgeConfigSpec` 核心边界技术债仍在**
+   - `Cell.java:3,78` 持有 `Climate`；`Climate.java:3-4` / `ClimateZone.java:3-4` import `ConfigSafe`、`GeoGenesisConfig`，并在 `Climate.java:35,52,133,191,200,214,226,238,250,262` 直接读 `GeoGenesisConfig.INSTANCE`；`ConfigSafe.java:3` / `GeoGenesisConfig.java:456-462` 依赖 Forge。
+   - `CellGenerator.java:114,763,767`、`GeoGenesisTerrain.java:6,153` 也直读 Forge 配置；`verifyBaseCore` 靠白名单放行，核心实际无法脱离 Forge 独立运行。
+   - `Climate.java:6` 注释还写着“零依赖”，与 import 矛盾；`tempSpline()`/`humSpline()` 每次调用重建样条，且在 `BiomeClassifier.pickKey` 的海洋格分支被反复调用。
+3. **自定义世界高度范围会被写死的 V2 剖面常量算错**
+   - `TerrainScale.java:116-117` `V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0` 写死默认 v2-512 的海平面/地表下界/海侧斜率；`V2BaseProvider.java:41-55,173-181` `LAND_PEAK_M=4500 / SEA_DEPTH_M=7358 / SEA_DEPTH_E=0.32` 也是固定锚点；`HeightCurve.java:182-184` 海侧斜率用 `seaLevelY - (-64.0)`（忽略 `profile.worldMinY/surfaceMinY`）。
+   - 例：自定义 `seaLevel=80, minY=-64, surfaceMin=37` 时实际可用海深 e≈0.299，而 `V2_OCEAN_FLOOR_E≈-0.339`、`SEA_DEPTH_E=-0.32`，`CrustField` 认为还有更深空间，最终被 `HeightCurve` 软钳成平底；海沟/深海丘陵会失真。这是 2026-12-17 新增可自定义世界高度后的真实契约缺口。
+4. **V2 高度用扭曲板界，站点类型布局却用未扭曲板界**
+   - `V2InfiniteTerrain.java:181-195` `tectonicLayout` 用 `crust.sampleWarpedTectonics`（与高度/地壳同源）；`:219-224` `siteLayout` 用 `tectonic.sample(xBlocks/hs, ...)`（未扭曲），但 javadoc 声称“同一套构造采样”。
+   - `V2SiteTypeSelector.java:76` 生产使用 `provider.siteLayout`；`V2_SITE_SHARES` 默认开（`MorphTerrainSampler.java:258-259,359-364`）。类型放置（造山带/碰撞/裂谷权重）与真实高度/海岸的扭曲板界可能错位，需探针/出图确认实际观感影响。
+5. **`PrecipField` 绕过 `BaseWorldSampler` 的 e 缓存**
+   - `BaseWorldSampler.java:79` 把 `terrain::height` 传给 `PrecipField`；`MorphTerrainSampler.height`（`:720-722`）直接调自己的 `sampleE`，绕过 `BaseWorldSampler.sampleE` 缓存。`BaseWorldSampler.java:132-140` 注释明确警告“不能直接调 `terrain.height`”，当前接线正好违反。
+   - 结果不是错误（同函数），但每个 `BaseWorldSampler.sample` 的降水计算都会重复昂贵高度求值，且存在“同点两套缓存/两套 e 路径”的漂移风险。
+
+### P1：结构债——重复实现、单位混乱、巨型类、全局状态
+
+6. **`CrustField` 两套海洋局部层实现并存且已有分叉**
+   - 6 参 `oceanLocalDelta(ts, age, continental, wx, wz, seed)`（`CrustField.java:290-323`）内联噪声并乘 `oceanGate`；
+   - 7 参 `oceanLocalDelta(ts, wx, wz, seed, age)`（`:399-429`）复用 `oceanReliefE` 但**没有 `oceanGate`**；非 V2 海山检查器走 7 参（`MorphTerrainSampler.java:396-399`），生产非 V2 高度走 6 参（`:582`），两处同概念公式已分叉。
+   - 另有 legacy `CrustField.of`（`:459-584`）与 V2 `base` 并存，`OCEAN_PLATEAU_MODEL` 等常量只服务诊断；`METERS_PER_E=11000`（`:168`）与 `V2_METERS_PER_E=4500/0.92≈4891`（`:344`）同一 `e` 符号物理米制不同。
+7. **单位标签与真实量程不符（Morph 最严重）**
+   - `MorphBoundaryGeometry.java:58-63` `WARP_DISPLACEMENT_BLOCKS=100 / BAND_TOTAL_BLOCKS=240 / BAND_HALF_BLOCKS=120 / HALO_BLOCKS=120`，以及 `MorphLandField.java:74-85` `TILE_BLOCKS=1024 / QUERY_RADIUS=728 / MAX_SEG_BLOCKS=2.0`，实际都直接作用在 **wu 坐标**上（`MorphLandField.sample(x,z)` 入参是 wu；`MorphTerrainSampler` 用 wu 调用；`tileFor` 除 `TILE_BLOCKS`）。默认 HS=2 时真实尺寸是标称值的 2 倍（120 wu = 240 格）。
+   - `MorphOceanAssembler.java:23-34` 仍写 `OCEAN_DEPTH=63`、`BLOCKS_PER_E_LAND=236`、`BLOCKS_PER_E_SEA=127`（生产已绑定 `unifiedHeight`，但 `sea()` 仍被诊断/旧路径使用）；`MorphTerrainSampler.java:227` `2200/11000*127` 也是写死旧剖面。
+   - `TerrainParams.java:29,120-124` 的噪声尺度注释写“块”，实际按 wu 使用；`TerrainParams.java:176` 默认 `-64/320/63/0.92/mountainCap=288` 仍是 legacy 320 口径，与新世界 `HeightProfile.v2()`（`-64/512/63/20/496`）不一致（预览/旧代码读 `TerrainParams` 时容易混用）。
+   - `ModelHydrologyProvider.java:155` 注释写 `STEP` 是 wu，实际代码 `:172` 及 `HydrologyPipeline`/`ProcessModelTerrainInput` 都按 **blocks**（默认 2 blocks = 1 wu）。
+8. **阈值治理仍窄，`TerrainScale` 的“全部高度阈值”声明不成立**
+   - `verifyTerrainScale` 只扫 12 个文件的 `static final *_E` 声明；关键字扫描在这 12 个文件里仍有约 45 处内联数字阈值（`smoothstep/smoothMin/softPos/clamp` 等），全仓约 300 处（52 文件）。
+   - 典型未收口：`CrustField.java:300,317,371,378,427,557` 重复 `smoothstep(0.30,0.70,continental01)` / `(0.15,0.75,age)`；`OceanFeatures.java:203-553` 11+ 处内联 e 阈值；`V2InfiniteCrustField.java:39,56,86,353-356,489-510` 的 raw/e 阈值；`V2TypeHeightRange.java` 表；`BiomeClassifier.java:159-162,254-258,490` 的雪线/海滩 e 阈值；`V2HotspotChainField`、`LandFeatures` 的 e 常量；`CoastalDrivers` 的若干无量纲窗；`CellGenerator`/`ProcessContext` 的 0.97/0.98 软顶重复。
+   - `TerrainParams.MAX_LAND_HI_E=0.95` 与 `MorphScale.LAND_E_CAP=0.95` 双写；`MorphScale.E_SOFT_KNEE_E=0.02` 与 `TerrainScale.E_SOFT_KNEE_E=0.02` 双写；`verifyV2ParameterRegistry` 只扫 `src/v2/java` 且只查名字是否出现，不看数值/单位/是否仍在用。
+9. **巨型类与超长函数（与“单函数 ≤80 行”规则冲突）**
+   - 近似统计：**75 个方法 >80 行**；最长：`DeterministicSkeleton.java:2884` 607 行、`HydrologyPipeline.java:392` 502 行、`GeoGenesisConfig.java:462` 465 行、`TectonicField.java:1074` 438 行、`HydrologyPipeline.java:457` 436 行、`ModelHydrologyProvider.java:2614` 418 行、`ErosionEngine.java:891` 304 行、`GeoGenesisGenerator.java:1249` 292 行、`MorphTerrainSampler.java:526` 165 行、`GeoGenesisTerrain.java:743` 139 行、`CrustField.java:459` 126 行。
+   - 大类：`ModelHydrologyProvider` 5,617 行、`DeterministicSkeleton` 4,740、`PreviewDisplay` 3,525、`GeoGenesisConfigScreen` 2,301、`TectonicField` 2,285、`GeoGenesisGenerator` 2,162、`ErosionEngine` 1,448、`MorphLandField` 1,322、`GeoGenesisTerrain` 976、`MorphTerrainSampler` 861、`ParticleTile` 872。
+   - 包职责混合：`GeoGenesisTerrain`（核心 `terrain` 包）同时承担 chunk 缓存、P 运行时生命周期、水文实验调度、表面水写回、盆地沉积、湿地/地面写回、预加载；`morph` 包混有纯内核（`MorphScale`/`MorphLandField`/配方）与集成桥（`V2BaseProvider`/`MorphTerrainSampler`/`MorphCellAdapter`）；`hydrology` 49 文件 2.55 万行整体豁免核心验证，内部深度互耦。
+10. **全局静态可变状态削弱多实例/多世界隔离**
+    - `CaveShape.java:108-138,177-179,484-490`、`CaveBiomeSelector.java:165` 静态种子/配置/调试倍率；`OreVeins.java:294-311,327-377,404-408,701-703` 静态 seed/config/cache；`GeoGenesisGenerator.java:104,485,653-672` 静态世界参数/自定义树开关；`WorldHeightSettings.java:20-22` 静态 minY/maxY/sea；`VanillaDecorationFilter.java:164-166,204,231` 静态缓存与开关；`GeoGenesisTerrain.java:113` `public static volatile RIVER_CUT_NONNEGATIVE`；`ContinuousRiverNetwork.java:525-1382` 约 10 个 `public static volatile` 行为开关；`LakeWaterBalance`/`DirectionRule` 静态旋钮。
+    - 同进程多世界/预览与服务器并存时可能互相污染；`TectonicField.java:479-517,608-618` `setSeed` 未清 `ThreadLocal` 的 `pairValid` 窗口缓存（生产每世界新建实例所以当前不触发，诊断 `OrogenFieldProbe` 复用实例时有潜伏风险）；`LongObjectCache.clear()`（`:112-116`）非原子。
+    - `CellGenerator.extractFromTile` 的材料投影依赖 `projectableSurface`（`surfaceTileIfCached`，`:474-489`）；`ProcessRuntime.completed` 有容量淘汰（`ProcessRuntime.java:433-436`），理论上存在“exactP 刚建好的 owner 在投影前被淘汰”的缓存依赖窗口（默认 32 槽通常不会，但契约上仍是按缓存状态给材料）。
+11. **死代码 / 残留 / 归档仍留在源码树**
+    - 生产零引用 main 类：`MacroClimateHint`（无任何引用）、`RuneErosionFilter`（仅 `RuneErosionCheck` 验证，且被 `verifyBaseCore` 自检持续跑）、`WorldChannelGeometry`（仅探针）、`SurfaceCellAdapter`（仅探针）；`LandFeatures` 无生产实例化（仅 `CellGenerator` 旧签名/注释）。
+    - `CellGenerator` 死字段/死方法：`tempFreq/tempWarp/humidityNoise/climateRegion/regionWarp`（`:38-44,82-91,222-225` 只赋值/播种不读）、`landFactorAt`/`lfEntries`/`clearEqCache`、`terrainEQuick`（仅诊断）、`elevationTempDrop/elevationMoistureDrop/continentMoisture`（与 `BaseWorldSampler` 重复且零调用）、`cfgDbl/cfgBool`、`LAKE_ESCAPE_LEVEL`、`fillRiverDistance` 恒写无穷大（oasis 距离永久禁用）。
+    - `Cell.landFeat` 全仓无赋值（`MorphCellAdapter` 只拷 `oceanFeat`；`BaseColumn` 注释声称两者都拷是假的）；`CellGenerator.volcanoClass/classifyTerrain` 的 `landFeat` 分支因此是死分支。
+    - `src/v2/java` 82 文件中 **66 个归档排除项**（不参与 main/v2Preview 编译），仅 16 个生产文件；其中 `V2PreviewFrame/Metadata/Output/Painting`、`V2ReferenceCoastal/Erosion`、`V2ZeroContour` 等 7 个仍被编译但无生产/诊断引用；`V2HotspotChainField.java`（v2 版）只是 4 行迁移占位注释。
+    - `MorphTerrainSampler` 有未使用 import `V2HotspotChainField`；`CrustField.of` legacy 模型仅诊断；`MorphOceanAssembler` 旧插值路径仅诊断。
+12. **门禁覆盖缺口**
+    - `verifyV2`（V2Envelope/LayerConsistency/UpliftContinuity/参数登记/纯度）**不在** `runWorldgenGate`；主门禁只有 RockWarp/RockSequence 两个 V2 相关探针。
+    - 无门禁：MC 落块/`applyBiomeDecoration`/树与特征放置；`CaveCarver`/`applyCarvers` MC 适配；`StructurePlacementAdapter`/`createStructures` 集成；生产窗 `sedimentThickness/depositSediment` 与湖泊水量平衡；预览一致性探针（`PreviewSameSourceProbe`/`PreviewUnifiedProbe`）；配置项“改键真改变产出”（`ConfigEffectProbe`）；`sampleHeightNonBlocking` 缓存命中/未命中一致性。
+    - `P1CellRenderProbe` 与 `ProcessRuntimeCheck` 无 `System.exit`（靠抛异常让 Gradle 失败，门禁有效但与 AGENTS 铁律字面不符）；`src/test` 为空，全靠探针。
+13. **文档与代码事实不一致（部分已过时）**
+    - `AGENTS.md:105` 写核心 104/白名单 62，实际 172/67；`:121,200-203` 写“每世界两份 `BaseWorldSampler`”，实际共享一份（仅预览面板/诊断另建）；`:126` 写“HeightCurve 预览两份复制”，实际已委托；`:314-323` 写诊断 446/340/101，实际 655 文件/520 `*Probe|*Check`/166 含 `System.exit`。
+    - `PARAMETERS-V2.md`：`LAND_TARGET` 0.45（代码 0.38）、`COAST_AMPLITUDE` 0.36（代码 0.20）、陆侧斜率/峰顶仍写 236.44/Y≈299（代码 v2 为 413 格/e、Y≈476）、`PLATE_SPACING` 仍写 2400wu（V2 `V2_REFERENCE` 为 1800wu）、`V2_SITE_TYPES/v2TypeBias/v2ContinentRadiusScale` 等已不存在/改名；未登记 `TerrainScale` 常量。
+    - `HYDROLOGY.md`：顶部 schema 223 / 下文 232（当前 235）；`modelStep` 写 4（代码 2）；`hydrologyModelPipelineEnabled` 已无读取；`docs/` 被忽略的说法已过期（24 个受版本保护文档）。
+    - 其它：`Climate.java` “零依赖”；`BaseColumn.java:33-35` `landFeat` 注释；`MorphBoundaryGeometry/MorphLandField` `_BLOCKS` 单位；`ModelHydrologyProvider.java:155` `STEP` 单位；`ParticleErosionConfigAdapter` 默认 cascade 0.8 与 `GeoGenesisConfig` 0.5/注释 0.3 不一致；`geogenesis.intlandResolved` 拼写错误（`ModelHydrologyProvider.java:535` 实验键列表）。
+
+---
+
+## 四、为什么仍会“拆墙换墙”（机制分析）
+
+1. **同一概念存在多个实现入口**：`CrustField` 6/7 参海洋层、`MorphScale`/`TerrainScale` 双 e 契约、`Cell`/`BaseColumn` 双列载体、legacy/V2 双高度臂、预览 B-only/精确档双采样。改动若只覆盖一条路径，就会出现“改了这边、那边没变”。
+2. **阈值没有单一事实源**：`TerrainScale` 只覆盖 12 文件的静态 `_E` 常量；内联 `smoothstep`/`smoothMin`、`OceanFeatures`、`V2InfiniteCrustField`、`V2TypeHeightRange`、`BiomeClassifier` 等大量阈值在守卫盲区。
+3. **巨型类与超长函数**：`TectonicField.sample` 438 行、`MorphTerrainSampler.terrainSample` 165 行、`GeoGenesisTerrain.applyHydrologyValley` 139 行、`GeoGenesisGenerator` 单函数 292 行，任何局部修改都要同时推理多个子系统，正是历史上“边界/量程/缓存”类回归的温床。
+4. **核心与配置/运行层未完全解耦**：`Climate` 读 Forge 配置、`GeoGenesisTerrain` 同时是核心门面与应用装配、`hydrology` 整包豁免验证；一旦改动跨边界，编译门禁不能提前报警。
+5. **确定性契约存在“例外路径”**：`sampleHeightNonBlocking` 的缓存分支、`sampleCellLight` 的 B-only、`surfaceTileIfCached` 投影；这些被注释合理化为“性能权衡”，但在软件级口径下仍是隐性非确定性。
+6. **文档/参数台账滞后**：`AGENTS`/`PARAMETERS-V2`/`HYDROLOGY` 仍留有多个过期数值与类名，下一轮开发按文档会改错位置（本轮核查就发现多处）。
+
+---
+
+## 五、建议收口路线（若用户要求达到“软件级”再开功能）
+
+> 以下不含已归口水文升级的 §7.2 产沙耦合；水文自身巨型类/静态开关建议与水文升级合并处理，避免二次拆墙。
+
+### 批次 A：确定性/边界 P0（约 2 回合，先案后码 + A/B）
+1. 解决 `sampleHeightNonBlocking` 缓存依赖：为结构/地物放置定义**确定性最终高度**契约（要么放置阶段用精确 P 的确定性函数并评估成本，要么把放置延后到最终地形确定后），同时统一 `sampleCellLight` 口径；加“缓存命中/未命中同值”门禁。
+2. 自定义 `HeightProfile` 推导：`V2_OCEAN_FLOOR_E`、`V2_SEA_DEPTH_E`、`HeightCurve.legacySeaSlope`、`MorphOceanAssembler` 旧 63/127/236 全部改为由 `HeightProfile`/`HeightCurve` 派生（默认 profile 数值逐位不变），加自定义 sea/min 世界探针。
+3. 对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界（先探针/出图量化，再改默认），并修正 `PrecipField` 使用 `BaseWorldSampler` 缓存 e 的同源回调。
+4. `Cell → Climate → ForgeConfigSpec` 解耦：把 `Climate`/`ClimateZone` 阈值改为显式 `Snapshot` 输入，从 `verifyBaseCore` 白名单删除 `Cell/Climate/ClimateZone/CellGenerator/GeoGenesisTerrain` 的 config 项（目标核心可脱离 Forge 编译）。
+5. 清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约（或改为按确定性 owner 构建）。
+
+### 批次 B：模块化/单位 P1（约 2–3 回合）
+1. 拆巨型类/长函数：优先 `TectonicField.sample`、`MorphTerrainSampler.terrainSample`、`ErosionEngine.simulateDrop`、`GeoGenesisTerrain.applyHydrologyValley`、`GeoGenesisGenerator` 单函数、`ModelHydrologyProvider.decideColumn`/`HydrologyPipeline`（后两者可并入水文升级）；目标公共方法 ≤80 行、每类单一职责。
+2. 单位收口：Morph 的 `_BLOCKS` 常量改名 `_WU` 或按 `hs` 换算；`TerrainParams` 噪声尺度注释改 wu；`ModelHydrologyProvider.STEP` 注释改 blocks；统一 legacy/V2 米↔e 说明；把 `TerrainParams` 默认与新世界 `HeightProfile` 解耦（明确 legacy 默认只服务旧存档/探针）。
+3. 阈值治理：把 `OceanFeatures`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2TypeHeightRange`、`BiomeClassifier`、`LandFeatures`、`CoastalDrivers` 等纳入 `TerrainScale` 或各自显式契约，`verifyTerrainScale` 扩文件范围并增加跨契约一致性检查（如 `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E`、`LAND_E_CAP == MAX_LAND_HI_E`）；`verifyV2ParameterRegistry` 扩到 `src/main` 并核对值/单位。
+4. 删除死代码/残留：`MacroClimateHint`、`RuneErosionFilter`（连同自检迁移/删除）、`WorldChannelGeometry`、`SurfaceCellAdapter`、`CellGenerator` 死字段/死方法、`Cell.landFeat` 及死分支、`LandFeatures` 或明确归档、v2 归档 66 文件与 7 个编译死文件移出源码树；`MorphTerrainSampler` 未用 import。
+5. 全局静态状态实例化/快照化：`CaveShape`/`OreVeins` 配置/种子、`ContinuousRiverNetwork` 开关、`GeoGenesisGenerator` 世界参数、`WorldHeightSettings`、`VanillaDecorationFilter` 缓存等，至少保证同进程多世界/预览隔离；`SpawnSelection` 时间戳只留应用层并标注。
+
+### 批次 C：门禁/文档 P2（约 1 回合）
+1. `verifyV2`（Envelope/LayerConsistency/Uplift/Registry/Purity）纳入 `runWorldgenGate`；补 MC 落块/装饰/洞穴适配/结构适配/生产沉积/预览一致性的最小门禁；`P1CellRenderProbe`/`ProcessRuntimeCheck` 统一 `System.exit` 或更新 AGENTS 铁律措辞。
+2. 同步 `AGENTS.md`、`PARAMETERS-V2.md`、`HYDROLOGY.md`、`audit/README.md` 的过期计数/数值/开关名（本轮核查已列出具体条目）；给 `Climate`、`BaseColumn`、Morph 单位注释纠错；修 `geogenesis.intlandResolved` 拼写与 cascade 默认注释。
+3. 验收口径：以上批次全部完成后，再跑一次全量门禁 + W4/精确图目检；以“无重复高度/单位入口、无缓存依赖输出、无 >80 行核心公共函数、无生产零引用类、无文档数值漂移”作为软件级收口清单。
+
+---
+
+## 六、本次未验证 / 局限
+
+- 本轮只做静态代码核查，没有重新执行全量门禁/探针；`b9545465` 的门禁通过结果来自上一轮实际运行，不代表本报告所有发现都被现有门禁覆盖。
+- V2 `siteLayout` 未扭曲 vs 高度扭曲的实际观感影响未出图量化；`PrecipField` 绕过缓存的实际性能损耗未做 JFR 量化；`MorphOceanAssembler` 旧路径在生产是否仍有隐藏调用未完全追踪（已确认主路径绑定 `unifiedHeight`，`sea()` 仅诊断）。
+- 未逐条审查 655 个诊断探针与全部 128 个 `-D` 开关的运行时效果；未做多世界/并发压力测试；未审查 `src/acceptance` 与 UI 细节。
+- 结论中的“约 300 处裸阈值 / 75 个长函数”为启发式扫描统计，用于量级判断；逐条修复时需按文件复核。
