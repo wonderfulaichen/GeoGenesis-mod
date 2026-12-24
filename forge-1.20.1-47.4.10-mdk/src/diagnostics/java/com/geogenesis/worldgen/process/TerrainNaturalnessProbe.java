@@ -19,7 +19,7 @@ import java.util.Locale;
  *   <li>海岸浅带不是等宽：跨岸 50~63 格浅水带宽度需随位置变化（CV 下限）；</li>
  *   <li>岸坡不是硬折点：海岸两侧坡度比（陆/海）中位数受限；</li>
  *   <li>P 层过程链（2026-12-24）：海床输入不被钳平、深水侵蚀衰减后 delta 很小、
- *       owner 边界两侧 eP 连续（tile 接缝无阶跃）。</li>
+ *       owner 边界两侧 eP 连续（x/z 双向、各 4 个位置，tile 接缝无阶跃）。</li>
  * </ol>
  * 探针只读生产函数，不生成图片、不改任何产出；任一判据 FAIL 以非零退出码阻断门禁。
  */
@@ -264,16 +264,27 @@ public final class TerrainNaturalnessProbe {
             pass &= require(deepDelta <= 0.25 * landDelta,
                     "deep-water delta not attenuated vs land: " + deepDelta + " vs " + landDelta);
 
-            // owner 边界 x=44976（48wu 网格）在 V2 活跃陆地区域；两侧各偏 1e-4wu，
-            // 4-owner footprint 混合必须保持 eP 连续。
-            double z = -4100.5;
-            double left = runtime.exactP(44976.0 - 1e-4, z).eP();
-            double right = runtime.exactP(44976.0 + 1e-4, z).eP();
-            double jump = Math.abs(left - right);
+            // owner 边界 x=44976 / z=-4128（均为 48wu 整数倍）两侧各偏 1e-4wu；
+            // 在已加载的 2×2 owner 邻域内分别沿 x 向和 z 向各测 4 点，验证双向连续。
+            double xSeam = 44976.0, zSeam = -4128.0;
+            double[] zOffsets = {-18.5, -12.5, -6.5, -0.5};
+            double[] xOffsets = {4.5, 10.5, 16.5, 24.5};
+            double maxXJump = 0, maxZJump = 0;
+            for (double dz : zOffsets) {
+                double a = runtime.exactP(xSeam - 1e-4, zSeam + dz).eP();
+                double b = runtime.exactP(xSeam + 1e-4, zSeam + dz).eP();
+                maxXJump = Math.max(maxXJump, Math.abs(a - b));
+            }
+            for (double dx : xOffsets) {
+                double a = runtime.exactP(xSeam + dx, zSeam - 1e-4).eP();
+                double b = runtime.exactP(xSeam + dx, zSeam + 1e-4).eP();
+                maxZJump = Math.max(maxZJump, Math.abs(a - b));
+            }
             System.out.printf(Locale.ROOT,
-                    "  P seam x=44976wu z=%.1fwu left=%.6f right=%.6f jump=%.3e%n",
-                    z, left, right, jump);
-            pass &= require(jump < 1e-4, "tile seam discontinuity: " + jump);
+                    "  P seam (x=44976, z=-4128wu, 4+4 points, ±1e-4wu) maxJumpX=%.3e maxJumpZ=%.3e%n",
+                    maxXJump, maxZJump);
+            pass &= require(maxXJump < 1e-4, "x tile seam discontinuity: " + maxXJump);
+            pass &= require(maxZJump < 1e-4, "z tile seam discontinuity: " + maxZJump);
         }
         return pass;
     }

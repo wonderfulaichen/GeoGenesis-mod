@@ -1741,6 +1741,17 @@ task runRockWarpProbe(type: JavaExec) {
     }
 }
 
+// Production chunk material & order-independence probe (2026-12-25)
+task runProductionMaterialProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.ProductionMaterialProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // V2 age-driven ocean rock sequence probe (2026-12-25): gradlew runRockSequenceProbe [seed]
 task runRockSequenceProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
@@ -2523,6 +2534,10 @@ task runWorldgenGate {
     dependsOn 'runRockWarpProbe'
     // V2 洋壳年龄岩序：出露岩性与打包序列同源、陆壳不变、开关两臂隔离
     dependsOn 'runRockSequenceProbe'
+    // §7.4 生产 chunk 材料映射（真 getChunkCells）+ 正/逆序生成逐位一致
+    dependsOn 'runProductionMaterialProbe'
+    // §7.2 终端余沙旧铺回臂质量闭合守门（仅判闭合，不把未获认可的铺回臂切默认）
+    dependsOn 'runErosionTerminalSettlementProbe'
     // 阶段二板块运动自洽性：生产与诊断必须同源，域扭曲飞地和分类分叉不得静默回归。
     dependsOn 'runPlateKinematicsGateProbe'
     // 火山形态（2026-11-17 阶段六修正）：类型层覆盖族的锥体几何 + 生产集成判据。

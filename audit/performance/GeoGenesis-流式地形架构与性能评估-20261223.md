@@ -413,12 +413,16 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 1. **物性/岩性来源**：物性/年龄（SCHEMA 233）、岩性构造采样（SCHEMA 234）与洋壳年龄岩序/层厚
    （SCHEMA 235）均已统一到 V2 链；剩余只有陆壳剥蚀出露层号 `rockLayer` 仍为独立噪声
    （可视为剥蚀历史输入，非构造物性重复）。
-2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；沉积/终端余沙、侵蚀↔水文反馈需在
-   现有 `ParticleTile/HydrologyPipeline/SurfaceTile` 上闭环，不新建模块。
+2. **过程链耦合**：B → 侵蚀 → 水文 → 材料/风蚀仍单向；终端余沙默认丢弃（§7.2 已定位
+   主因在寿命自然结束而非跨界出流；续流落淤与旧笔刷铺回两条原型均已实测否决，见 §7.2 记录）。
+   剩余正解方向：在现有水文盆地/河床沉积（`GeoGenesisTerrain.depositSediment` / 水文雕刻列）
+   上接入**上游/流域侵蚀产沙量**（替代当前只按水深算固定上限的 `sedimentThicknessRaw`），
+   不延长粒子行程（受 halo=40wu 与 2× 核成本约束）。侵蚀↔水文长周期反馈待用户水文升级计划。
 3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
    继续迁入，并考虑加静态守卫（防止散落 e 常量复发）。
-4. **门禁/视觉不变量**：现有 P1 + V2Envelope + P3 + ProcessRuntime + Ledger/SurfaceWriteback +
-   W4/精确图 A/B；继续补终端沉积臂、生产 chunk 级材料映射、tile 接缝不变量、性能预算。
+4. **门禁/视觉不变量**：§7.4 本轮已补生产 chunk 材料映射（含河湖列非空泛与正/逆序逐位一致）、
+   x/z 双向 tile 接缝、旧终止沉积铺回臂质量闭合入门禁（§7.4 记录）。性能预算只落**耗时记录**
+   （genTime/kernelMs）而不写墙钟硬阈值——避免不同 CPU 把机器差异误报成回归。
 
 ### 7.1 物性/岩性整合（2026-12-25 首步：共享构造骨架）
 
@@ -487,3 +491,48 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
   （9-owner 窗口未跨岩性差异点，门禁另由 RockWarpProbe 守）。
 - `StratumField` 岩序目前只消费 `TectonicField.Sample.btype()` + 海陆/剥蚀层，已与高度共用
   同一构造实例；进一步把岩性映射到 V2 陆壳物性（age/thickness）属于地质模型扩展，需单独立项。
+
+### 7.2 过程链闭环：终端余沙定位与「续流落淤」否决实验（2026-12-25）
+
+- **主因定位**（`runErosionLedgerProbe` 144wu V2 陆窗，中心 `(22530,-1930)wu`，9 owner）：
+  毛侵蚀累计 `157.9692e`、内沉积 `49.7294e`、终止余沙 `108.2398e`（占毛侵蚀 **68.52%**）。
+  构成：跨界出流 `11.4332e`、**寿命自然结束 96.8067e（占终止余沙 89.5%）**、direction/speed 终止为 0。
+  `SEG_LEN_C=DIS_EXTRA_C=0`，故不是 disOnly 段丢沙，而是液滴走满 `LIFE` 步数仍背沙后被默认删除。
+- **旧笔刷铺回（`terminalDeposit=true`）**：同一窗口改 98.1% 格、最大单格高度差 1.133 MC block，
+  把余沙均匀撒在坡腰随机停点（用户此前判“效果一般”的根因）。
+- **新原型：寿命末续流落淤（已否决并回退代码、不留开关）**：
+  设计为走满寿命后追加 N 步“只沉积不侵蚀”（`delta>0` 截 0、跳过 disT/mom/cascade，平坦停滞强铺笔刷），
+  结果三臂实测（质量闭合三臂均通过，残差 ≤1.3e-3）：
+  - 陆窗 `extra=40`：残余终止余沙 108.24→28.57（−73.6%，其中 boundary 24.04 / end 4.54），
+    最大高度差 0.946 MC block，但核耗时 **2.19×**（18,187ms vs 8,317ms / 9 owner）。
+  - 陆窗 `extra=80`：残余 25.50（boundary 24.66 / end 0.84），收益饱和（再减仅 3 个百分点），
+    核耗时仍 **2.02×**。
+  - 海岸/丘陵窗 `(45000,-4100)wu` `extra=40`：残余 1374.42→670.24（boundary 486.52 / end 183.72），
+    **最大单格高度差 21.78 MC block（劣于旧笔刷 19.03）**，差值图在山坡上堆出大片白色沉积斑，
+    核耗时 **1.99×**。
+  - 否决根因：① 普通寿命 20 步本就按 halo=40wu 设计，`20+40=60wu` 越出 halo，跨界流失主导残余
+    且破坏“相邻 tile 缓冲内算同一滴”的前提；② 沿轨迹连续负 delta 沉积在流速/坡度变化处积成白斑，
+    并反向改变后续液滴坡度与轨迹（反馈放大）。证据图与 summary 留档本地
+    `build/terminal-reroute-rejected/`（`build` 不进版本库）。
+- **下一步正解方向**：粒子寿命/halo 约束内的问题不应靠延长轨迹闭合；泥沙丢失应改为
+  **流域产沙 → 现有水文河道/湖泊沉积**耦合（现有 `sedimentThicknessRaw` 只按水深给 0.3/0.6 block
+  上限，完全不看侵蚀产沙）。这属于水文雕刻/沉积计划层改动，先做小规模产沙量关联 A/B。
+
+### 7.4 §7.4 门禁补强落地（2026-12-25，零生产代码改动、无 schema 变化）
+
+- **生产 chunk 级材料映射与顺序无关**：新增 `ProductionMaterialProbe` 纳入 `runWorldgenGate`。
+  默认窗 = seed `9139912035078620160`、相邻 chunk `(2811,-258)` 与 `(2812,-258)`（V2 profile，
+  同一水文 region 内，实测 `lake`/`channel` 活跃）。直接消费 `GeoGenesisTerrain.getChunkCells`：
+  - 每格 `Cell.material` 非空、有限，`sand/silt/clay/gravel/solute` ∈ [0,1]、份额和为 0 或 1、
+    `regolithBlocks ≥ 0`；`rockLayer`/`rockTypeId` 合法且 `seqAt(rockSeqPacked, rockLayer) == rockTypeId`；
+  - 两个独立实例分别正序/逆序请求同两 chunk，要求全部材料 6 个分量、`height`、`rockSeqPacked`、
+    `riverType`/`isLake` **逐位相同**（守“材料不依赖缓存命中/生成顺序”）。
+  - 防非空泛断言：干陆数 >0、河湖列数 >0、有风化层格数 >0。实测 512 格全为干陆、
+    河湖列 97 格、`regolith>0` 512 格、`orderMismatch=0`、`packMismatch=0`，两实例全链总耗时约 92s。
+- **x/z 双向 tile 接缝**：`TerrainNaturalnessProbe` 原来只测 x=44976wu 单点，现改为围绕 owner 边界
+  `(x=44976wu, z=-4128wu)`（均在 48wu 网格上）两侧 ±1e-4wu、各测 4 个位置。阈值 `<1e-4` 不变；
+  实测 `maxJumpX=9.013e-7`、`maxJumpZ=5.874e-7`。
+- **终止沉积臂入门禁**：`runErosionTerminalSettlementProbe` 纳入 `runWorldgenGate`（默认无参窗口
+  `(45000,-4100)wu` 144wu）。只判 off/on 两臂账本闭合（阈值仍原 `max(0.05, eroded×1%)`）与构建不崩，
+  **不改变默认 `terminalDeposit=false`**；默认窗实测 closureOn `−4.27e-4` PASS。
+
