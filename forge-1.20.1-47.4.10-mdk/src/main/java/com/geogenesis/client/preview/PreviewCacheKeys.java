@@ -39,8 +39,10 @@ public final class PreviewCacheKeys {
      * <p>231（2026-12-24）：{@code V2ReferencePlanet.Simplex3} 在 simplex 面附近将
      * 非共享角贡献平滑归零，消除固定 {@code z=0} 采样时 x/整数（1500wu 周期）的人为竖线；
      * B 场面附近微小变化，P 层随之变化。</p>
+     * <p>232（2026-12-24）：邻区 pass-1 粗格 B 代理切为默认开（W4 四窗口目检后）；
+     * 局部河缘/端口种子有微差，水文产出变化。</p>
      */
-    public static final int SCHEMA_VERSION = 231;
+    public static final int SCHEMA_VERSION = 232;
 
     private PreviewCacheKeys() { }
 

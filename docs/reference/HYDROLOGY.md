@@ -798,6 +798,18 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 
 ---
 
+### 二·补、邻区 pass-1 粗格代理（2026-12-24 起默认开）
+
+- `ModelHydrologyProvider.COARSE_NEIGHBORS` 默认开；`-Dgeogenesis.hydroCoarseNeighbors=false` 回退细格基线。
+- 邻区 pass-1 床面用 `CoarseHydroProxy`（16 blocks = 8 wu 粗采 B + 双线性，零 P tile），
+  本区 pass-1 与最终 region 仍为 `STEP = 2 blocks`（1 wu）；端口/出口种子由粗骨架给出。
+- 实测（seed `9139912035078620160`，V2）：1 chunk 135.8s→61.8s（2.20×），P tile 625→196；
+  W4 四窗口 3/4 逐像素一致、w2 ≤0.02% 像素差；256×256 精确图 0.28% 像素差（局部河缘）。
+- 策略指纹包含 `hydroCoarseNeighbors` / `hydroCoarseNeighborStep`；预览 `SCHEMA_VERSION=232`。
+- 详细 A/B 见 `audit/performance/GeoGenesis-流式地形架构与性能评估-20261223.md` §5.2/§5.4/§5.5。
+
+---
+
 ## 三、★★ 铁律：预览必须等于游戏
 
 **用户核心要求**：「渲染出图必须和游戏实机一样」。

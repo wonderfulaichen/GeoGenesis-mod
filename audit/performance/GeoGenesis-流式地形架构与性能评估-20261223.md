@@ -73,14 +73,15 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
    用户已判“效果一般”）；当前 144wu V2 陆窗实测侵蚀 `158.02e` / 沉积 `49.75e` /
    终端 `108.27e`（**68.5%**，2026-12-24 `runErosionLedgerProbe`）；旧文 91.1% 是
    P1 flatCoverage 之前的数字。tile 接缝仍是 halo + blend，没有严格局部算子无缝证明。
-4. **水文冷启动仍是最大单项，但口径已变**
-   生产 v2 单 chunk 实测：同机多日基线 `77.5–135.8s`（2026-12-23/24，§4.1、§5.2 注，热态差异大），
-   `-Dgeogenesis.hydroCoarseNeighbors=true` 粗代理 `51.5–53.4s`（§5.2，默认关）；
-   1×1/5×5 `cellHash` 逐位一致，精确图 0.28% 像素差（§5.4）。已实现粗格 B 代理；
+4. **水文冷启动仍是最大单项，但已切了 2.2× 粗代理默认**
+   生产 v2 单 chunk 同日实测：回退基线 `135.8s`（hydro 133.9s），粗代理 `61.8s`
+   （hydro 59.7s）⇒ **2.20×**；2026-12-24 W4 四窗口目检后粗代理已切默认（SCHEMA 232，
+   `-Dgeogenesis.hydroCoarseNeighbors=false` 可回退）。W4：w1/w3/w4 逐像素一致，
+   w2 差异 3–9/36864 像素（≤0.02%，最大通道差 2/255）；256×256 精确图 0.28% 像素差（§5.4/§5.5）。
    生产 `namespace != null` 时 `schedulePreheat` **主动返回**（demand-only，不向邻区 fan-out），
    2026-12-24 加固为 `COARSE_NEIGHBORS` 也返回：最终 region solve 本身取 8 邻 pass-1，
    预热 4 邻只会重复计算；粗代理下预热还会误走细格 pass-1。仍缺：按 chunk 的延迟 SLO、
-   默认开启的粗网格/异步预算；首 chunk 仍是 50s+ 级，未到“软件级秒级首块”。
+   LOD/异步预算；首 chunk 仍是 60s 级，未到“软件级秒级首块”。
 5. **门禁已部分补全，剩余缺口要说准确**
    已在 `runWorldgenGate`：`runProcessRuntimeCheck`（P 层运行时契约）、P3 P 层
    （入海衰减/海床输入/owner 接缝）、`runHydrologyDeterminismProbe`、`runLifecycleChainProbe`
@@ -93,8 +94,9 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
 
 ## 三、推荐路线
 
-1. **（先）水文 region 求解性能**（进行中）：粗格 B 代理已实现并做 A/B（默认关，约 2.2×，§5.2/§5.4）；
-   下一步是生产图/W4 复核后切默认，或继续把本区 fine pass-1（约 196 tile）降为粗骨架 + 局部细雕刻；
+1. **（先）水文 region 求解性能**（进行中）：粗格 B 代理已默认开（2026-12-24 W4 目检后，
+   SCHEMA 232；约 2.2×；`=false` 回退，§5.2/§5.4/§5.5）；
+   下一步把本区 fine pass-1（约 196 tile）降为粗骨架 + 局部细雕刻；
    同时补按 chunk 的延迟 SLO/性能预算探针。
 2. **门禁补全**（2026-12-24 已完成 P 层 + 泥沙账本 + 水面/盆地沉积夹具）：
    `ProcessRuntimeCheck`、P3 深水衰减/陆地阴性/owner 接缝、`runErosionLedgerProbe`、
@@ -183,7 +185,7 @@ JFR 热点（v2）：
 
 ## 五、第一步实现与 A/B（2026-12-24）：邻区 pass-1 粗格 B 代理
 
-### 5.1 实现（默认关，`-Dgeogenesis.hydroCoarseNeighbors=true` 才启用）
+### 5.1 实现（2026-12-24 起默认开；`-Dgeogenesis.hydroCoarseNeighbors=false` 回退）
 
 - 新增 `CoarseHydroProxy`（`hydrology/model/`）：对请求矩形按粗格步长（默认
   `16 blocks` = `8 wu`，可配 `-Dgeogenesis.hydroCoarseNeighborStep`）采样
@@ -193,7 +195,7 @@ JFR 热点（v2）：
   网格结构（n=353），但床面用粗代理、碳酸盐标记按粗格最近邻放大；骨架只走
   `DeterministicSkeleton.build` 轻量路径（CoreBounds + 粗床面 OutsideContinuation，
   不做塑形/宽度 profile），并单独缓存 `P1_COARSE_CACHE`（上限 32，避免 16 个邻区反复淘汰）。
-- 本区 pass-1、最终 region 求解与 3×3 columns 判定不变；开关默认关，
+- 本区 pass-1、最终 region 求解与 3×3 columns 判定不变；默认开（W4 目检后切换），
   策略指纹包含 `hydroCoarseNeighbors`/`hydroCoarseNeighborStep` 两键。
 - 清理：`FullChainProbe` 可选输出 `cellHash`（height/riverType/riverSurfaceY，
   SHA-256 前 16 hex）用于水文 A/B；`runFullChainProbe -PprobeArgs="...,v2"` 选生产 profile。
@@ -246,7 +248,25 @@ JFR 热点（v2）：
   [河道差异放大](attachments/coarse-neighbor-ab-20261224/ab-surface-zoom.png) ·
   [高度 A/B](attachments/coarse-neighbor-ab-20261224/ab-elevation.png) ·
   [高度差异放大](attachments/coarse-neighbor-ab-20261224/ab-elevation-zoom.png)。
-- 开关仍保持默认关闭，等待看图确认后再决定切换生产基线。
+- 2026-12-24 W4 四窗口目检后已切默认开（`SCHEMA_VERSION=232`）；回退臂
+  `-Dgeogenesis.hydroCoarseNeighbors=false` 保留；四窗口数据见 §5.5。
+
+### 5.5 W4 四窗口生产图 A/B（2026-12-24 切默认前）
+
+`PreviewMapProbe` precise（逐 chunk `getChunkCells`，生产 V2 profile），192×192 blocks，
+seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一致：
+
+| 窗口 | 位置 | elevation 差异 px | surface 差异 px | terrain_type 差异 px | 最大通道差 |
+|---|---|---|---:|---:|---:|
+| w1 高风硬岩岸 | (-12000,-4320) | 0/36864 | 0 | 0 | 0 |
+| w2 低能海岸 | (3200,-10400) | 3/36864 (0.01%) | 9 (0.02%) | 7 (0.02%) | 2/255 |
+| w3 低缓高风岸 | (6240,-4320) | 0/36864 | 0 | 0 | 0 |
+| w4 干风海岸 | (-12000,4320) | 0/36864 | 0 | 0 | 0 |
+
+- 结合 §5.4 的 256×256 窗（0.28% 像素差，差异仅在局部河缘）：粗代理对画面是像素级微差，
+  不产生新痕迹；rivers/水面边缘有轻微位移属预期（邻区端口/出口种子近似）。
+- 决策：**切默认开**；性能收益（同日 2.20×，625→196 P tile）远大于视觉微差。
+  回退臂 `-Dgeogenesis.hydroCoarseNeighbors=false` 保留，切默认需升预览 schema（已升 232）。
 
 ## 六、性能优化现状（2026-12-24 收口）
 
@@ -256,8 +276,8 @@ JFR 热点（v2）：
 
 | 项 | 实测 |
 |---|---|
-| v2 1 chunk 默认 | `135.8s`（sample 215ms / extract 1,658ms / **hydro 133,924ms**；四 region 71.0 / 45.8 / 11.5 / 5.5s） |
-| v2 1 chunk 粗代理 ON | `61.8s`（**hydro 59,705ms**；四 region 22.7 / 16.3 / 15.8 / 4.8s）⇒ **2.20×** |
+| v2 1 chunk 粗代理（2026-12-24 起默认） | `61.8s`（**hydro 59,705ms**；四 region 22.7 / 16.3 / 15.8 / 4.8s） |
+| v2 1 chunk 回退基线（`=false`） | `135.8s`（sample 215ms / extract 1,658ms / **hydro 133,924ms**；四 region 71.0 / 45.8 / 11.5 / 5.5s）⇒ **2.20×** |
 | tile 四连建 | `2.21 / 1.39 / 1.16 / 0.70s`；avg input 446 / kernel 752 / build 1,365ms；alloc 首 136MB、后续 29MB |
 | `ProcessContext` 初始化 | ≈5.0s（2026-12-14 CPU 轮前 19.4s） |
 | 门禁 | `runWorldgenGate` 9m46s（其中 P3 1m28s、ProcessRuntimeCheck 52s） |
@@ -270,8 +290,9 @@ JFR 热点（v2）：
 - **2026-12-24 水文冷启动零产出轮**：`prewarmTiles` 按 `TileGeometry.footprint` 精确选 owner
   （100→81，整组 676→625）、`BInputBlockCache.prefetch` 跳过已完整有效 block、
   `OceanFeatures` 海山中心深度有界缓存、`GrainTracker` 标量/分箱（保持原除法顺序）。
-- **粗格 B 代理 `CoarseHydroProxy`**（16 blocks = 8 wu 粗采 + 双线性，默认关）：
-  625→196 P tile；同日 1 chunk 2.20×；256×256 精确图 1.9×、0.28% 像素差（§5.4）。
+- **粗格 B 代理 `CoarseHydroProxy`**（16 blocks = 8 wu 粗采 + 双线性，**已默认开**）：
+  625→196 P tile；同日 1 chunk 2.20×；256×256 精确图 1.9×、0.28% 像素差；W4 四窗口
+  3/4 逐像素一致、w2 ≤0.02%（§5.4/§5.5）。
 - **preheat 决策**：生产 namespaced 会话保持 demand-only（最终 region solve 已取 8 邻 pass-1；
   本轮再加 `COARSE_NEIGHBORS` 守卫，避免粗代理下误跑细格 pass-1）。
 
@@ -280,7 +301,14 @@ JFR 热点（v2）：
 - 最大瓶颈仍是**水文**：4 个 region 的 8 邻 pass-1 + 侵蚀 tile 并集，不是某条公式慢。
 - 默认 4 worker；16 worker 曾把 74–76s 降到 42.2s（墙钟 1.76×），但 CPU 效率下降，未改默认。
 - tile 内部 `GrainTracker.erode` 约占 50% 热点；首 tile 仍约 2.2s。
-- 粗代理同日 A/B 的 1×1 `cellHash` 与默认不同（`1f325170…` vs `b2e16268…`），
-  说明它会改局部河网；**不能只按性能切默认**，需生产图/W4 目检 + 升 schema。
-- 结论：默认路径首 chunk 仍是 50s+ 级，未到“软件级秒级首块”；但已有 2.2× 的可控加速臂，
-  瓶颈位置与下一步（粗代理视觉复核 / 本区 fine pass-1 降本 / worker 默认取舍）明确。
+- 粗代理 1×1 `cellHash` 与回退基线不同（`b2e16268…` vs `1f325170…`），说明它会改局部河网；
+  W4 四窗口目检已通过（3/4 逐像素一致、w2 ≤0.02%），因此已切默认，保留 `=false` 回退臂。
+- 结论：默认路径首 chunk 已从 135.8s 降到 61.8s（同日 2.20×），但仍为 60s 级，
+  未到“软件级秒级首块”；下一步是本区 fine pass-1 降本（约 196 tile）与延迟 SLO/预算。
+
+- 图与三联对比：`build/coarse-w4/w{1..4}-{elevation,surface}-abdiff.png`
+  （左 OFF / 中 ON / 右 diff×4）；artifact 页面
+  `http://127.0.0.1:3425/a/ldxam47q7asmb3q7yjfla6u6b4/`。
+- 验证：切默认后 `runWorldgenGate` **PASS（8m32s）**、`verifyV2`/`runDocGuard` PASS。
+- 切默认后默认路径复测（同 seed/chunk，1×1 v2）：`total=45.2s`（hydro 43.4s），
+  `cellHash=b2e16268d545a3bd`，与粗代理 ON 臂逐位一致（确认 switch 生效）。

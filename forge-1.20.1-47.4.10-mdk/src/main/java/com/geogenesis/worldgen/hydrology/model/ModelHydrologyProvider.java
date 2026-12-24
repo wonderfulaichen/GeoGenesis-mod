@@ -171,18 +171,22 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      */
     private static final int STEP = Integer.getInteger("geogenesis.modelStep", 2);
     /**
-     * 实验 A/B：邻区 pass-1 改用粗格 B 床面代理（默认关；不改变生产基线）。
+     * 邻区 pass-1 改用粗格 B 床面代理（<b>默认开</b>；2026-12-24 W4 四窗口 A/B 目检后切换）。
      *
-     * <p>{@code -Dgeogenesis.hydroCoarseNeighbors=true} 打开；粗格采样步长由
+     * <p>{@code -Dgeogenesis.hydroCoarseNeighbors=false} 可回退细格基线；粗格采样步长由
      * {@code -Dgeogenesis.hydroCoarseNeighborStep} 控制，单位 <b>MC block</b>，默认
      * {@code 16 blocks}（= 8 wu，默认 {@code horizontalScale = 2 blocks/wu}）。
      * 邻区不再在侵蚀 P tile 上跑完整 353×353 细格 pass-1/skeleton/width（会拉起约
      * 625 个 P tile），改为 {@link CoarseHydroProxy}（B 粗采 + 双线性，不建任何 P tile）
      * 提供床面、细格网格结构不变，只求出口端口/出口种子；本区 pass-1 与最终 region
-     * 仍保持 {@code STEP = 2 blocks}（= 1 wu）细格。仅用于量化冷启动与端口偏移。</p>
+     * 仍保持 {@code STEP = 2 blocks}（= 1 wu）细格。</p>
+     *
+     * <p>W4 四窗口（w1–w4，192×192，生产链）A/B：w1/w3/w4 逐像素一致，w2 差异
+     * 3–9/36864 像素（≤0.02%，最大通道差 2/255）；256×256 精确图差异 0.28% 像素
+     * （集中在局部河缘）。性能：v2 1 chunk 同日 135.8s→61.8s（2.20×），P tile 625→196。</p>
      */
     private static final boolean COARSE_NEIGHBORS =
-            Boolean.getBoolean("geogenesis.hydroCoarseNeighbors");
+            !"false".equals(System.getProperty("geogenesis.hydroCoarseNeighbors"));
     private static final int COARSE_NEIGHBOR_STEP_BLOCKS =
             Math.max(STEP, Integer.getInteger("geogenesis.hydroCoarseNeighborStep", 16));
     /** 粗代理缓存上限（至少覆盖 3×3 邻区；否则会反复淘汰重算）。 */
