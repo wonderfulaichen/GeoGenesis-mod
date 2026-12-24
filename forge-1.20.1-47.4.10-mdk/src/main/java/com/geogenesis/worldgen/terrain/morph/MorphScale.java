@@ -27,6 +27,9 @@ final class MorphScale {
     /** 从基准面到 e 上界的跨度。 */
     static final double E_SPAN = 1.50;
 
+    /** 陆地 softPos 的软膝宽（e），保持纯 morph 包内唯一来源、不反向依赖 terrain 父包。 */
+    static final double E_SOFT_KNEE_E = 0.02;
+
     /**
      * ★ 阶段五（2026-11-16）：构造趋势的会聚峰值（e 单位），与
      * {@code TectonicTrend.CONV_PEAK} 同值——此处独立声明是 {@code morph} 包

@@ -97,7 +97,7 @@ public final class MorphLandField {
      */
     private static final double BIAS_ROUND = 0.03;
     /** V2 的 {@code max(·,0)} 软正部膝宽（e 单位）。 */
-    private static final double E_SOFT_KNEE = 0.02;
+    private static final double E_SOFT_KNEE_E = MorphScale.E_SOFT_KNEE_E;
 
     // ============================================================ 状态
 
@@ -479,7 +479,7 @@ public final class MorphLandField {
             // ★ 2026-12-07（V2）：max(·,0) 是硬钳制；V2 用 C∞ 软正部（膝 0.02e）。
             //   生产走原式 ⇒ P1 逐位不变。
             double raw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
-            e = smoothOverlay ? softPos(raw, E_SOFT_KNEE) : Math.max(raw, 0.0);
+            e = smoothOverlay ? softPos(raw, E_SOFT_KNEE_E) : Math.max(raw, 0.0);
         } else {
             // ★ 2026-11-16 修正（用户验收：初版把山脊压平了 + 灌水成湖）。
             //
@@ -498,11 +498,11 @@ public final class MorphLandField {
             //     trend 之前，与 trend 共用同一个 headroom 缩放（高山处火山
             //     增量也被压缩，避免峰顶超 LAND_E_CAP）。
             double baseRaw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
-            double base = smoothOverlay ? softPos(baseRaw, E_SOFT_KNEE)
+            double base = smoothOverlay ? softPos(baseRaw, E_SOFT_KNEE_E)
                     : Math.max(baseRaw, 0.0);
             double headroom = Math.max(0.0, 1.0 - base / MorphScale.LAND_E_CAP);
             double eRaw = base + (trend + volcanoEdifice) * headroom;
-            e = smoothOverlay ? softPos(eRaw, E_SOFT_KNEE) : Math.max(eRaw, 0.0);
+            e = smoothOverlay ? softPos(eRaw, E_SOFT_KNEE_E) : Math.max(eRaw, 0.0);
         }
         Sample s = new Sample(region, covered, e, select, alphaOf(select), dominant(merged),
                 merged, activeCount(merged), trend, volcanoGate, volcanoEdifice);

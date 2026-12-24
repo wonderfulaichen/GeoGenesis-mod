@@ -10,7 +10,9 @@ package com.geogenesis.worldgen.terrain;
  * 无后缀 = 无量纲权重/比值）。新增阈值不要再在业务类里直接写裸数字。</p>
  *
  * <p>本类只做“契约声明”，不改变任何默认数值；改高度曲线/尺度时必须同步复核这里的
- * e 阈值是否仍对应预期物理深度（可用 {@code V2ReliefRidgeProbe} 等探针换算检查）。</p>
+ * e 阈值是否仍对应预期物理深度（可用 {@code V2ReliefRidgeProbe} 等探针换算检查）。
+ * 静态守卫 {@code gradlew verifyTerrainScale}（已入 {@code runWorldgenGate}）禁止受管高度文件
+ * 再定义非 {@code TerrainScale}/{@code MorphScale} 契约来源的 {@code *_E} 常量（带自测负控）。</p>
  */
 public final class TerrainScale {
 
@@ -26,6 +28,11 @@ public final class TerrainScale {
 
     /** 陆侧接近地表上界时的峰顶渐近余量（MC block）。 */
     public static final double PEAK_RESERVE_BLOCKS = 32.0;
+
+    // ---- 背景基底起伏（BackgroundReliefField）----
+
+    /** 旧背景起伏幅度（e）；仅 legacy 基底使用。 */
+    public static final double BACKGROUND_RELIEF_AMPLITUDE_E = 0.08;
 
     // ---- 液滴侵蚀（ErosionEngine）----
 
@@ -94,4 +101,21 @@ public final class TerrainScale {
 
     /** C¹ Hermite 内陆端点斜率（de/dc）。 */
     public static final double FREE_SLOPE_INLAND = 0.17;
+
+    /** 自由海岸独立起伏总幅度（e）。 */
+    public static final double FREE_RELIEF_E = 0.38;
+
+    // ---- V2 参考剖面与米↔e 映射锚点 ----
+
+    /** V2 陆地参考峰值对应 e（与 4500 MC block 高度米值配对，单位 e）。 */
+    public static final double V2_LAND_PEAK_E = 0.92;
+
+    /** V2 参考深海深度对应 e（与 7358m 配对，单位 e）。 */
+    public static final double V2_SEA_DEPTH_E = 0.32;
+
+    /** v2-512 海床下限（e）：(海平面 63 − 自然地表下界 20) / 海侧斜率 127（前两项单位 MC block，斜率 MC block/e）。 */
+    public static final double V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0;
+
+    /** V2 海沟目标深度软收束膝宽（e），对应 smoothMin 的 k 参数。 */
+    public static final double V2_TRENCH_KNEE_E = 0.05;
 }

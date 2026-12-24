@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.terrain.morph;
 
 import com.geogenesis.worldgen.terrain.TectonicField;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
@@ -38,7 +39,7 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
 public final class V2BaseProvider implements BaseTerrainProvider {
     /** 陆地峰值（米）对应 e = 0.92 —— 与 V2MetreToE 口径一致。 */
     private static final double LAND_PEAK_M = 4_500.0;
-    private static final double LAND_PEAK_E = 0.92;
+    private static final double LAND_PEAK_E = TerrainScale.V2_LAND_PEAK_E;
     /**
      * 海洋参考深度（米）对应 e。
      *
@@ -51,7 +52,7 @@ public final class V2BaseProvider implements BaseTerrainProvider {
      * 海沟再按实际剩余纵深收束（见 {@code CrustField.oceanLocalDeltaV2}）。</p>
      */
     private static final double SEA_DEPTH_M = 7_358.0;
-    private static final double SEA_DEPTH_E = 0.32;
+    private static final double SEA_DEPTH_E = TerrainScale.V2_SEA_DEPTH_E;
 
     private final V2InfiniteTerrain terrain;
     /** wu → 块 的换算（V2 内部用块坐标；生产传 wu）。 */

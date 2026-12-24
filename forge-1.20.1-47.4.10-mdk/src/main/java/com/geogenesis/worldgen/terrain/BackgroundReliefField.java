@@ -5,7 +5,7 @@ public final class BackgroundReliefField {
 
     private static final double[] WAVELENGTHS = {16_000.0, 8_000.0, 4_000.0, 2_000.0};
     private static final double[] WEIGHTS = {1.0, 0.5, 0.25, 0.125};
-    private static final double AMPLITUDE_E = 0.08;
+    private static final double AMPLITUDE_E = TerrainScale.BACKGROUND_RELIEF_AMPLITUDE_E;
 
     private final SeededFbmField field;
 

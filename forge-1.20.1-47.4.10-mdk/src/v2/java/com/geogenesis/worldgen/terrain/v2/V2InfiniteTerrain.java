@@ -30,7 +30,7 @@ public final class V2InfiniteTerrain {
      * 所以 {@code 1 e = 4500 / 0.92 ≈ 4891 米}。写在这里而不是各算各的，
      * 是为了让「趋势的 e 单位」与「V2 内部的米制高度」不可能漂移。</p>
      */
-    public static final double METRES_PER_E = 4_500.0 / 0.92;
+    public static final double METRES_PER_E = 4_500.0 / TerrainScale.V2_LAND_PEAK_E;
     /**
      * Baseline skeleton parameters — <b>单一事实来源</b>是 main 里的
      * {@link TectonicField.Parameters#V2_REFERENCE}（3600 格 = 1800wu@HS2，
@@ -459,7 +459,7 @@ public final class V2InfiniteTerrain {
      * <p>细到 ~78wu 的细节让海床/陆坡都不是“平面”；e 空间叠加保证海陆同尺度。
      * 域扭曲两级（1500wu/450wu）打散等值线，避免形成规则平行条带。</p>
      */
-    private static final double FREE_RELIEF_E = 0.38;
+    private static final double FREE_RELIEF_E = TerrainScale.FREE_RELIEF_E;
     private static final double FREE_RELIEF_WU = 4_000.0;
     private static final int FREE_RELIEF_OCTAVES = 6;
     private static final double FREE_RELIEF_LACUNARITY = 2.2;

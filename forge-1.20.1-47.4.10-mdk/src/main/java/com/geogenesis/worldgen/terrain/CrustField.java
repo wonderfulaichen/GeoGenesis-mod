@@ -341,7 +341,7 @@ public final class CrustField {
     //   交给 OceanFeatures 的有限支撑剖面，避免整条边界被抬成等高带。
 
     /** V2 米→e：与 {@code V2BaseProvider} 同源（4500 m → 0.92e）。 */
-    private static final double V2_METERS_PER_E = 4_500.0 / 0.92;
+    private static final double V2_METERS_PER_E = 4_500.0 / TerrainScale.V2_LAND_PEAK_E;
     /** V2 深海丘陵振幅（米）：127 格/e ⇒ 400m ≈ 5.2 格。 */
     private static final double V2_ABYSS_HILLS_M = 400.0;
     /** V2 海沟深度目标（米）；实际还受剩余海深收束。 */
@@ -349,12 +349,12 @@ public final class CrustField {
     /** V2 海沟横向半宽（wu；e^{-1} 处，全宽约 2 倍）。 */
     private static final double V2_TRENCH_WU = 30.0;
     /** V2 特征与海平面/海床下限之间保留的余量（e）。 */
-    private static final double V2_SEABED_MARGIN = 0.02;
+    private static final double V2_SEABED_MARGIN_E = TerrainScale.SEABED_MARGIN_E;
     /**
      * v2-512 的海床下限 e：{@code (海平面 63 − surfaceMinY 20) / 海侧斜率 127}。
      * 用于把海沟收束在「不触底」的范围内（触底会把槽压成平底）。
      */
-    private static final double V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0;
+    private static final double V2_OCEAN_FLOOR_E = TerrainScale.V2_OCEAN_FLOOR_E;
 
     /**
      * V2 专用海洋局部增量（e）：深海丘陵 + 窄海沟。
@@ -379,9 +379,9 @@ public final class CrustField {
         double hills = (V2_ABYSS_HILLS_M / V2_METERS_PER_E) * (hs / 1.75 - 0.5) * sediment;
 
         // 正向起伏不顶穿海面（软收束，不钉成平台）。
-        double positiveRoom = Math.max(0.0, -baseE - V2_SEABED_MARGIN);
+        double positiveRoom = Math.max(0.0, -baseE - V2_SEABED_MARGIN_E);
         if (hills > positiveRoom) {
-            hills = TectonicField.smoothMin(hills, positiveRoom, 0.03);
+            hills = TectonicField.smoothMin(hills, positiveRoom, TerrainScale.SEABED_SOFT_SAT_E);
         }
 
         // 海沟：窄负槽；幅度先按剩余海深收束，避免触到海床下限变成平底。
@@ -390,8 +390,8 @@ public final class CrustField {
                 * Math.exp(-(ts.distRaw() * ts.distRaw())
                         / (V2_TRENCH_WU * V2_TRENCH_WU));
         double depthRoom = Math.max(0.0,
-                baseE - V2_OCEAN_FLOOR_E - V2_SEABED_MARGIN);
-        double trench = -TectonicField.smoothMin(trenchWant, depthRoom, 0.05);
+                baseE - V2_OCEAN_FLOOR_E - V2_SEABED_MARGIN_E);
+        double trench = -TectonicField.smoothMin(trenchWant, depthRoom, TerrainScale.V2_TRENCH_KNEE_E);
 
         return (hills + trench) * oceanGate;
     }

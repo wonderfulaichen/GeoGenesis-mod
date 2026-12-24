@@ -418,8 +418,9 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
    剩余正解方向：在现有水文盆地/河床沉积（`GeoGenesisTerrain.depositSediment` / 水文雕刻列）
    上接入**上游/流域侵蚀产沙量**（替代当前只按水深算固定上限的 `sedimentThicknessRaw`），
    不延长粒子行程（受 halo=40wu 与 2× 核成本约束）。侵蚀↔水文长周期反馈待用户水文升级计划。
-3. **高度阈值契约**：新阈值继续先入 `TerrainScale`；`TerrainScale` 之外残留的高度路径常量
-   继续迁入，并考虑加静态守卫（防止散落 e 常量复发）。
+3. **高度阈值契约（已完成收口 + 守卫，2026-12-25 §7.3）**：受管 12 个高度路径核心文件的
+   `*_E`/e 阈值常量已收口至 `TerrainScale` 或本包契约 `MorphScale`；新增 `verifyTerrainScale`
+   静态守卫纳入 `runWorldgenGate`（带自测负控）。详见 §7.3。
 4. **门禁/视觉不变量**：§7.4 本轮已补生产 chunk 材料映射（含河湖列非空泛与正/逆序逐位一致）、
    x/z 双向 tile 接缝、旧终止沉积铺回臂质量闭合入门禁（§7.4 记录）。性能预算只落**耗时记录**
    （genTime/kernelMs）而不写墙钟硬阈值——避免不同 CPU 把机器差异误报成回归。
@@ -484,6 +485,10 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
     elevation 3.83%/maxCh134（diff 仅零星岸线/点）、terrain_type 3.55%/142、surface 11.28%/88、
     rock_layer 2.95%/82、rock_type 59.00%/164（非汇聚洋壳由 btype 多边形玄武岩大块重排为
     年龄玄武岩脊带+沉积盖层，陆壳岩性不变）。
+  - **V2 `deltaSha` 基线补记（2026-12-25 §7.3 复核时补测）**：SCHEMA 235 洋壳岩性/抗蚀改变后，
+    该 9-owner 窗口 `deltaSha` 由 SCHEMA 234 的 `46f88bb0…` 变为
+    `e6ee1b9fc8e27bec50fbdb657a30d78aea4ccb5d1e70a24615c2083f5c5f87b2`
+    （补证：`-Dgeogenesis.v2RockSequence=false` 仍精确回到 `46f88bb0…`）。上轮交付漏记此项，此处补正。
   A/B：边界 chunk (6084,-7480) `cellHash=c7ea69b5…`→OFF `77ccd683…`；
   精确图 256² @block(104096,-112064)：elevation 25.8% 像素/maxCh156（diff 图仅零星
   河/岸/应力小点，轮廓一致）、surface 30.5%/158（岩性材料斑块沿板界移动）、
@@ -514,9 +519,28 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
     且破坏“相邻 tile 缓冲内算同一滴”的前提；② 沿轨迹连续负 delta 沉积在流速/坡度变化处积成白斑，
     并反向改变后续液滴坡度与轨迹（反馈放大）。证据图与 summary 留档本地
     `build/terminal-reroute-rejected/`（`build` 不进版本库）。
-- **下一步正解方向**：粒子寿命/halo 约束内的问题不应靠延长轨迹闭合；泥沙丢失应改为
-  **流域产沙 → 现有水文河道/湖泊沉积**耦合（现有 `sedimentThicknessRaw` 只按水深给 0.3/0.6 block
-  上限，完全不看侵蚀产沙）。这属于水文雕刻/沉积计划层改动，先做小规模产沙量关联 A/B。
+- **下一步正解方向与接口方案（2026-12-25 定为挂到“水文升级”窗口执行）**：
+  粒子寿命/halo 约束内的问题不应靠延长轨迹闭合；泥沙丢失应改为**流域产沙 → 现有水文河道/湖泊沉积**
+  耦合（现有 `sedimentThicknessRaw` 只按水深给 0.3/0.6 MC block 上限，完全不看侵蚀产沙）。
+  经核查，若在 `GeoGenesisTerrain` 局部硬做会踩跨 chunk 邻域或本列代替上游的坑；正确接法：
+  1. **产沙来源（model 水文内部，无第二套汇流）**：`ModelHydrologyProvider` 已持有
+     `HydrologyPipeline.Result.parent` 树与 `discharge()` 累积数组；在 region solve 内沿既有
+     `parent` 树把每格的净侵蚀产沙（P 相对 B 的移除量，单位 MC block/e 注明）向上游累加一次
+     （与 `discharge` 同一累加方向、同一 coarse 网格），得到每个水文格的流域累计产沙。
+  2. **发布字段**：给 `HydrologyBlockCarvedColumn` 增加 `sedimentSupply`（保留旧 12 参兼容构造器
+     传 0，减少调用点破坏），在 `publishColumn(plans[idx], original)` 处（全仓唯一发布点）填值。
+     **必须同步升 `HydrologyColumnDiskCache` 缓存版本**，避免旧磁盘列把默认 0 当真值；
+     开关开启时同步进 `PreviewCacheKeys` 与 `ProcessContext` identity。
+  3. **沉积消费**：`GeoGenesisTerrain.depositSediment` 与 `sedimentThicknessRaw` 共用同一厚度函数
+     （目前一个写床高、一个写 `SurfaceTile` 水深，必须同参计算防床高/水深漂移）：把当前几何厚度乘以
+     无量纲产沙因子 `f(supply / supplyRef)`，因子 smoothstep 限制在 `[0.25, 2.0]`，仍受
+     `maxBed = waterSurfaceY − 0.75 MC block` 水柱保护。因子对 river/lake 类型再乘不同权重。
+  4. **实验与验收纪律**：先做默认关 `geogenesis.basinErosionSupply`（`=true` 实验），
+     不改用户未确认的水文几何/岸线；`off` 臂因子恒 1（现有盆地沉积逐位不变）。验收必须跑
+     河湖窗 A/B（含 `rock/terrain_type/surface` 与 W4 四窗口）、`SurfaceWaterWritebackProbe`
+     （同步更新期望公式）、`HydrologyDeterminismProbe` 与全量门禁；默认切换由目检和守恒判据决定。
+  5. **本轮未直接做的原因**：该改动触碰 model 水文发布列结构与磁盘缓存版本，正好属于用户此前
+     “水文升级等后续我再计划”的范围；不为在当前主线里硬凑闭环而擅自改水文数据格式。
 
 ### 7.4 §7.4 门禁补强落地（2026-12-25，零生产代码改动、无 schema 变化）
 
@@ -535,4 +559,35 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 - **终止沉积臂入门禁**：`runErosionTerminalSettlementProbe` 纳入 `runWorldgenGate`（默认无参窗口
   `(45000,-4100)wu` 144wu）。只判 off/on 两臂账本闭合（阈值仍原 `max(0.05, eroded×1%)`）与构建不崩，
   **不改变默认 `terminalDeposit=false`**；默认窗实测 closureOn `−4.27e-4` PASS。
+
+### 7.3 高度阈值契约收口与静态守卫（2026-12-25 落地，零产出变化）
+
+- **`TerrainScale` 新增登记**：`BACKGROUND_RELIEF_AMPLITUDE_E=0.08`、`V2_LAND_PEAK_E=0.92`、
+  `V2_SEA_DEPTH_E=0.32`、`V2_OCEAN_FLOOR_E=-(63−20)/127`（前两项 MC block，斜率 MC block/e）、
+  `FREE_RELIEF_E=0.38`、`V2_TRENCH_KNEE_E=0.05`（均带 `_E` 单位与注释）。
+- **迁移引用（数值表达式不变、Java 编译期常量折叠）**：
+  - `CrustField`：`V2_SEABED_MARGIN` 改名 `V2_SEABED_MARGIN_E` 并引用 `TerrainScale.SEABED_MARGIN_E`；
+    `V2_OCEAN_FLOOR_E` 改引用 `TerrainScale.V2_OCEAN_FLOOR_E`；`V2_METERS_PER_E` 分母改
+    `TerrainScale.V2_LAND_PEAK_E`；`oceanLocalDeltaV2` 内联软膝 `0.03`/`0.05` 改用
+    `TerrainScale.SEABED_SOFT_SAT_E` / `V2_TRENCH_KNEE_E`。
+  - `V2BaseProvider`：`LAND_PEAK_E`/`SEA_DEPTH_E` 改引用 `TerrainScale.V2_LAND_PEAK_E` / `V2_SEA_DEPTH_E`。
+  - `V2InfiniteTerrain`：`METRES_PER_E` 分母改用 `TerrainScale.V2_LAND_PEAK_E`，
+    `FREE_RELIEF_E` 引用 `TerrainScale.FREE_RELIEF_E`（`PARAMETERS-V2.md` 中名字与值不变）。
+  - `BackgroundReliefField.AMPLITUDE_E` 改引用 `TerrainScale.BACKGROUND_RELIEF_AMPLITUDE_E`。
+  - **尊重 `morph` 包隔离**：`MorphLandField`（纯 morph 内核，只 import `java.*`，不反向依赖
+    `terrain` 父包）的软膝迁到本包契约 `MorphScale.E_SOFT_KNEE_E`（0.02），业务类改名为
+    `E_SOFT_KNEE_E` 引用 `MorphScale`。
+- **`verifyTerrainScale` 静态守卫（已入 `runWorldgenGate`）**：
+  - 受管 12 个 e 高度路径文件（`HeightCurve`/`CrustField`/`BackgroundReliefField`/`UnifiedBaseField`/
+    `ErosionEngine`/`CoastalDrivers`/`MorphTerrainSampler`/`MorphLandField`/`MorphOceanAssembler`/
+    `V2BaseProvider`/`V2InfiniteTerrain`/`V2InfiniteCrustField`）中，`static final double|float`
+    且名字以 `_E` 结尾（除显式豁免的单位换算比例 `METERS_PER_E`/`METRES_PER_E`/`V2_METERS_PER_E`）
+    或属于已知 e 阈值别名（`E_SOFT_KNEE`/`SEABED_MARGIN`/`V2_SEABED_MARGIN`/`SEA_SOFT`）的常量，
+    RHS 必须引用 `TerrainScale.` 或 `MorphScale.`，否则任务失败。
+  - **自测负控**：每次运行先断言 4 条内置规则测试（裸 `_E` 拒绝、`TerrainScale` 引用通过、
+    `MorphScale` 引用通过、`E_SOFT_KNEE` 裸值拒绝、普通 `EPS` 忽略），守卫逻辑坏掉会直接报错。
+- **逐位不变验证**：`runP1CellRenderProbe` PASS 且 `productionCellSha=0584ed82…`、
+  `landCellSha=42899fb8…`、`cellMetadataSha=1bb3195d…` 全部不变；`runV2EnvelopeContractProbe` PASS；
+  默认 V2 `deltaSha` 保持 SCHEMA 235 新基线 `e6ee1b9f…`（`v2RockSequence=false` 对照精确回到
+  `46f88bb0…`，差分证明 TerrainScale 迁移零产出影响）。
 

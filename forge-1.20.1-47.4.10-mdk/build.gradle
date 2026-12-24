@@ -2488,6 +2488,69 @@ task runCrustFieldProbe(type: JavaExec) {
     }
 }
 
+// TerrainScale 高度 e 阈值守卫（2026-12-25，§7.3）：受管高度路径文件中，*_E 与已知 e 阈值别名
+// 必须引用 TerrainScale（或别名自身位于 TerrainScale），不得重新写数字裸值；带自测负控防正则失效。
+task verifyTerrainScale {
+    doLast {
+        // 受管文件 = e 空间高度路径核心类（不含按 MC block/纬度/噪声频率工作的文件）。
+        // 单位换算尺度（米↔e 比例，单位块/e）不属 e 阈值，按名字豁免并写明理由。
+        def monitored = [
+            'src/main/java/com/geogenesis/worldgen/terrain/HeightCurve.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/CrustField.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/BackgroundReliefField.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/UnifiedBaseField.java',
+            'src/main/java/com/geogenesis/worldgen/erosion/ErosionEngine.java',
+            'src/main/java/com/geogenesis/worldgen/surface/CoastalDrivers.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphTerrainSampler.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphLandField.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphOceanAssembler.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/morph/V2BaseProvider.java',
+            'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java',
+            'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java',
+        ]
+        def unitScaleNames = ['METERS_PER_E', 'METRES_PER_E', 'V2_METERS_PER_E'] as Set
+        // 不带 _E 后缀但语义是 e 阈值的旧别名（迁移后仅允许 = TerrainScale.*）
+        def extraThresholdNames = ['E_SOFT_KNEE', 'SEABED_MARGIN', 'V2_SEABED_MARGIN', 'SEA_SOFT'] as Set
+        def scanText = { String label, String text ->
+            def bad = []
+            text.readLines().eachWithIndex { line, idx ->
+                def t = line.trim()
+                if (t.startsWith('//') || t.startsWith('*')) return
+                def m = t =~ /static\s+final\s+(?:double|float)\s+(\w+)\s*=\s*([^;]+);/
+                if (!m.find()) return
+                def name = m.group(1)
+                if (unitScaleNames.contains(name)) return
+                if (!name.endsWith('_E') && !extraThresholdNames.contains(name)) return
+                def rhs = m.group(2)
+                // TerrainScale（全局 e 阈值契约）或 MorphScale（morph 局部高度口径契约）均合法；
+                // 禁的是业务类里的数字裸值与自造 e 表达式。
+                if (!rhs.contains('TerrainScale.') && !rhs.contains('MorphScale.')) {
+                    bad.add("${label}:${idx + 1}: ${name} = ${rhs}")
+                }
+            }
+            return bad
+        }
+        // 自测负控：规则失效时任务自己红，绝不“永远绿”。
+        assert scanText('selftest', 'private static final double BAD_E = 0.05;').size() == 1
+        assert scanText('selftest', 'private static final double OK_E = TerrainScale.OK_E;').isEmpty()
+        assert scanText('selftest', 'static final double OK_E = MorphScale.GROUND_E;').isEmpty()
+        assert scanText('selftest', 'private static final double E_SOFT_KNEE = 0.02;').size() == 1
+        assert scanText('selftest', 'private static final double EPS = 1e-9;').isEmpty()
+
+        def offenders = []
+        monitored.each { rel ->
+            def f = file(rel)
+            if (!f.exists()) throw new GradleException("verifyTerrainScale 受管文件不存在: ${rel}")
+            offenders.addAll(scanText(rel, f.getText('UTF-8')))
+        }
+        if (!offenders.isEmpty()) {
+            throw new GradleException('高度 e 阈值未收口到 TerrainScale（§7.3）：\n'
+                    + offenders.join('\n'))
+        }
+        println "TERRAIN SCALE GUARD PASS (${monitored.size()} files)"
+    }
+}
+
 task runWorldgenGate {
     group = 'verification'
     description = '世界生成门禁：只跑当前实�?ALL PASS 的判据型探针（任一 FAIL 即构建失败）'
@@ -2555,6 +2618,7 @@ task runWorldgenGate {
     //   （点名 4 个已删除文件 → 永远红 → 被绕过）。
     //   现改为「自动扫描 + 白名单 + 真实编译」，并做过负控（移除白名单即变红）。
     dependsOn 'verifyBaseCore'
+    dependsOn 'verifyTerrainScale'
     // R007 §2.5 群系/气候 → 树态解析守门（2026-12-21）：swamp → swamp_oak 等。
     dependsOn 'runBiomeFormProbe'
     // R008 P2 结构放置门控 + 缺失群系补齐守门（2026-12-21）。
