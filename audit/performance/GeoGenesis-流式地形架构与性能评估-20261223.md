@@ -360,3 +360,34 @@ seed `9139912035078620160`；仅粗代理开关不同，其余参数与默认一
 2. 产出 `cellHash` 变且混合床面（走廊外为未侵蚀 B）改变流路；没有收益却引入回归风险。
 
 结论：本区 49 tile 不能靠“空间跳过”降；要降成本得从 P tile 本身（kernel）或接受改模型。
+
+### 6.4 B 采样 bitwise 优化（2026-12-25，默认生效，无产出变化）
+
+> 接“下一步转向 P tile 自身成本”。JFR 定位 tile 构建热点在 **B 采样**与 **GrainTracker**：
+> `TectonicField.sample` 约 21%、`V2ContinentLobeFields.value`+`Lobe.valueAt` 约 25–28%、
+> `ThreadLocalMap.getEntryAfterMiss` 在 hotspot/arc 逐格查 `LongObjectCache` 时 14–16%、
+> `GrainTracker.erode/deposit/exchange` 约 24–29%。本轮只做不改变产出顺序/语义的优化。
+
+1. `V2HotspotIslandFields` / `V2ArcIslandFields`：`LongObjectCache.Local` 提到 25（或 9）格
+   循环之外。原先每格 `lobesOf` 调 `cache.get(key)` → 每源每点 25 次 `ThreadLocal.get`；
+   改后每源每点 1 次，JFR `ThreadLocalMap.getEntryAfterMiss` 14–16% → **<2%**。
+2. `TectonicField`：成对边界投票的**窗口几何常量**（种子几何、sn、类型 gate、速度均值）
+   按 `(baseX,baseZ)` 缓存在 `SampleScratch`；`continentalAt` 碰撞门仍逐对按原顺序调用
+   （不缓存——尝试缓存它会让 V2EnvelopeContractProbe 的“正序 vs 远跳穿插”失败）。
+   JFR `TectonicField.sample` 21.2% → **约 10%**。
+
+**已验证并回退的尝试**（只记录，不留代码）：
+- `V2ContinentLobe.outsideReach` 盒剪枝 + 由近→远 ring 遍历：`V2EnvelopeContractProbe` 报
+  `正序vs远跳穿插 不一致=260`（顺序无关 FAIL）⇒ 全部回退。
+- `ContinentField` / `V2ContinentLobeFields` 的周期清缓存检查（每 64 miss 查一次 CHM.size）：
+  同样触发 `V2EnvelopeContractProbe` 顺序 FAIL ⇒ 回退（保留原每次 miss 查）。
+- 邻区整区粗代理、本区走廊细雕刻：见 §5.6/§5.7，均已回退。
+
+**逐位守卫**：`runP1CellRenderProbe` PASS；`runV2EnvelopeContractProbe` PASS（顺序/类型/动态范围）；
+`runErosionDeltaHashProbe` V2 9-owner `deltaSha=31b85c8743efaaa88baf88a52a42eefbef2125ce97c1baee2827ddb48aa419bb`
+（与优化前相同）；`runTectonicContinuityProbe`/`runTectonicWaveProbe` PASS。
+（tile stage 墙钟/avgInput 受机器热态与 kernel 波动影响大，最终以同次 JFR 份额与逐位守卫为准。）
+
+**验证（最终保留版本）**：`runWorldgenGate` PASS（9m31s）、`verifyV2` PASS（含
+`V2EnvelopeContractProbe`）、`runDocGuard` PASS；`runP1CellRenderProbe` PASS（冻结高度 SHA 不变）、
+`runErosionDeltaHashProbe` V2 9-owner `deltaSha=31b85c87…` 不变。

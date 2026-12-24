@@ -449,12 +449,71 @@ public final class TectonicField {
         final double[] wnD;
         final int[] wnCx, wnCz;
         final double[] v1 = new double[2], v2 = new double[2];
+        /** 同一 (baseX,baseZ,continentalAt) 窗口内成对常量缓存：sn/gate/速度和/碰撞门。 */
+        final boolean[] pValid;
+        final double[] pSn, pGC, pGD, pVelX, pVelZ, pCol;
+        boolean pairValid;
+        int pairBaseX, pairBaseZ, pairCount;
+        Object pairCont;
 
         SampleScratch(int seeds) {
             wnD = new double[seeds];
             wnCx = new int[seeds];
             wnCz = new int[seeds];
+            int pairs = seeds * (seeds - 1) / 2;
+            pValid = new boolean[pairs];
+            pSn = new double[pairs];
+            pGC = new double[pairs];
+            pGD = new double[pairs];
+            pVelX = new double[pairs];
+            pVelZ = new double[pairs];
+            pCol = new double[pairs];
         }
+    }
+
+    /**
+     * 成对边界投票的常量部分只依赖 (baseX,baseZ,continentalAt)：板块种子几何、相对速度
+     * 投影 sn、类型 gate、碰撞陆性乘积在同一 3×3 种子窗口内的所有查询点都相同。
+     * 逐线程缓存最近窗口，避免每个 B 采样点重复计算 36 对；产出与逐点重算逐位一致。
+     */
+    private void ensurePairCache(SampleScratch sc, int baseX, int baseZ,
+                                 java.util.function.DoubleBinaryOperator continentalAt, int wnCount) {
+        if (sc.pairValid && sc.pairBaseX == baseX && sc.pairBaseZ == baseZ
+                && sc.pairCont == continentalAt) {
+            return;
+        }
+        sc.pairValid = true;
+        sc.pairBaseX = baseX;
+        sc.pairBaseZ = baseZ;
+        sc.pairCont = continentalAt;
+        int pi = 0;
+        for (int a = 0; a < wnCount; a++) {
+            CellConst ca = cellConst(sc.wnCx[a], sc.wnCz[a]);
+            for (int b = a + 1; b < wnCount; b++, pi++) {
+                CellConst cb = cellConst(sc.wnCx[b], sc.wnCz[b]);
+                double cnx = cb.sx() - ca.sx(), cnz = cb.sz() - ca.sz();
+                double clen = Math.sqrt(cnx * cnx + cnz * cnz);
+                double magSum = ca.mag() + cb.mag();
+                if (clen < 1e-9 || magSum < 1e-9) {
+                    sc.pValid[pi] = false;
+                    continue;
+                }
+                double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
+                double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
+                double sn = Math.max(-1.0, Math.min(1.0,
+                        ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
+                double gC = sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn);
+                double gD = sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn);
+                sc.pValid[pi] = true;
+                sc.pSn[pi] = sn;
+                sc.pGC[pi] = gC;
+                sc.pGD[pi] = gD;
+                sc.pVelX[pi] = vax + vbx;
+                sc.pVelZ[pi] = vaz + vbz;
+                sc.pCol[pi] = 0.0;
+            }
+        }
+        sc.pairCount = pi;
     }
 
     public TectonicField(long seed) {
@@ -1194,18 +1253,14 @@ public final class TectonicField {
         double convPosSum = 0.0, convNegSum = 0.0;
         // ★ 2026-12-09：类型化距离改用「逐对几何最小值」，不再用加权平均（见 Sample#distConvDirect）。
         double distConvMin = TYPE_DIST_INF, distDivMin = TYPE_DIST_INF;
+        ensurePairCache(scratch, baseX, baseZ, continentalAt, wnCount);
+        int pi = 0;
         for (int a = 0; a < wnCount; a++) {
-            CellConst ca = cellConst(wnCx[a], wnCz[a]);
-            for (int b = a + 1; b < wnCount; b++) {
-                CellConst cb = cellConst(wnCx[b], wnCz[b]);
-                double cnx = cb.sx() - ca.sx(), cnz = cb.sz() - ca.sz();
-                double clen = Math.sqrt(cnx * cnx + cnz * cnz);
-                double magSum = ca.mag() + cb.mag();
-                if (clen < 1e-9 || magSum < 1e-9) continue;
-                double vax = ca.cosA() * ca.mag(), vaz = ca.sinA() * ca.mag();
-                double vbx = cb.cosA() * cb.mag(), vbz = cb.sinA() * cb.mag();
-                double sn = Math.max(-1.0, Math.min(1.0,
-                        ((vax - vbx) * cnx + (vaz - vbz) * cnz) / (clen * magSum)));
+            for (int b = a + 1; b < wnCount; b++, pi++) {
+                if (!scratch.pValid[pi]) continue;
+                double sn = scratch.pSn[pi];
+                double gC = scratch.pGC[pi];
+                double gD = scratch.pGD[pi];
                 // ① 中垂线贴近度（圆化 |d_a − d_b|）——"离这条边所在的直线多近"
                 double dd = wnD[a] - wnD[b];
                 double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
@@ -1216,10 +1271,10 @@ public final class TectonicField {
                 //   这里只读几何量与逐对 sn，不写任何生产累加器，产出逐位不变。
                 double dGeo = prox * PROX_TO_DISTRAW
                         + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
-                if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn) > 0.0) {
+                if (gC > 0.0) {
                     distConvMin = Math.min(distConvMin, dGeo);
                 }
-                if (sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn) > 0.0) {
+                if (gD > 0.0) {
                     distDivMin = Math.min(distDivMin, dGeo);
                 }
                 double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
@@ -1297,8 +1352,8 @@ public final class TectonicField {
                 }
                 // ★ 2026-12-03：同一权重下累加两板速度的均值（连续速度场）。
                 //   取两板平均而非某一侧：与 convRaw 的"成对"语义一致。
-                velSumX += w * 0.5 * (vax + vbx);
-                velSumZ += w * 0.5 * (vaz + vbz);
+                velSumX += w * 0.5 * scratch.pVelX[pi];
+                velSumZ += w * 0.5 * scratch.pVelZ[pi];
                 // ★★ ③ 2026-11-20 类型化聚合（三联点修复的核心）：同骨架、按 gate 分箱。
                 //
                 //   gate = smoothstep(TYPE_GATE_LO, TYPE_GATE_HI, s⁺/s⁻)：把这对
@@ -1311,7 +1366,6 @@ public final class TectonicField {
                 //   加权平均距离（而非 log-sum-exp soft-min）保证无 ln(n) 低估：
                 //   顶点处两条同类边界 prox 都≈0 ⇒ 平均仍≈0，特征带不虚假加宽。
                 double soft = Math.exp(-prox / TYPE_SOFT_LAMBDA);
-                double gC = sstep(TYPE_GATE_LO, TYPE_GATE_HI, sn);
                 if (gC > 0.0) {
                     double aC = w * gC * soft;
                     sumC += aC;
@@ -1319,12 +1373,14 @@ public final class TectonicField {
                     distC += aC * prox * PROX_TO_DISTRAW;
 
                     // Continuously sample crust character at both seeds; cell IDs carry no material.
+                    CellConst ca2 = cellConst(wnCx[a], wnCz[a]);
+                    CellConst cb2 = cellConst(wnCx[b], wnCz[b]);
                     double contA = continentalAt == null
-                            ? crustProperties.sample(ca.sx(), ca.sz()).continental01()
-                            : continentalAt.applyAsDouble(ca.sx(), ca.sz());
+                            ? crustProperties.sample(ca2.sx(), ca2.sz()).continental01()
+                            : continentalAt.applyAsDouble(ca2.sx(), ca2.sz());
                     double contB = continentalAt == null
-                            ? crustProperties.sample(cb.sx(), cb.sz()).continental01()
-                            : continentalAt.applyAsDouble(cb.sx(), cb.sz());
+                            ? crustProperties.sample(cb2.sx(), cb2.sz()).continental01()
+                            : continentalAt.applyAsDouble(cb2.sx(), cb2.sz());
                     double collisionGate = contA * contB;
                     double aCollision = aC * collisionGate;
                     if (aCollision > 0.0) {
@@ -1333,7 +1389,6 @@ public final class TectonicField {
                         distCollisionSum += aCollision * prox * PROX_TO_DISTRAW;
                     }
                 }
-                double gD = sstep(TYPE_GATE_LO, TYPE_GATE_HI, -sn);
                 if (gD > 0.0) {
                     double aD = w * gD * soft;
                     sumD += aD;

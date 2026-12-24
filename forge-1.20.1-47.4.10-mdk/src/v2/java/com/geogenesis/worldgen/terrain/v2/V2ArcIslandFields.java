@@ -64,9 +64,10 @@ final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
         long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
         double best1 = Double.NEGATIVE_INFINITY;
         double best2 = Double.NEGATIVE_INFINITY;
+        LongObjectCache.Local<V2ContinentLobe.Lobe[]> local = cache.local();
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz)) {
+                for (V2ContinentLobe.Lobe lobe : lobesOf(gx, gz, local)) {
                     double v = lobe.valueAt(x, z);
                     if (v > best1) {
                         best2 = best1;
@@ -98,9 +99,10 @@ final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
         long gz0 = (long) Math.floor(z / ARC_SITE_GRID);
         double warp = V2ContinentLobeFields.bankEdgeWarp(seed, x, z);
         double best = 0.0;
+        LongObjectCache.Local<BankPoint[]> local = bankCache.local();
         for (long gz = gz0 - SEARCH; gz <= gz0 + SEARCH; gz++) {
             for (long gx = gx0 - SEARCH; gx <= gx0 + SEARCH; gx++) {
-                for (BankPoint b : banksOf(gx, gz)) {
+                for (BankPoint b : banksOf(gx, gz, local)) {
                     // pruneReach 已含带 + 外缘扰动余量（盒边必在 weight=0 之外）。
                     double reach = b.pruneReach();
                     if (Math.abs(x - b.x()) > reach || Math.abs(z - b.z()) > reach) continue;
@@ -119,20 +121,29 @@ final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
     }
 
     private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz) {
+        return lobesOf(gx, gz, cache.local());
+    }
+
+    private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz,
+                                            LongObjectCache.Local<V2ContinentLobe.Lobe[]> local) {
         long key = key(gx, gz);
-        V2ContinentLobe.Lobe[] cached = cache.get(key);
+        V2ContinentLobe.Lobe[] cached = cache.get(key, local);
         if (cached != null) return cached;
         build(gx, gz);
-        cached = cache.get(key);
+        cached = cache.get(key, local);
         return cached == null ? NO_LOBES : cached;
     }
 
     private BankPoint[] banksOf(long gx, long gz) {
+        return banksOf(gx, gz, bankCache.local());
+    }
+
+    private BankPoint[] banksOf(long gx, long gz, LongObjectCache.Local<BankPoint[]> local) {
         long key = key(gx, gz);
-        BankPoint[] cached = bankCache.get(key);
+        BankPoint[] cached = bankCache.get(key, local);
         if (cached != null) return cached;
         build(gx, gz);
-        cached = bankCache.get(key);
+        cached = bankCache.get(key, local);
         return cached == null ? NO_BANKS : cached;
     }
 
