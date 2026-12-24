@@ -113,8 +113,33 @@ public final class TerrainScale {
     /** V2 参考深海深度对应 e（与 7358m 配对，单位 e）。 */
     public static final double V2_SEA_DEPTH_E = 0.32;
 
-    /** v2-512 海床下限（e）：(海平面 63 − 自然地表下界 20) / 海侧斜率 127（前两项单位 MC block，斜率 MC block/e）。 */
+    /**
+     * v2-512 默认剖面的海床下限（e）：(海平面 63 − 自然地表下界 20) / 海侧斜率 127
+     * （前两项单位 MC block，斜率 MC block/e）。仅作默认参考/旧接口回退；
+     * 生产按当前 {@link HeightProfile} 用 {@link #v2OceanFloorE(HeightProfile)} 派生。
+     */
     public static final double V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0;
+
+    /**
+     * 当前剖面海侧斜率（MC block/e）：e=-1 锚定在世界底，故斜率 = seaLevel − worldMinY。
+     * 默认 v2-512（63 − (−64)=127）与旧口径逐位相同；自定义世界底/海平面时自动重算。
+     */
+    public static double seaSlopeBlocksPerE(HeightProfile profile) {
+        double slope = profile.seaLevelY() - profile.worldMinY();
+        return slope > 1.0e-9 ? slope : 1.0e-9;
+    }
+
+    /**
+     * 当前剖面海床下限（e）：{@code −(seaLevel − surfaceMinY) / seaSlopeBlocksPerE}。
+     * 默认 v2-512 精确等于 {@link #V2_OCEAN_FLOOR_E}；自定义剖面据此收束海沟，防止触底平底。
+     */
+    public static double v2OceanFloorE(HeightProfile profile) {
+        double depthBlocks = profile.seaLevelY() - profile.surfaceMinY();
+        if (depthBlocks <= 0.0 || profile.worldMinY() > profile.seaLevelY()) {
+            return V2_OCEAN_FLOOR_E;
+        }
+        return -depthBlocks / seaSlopeBlocksPerE(profile);
+    }
 
     /** V2 海沟目标深度软收束膝宽（e），对应 smoothMin 的 k 参数。 */
     public static final double V2_TRENCH_KNEE_E = 0.05;

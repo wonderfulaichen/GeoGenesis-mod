@@ -33,7 +33,6 @@ public final class HeightCurve {
      * 接近地表上限 496 时仍用指数渐近收束，不触顶、不平顶。
      */
     private static final double LEGACY_REFERENCE_MAX_Y = 320.0;
-    private static final double LEGACY_REFERENCE_MIN_Y = -64.0;
     /** v2 逆映射的上端点：取「距峰顶上界 0.01 格」处的 e（曲线渐近，永不真正到达）。 */
     private static final double NATURAL_TOP_EPSILON = 0.01;
 
@@ -180,7 +179,9 @@ public final class HeightCurve {
 
     /** 旧海侧斜率（格/e）：海平面 → 旧世界底。 */
     private double legacySeaSlope() {
-        return Math.max(1.0e-9, seaLevelY - LEGACY_REFERENCE_MIN_Y);
+        // 默认 profile worldMinY=-64 时等于旧口径 127 格/e；自定义世界底/海平面时跟随 profile，
+        // 与 TerrainScale.v2OceanFloorE 使用同一斜率契约。
+        return TerrainScale.seaSlopeBlocksPerE(profile);
     }
 
     /** 旧陆侧斜率（格/e）：legacy 320 曲线用；v2 已改用 {@link #landSlope()}。 */

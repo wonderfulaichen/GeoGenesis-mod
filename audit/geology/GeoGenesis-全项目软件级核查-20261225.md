@@ -51,9 +51,16 @@
    - `Cell.java:3,78` 持有 `Climate`；`Climate.java:3-4` / `ClimateZone.java:3-4` import `ConfigSafe`、`GeoGenesisConfig`，并在 `Climate.java:35,52,133,191,200,214,226,238,250,262` 直接读 `GeoGenesisConfig.INSTANCE`；`ConfigSafe.java:3` / `GeoGenesisConfig.java:456-462` 依赖 Forge。
    - `CellGenerator.java:114,763,767`、`GeoGenesisTerrain.java:6,153` 也直读 Forge 配置；`verifyBaseCore` 靠白名单放行，核心实际无法脱离 Forge 独立运行。
    - `Climate.java:6` 注释还写着“零依赖”，与 import 矛盾；`tempSpline()`/`humSpline()` 每次调用重建样条，且在 `BiomeClassifier.pickKey` 的海洋格分支被反复调用。
-3. **自定义世界高度范围会被写死的 V2 剖面常量算错**
-   - `TerrainScale.java:116-117` `V2_OCEAN_FLOOR_E = -(63.0 - 20.0) / 127.0` 写死默认 v2-512 的海平面/地表下界/海侧斜率；`V2BaseProvider.java:41-55,173-181` `LAND_PEAK_M=4500 / SEA_DEPTH_M=7358 / SEA_DEPTH_E=0.32` 也是固定锚点；`HeightCurve.java:182-184` 海侧斜率用 `seaLevelY - (-64.0)`（忽略 `profile.worldMinY/surfaceMinY`）。
-   - 例：自定义 `seaLevel=80, minY=-64, surfaceMin=37` 时实际可用海深 e≈0.299，而 `V2_OCEAN_FLOOR_E≈-0.339`、`SEA_DEPTH_E=-0.32`，`CrustField` 认为还有更深空间，最终被 `HeightCurve` 软钳成平底；海沟/深海丘陵会失真。这是 2026-12-17 新增可自定义世界高度后的真实契约缺口。
+3. **自定义世界高度范围会被写死的 V2 剖面常量算错 —— ✅ 2026-12-25 已修复**
+   - 原缺陷：`TerrainScale.V2_OCEAN_FLOOR_E` 写死 `-(63-20)/127`；`HeightCurve.legacySeaSlope` 写死 `-64`；
+     `V2BaseProvider.SEA_DEPTH_E=0.32` 固定；`MorphOceanAssembler` 用固定 236/127 块/e 换算。
+   - 修复：`TerrainScale` 增 `seaSlopeBlocksPerE(profile)=seaLevel-worldMin`、
+     `v2OceanFloorE(profile)=-(seaLevel-surfaceMin)/seaSlope`；`HeightCurve` 海侧斜率走 profile；
+     `CrustField.oceanLocalDeltaV2` 增带 `oceanFloorE` 重载，`MorphTerrainSampler` 用 profile 派生值
+     （含 seamount checker）；`V2BaseProvider` 增 profile 构造并按可用海深比例派生 `seaDepthE`；
+     `MorphOceanAssembler.withHeightBlocks` 用当前 `HeightCurve.heightFromE(e)-seaLevelY`。
+   - 默认 v2-512 精确不变（127、-43/127、0.32 逐位保持）；`HeightProfileProbe` 增自定义
+     `sea=80/surfaceMin=37` 派生与 `MorphTerrainSampler` 生产采样窗口检查（finite/包络/海陆存在）。
 4. **V2 高度用扭曲板界，站点类型布局却用未扭曲板界**
    - `V2InfiniteTerrain.java:181-195` `tectonicLayout` 用 `crust.sampleWarpedTectonics`（与高度/地壳同源）；`:219-224` `siteLayout` 用 `tectonic.sample(xBlocks/hs, ...)`（未扭曲），但 javadoc 声称“同一套构造采样”。
    - `V2SiteTypeSelector.java:76` 生产使用 `provider.siteLayout`；`V2_SITE_SHARES` 默认开（`MorphTerrainSampler.java:258-259,359-364`）。类型放置（造山带/碰撞/裂谷权重）与真实高度/海岸的扭曲板界可能错位，需探针/出图确认实际观感影响。
@@ -120,7 +127,9 @@
 ### 批次 A：确定性/边界 P0（约 2 回合，先案后码 + A/B）
 1. ~~解决 `sampleHeightNonBlocking` 缓存依赖~~ ✅ 2026-12-25 已完成：确定性 B 面放置高度契约（缓存无关），
    删除 `biomeExactP`/`applyCachedTileDelta`，`ProductionMaterialProbe` 守冷/缓存/直采同值与零 chunk 生成。
-2. 自定义 `HeightProfile` 推导：`V2_OCEAN_FLOOR_E`、`V2_SEA_DEPTH_E`、`HeightCurve.legacySeaSlope`、`MorphOceanAssembler` 旧 63/127/236 全部改为由 `HeightProfile`/`HeightCurve` 派生（默认 profile 数值逐位不变），加自定义 sea/min 世界探针。
+2. ~~自定义 `HeightProfile` 推导~~ ✅ 2026-12-25 已完成：`TerrainScale.seaSlopeBlocksPerE/v2OceanFloorE`
+   按 profile 派生；`HeightCurve`/`CrustField`/`MorphTerrainSampler`/`V2BaseProvider`/`MorphOceanAssembler`
+   接入；默认 v2-512 数值逐位不变，`HeightProfileProbe` 覆盖自定义 sea=80 窗口。
 3. 对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界（先探针/出图量化，再改默认），并修正 `PrecipField` 使用 `BaseWorldSampler` 缓存 e 的同源回调。
 4. `Cell → Climate → ForgeConfigSpec` 解耦：把 `Climate`/`ClimateZone` 阈值改为显式 `Snapshot` 输入，从 `verifyBaseCore` 白名单删除 `Cell/Climate/ClimateZone/CellGenerator/GeoGenesisTerrain` 的 config 项（目标核心可脱离 Forge 编译）。
 5. 清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约（或改为按确定性 owner 构建）。

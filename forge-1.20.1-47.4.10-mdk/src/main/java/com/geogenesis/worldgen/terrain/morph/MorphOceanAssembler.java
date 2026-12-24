@@ -40,6 +40,8 @@ public final class MorphOceanAssembler {
     private final EdgeSource edgeSource;
     private final MorphNoise.Node deepOcean;
     private java.util.function.DoubleBinaryOperator unifiedHeight;
+    /** 有界 e → 相对海面的块高（生产传 HeightCurve.heightFromE(e) − seaLevelY）。 */
+    private java.util.function.DoubleUnaryOperator heightBlocksFromE;
     private CrustProfileFn crustProfile;
 
     public record CrustAnchors(double deepBlocks, double shallowBlocks) { }
@@ -57,6 +59,12 @@ public final class MorphOceanAssembler {
     /** 绑定共享的全世界 e 采样器（生产：MorphTerrainSampler::sampleE）。 */
     public MorphOceanAssembler withUnifiedHeight(java.util.function.DoubleBinaryOperator height) {
         this.unifiedHeight = java.util.Objects.requireNonNull(height);
+        return this;
+    }
+
+    /** 绑定当前 profile 的真实 e→相对海面块高（避免用硬编码 236/127 斜率换算）。 */
+    public MorphOceanAssembler withHeightBlocks(java.util.function.DoubleUnaryOperator fn) {
+        this.heightBlocksFromE = java.util.Objects.requireNonNull(fn);
         return this;
     }
 
@@ -143,6 +151,7 @@ public final class MorphOceanAssembler {
     public double heightBlocks(double x, double z) {
         if (unifiedHeight != null) {
             double e = unifiedHeight.applyAsDouble(x, z);
+            if (heightBlocksFromE != null) return heightBlocksFromE.applyAsDouble(e);
             return e * (e >= 0 ? BLOCKS_PER_E_LAND : BLOCKS_PER_E_SEA);
         }
         double edge = continentEdge(x, z);

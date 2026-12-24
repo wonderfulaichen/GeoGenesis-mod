@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.terrain.morph;
 
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainScale;
 import com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField;
@@ -57,6 +58,8 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     private final V2InfiniteTerrain terrain;
     /** wu → 块 的换算（V2 内部用块坐标；生产传 wu）。 */
     private final double horizontalScale;
+    /** 当前剖面参考深海对应 e（默认 profile 精确为 TerrainScale.V2_SEA_DEPTH_E）。 */
+    private final double seaDepthE;
     /**
      * ★ 2026-12-03 审查：<b>已移除陆地高度分位重映射</b>（{@code V2LandHeightRemap} 不再使用）。
      *
@@ -83,12 +86,25 @@ public final class V2BaseProvider implements BaseTerrainProvider {
      * @param horizontalScale wu → 块 的换算倍数（生产 {@code TerrainParams.horizontalScale()}）
      */
     public V2BaseProvider(V2InfiniteTerrain terrain, double horizontalScale) {
+        this(terrain, horizontalScale, HeightProfile.v2());
+    }
+
+    public V2BaseProvider(V2InfiniteTerrain terrain, double horizontalScale, HeightProfile profile) {
         if (terrain == null) throw new IllegalArgumentException("terrain is required");
         if (!(horizontalScale > 0.0) || !Double.isFinite(horizontalScale)) {
             throw new IllegalArgumentException("horizontalScale must be finite and > 0");
         }
         this.terrain = terrain;
         this.horizontalScale = horizontalScale;
+        if (profile == null || profile.equals(HeightProfile.v2())) {
+            this.seaDepthE = TerrainScale.V2_SEA_DEPTH_E;
+        } else {
+            double floorAbs = -TerrainScale.v2OceanFloorE(profile);
+            double defaultFloorAbs = -TerrainScale.V2_OCEAN_FLOOR_E;
+            this.seaDepthE = floorAbs > 1.0e-9 && defaultFloorAbs > 1.0e-9
+                    ? floorAbs * (TerrainScale.V2_SEA_DEPTH_E / defaultFloorAbs)
+                    : TerrainScale.V2_SEA_DEPTH_E;
+        }
     }
 
     /**
@@ -105,7 +121,13 @@ public final class V2BaseProvider implements BaseTerrainProvider {
      */
     public static V2BaseProvider create(long seed, double hs,
                                         com.geogenesis.worldgen.terrain.TectonicField tectonic) {
-        return new V2BaseProvider(new V2InfiniteTerrain(seed, tectonic, hs), hs);
+        return create(seed, hs, tectonic, HeightProfile.v2());
+    }
+
+    public static V2BaseProvider create(long seed, double hs,
+                                        com.geogenesis.worldgen.terrain.TectonicField tectonic,
+                                        HeightProfile profile) {
+        return new V2BaseProvider(new V2InfiniteTerrain(seed, tectonic, hs), hs, profile);
     }
 
     @Override
@@ -170,14 +192,14 @@ public final class V2BaseProvider implements BaseTerrainProvider {
     }
 
     /** 米 → e：分段比例映射，过原点（海岸线不失真）。 */
-    static double toE(double metres) {
+    double toE(double metres) {
         if (!Double.isFinite(metres)) {
             throw new IllegalArgumentException("metres must be finite");
         }
         if (metres >= 0.0) {
             return Math.min(1.0, metres / LAND_PEAK_M * LAND_PEAK_E);
         }
-        return Math.max(-1.0, metres / SEA_DEPTH_M * SEA_DEPTH_E);
+        return Math.max(-1.0, metres / SEA_DEPTH_M * seaDepthE);
     }
 
     /** 当前使用的 V2 地形（诊断用）。 */

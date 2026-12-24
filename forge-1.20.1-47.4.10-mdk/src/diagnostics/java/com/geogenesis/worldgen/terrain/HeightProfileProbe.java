@@ -82,6 +82,45 @@ public final class HeightProfileProbe {
         pass &= check(curve.clampNaturalSurface(0) == 20, "clamps below seabed to 20");
         pass &= check(curve.clampNaturalSurface(512) == 496, "clamps above natural peak to 496");
 
+        // 自定义 HeightProfile 派生：默认值逐位保持，自定义海平面/世界底跟随 profile。
+        pass &= check(Double.doubleToRawLongBits(TerrainScale.v2OceanFloorE(v2))
+                        == Double.doubleToRawLongBits(TerrainScale.V2_OCEAN_FLOOR_E),
+                "default v2 ocean floor bit-identical");
+        pass &= check(close(TerrainScale.seaSlopeBlocksPerE(v2), 127.0),
+                "default v2 sea slope 127 blocks/e");
+        HeightProfile custom = HeightProfile.custom(-64, 512, 80, 37, 496);
+        HeightCurve customCurve = new HeightCurve(TerrainParams.defaults(), custom);
+        pass &= check(close(TerrainScale.seaSlopeBlocksPerE(custom), 144.0),
+                "custom sea slope = seaLevel - worldMin");
+        pass &= check(close(TerrainScale.v2OceanFloorE(custom), -(80.0 - 37.0) / 144.0),
+                "custom ocean floor derived from profile");
+        pass &= check(close(slopeAt(customCurve, -0.2), 144.0),
+                "custom far-sea slope uses profile 144 blocks/e");
+        pass &= check(customCurve.heightFromE(TerrainScale.v2OceanFloorE(custom)) >= 37.0 - 1e-9
+                        && customCurve.heightFromE(TerrainScale.v2OceanFloorE(custom)) <= 41.0,
+                "custom floor maps near custom seabed min");
+        pass &= check(customCurve.heightFromE(-2.0) >= 37.0 - 1e-9 && customCurve.heightFromE(-2.0) <= 496.0,
+                "custom deep e never below custom seabed");
+        pass &= check(close(customCurve.heightFromE(0), 80.0), "custom e=0 maps to custom sea level");
+
+        // 自定义剖面的生产采样窗口：finite、落在自定义自然地表包络内、海陆均存在。
+        var customSampler = new com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler(
+                12345L, TerrainParams.defaults(), custom);
+        int customLand = 0, customSea = 0;
+        for (int iz = -7; iz <= 7; iz++) {
+            for (int ix = -7; ix <= 7; ix++) {
+                double e = customSampler.sampleE(ix * 4000.0, iz * 4000.0);
+                double y = customCurve.heightFromE(e);
+                pass &= check(Double.isFinite(e) && Double.isFinite(y),
+                        "custom production sample finite at " + ix + "," + iz);
+                pass &= check(y >= 37.0 - 1e-9 && y <= 496.0 + 1e-9,
+                        "custom production height within custom surface envelope");
+                if (e >= 0.0) customLand++; else customSea++;
+            }
+        }
+        pass &= check(customLand > 0 && customSea > 0,
+                "custom production window has both land and sea");
+
         System.out.println(pass ? "PASS HeightProfileProbe" : "FAIL HeightProfileProbe");
         System.exit(pass ? 0 : 1);
     }

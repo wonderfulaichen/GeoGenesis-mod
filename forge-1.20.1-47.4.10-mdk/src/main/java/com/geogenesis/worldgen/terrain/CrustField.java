@@ -351,12 +351,6 @@ public final class CrustField {
     /** V2 特征与海平面/海床下限之间保留的余量（e）。 */
     private static final double V2_SEABED_MARGIN_E = TerrainScale.SEABED_MARGIN_E;
     /**
-     * v2-512 的海床下限 e：{@code (海平面 63 − surfaceMinY 20) / 海侧斜率 127}。
-     * 用于把海沟收束在「不触底」的范围内（触底会把槽压成平底）。
-     */
-    private static final double V2_OCEAN_FLOOR_E = TerrainScale.V2_OCEAN_FLOOR_E;
-
-    /**
      * V2 专用海洋局部增量（e）：深海丘陵 + 窄海沟。
      *
      * @param ts            构造采样；<b>必须是 V2 扭曲坐标下的采样</b>
@@ -368,6 +362,19 @@ public final class CrustField {
     public static double oceanLocalDeltaV2(TectonicField.Sample ts, double age01,
                                            double continental01, double baseE,
                                            double wx, double wz, long seed) {
+        return oceanLocalDeltaV2(ts, age01, continental01, baseE, wx, wz, seed,
+                TerrainScale.V2_OCEAN_FLOOR_E);
+    }
+
+    /**
+     * 带当前剖面海床下限（e）的 V2 海洋局部层重载：{@code oceanFloorE} 由
+     * {@link TerrainScale#v2OceanFloorE} 按当前 {@code HeightProfile} 派生，
+     * 默认 profile 时与旧接口逐位相同。
+     */
+    public static double oceanLocalDeltaV2(TectonicField.Sample ts, double age01,
+                                           double continental01, double baseE,
+                                           double wx, double wz, long seed,
+                                           double oceanFloorE) {
         double oceanGate = 1.0 - smoothstep(0.30, 0.70, continental01);
         if (oceanGate <= 0.0) return 0.0;
 
@@ -390,7 +397,7 @@ public final class CrustField {
                 * Math.exp(-(ts.distRaw() * ts.distRaw())
                         / (V2_TRENCH_WU * V2_TRENCH_WU));
         double depthRoom = Math.max(0.0,
-                baseE - V2_OCEAN_FLOOR_E - V2_SEABED_MARGIN_E);
+                baseE - oceanFloorE - V2_SEABED_MARGIN_E);
         double trench = -TectonicField.smoothMin(trenchWant, depthRoom, TerrainScale.V2_TRENCH_KNEE_E);
 
         return (hills + trench) * oceanGate;

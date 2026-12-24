@@ -132,6 +132,8 @@ public final class MorphTerrainSampler {
     private final MorphOceanAssembler ocean;
     private final HeightProfile profile;
     private final HeightCurve curve;
+    /** 当前 profile 的 V2 海床下限（e），由 TerrainScale.v2OceanFloorE 派生。 */
+    private final double v2OceanFloorE;
     /**
      * ★ 阶段六（2026-11-17）：火山/熔岩台地特征（陆侧）。几何代码本就完整，
      * 此前只是缺接线（2026-11-06 重构 CellGenerator 时丢失）。
@@ -295,7 +297,7 @@ public final class MorphTerrainSampler {
     private static BaseTerrainProvider configuredBaseProvider(
             long seed, TerrainParams params, HeightProfile profile, TectonicField tectonic) {
         if (!useV2(profile)) return null;
-        return V2BaseProvider.create(seed, params.horizontalScale(), tectonic);
+        return V2BaseProvider.create(seed, params.horizontalScale(), tectonic, profile);
     }
 
     /**
@@ -323,6 +325,7 @@ public final class MorphTerrainSampler {
         this.seed = seed;
         this.params = params;
         this.profile = profile;
+        this.v2OceanFloorE = TerrainScale.v2OceanFloorE(profile);
         this.v2Mode = useV2(profile);
 
         this.catalog = new MorphCatalog(seed, v2Mode);
@@ -387,7 +390,7 @@ public final class MorphTerrainSampler {
                     return v2Sample.baseE() + CrustField.oceanLocalDeltaV2(
                             ts, age,
                             smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, v2Sample.baseE()),
-                            v2Sample.baseE(), x, z, seed);
+                            v2Sample.baseE(), x, z, seed, v2OceanFloorE);
                 });
                 // ★ 2026-12-09：v2 弧带只保留水下剖面；弧岛/热点岛由陆块尺寸类产生
                 //   （V2ArcIslandFields / V2HotspotIslandFields，与群岛同一套复合瓣）。
@@ -404,6 +407,7 @@ public final class MorphTerrainSampler {
         this.ocean = new MorphOceanAssembler(land::e, continent::sample, seed + OCEAN_SEED_OFFSET)
                 .withUnifiedHeight(this::sampleE);
         this.curve = new HeightCurve(params, profile);
+        this.ocean.withHeightBlocks(e -> this.curve.heightFromE(e) - this.curve.seaLevelY());
     }
 
     /**
@@ -578,7 +582,7 @@ public final class MorphTerrainSampler {
         //   的有限支撑剖面）；③ 生产路径仍走原方法 ⇒ P1 逐位不变。
         double crustDelta = v2Base != null
                 ? CrustField.oceanLocalDeltaV2(ts, properties.age01(), landWeight,
-                        base.eBase(), x, z, seed)
+                        base.eBase(), x, z, seed, v2OceanFloorE)
                 : CrustField.oceanLocalDelta(ts, properties.age01(), landWeight, x, z, seed);
         double crustDeltaRelativeBase = crustDelta;
         double featureBaseE = base.eBase() + crustDeltaRelativeBase;
