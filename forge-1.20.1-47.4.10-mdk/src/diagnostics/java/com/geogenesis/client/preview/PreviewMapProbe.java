@@ -25,6 +25,7 @@ import java.util.Map;
  * <pre>{@code
  * gradlew runPreviewMapProbe -PprobeArgs="seed cx cz size"
  * # 默认 12345, -100000, 160000, 512；输出 build/previewmap/
+ * # 精确生产链：... ,256,precise；只读 B 场对照：... ,256,precise,bonly
  * }</pre>
  */
 public final class PreviewMapProbe {
@@ -55,6 +56,7 @@ public final class PreviewMapProbe {
         int cz = a.length >= 3 ? Integer.parseInt(a[2]) : 160000;
         int size = a.length >= 4 ? Integer.parseInt(a[3]) : 512;
         boolean precise = a.length >= 5 && "precise".equalsIgnoreCase(a[4].trim());
+        boolean bOnly = a.length >= 6 && "bonly".equalsIgnoreCase(a[5].trim());
         boolean wetlandMode = a.length >= 6 && "wetland".equalsIgnoreCase(a[5].trim());
         bootstrapRegistry();
 
@@ -77,21 +79,33 @@ public final class PreviewMapProbe {
             boolean complete = true;
             double bpp = 1.0;
             if (precise) {
-                // 游戏内精确档同一条生产链：逐 chunk getChunkCells（含侵蚀/水文）。
-                Map<Long, Cell[]> chunks = new HashMap<>();
-                for (int czChunk = Math.floorDiv(originZ, 16);
-                     czChunk <= Math.floorDiv(originZ + size - 1, 16); czChunk++) {
-                    for (int cxChunk = Math.floorDiv(originX, 16);
-                         cxChunk <= Math.floorDiv(originX + size - 1, 16); cxChunk++) {
-                        Cell[] cells = terrain.getChunkCells(cxChunk, czChunk);
-                        if (cells != null) chunks.put(pack(cxChunk, czChunk), cells);
+                if (bOnly) {
+                    // 只读 B 场对照：直接走生产 B 采样 sampleCellCoarse（无 P 层/无水文雕刻）。
+                    Cell[][] grid = new Cell[size][size];
+                    for (int py = 0; py < size; py++) {
+                        for (int px = 0; px < size; px++) {
+                            grid[py][px] = terrain.sampleCellCoarse(originX + px, originZ + py);
+                        }
                     }
+                    source = (px, py, wx, wz) -> grid[py][px];
+                    mode = "bonly size=" + size;
+                } else {
+                    // 游戏内精确档同一条生产链：逐 chunk getChunkCells（含侵蚀/水文）。
+                    Map<Long, Cell[]> chunks = new HashMap<>();
+                    for (int czChunk = Math.floorDiv(originZ, 16);
+                         czChunk <= Math.floorDiv(originZ + size - 1, 16); czChunk++) {
+                        for (int cxChunk = Math.floorDiv(originX, 16);
+                             cxChunk <= Math.floorDiv(originX + size - 1, 16); cxChunk++) {
+                            Cell[] cells = terrain.getChunkCells(cxChunk, czChunk);
+                            if (cells != null) chunks.put(pack(cxChunk, czChunk), cells);
+                        }
+                    }
+                    source = (px, py, wx, wz) -> {
+                        Cell[] cells = chunks.get(pack(wx >> 4, wz >> 4));
+                        return cells == null ? null : cells[(wx & 15) * 16 + (wz & 15)];
+                    };
+                    mode = "precise chunks=" + chunks.size();
                 }
-                source = (px, py, wx, wz) -> {
-                    Cell[] cells = chunks.get(pack(wx >> 4, wz >> 4));
-                    return cells == null ? null : cells[(wx & 15) * 16 + (wz & 15)];
-                };
-                mode = "precise chunks=" + chunks.size();
             } else {
                 int grid = Math.max(64, Math.min(size, 512));
                 ProgressiveSampler sampler = new ProgressiveSampler(grid, grid);
@@ -113,7 +127,8 @@ public final class PreviewMapProbe {
                 bpp = size / (double) gw;
                 complete = sampler.isComplete();
             }
-            File out = ProbePaths.outputDir(precise ? "build/previewmap-precise" : "build/previewmap");
+            File out = ProbePaths.outputDir(bOnly ? "build/previewmap-bonly"
+                    : precise ? "build/previewmap-precise" : "build/previewmap");
             StringBuilder summary = new StringBuilder(String.format(Locale.ROOT,
                     "seed=%d view=(%d,%d) size=%d %s%n", seed, originX, originZ, size, mode));
 

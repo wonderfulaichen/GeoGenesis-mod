@@ -564,6 +564,18 @@ public final class V2ReferencePlanet {
 
     /** Standard 3D simplex noise (Ken Perlin), same table build and gradients as the reference. */
     static final class Simplex3 {
+        /**
+         * 面附近角贡献的渐隐宽度（simplex 噪声坐标，非 wu）。
+         *
+         * <p>标准 3D simplex 的半径 0.6 会让"当前 simplex 的非共享角"在面外仍有非零贡献：
+         * 相邻两个 simplex 在面上取到不同的角，函数值因此有约 1e-4 量级的跳变。固定
+         * {@code z=0} 的 2D 采样会把该跳变面拉成 x=整数 / y=整数 / x-y=整数 的整条直线，
+         * 经 MapRelief 坡度光照放大后成为可见的人为竖线。这里在面附近把 corner1/corner2
+         * 的贡献按重心间隙平滑归零：面上两分支只剩共享角（连续），离开面 ≥ 本宽度后
+         * 与原实现逐位一致。</p>
+         */
+        private static final double FACE_FADE = 0.004;
+
         private final int[] perm;
         private final int[] permMod12;
 
@@ -632,6 +644,12 @@ public final class V2ReferencePlanet {
             int jj = j & 255;
             int kk = k & 255;
             double n = 0.0;
+            // 两个非共享角在 simplex 面（两坐标相等、重心间隙为 0）上的贡献必须归零，否则换分支时跳变。
+            double mx = Math.max(x0, Math.max(y0, z0));
+            double mn = Math.min(x0, Math.min(y0, z0));
+            double md = x0 + y0 + z0 - mx - mn;
+            double fade1 = faceFade(mx - md);
+            double fade2 = faceFade(md - mn);
             double t0 = 0.6 - x0 * x0 - y0 * y0 - z0 * z0;
             if (t0 > 0) {
                 int g = permMod12[ii + perm[jj + perm[kk]]];
@@ -639,16 +657,16 @@ public final class V2ReferencePlanet {
                 n += t0 * t0 * (GRAD3[g][0] * x0 + GRAD3[g][1] * y0 + GRAD3[g][2] * z0);
             }
             double t1 = 0.6 - x1 * x1 - y1 * y1 - z1 * z1;
-            if (t1 > 0) {
+            if (t1 > 0 && fade1 > 0) {
                 int g = permMod12[ii + i1 + perm[jj + j1 + perm[kk + k1]]];
                 t1 *= t1;
-                n += t1 * t1 * (GRAD3[g][0] * x1 + GRAD3[g][1] * y1 + GRAD3[g][2] * z1);
+                n += fade1 * t1 * t1 * (GRAD3[g][0] * x1 + GRAD3[g][1] * y1 + GRAD3[g][2] * z1);
             }
             double t2 = 0.6 - x2 * x2 - y2 * y2 - z2 * z2;
-            if (t2 > 0) {
+            if (t2 > 0 && fade2 > 0) {
                 int g = permMod12[ii + i2 + perm[jj + j2 + perm[kk + k2]]];
                 t2 *= t2;
-                n += t2 * t2 * (GRAD3[g][0] * x2 + GRAD3[g][1] * y2 + GRAD3[g][2] * z2);
+                n += fade2 * t2 * t2 * (GRAD3[g][0] * x2 + GRAD3[g][1] * y2 + GRAD3[g][2] * z2);
             }
             double t3 = 0.6 - x3 * x3 - y3 * y3 - z3 * z3;
             if (t3 > 0) {
@@ -657,6 +675,14 @@ public final class V2ReferencePlanet {
                 n += t3 * t3 * (GRAD3[g][0] * x3 + GRAD3[g][1] * y3 + GRAD3[g][2] * z3);
             }
             return 32.0 * n;
+        }
+
+        /** 重心间隙 → 面附近平滑权重：0 在面上，≥ FACE_FADE 后为 1（远离面逐位不变）。 */
+        private static double faceFade(double gap) {
+            if (gap >= FACE_FADE) return 1.0;
+            if (gap <= 0.0) return 0.0;
+            double u = gap / FACE_FADE;
+            return u * u * (3.0 - 2.0 * u);
         }
     }
 

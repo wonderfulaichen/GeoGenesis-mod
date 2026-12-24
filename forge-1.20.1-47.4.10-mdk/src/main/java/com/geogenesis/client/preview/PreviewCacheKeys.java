@@ -36,8 +36,11 @@ public final class PreviewCacheKeys {
      * <p>230（2026-12-23，P2）：解除侵蚀核 {@code max(eB,-0.05)} 海床钳制并加
      * {@code seaAtten=exp(-depth/0.08)} 入海逐步衰减；V2 海陆局部权重改由高度域
      * {@code base.eBase} 派生（不再读 c）；P 层高度再变。</p>
+     * <p>231（2026-12-24）：{@code V2ReferencePlanet.Simplex3} 在 simplex 面附近将
+     * 非共享角贡献平滑归零，消除固定 {@code z=0} 采样时 x/整数（1500wu 周期）的人为竖线；
+     * B 场面附近微小变化，P 层随之变化。</p>
      */
-    public static final int SCHEMA_VERSION = 230;
+    public static final int SCHEMA_VERSION = 231;
 
     private PreviewCacheKeys() { }
 

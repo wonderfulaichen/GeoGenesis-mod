@@ -31,6 +31,16 @@ public final class MapRelief {
     }
 
     /**
+     * 水平面（法线竖直向上）的统一受光系数。
+     *
+     * <p>湖面是水平面，不随湖床起伏产生坡度明暗；预览用它给水面单独着色，
+     * 与普通地表共用同一光源口径（{@code 0.42 + 0.72·LY}）。</p>
+     */
+    public static double flatLightFactor() {
+        return 0.42 + 0.72 * LY;
+    }
+
+    /**
      * @param rgb            像素颜色（0xRRGGBB，原地修改）
      * @param height         每像素世界高度 Y（方块）
      * @param valid          每像素是否有数据

@@ -740,3 +740,21 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   `geogenesis.trees.*` 语言键（中英各 18 条），缺键回退中文；不再出现 `OAK / 成熟` 混排。
 - **验证**：`runTree3DProbe` 全树种 + 四阶段出图；`runTreeConnectivityProbe`
   384 棵树 / 0 孤立块 / 0 超距叶 PASS；`verifyBaseCore` PASS；用户实机验收通过。
+
+#### 8.17 2026-12-24 湖泊渲染：普通地表 + 水平水面
+
+- **用户口径**：湖泊不是“涂成水色的地表”，而是「普通地表 + 水平面」。
+- **旧行为**：`GeoPalette.applyHydrology` 在光照前把湖色混到地表色上，随后
+  `MapRelief` 用湖床 `cell.height` 做坡度光照 ⇒ 湖床的细微起伏/下切被当成水面
+  明暗，湖内出现竖向暗线（如 world x=45163 的入湖河槽单列下切）。
+- **新行为**：`TerrainMapRenderer.paint` 对 `lakeMask` 分两层渲染：
+  1. 湖床按普通地表/专题色正常着色并接受 `MapRelief` 地形光照；
+  2. 光照之后叠加水平水面 `GeoPalette.applyLakePlane(groundShadedRgb, depth)`：
+     水面用水平法线受光（`MapRelief.flatLightFactor()`，不继承湖床坡度），
+     按水深（`riverSurfaceY - height`，MC block）从半透明渐变到较实，浅水仍能
+     看到湖床，深水更接近纯水色。
+- **范围**：仅 `lakeMask` 走双层；河流保持原叠加逻辑；高程图层仍受
+  「高程图叠加水域」开关控制。`TerrainMapRenderer` 的 overlay 仍在光照前应用
+  （避免大范围档复用 `Cell` 实例导致引用失效）。
+- **验证**：256×256 blocks 生产精确图：湖内 x=234 列亮度残差由 `-5.49`
+  降到 `-1.95`（约 −65%），湖面呈均匀水平色，湖床仍可见；`compileJava` PASS。

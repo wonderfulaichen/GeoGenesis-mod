@@ -55,6 +55,11 @@ public final class TerrainMapRenderer {
         boolean[] valid = new boolean[total];
 
         boolean elevation = layer == GeoPalette.PreviewLayer.ELEVATION;
+        // 高程图层默认不叠水域色；其他图层（或用户打开开关）叠。
+        boolean hydroOverlay = hydrology && (!elevation || GeoPalette.isHydrologyOnElevation());
+        // 湖泊：湖床走普通地表光照，水平水面在光照之后单独叠加。
+        boolean[] lakeWater = hydroOverlay ? new boolean[total] : null;
+        double[] lakeDepth = hydroOverlay ? new double[total] : null;
         int painted = 0;
         for (int py = 0; py < h; py++) {
             int wz = originZ + (int) Math.floor(py * blocksPerPixel);
@@ -68,17 +73,22 @@ public final class TerrainMapRenderer {
                     // 用户在「色带」页切换科学色带后才走 GeoPalette 的当前 LUT。
                     // 河/湖水域色默认不叠（定稿 PNG 只有色带+光照），由共用开关控制。
                     base = GeoPalette.colorElevationY(c.height);
-                    if (hydrology && GeoPalette.isHydrologyOnElevation()) {
-                        base = GeoPalette.applyHydrology(base, c);
-                    }
                 } else {
-                    base = GeoPalette.color(layer, c, wx, wz, minY, maxY, hydrology);
+                    base = GeoPalette.color(layer, c, wx, wz, minY, maxY, false);
+                }
+                boolean lake = hydroOverlay && c.lakeMask;
+                if (hydroOverlay && !lake) {
+                    base = GeoPalette.applyHydrology(base, c);
                 }
                 int i = py * w + px;
                 height[i] = c.height;
                 valid[i] = true;
                 if (overlay != null) base = overlay.apply(base, c, px, py, wx, wz);
                 rgb[i] = base;
+                if (lake) {
+                    lakeWater[i] = true;
+                    lakeDepth[i] = Math.max(0.0, c.riverSurfaceY - c.height);
+                }
                 painted++;
             }
         }
@@ -87,6 +97,14 @@ public final class TerrainMapRenderer {
             // 1:1 精确档按定稿原式（不平滑）；缩小视图不再额外 3×3 平均，
             // 否则会软化定稿的原始地形梯度（与参考 PNG 对比时可见沟谷变钝）。
             MapRelief.apply(rgb, w, h, height, valid, blocksPerPixel, false);
+        }
+        if (hydroOverlay) {
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int i = py * w + px;
+                    if (lakeWater[i]) rgb[i] = GeoPalette.applyLakePlane(rgb[i], lakeDepth[i]);
+                }
+            }
         }
         for (int py = 0; py < h; py++) {
             for (int px = 0; px < w; px++) {

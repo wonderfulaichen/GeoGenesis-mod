@@ -1546,6 +1546,16 @@ task runV2StageRenderProbe(type: JavaExec) {
     if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
 }
 
+// 只读诊断：拆分 freeReliefE 两级域扭曲与主 fbm（检查 simplex 面附近是否连续）。
+task runV2ReliefRidgeProbe(type: JavaExec) {
+    dependsOn sourceSets.diagnostics.classesTaskName
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2ReliefRidgeProbe'
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+    maxHeapSize = '1g'
+    if (project.hasProperty('probeArgs')) setArgs(probeArgs.split(/[ ,]+/) as List)
+}
+
 // Perlin mapClamped 平台占比（2026-12-07）：验证波峰是否被压成平台（等值线折痕源）。
 task runPerlinClampFractionProbe(type: JavaExec) {
     dependsOn sourceSets.diagnostics.classesTaskName

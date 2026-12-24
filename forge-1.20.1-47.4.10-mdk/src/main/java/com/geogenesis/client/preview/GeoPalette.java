@@ -676,6 +676,32 @@ public final class GeoPalette {
         return baseRGB;
     }
 
+    /**
+     * 湖泊水平面：叠在<b>已着色</b>的地表（湖床）之上。
+     *
+     * <p>湖 = 普通地表 + 水平面：湖床仍按地形/材料正常渲染并接受坡度光照；
+     * 水面单独用水平法线受光（{@link MapRelief#flatLightFactor()}），按水深
+     * 从半透明（浅水可见湖床）渐变到较实（深水更接近纯水色），不再让水面
+     * 继承湖床的坡度明暗。</p>
+     *
+     * @param groundShadedRgb 已完成地形光照的湖床像素
+     * @param depthBlocks     水深（MC block，{@code riverSurfaceY - height}）
+     */
+    public static int applyLakePlane(int groundShadedRgb, double depthBlocks) {
+        double t = Math.min(1.0, Math.max(0.0, depthBlocks) / 4.0);
+        double smooth = t * t * (3.0 - 2.0 * t);
+        double alpha = 0.66 + 0.22 * smooth;
+        int water = scaleRGB(0x00B4DC, MapRelief.flatLightFactor());
+        return blendRGB(groundShadedRgb, water, alpha);
+    }
+
+    private static int scaleRGB(int rgb, double f) {
+        int r = (int) (((rgb >> 16) & 0xFF) * f);
+        int g = (int) (((rgb >> 8) & 0xFF) * f);
+        int b = (int) ((rgb & 0xFF) * f);
+        return (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
+    }
+
     // ============================================================
     // 覆盖接口（MC 资源 / 用户文件）
     // ============================================================
