@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.erosion;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 import java.util.function.Supplier;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,11 +53,12 @@ public class ErosionEngine {
      * 入海逐步衰减的特征水深（e 单位）：海平面以下侵蚀容量按
      * {@code exp(-depth/SEA_ATTEN_DEPTH_E)} 连续衰减；岸线处为 1，深水趋近 0。
      * <p>2026-12-23 用户口径：入海应逐步衰减（不是硬切，也不是全强度继续侵蚀）。
-     * 0.08e 在当前 v2 曲线约 10 格水深；仍保留海岸带浅水波浪驱动（W4b）。</p>
+     * 0.08e 在当前 v2 曲线约 10 格水深；仍保留海岸带浅水波浪驱动（W4b）。
+     * 数值统一登记在 {@link TerrainScale#SEA_ATTEN_DEPTH_E}。</p>
      */
-    private static final float SEA_ATTEN_DEPTH_E = 0.08f;
+    private static final float SEA_ATTEN_DEPTH_E = (float) TerrainScale.SEA_ATTEN_DEPTH_E;
     /** 入海后每步（≈1wu）侵蚀容量再乘的衰减系数；与水深衰减同时生效（逐步衰减）。 */
-    private static final float SEA_ATTEN_PER_STEP = 0.92f;
+    private static final float SEA_ATTEN_PER_STEP = (float) TerrainScale.SEA_ATTEN_PER_STEP;
     /** 汇聚门控尺度：flowGate = ld/(ld+FLOW_SCALE)。基于实测 dis 分布（非零93%、主质量2-8）定 4，
      *  源头(ld<2)弱、汇聚(ld≥8)全强。仅改侵蚀公式（ErosionEngine），不影响预览磁盘缓存
      *  （勿 bump CACHE_SCHEMA_VERSION——15 曾导致磁盘缓存失效 → QUARTER-only 网格伪影暴露）。 */

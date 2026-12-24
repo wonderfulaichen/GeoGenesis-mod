@@ -8,6 +8,7 @@ import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.OceanFeatures;
 import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 import com.geogenesis.worldgen.terrain.UnifiedBaseField;
 import com.geogenesis.worldgen.terrain.V2HotspotChainField;
 import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
@@ -139,7 +140,7 @@ public final class MorphTerrainSampler {
      * 不加守护时洋中脊/弧会<b>凭空长出 22/17 座不该有的岛</b>。深海处上限远大于
      * 特征幅度 ⇒ 完全不生效（形态不变），只在 {@code eLand≈0} 的矛盾点压缩。</p>
      */
-    private static final double SEABED_MARGIN = 0.02;
+    private static final double SEABED_MARGIN = TerrainScale.SEABED_MARGIN_E;
     /**
      * Morph 局部形态的参考高度（e）：把类型层给出的<b>绝对</b>陆地高度换成
      * <b>相对基准的局部增量</b>。取 {@code GROUND_E}（共享地面的 e 值）而不是 0.5：
@@ -157,10 +158,10 @@ public final class MorphTerrainSampler {
      * 平原/丘陵/山地的层次对比，两者比例回到阶段二观感。</p>
      */
     static final double MORPH_LOCAL_SCALE = 0.55;
-    /** {@code smoothMin} 的软饱和宽度（e），C¹ 避免折痕。 */
-    private static final double SEABED_SOFT_SAT = 0.03;
-    /** V2 输出侧 {@code max(0,·)} 的软正部膝宽（e 单位）。 */
-    private static final double E_SOFT_KNEE = 0.02;
+    /** {@code smoothMin} 的软饱和宽度（e），C¹ 避免折痕；数值统一登记在 {@link TerrainScale}。 */
+    private static final double SEABED_SOFT_SAT = TerrainScale.SEABED_SOFT_SAT_E;
+    /** V2 输出侧 {@code max(0,·)} 的软正部膝宽（e 单位）；数值统一登记在 {@link TerrainScale}。 */
+    private static final double E_SOFT_KNEE = TerrainScale.E_SOFT_KNEE_E;
 
     /**
      * ★ 阶段五（2026-11-16）：构造趋势开关——{@code true}（默认）时板块边界
@@ -353,7 +354,7 @@ public final class MorphTerrainSampler {
                     return v2Sample.baseE() + CrustField.oceanLocalDeltaV2(
                             v2.oceanTectonics(x, z),
                             unifiedBase.crustProperties(x, z).age01(),
-                            smoothstep(-0.06, 0.12, v2Sample.baseE()),
+                            smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, v2Sample.baseE()),
                             v2Sample.baseE(), x, z, seed);
                 });
                 // ★ 2026-12-09：v2 弧带只保留水下剖面；弧岛/热点岛由陆块尺寸类产生
@@ -476,7 +477,7 @@ public final class MorphTerrainSampler {
             base = base.withEBase(overridden.baseE());
         }
         double landWeight = v2Mode
-                ? smoothstep(-0.06, 0.12, base.eBase())
+                ? smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, base.eBase())
                 : overridden.continental01();
         double oceanWeight = 1.0 - landWeight;
         CrustPropertyField.Sample properties = base.properties();
@@ -517,7 +518,8 @@ public final class MorphTerrainSampler {
         //   处被钳死在 1，而平原 landW≈0.85，正压在钳制边界上（两条 0.85 等值线
         //   就是用户圈出的平行接缝）。landW<1 ⇒ 新窗不会触顶，边界消失。
         //   生产（非 V2）保持 0.85 原式 ⇒ P1 逐位不变。
-        double morphGate = smoothstep(0.45, v2Mode ? 1.05 : 0.85, landWeight);
+        double morphGate = smoothstep(TerrainScale.MORPH_GATE_LO,
+                v2Mode ? TerrainScale.MORPH_GATE_HI_V2 : TerrainScale.MORPH_GATE_HI_LEGACY, landWeight);
         double budget;
         double landLocal;
         double volcanoEdifice;

@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.surface;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 /**
  * W4a 海岸只读驱动场：从现有共享环境派生 {@code waveEnergy} / {@code shoreWetness}。
  *
@@ -36,8 +38,8 @@ public final class CoastalDrivers {
     private static final double OPEN_LO = 0.04, OPEN_HI = 0.45;
     /** 风浪启动风速（归一化 0..1）的 smoothstep 区间。 */
     private static final double WIND_LO = 0.10, WIND_HI = 0.65;
-    /** 水陆判别软带（e 单位），避免二值海岸线产生阶跃。 */
-    private static final double SEA_SOFT = 0.002;
+    /** 水陆判别软带（e 单位），避免二值海岸线产生阶跃；数值统一登记在 {@link TerrainScale}。 */
+    private static final double SEA_SOFT = TerrainScale.SEA_SOFT_E;
     /** 近海采样：8 方向 × 2 半径（wu）与权重；最远 9wu。 */
     private static final double[] PROX_DIST = {4.0, 9.0};
     private static final double[] PROX_WEIGHT = {0.70, 0.30};
@@ -52,8 +54,8 @@ public final class CoastalDrivers {
         }
     }
     private static final double NEAR_SEA_LO = 0.04, NEAR_SEA_HI = 0.40;
-    /** 湿岸高度带（block）：海平面上下多少格内渐隐。 */
-    private static final double SHORE_BAND_BLOCKS = 6.0;
+    /** 湿岸高度带（block）：海平面上下多少格内渐隐；数值统一登记在 {@link TerrainScale}。 */
+    private static final double SHORE_BAND_BLOCKS = TerrainScale.SHORE_BAND_BLOCKS;
 
     private CoastalDrivers() { }
 

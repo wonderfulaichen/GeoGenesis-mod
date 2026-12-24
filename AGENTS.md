@@ -124,6 +124,7 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 | `worldgen/terrain/StratumField.java` | 地层/岩性（纯数据层）。生产实例在 `BaseWorldSampler:45`，不在 `CellGenerator` |
 | `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/geology/GeoGenesis-模组结构核查-20261118.md`](audit/geology/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（≈236 格/e），海侧不吃（127 格/e），两者不对称；预览另有两份复制实现 |
+| `worldgen/terrain/TerrainScale.java` | ★ **高度路径阈值统一契约（纯 Java）**：`COAST_SLOPE_BAND_E`、`SEA_ATTEN_DEPTH_E/PER_STEP`、`SHORE_BAND_BLOCKS`、`SEABED_MARGIN_E`、`MORPH_GATE_*`、`LAND_WEIGHT_*_E`、`INLAND_SEA_FLOOR_OFFSET_RAW` 等集中登记；名字带 `_E`/`_BLOCKS`/`_RAW` 单位。新增高度/水文/侵蚀阈值先登记于此，禁止在业务类里写裸数字 |
 | `worldgen/terrain/HeightProfile.java` + `worldgen/generator/WorldHeightSettings.java` | 世界纵向范围（世界底/顶、海平面、自然地表边界）。2026-12-17 起 `seaLevel/minY/maxY` 是 `MORPH_ONLY` 真实新建世界设置（0=自动对齐），应用层 `PerformanceSettings`/`WorldProfileDatapack` 写入 `dimension_type` + world preset 数据包；已有世界只读存档中的 profile |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
 | `worldgen/hydrology/**` | **水文：见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|

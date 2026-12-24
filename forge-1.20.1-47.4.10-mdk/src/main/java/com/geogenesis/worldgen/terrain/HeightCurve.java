@@ -34,8 +34,6 @@ public final class HeightCurve {
      */
     private static final double LEGACY_REFERENCE_MAX_Y = 320.0;
     private static final double LEGACY_REFERENCE_MIN_Y = -64.0;
-    /** v2 海侧软收束宽度（格）：接近海床下限时 C¹ 过渡，不出现平顶。 */
-    private static final double SEA_FLOOR_KNEE_BLOCKS = 8.0;
     /** v2 逆映射的上端点：取「距峰顶上界 0.01 格」处的 e（曲线渐近，永不真正到达）。 */
     private static final double NATURAL_TOP_EPSILON = 0.01;
 
@@ -148,7 +146,7 @@ public final class HeightCurve {
         if (raw < seaLevelY) {
             double depth = seaLevelY - raw;
             double maxDepth = seaLevelY - profile.surfaceMinY();
-            double knee = Math.min(SEA_FLOOR_KNEE_BLOCKS, 0.5 * Math.max(1.0e-9, maxDepth));
+            double knee = Math.min(TerrainScale.SEA_FLOOR_KNEE_BLOCKS, 0.5 * Math.max(1.0e-9, maxDepth));
             return seaLevelY - TectonicField.smoothMin(depth, maxDepth, knee);
         }
         double over = raw - seaLevelY;
@@ -159,8 +157,8 @@ public final class HeightCurve {
     }
 
     /** 海岸斜率过渡带（e）：下界 → 全海侧斜率，上界 → 全陆侧斜率。 */
-    private static final double COAST_SLOPE_LO_E = -0.12;
-    private static final double COAST_SLOPE_HI_E = 0.12;
+    private static final double COAST_SLOPE_LO_E = -TerrainScale.COAST_SLOPE_BAND_E;
+    private static final double COAST_SLOPE_HI_E = TerrainScale.COAST_SLOPE_BAND_E;
     /** smootherstep 在 u=0.5 处的积分值（∫0^0.5 (6u^5−15u^4+10u^3)du）。 */
     private static final double SMOOTH_HALF_INTEGRAL = 0.078125;
 
@@ -208,12 +206,9 @@ public final class HeightCurve {
      */
     private double landKneeBlocks() {
         double peak = landSlope();
-        double reserve = Math.min(PEAK_RESERVE_BLOCKS, 0.5 * Math.max(1.0, profile.surfaceMaxY() - seaLevelY));
+        double reserve = Math.min(TerrainScale.PEAK_RESERVE_BLOCKS, 0.5 * Math.max(1.0, profile.surfaceMaxY() - seaLevelY));
         return Math.min(peak, Math.max(1.0, profile.surfaceMaxY() - seaLevelY - reserve));
     }
-
-    /** 峰顶渐近余量（格）：只压缩极端构造抬升，不动自然地貌。 */
-    private static final double PEAK_RESERVE_BLOCKS = 32.0;
 
     /** v2 逆映射的上端点：曲线渐近上界，取距上界 {@value #NATURAL_TOP_EPSILON} 格处的 e。 */
     private double naturalTopE() {

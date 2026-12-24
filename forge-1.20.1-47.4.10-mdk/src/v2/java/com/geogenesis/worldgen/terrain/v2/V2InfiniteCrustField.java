@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.terrain.v2;
 
 import com.geogenesis.worldgen.terrain.TectonicField;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,9 +40,9 @@ public final class V2InfiniteCrustField {
 
     /**
      * 内海下限：取 {@code shift - 0.02}，让内海落在浅海带而不是深渊带。
-     * 见 {@code V2ContinentLobeFields.setSeaFloor}。
+     * 见 {@code V2ContinentLobeFields.setSeaFloor}；数值统一登记在 {@link TerrainScale}。
      */
-    private static final double INLAND_SEA_FLOOR_OFFSET = 0.02;
+    private static final double INLAND_SEA_FLOOR_OFFSET = TerrainScale.INLAND_SEA_FLOOR_OFFSET_RAW;
 
     /**
      * ★ 2026-12-08：<b>大陆尺度诊断覆盖</b>（默认 9000 格，见
