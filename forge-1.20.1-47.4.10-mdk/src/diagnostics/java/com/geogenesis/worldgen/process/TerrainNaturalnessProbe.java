@@ -18,7 +18,8 @@ import java.util.Locale;
  *   <li>深海不是平面：深海格（e&lt;−0.06）中极低坡度占比受限；</li>
  *   <li>海岸浅带不是等宽：跨岸 50~63 格浅水带宽度需随位置变化（CV 下限）；</li>
  *   <li>岸坡不是硬折点：海岸两侧坡度比（陆/海）中位数受限；</li>
- *   <li>必要时附带颗粒核海侧衰减检查（深水 delta 很小）。</li>
+ *   <li>P 层过程链（2026-12-24）：海床输入不被钳平、深水侵蚀衰减后 delta 很小、
+ *       owner 边界两侧 eP 连续（tile 接缝无阶跃）。</li>
  * </ol>
  * 探针只读生产函数，不生成图片、不改任何产出；任一判据 FAIL 以非零退出码阻断门禁。
  */
@@ -31,11 +32,16 @@ public final class TerrainNaturalnessProbe {
     private static final int COARSE = 41;
     private static final double COARSE_STEP_WU = 800.0;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        // P 层只测水蚀过程链：风蚀是后处理阶段（会改同一 delta），先隔离，
+        // 与 ProcessRuntimeCheck 的口径一致。
+        System.setProperty("geogenesis.windErosion", "false");
         boolean pass = true;
         List<Double> allBandWidths = new ArrayList<>();
         List<Double> allSlopeRatios = new ArrayList<>();
         double worstFloor = 0, worstDeepFlat = 0;
+        double[] deepPoint = null;
+        double deepMinE = 0;
 
         for (long seed : SEEDS) {
             TerrainParams params = TerrainParams.defaults();
@@ -63,6 +69,12 @@ public final class TerrainNaturalnessProbe {
                 allSlopeRatios.addAll(w.slopeRatios);
                 worstFloor = Math.max(worstFloor, w.floorFrac);
                 worstDeepFlat = Math.max(worstDeepFlat, w.deepFlatFrac);
+                // 只用冻结种子（与 ProcessRuntimeCheck.contextV2 同种子），保证 P 层复测的
+                // B 场与这里选点时的 B 场一致。
+                if (seed == SEEDS[0] && w.deepestE < -0.06 && w.deepestE < deepMinE) {
+                    deepMinE = w.deepestE;
+                    deepPoint = new double[]{w.deepestX, w.deepestZ};
+                }
             }
             if (used == 0) {
                 System.out.println("FAIL: no mixed window for seed " + seed);
@@ -86,6 +98,7 @@ public final class TerrainNaturalnessProbe {
         pass &= require(medianSlope > 0 && medianSlope <= 4.0, "coastal slope kink ratio: " + medianSlope);
         // P2 守卫：侵蚀核输入必须是真实 e（海床不再被 max(eB,-0.05) 钳平）。
         pass &= require(ParticleTile.input(-0.2) == -0.2f, "erosion input re-clamped");
+        pass &= pLayerChecks(deepPoint);
 
         System.out.println(pass ? "TERRAIN NATURALNESS PASS" : "TERRAIN NATURALNESS FAIL");
         if (!pass) System.exit(1);
@@ -124,6 +137,7 @@ public final class TerrainNaturalnessProbe {
         double[][] e = new double[GRID][GRID];
         double[][] y = new double[GRID][GRID];
         int sea = 0, floor = 0, deep = 0, deepFlat = 0;
+        double minE = Double.POSITIVE_INFINITY, minX = cx, minZ = cz;
         for (int iz = 0; iz < GRID; iz++) {
             for (int ix = 0; ix < GRID; ix++) {
                 double x = cx + (ix - GRID / 2) * STEP_WU;
@@ -137,6 +151,7 @@ public final class TerrainNaturalnessProbe {
                     if (yv <= 20.5) floor++;
                     if (ev < -0.06) deep++;
                 }
+                if (ev < minE) { minE = ev; minX = x; minZ = z; }
             }
         }
         for (int iz = 0; iz < GRID; iz++) {
@@ -184,7 +199,52 @@ public final class TerrainNaturalnessProbe {
         w.bandMax = stats(w.bandWidths).max;
         w.bandCv = stats(w.bandWidths).cv;
         w.slopeRatioP50 = median(w.slopeRatios);
+        w.deepestE = minE;
+        w.deepestX = minX;
+        w.deepestZ = minZ;
         return w;
+    }
+
+    /**
+     * P 层过程链检查（2026-12-24）：全部消费生产 {@link ProcessRuntime#exactP}，
+     * 不另造模拟器。检查项：① 深水侵蚀衰减后 delta 很小；② owner 边界两侧 eP 连续。
+     */
+    private static boolean pLayerChecks(double[] deepPoint) throws Exception {
+        if (deepPoint == null) return require(false, "no deep-sea point for P-layer check");
+        boolean pass = true;
+        var ctx = ProcessRuntimeCheck.contextV2(ProcessContext.Mode.PARTICLE);
+        try (var runtime = new ProcessRuntime(ctx, new ProcessRuntime.Budget(4, 32, 32))) {
+            var deep = runtime.exactP(deepPoint[0], deepPoint[1]);
+            double deepDelta = Math.abs(deep.deltaE());
+            System.out.printf(Locale.ROOT,
+                    "  P deep(%.0f,%.0f) eB=%.4f deltaE=%.5f%n",
+                    deepPoint[0], deepPoint[1], deep.base().eB(), deepDelta);
+            pass &= require(deep.base().eB() < -0.06,
+                    "P deep-sea probe point not deep: " + deep.base().eB());
+            // 阴性对照：同一活跃陆地区域的侵蚀必须真的在动，避免"全为 0"让衰减判据空过。
+            var land = runtime.exactP(45000.5, -4100.5);
+            double landDelta = Math.abs(land.deltaE());
+            System.out.printf(Locale.ROOT,
+                    "  P land(45000.5,-4100.5) eB=%.4f deltaE=%.5f%n",
+                    land.base().eB(), landDelta);
+            pass &= require(landDelta > 1e-5, "P land erosion inactive: " + landDelta);
+            pass &= require(deepDelta <= 0.01,
+                    "deep-water erosion attenuation too weak: " + deepDelta);
+            pass &= require(deepDelta <= 0.25 * landDelta,
+                    "deep-water delta not attenuated vs land: " + deepDelta + " vs " + landDelta);
+
+            // owner 边界 x=44976（48wu 网格）在 V2 活跃陆地区域；两侧各偏 1e-4wu，
+            // 4-owner footprint 混合必须保持 eP 连续。
+            double z = -4100.5;
+            double left = runtime.exactP(44976.0 - 1e-4, z).eP();
+            double right = runtime.exactP(44976.0 + 1e-4, z).eP();
+            double jump = Math.abs(left - right);
+            System.out.printf(Locale.ROOT,
+                    "  P seam x=44976wu z=%.1fwu left=%.6f right=%.6f jump=%.3e%n",
+                    z, left, right, jump);
+            pass &= require(jump < 1e-4, "tile seam discontinuity: " + jump);
+        }
+        return pass;
     }
 
     private static double grad(double[][] y, int x, int z) {
@@ -230,6 +290,7 @@ public final class TerrainNaturalnessProbe {
         double seaFrac, floorFrac, deepFlatFrac;
         int crossings;
         double bandMin, bandMax, bandCv, slopeRatioP50;
+        double deepestE, deepestX, deepestZ;
         final List<Double> bandWidths = new ArrayList<>();
         final List<Double> slopeRatios = new ArrayList<>();
     }

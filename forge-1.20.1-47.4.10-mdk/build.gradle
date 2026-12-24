@@ -2525,6 +2525,9 @@ task runWorldgenGate {
     //   不加会退化：改 B 采样/风场/共享环境时这两个派生量可能越界或出现接缝而不自知。
     dependsOn 'runCoastalDriverProbe'
     dependsOn 'runTerrainNaturalnessProbe'
+    // P 层运行时契约（2026-12-24 纳入门禁）：OFF/B 精确相等、海床输入、软饱和、
+    //   4-owner 混合、tile 缓存/取消/失败重试；此前仅在诊断里单跑，改动 P 链无人守。
+    dependsOn 'runProcessRuntimeCheck'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:

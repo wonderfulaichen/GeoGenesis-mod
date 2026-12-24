@@ -182,6 +182,13 @@
 | 跨岸浅带宽度离散系数 CV（Y≥50 至岸） | ≥0.25 | 0.768（372 条） |
 | 海岸两侧坡度比中位数（陆/海） | ≤4.0 | 1.11 |
 | 侵蚀核海床输入未被重新钳平 | 直接断言 `input(-0.2)==-0.2` | PASS |
+| P 层深水侵蚀衰减（V2 `ProcessRuntime.exactP`） | 深水 `deltaE ≤ 0.01` 且 `≤ 0.25×` 同窗陆地 `deltaE` | 深水 0.00000 / 陆地 0.01226 |
+| P 层 owner 边界接缝（x=44976wu 两侧 ±1e-4wu） | `|ΔeP| < 1e-4` | 7.127e-8 |
+
+**2026-12-24 补强**：`runProcessRuntimeCheck` 已纳入 `runWorldgenGate`（此前只单跑）；
+`TerrainNaturalnessProbe` 增加上述 P 层检查，探针内先关风蚀后处理以隔离水蚀过程链
+（与 `ProcessRuntimeCheck` 同口径），深水点取冻结种子窗口内最深样点，陆地阴性对照取同一活跃
+tile `(45000.5,-4100.5)wu`，防止“全为 0”让衰减判据空过。
 
 ### 死代码清理
 - `MorphOceanAssembler`：删除已退役的三段海岸 `coastalProfile`/`cliffFactor`/

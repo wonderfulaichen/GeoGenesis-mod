@@ -61,14 +61,16 @@ P0–P3 已消除最危险的一类「固定海岸模板/固定地板/硬钳制�
 4. **流式性能未达软件级**
    水文 region 首次求解 25s/首 chunk 39s，且无粗网格预计算/LOD、无面向 chunk 的异步预算/预热（当前 has `schedulePreheat` 但在默认 namespace 下可能不启用）；
    B 采样逐点成本偏高；tile 首块 2.15s、后续 1.09s/48wu tile；缺少按 chunk 的延迟 SLO 与性能门禁。
-5. **门禁偏 B 层**
+5. **门禁偏 B 层**（2026-12-24 已部分补全）
    P3 只检查 B 高度几何；P 层侵蚀衰减、泥沙账本、水文/材料、tile 接缝未进门禁；`ProcessRuntimeCheck` 尚未纳入 `runWorldgenGate`。
+   → 2026-12-24：`runProcessRuntimeCheck` 已入门禁，P3 增加深水衰减 / 陆地阴性对照 / owner 边界接缝检查；
+   泥沙账本、水文/材料仍待补。
 
 ## 三、推荐路线
 
 1. **（先）水文 region 求解性能**：分段计时定位 25s 去向（B 采样 / D8 / 湖泊 / 骨架 / 缓存等待），优先粗网格缓存、按需降采样、异步预热/预算；目标首 chunk 不再出现 30s 级卡顿。
-2. **门禁补全**：`ProcessRuntimeCheck` 纳入 gate；P3 扩展 P 层（入海衰减、海床输入、tile 接缝）与账本；加性能预算探针。
-3. **单位与阈值收口**：central `TerrainScale`/阈值表；逐步把 V2 之外的岩性与年龄统一到 V2 来源；禁止新增散落 e 常量。
+2. **门禁补全**（2026-12-24 部分完成：P 层衰减/海床输入/接缝 + `ProcessRuntimeCheck` 入门禁）：`ProcessRuntimeCheck` 纳入 gate；P3 扩展 P 层（入海衰减、海床输入、tile 接缝）与账本；加性能预算探针。
+3. **单位与阈值收口**（2026-12-24 已完成 `TerrainScale` 首步）：central `TerrainScale`/阈值表；逐步把 V2 之外的岩性与年龄统一到 V2 来源；禁止新增散落 e 常量。
 4. **过程耦合深化**：泥沙长期输运/守恒、侵蚀↔水文反馈、tile 接缝不变量；在现有 `ErosionEngine`/`HydrologyPipeline` 上演进，不另造引擎。
 
 
