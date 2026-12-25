@@ -19,8 +19,8 @@ package com.geogenesis.worldgen.terrain.morph;
  */
 public final class MorphOceanAssembler {
 
-    /** {WorldSettings.Properties.DEFAULT_OCEAN_DEPTH}：默认 63 格。 */
-    private static final int OCEAN_DEPTH = 63;
+    /** legacy 诊断路径海深锚点（block；{WorldSettings.Properties.DEFAULT_OCEAN_DEPTH} = 63）。生产不读。 */
+    private static final int LEGACY_OCEAN_DEPTH_BLOCKS = 63;
 
     /** {Presets.java:24} controlPoints（deepOcean, shallowOcean, inland）。 */
     private static final double CP_DEEP_OCEAN = 0.1;
@@ -28,9 +28,9 @@ public final class MorphOceanAssembler {
     private static final double CP_ANCHOR = 0.5;       // Voronoi 陆缘锚点（旧三段版本保留）
     private static final double CP_INLAND = 0.502;
 
-    /** 陆侧 e 到格：legacy 诊断换算口径。 */
-    private static final double BLOCKS_PER_E_LAND = 236.0;
-    /** 海侧换算（格/e）——诊断探针与旧陆缘绑定共用同一口径（铁律 R7）。 */
+    /** legacy 诊断路径陆侧 e→block 换算（legacy-320 口径）；生产绑定 heightBlocksFromE 后不读取。 */
+    private static final double LEGACY_BLOCKS_PER_E_LAND = 236.0;
+    /** legacy 诊断路径海侧 e→block 换算（block/e，等于 legacy 海侧斜率 127）；生产绑定 heightBlocksFromE 后不读取。 */
     public static final double BLOCKS_PER_E_SEA = 127.0;
 
     /** 海洋类型（供类型图着色/诊断）。 */
@@ -86,9 +86,9 @@ public final class MorphOceanAssembler {
      * （仅未绑定 unifiedHeight 的诊断路径使用）。
      */
     private static MorphNoise.Node buildDeepOcean(int seed) {
-        int minDepth = Math.max(8, OCEAN_DEPTH / 3);
-        int canyonMinDepth = minDepth + Math.max(1, (OCEAN_DEPTH - minDepth) / 2);
-        double lower = -OCEAN_DEPTH;
+        int minDepth = Math.max(8, LEGACY_OCEAN_DEPTH_BLOCKS / 3);
+        int canyonMinDepth = minDepth + Math.max(1, (LEGACY_OCEAN_DEPTH_BLOCKS - minDepth) / 2);
+        double lower = -LEGACY_OCEAN_DEPTH_BLOCKS;
         double upper = -minDepth;
         double canyonUpper = -canyonMinDepth;
 
@@ -107,8 +107,8 @@ public final class MorphOceanAssembler {
     }
 
     /** 供外部（出图脚本/探针）读取的常量。 */
-    public static double deepBlocks() { return -OCEAN_DEPTH; }
-    public static double shallowBlocks() { return -Math.max(7, OCEAN_DEPTH / 9); }
+    public static double deepBlocks() { return -LEGACY_OCEAN_DEPTH_BLOCKS; }
+    public static double shallowBlocks() { return -Math.max(7, LEGACY_OCEAN_DEPTH_BLOCKS / 9); }
 
     /** {@code continentEdge = (c + 1) / 2}。 */
     private double continentEdge(double x, double z) {
@@ -152,10 +152,10 @@ public final class MorphOceanAssembler {
         if (unifiedHeight != null) {
             double e = unifiedHeight.applyAsDouble(x, z);
             if (heightBlocksFromE != null) return heightBlocksFromE.applyAsDouble(e);
-            return e * (e >= 0 ? BLOCKS_PER_E_LAND : BLOCKS_PER_E_SEA);
+            return e * (e >= 0 ? LEGACY_BLOCKS_PER_E_LAND : BLOCKS_PER_E_SEA);
         }
         double edge = continentEdge(x, z);
-        double landB = landE(x, z) * BLOCKS_PER_E_LAND;
+        double landB = landE(x, z) * LEGACY_BLOCKS_PER_E_LAND;
         if (edge < CP_SHALLOW_OCEAN) return oceanBlocks(edge, x, z);
         if (edge > CP_INLAND) return landB;
         double a = (edge - CP_SHALLOW_OCEAN) / (CP_INLAND - CP_SHALLOW_OCEAN);
@@ -166,7 +166,7 @@ public final class MorphOceanAssembler {
     public double e(double x, double z) {
         if (unifiedHeight != null) return unifiedHeight.applyAsDouble(x, z);
         double blocks = heightBlocks(x, z);
-        return blocks >= 0 ? blocks / BLOCKS_PER_E_LAND : blocks / BLOCKS_PER_E_SEA;
+        return blocks >= 0 ? blocks / LEGACY_BLOCKS_PER_E_LAND : blocks / BLOCKS_PER_E_SEA;
     }
 
     /** 海陆局部层合成：{@code base + landWeight*landLocal + (1-landWeight)*oceanLocal}。 */

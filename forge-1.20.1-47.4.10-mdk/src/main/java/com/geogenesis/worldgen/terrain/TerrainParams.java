@@ -26,7 +26,8 @@ package com.geogenesis.worldgen.terrain;
  * "没有 legacy 存档，按全新架构来"），故无迁移动作；若将来需要读旧档，必须补默认值逻辑。</p>
  */
 public record TerrainParams(
-    // ===== 大陆场 =====    /** 大陆噪声尺度（块），频率 = 1/scale，默认 1500 */
+    // ===== 大陆场 =====
+    /** 大陆噪声尺度（wu；与采样坐标同单位），频率 = 1/scale；{@link #defaults()} 取 4000 wu。 */
     double continentScale,
     /** 域扭曲强度（占大陆尺度的比例系数），默认 0.25 */
     double continentWarp,
@@ -88,16 +89,16 @@ public record TerrainParams(
     /** 雪线湿度耦合强度（干燥→雪线升高，湿润→雪线降低），默认 0.15 */
     double snowHumidityInfluence,
 
-    // ===== 预览/旧 API 兼容参数 =====
-    /** 水平缩放（预览用），默认 1 */
+    // ===== 预览/旧 API 兼容参数（纵向单位均为 MC block；水平尺度见各字段注释） =====
+    /** 1 wu 对应的 MC block 数（block/wu）；生产默认 2.0（block→wu 除法在门面层）。 */
     double horizontalScale,
-    /** 海平面 Y（预览/旧 API），默认 63 */
+    /** 海平面 Y（MC block；legacy 默认 63；新世界由 HeightProfile 给出） */
     int seaLevel,
     /** 雪线海拔（e 单位，高海拔侧积雪覆盖），默认 0.70 */
     double snowLine,
-    /** 世界最小 Y，默认 -64 */
+    /** 世界最小 Y（MC block；legacy 默认 -64；新世界由 HeightProfile 给出） */
     int minY,
-    /** 世界最大 Y，默认 320 */
+    /** 世界最大 Y（MC block；legacy 默认 320；新世界默认 v2-512 为 512） */
     int maxY,
     /** 实际峰顶占 maxY 的比例（余量避免触顶世界构建上限），默认 0.92 */
     double peakHeightFraction,
@@ -117,11 +118,11 @@ public record TerrainParams(
     // （CoastlineField 不读它们，只有预览面板展示 ⇒ 假旋钮）。
 
     // ===== 气候/纬度 xz 缩放（注入 CellGenerator 气候模型）=====
-    /** 纬度缩放（温度随 z 变化的周期，块）。越大→温度带越宽（纬度变化越慢），默认 6000 */
+    /** 纬度缩放（wu；与采样坐标同单位，温度随 z 变化的周期）。越大→温度带越宽（纬度变化越慢），默认 6000 wu。 */
     double latitudeScale,
-    /** 温度噪声 xz 缩放（块），温度扰动场频率 = 1/tempWarpScale，默认 1500 */
+    /** 温度噪声 xz 缩放（wu；与采样坐标同单位），温度扰动场频率 = 1/tempWarpScale，默认 1500 wu。 */
     double tempWarpScale,
-    /** 湿度噪声 xz 缩放（块），湿度场频率 = 1/humidityScale，默认 800 */
+    /** 湿度噪声 xz 缩放（wu；与采样坐标同单位），湿度场频率 = 1/humidityScale，默认 800 wu。 */
     double humidityScale,
     /**
      * 气候区尺寸（wu）：抖动 Voronoi 网格边长，区内温湿恒定。
@@ -139,7 +140,13 @@ public record TerrainParams(
      */
     public static final double MAX_LAND_HI_E = 0.95;
 
-    /** 生产级默认值（校准于非对称映射 e=0 → Y=63） */
+    /**
+     * 历史/兼容默认参数（legacy-320 口径：minY=-64/maxY=320/seaLevel=63，e=0 → Y=63）。
+     *
+     * <p>⚠ 新世界的纵向范围/海平面由 {@link HeightProfile}（默认 {@code v2-512}: -64..512，
+     * surface 20..496，海平面 63）决定；本默认值只服务旧存档/旧探针与未注入 profile 的回退，
+     * 不要用它推断新世界高度包络。</p>
+     */
     public static TerrainParams defaults() {
         return new TerrainParams(
             // continent（continentProvinceWarp 已于 2026-11-07 删除）

@@ -22,7 +22,7 @@ import java.util.Map;
  * <b>不需要</b>任何 Lipschitz 估计。
  *
  * <h3>候选站点的保守界</h3>
- * <p>世界查询盒外扩 120 块，再用已知 warp 位移上界扩张到 u 平面盒。
+ * <p>世界查询盒（wu 坐标）外扩 120 wu，再用已知 warp 位移上界扩张到 u 平面盒。
  * {@link #selectSites()} 对盒中心格的站点求精确分轴势上界 F；任何可能获胜的站点距盒的
  * 轴向距离不超过 √F，再计入站点抖动界确定有限枚举范围。枚举内以精确分轴势下界大于 F
  * 作排除；不依赖"截断后采样未见赢家"的推断。</p>
@@ -30,8 +30,8 @@ import java.util.Map;
  * <h3>★ 世界几何是<b>近似</b>（必须明说）</h3>
  * <p>u 平面的边是精确的；映回世界用<b>反 warp 阻尼牛顿</b>，只能做到残差 ε。本类：</p>
  * <ul>
- *   <li>强制 {@code ε ≤ invertTol}（默认 0.02 块），否则 {@link #build()} 抛异常并阻断；</li>
- *   <li>world 折线按弦偏差与最大段长双重加密（{@code MorphLandField} 把最大段长收到 2 块）；</li>
+ *   <li>强制 {@code ε ≤ invertTol}（默认 0.02 wu），否则 {@link #build()} 抛异常并阻断；</li>
+ *   <li>world 折线按弦偏差与最大段长双重加密（{@code MorphLandField} 把最大段长收到 2 wu）；</li>
  *   <li>{@code signedDistance} 是到该折线的距离。反解残差和密度差不是严格的世界距离误差上界；
  *       warp 是否单射<b>尚未证明</b>，小残差也不能排除选到多根中的另一支。</li>
  * </ul>
@@ -54,25 +54,25 @@ public final class MorphBoundaryGeometry {
     static final double JITTER_MAX = (double) CELL_JITTER;
     /** warp 幅度（{@code MorphRegionPartition:28-29}：{@code (n-0.5)*200}）。 */
     public static final float WARP_STRENGTH = 200f;
-    /** |warp 位移| 上界（块）：{@code 0.5*200 = 100}。这是 {@code (n-0.5)*200} 与 {@code n∈[0,1]} 的直接推论。 */
-    public static final double WARP_DISPLACEMENT_BLOCKS = 100.0;
-    /** 定稿形态过渡总宽 / 单侧（块）。 */
-    public static final double BAND_TOTAL_BLOCKS = 240.0;
-    public static final double BAND_HALF_BLOCKS = 120.0;
-    /** 世界查询盒在 {@code radius} 之外再放宽的余量（块）：覆盖 ±120 权重带到远端。 */
-    public static final double HALO_BLOCKS = 120.0;
-    /** world polyline 弦偏差默认值（块）。 */
+    /** |warp 位移| 上界（wu）：{@code 0.5*200 = 100 wu}。这是 {@code (n-0.5)*200} 与 {@code n∈[0,1]} 的直接推论。 */
+    public static final double WARP_DISPLACEMENT_WU = 100.0;
+    /** 定稿形态过渡总宽 / 单侧（wu）。 */
+    public static final double BAND_TOTAL_WU = 240.0;
+    public static final double BAND_HALF_WU = 120.0;
+    /** 世界查询盒在 {@code radius} 之外再放宽的余量（wu）：覆盖 ±120 wu 权重带到远端。 */
+    public static final double HALO_WU = 120.0;
+    /** world polyline 弦偏差默认值（wu）。 */
     public static final double CHORD_DEFAULT = 0.5;
-    /** world polyline 单段最大长度默认值（块）：防中点采样漏掉 S 形。 */
+    /** world polyline 单段最大长度默认值（wu）：防中点采样漏掉 S 形。 */
     public static final double MAXSEG_DEFAULT = 8.0;
     /**
-     * 反解残差容限默认值（块）。超限即阻断。
+     * 反解残差容限默认值（wu）。超限即阻断。
      *
      * <p><b>残差口径</b> = double 前向 {@link MorphGeometryTransform#forward}，见
      * {@link #residualBlocks(double, double, double, double)}。
      * 早期实现用 {@link #warpForward}（world 先降 {@code float}）衡量，那条标尺的地板随
-     * |坐标| 线性爬升（约 26 万块处即 0.0313 &gt; 0.02），远处必然误判失败且低估真实误差。
-     * 判据值仍是 0.02 块，改的是「被测量的东西」。</p>
+     * |坐标| 线性爬升（约 26 万 wu 处即 0.0313 &gt; 0.02 wu），远处必然误判失败且低估真实误差。
+     * 判据值仍是 0.02 wu，改的是「被测量的东西」。</p>
      */
     public static final double INVERT_TOL_DEFAULT = 0.02;
 
@@ -145,14 +145,14 @@ public final class MorphBoundaryGeometry {
         this.centerZ = cz;
         this.radius = r;
         this.queryHalf = r;
-        this.boxHalfWorld = r + HALO_BLOCKS;
+        this.boxHalfWorld = r + HALO_WU;
         this.requestedHalfWidth = Math.max(2, reqHalf);
 
         double f = frequency;
                 this.cu = cx * (double) f;      // 盒是<b>解析</b>给出的（x·f），不用 c 以免把 c 当盒心
         this.cv = cz * (double) f;
         // 世界半宽 → u 半宽：u = (x + o)·f，|o| ≤ 100 ⇒ |Δu| ≤ (|Δx| + 200)·f
-        this.boxHalfU = (boxHalfWorld + 2.0 * WARP_DISPLACEMENT_BLOCKS) * f;
+        this.boxHalfU = (boxHalfWorld + 2.0 * WARP_DISPLACEMENT_WU) * f;
         this.boxU0 = cu - boxHalfU;
         this.boxU1 = cu + boxHalfU;
         this.boxV0 = cv - boxHalfU;
@@ -168,11 +168,11 @@ public final class MorphBoundaryGeometry {
      * <p>完全由调用方给定中心与半径，不依赖任何"正典种子"常量 —— 每个种子走同一条路。</p>
      *
      * @param partition 分区（已由 {@code MorphRegionContext} 或调用方给定尺度）
-     * @param cx        查询域中心世界 X（块）
-     * @param cz        查询域中心世界 Z（块）
-     * @param radius    查询域半径（块）；{@code query()} 只接受域内点
+     * @param cx        查询域中心世界 X（wu）
+     * @param cz        查询域中心世界 Z（wu）
+     * @param radius    查询域半径（wu）；{@code query()} 只接受域内点
      * @param reqHalf   站点窗口半宽下限（格）；实际由闭式界自动放大，传小值即可
-     * @param chord     world 折线弦偏差（块）；{@code <=0} 用默认 0.5
+     * @param chord     world 折线弦偏差（wu）；{@code <=0} 用默认 0.5
      * @param slots     票槽数（= 分区区域数，用于把格子映射回类别槽）
      * @param cats      每槽的类别名（只用于分类查询，可为 null）
      * @param ownerSeed 该几何所属世界的种子（只用于元信息/审计，不参与数值）
@@ -210,11 +210,11 @@ public final class MorphBoundaryGeometry {
     public int slotCount() { return slotCount; }
     public double centerX() { return centerX; }
     public double centerZ() { return centerZ; }
-    /** 有效查询半径（块）：{@code centerX/centerZ} 之外的点不在本场景覆盖范围内。 */
+    /** 有效查询半径（wu）：{@code centerX/centerZ} 之外的点不在本场景覆盖范围内。 */
     public double queryRadius() { return queryHalf; }
     public List<Site> sites() { return sites; }
     public List<Edge> edges() { return edges; }
-    /** 反解的最大残差（块）：{@link #build()} 已保证它 ≤ {@code invertTol}。 */
+    /** 反解的最大残差（wu）：{@link #build()} 已保证它 ≤ {@code invertTol}。 */
     public double maxWarpResidualBlocks() { return maxResidual; }
 
     public String[] slotCategories() {
@@ -247,7 +247,7 @@ public final class MorphBoundaryGeometry {
         return Math.abs(dx) + Math.abs(dy) + dx * dx + dy * dy;
     }
 
-    /** 点到线段距离（块）。 */
+    /** 点到线段距离（wu）。 */
     public static double segmentDistance(double x, double z, double ax, double az,
                                          double bx, double bz) {
         double dx = bx - ax, dz = bz - az;
@@ -290,12 +290,12 @@ public final class MorphBoundaryGeometry {
     /**
      * 平滑权重：{@code smoothstep(clamp(0.5 + s/240))}；{@code NaN} ⇒ 0。
      *
-     * <p>半宽 = {@link #BAND_HALF_BLOCKS}（120 块），总宽 240 ⇒ 与定稿的权重带一致。
-     * {@code s} 是到该格 Voronoi 边界的<b>有符号距离</b>（块，赢家为正）。</p>
+     * <p>半宽 = {@link #BAND_HALF_WU}（120 wu），总宽 240 wu ⇒ 与定稿的权重带一致。
+     * {@code s} 是到该格 Voronoi 边界的<b>有符号距离</b>（wu，赢家为正）。</p>
      */
     public static double progress(double s) {
         if (Double.isNaN(s)) return 0.0;
-        double t = 0.5 + s / BAND_TOTAL_BLOCKS;
+        double t = 0.5 + s / BAND_TOTAL_WU;
         t = t < 0 ? 0 : (t > 1 ? 1 : t);
         return t * t * (3 - 2 * t);
     }
@@ -352,11 +352,11 @@ public final class MorphBoundaryGeometry {
     }
 
     /**
-     * 反解残差（块）。口径 = <b>double</b> 前向 {@link MorphGeometryTransform#forward}。
+     * 反解残差（wu）。口径 = <b>double</b> 前向 {@link MorphGeometryTransform#forward}。
      *
      * <p><b>为什么不用 {@link #warpForward} 衡量</b>：它先把 world 降成 {@code float}，
      * 于是残差存在地板 {@code |∂u/∂x|·ulp/(2·f)}，随 |坐标| 线性上升
-     * （65536→0.0059、131584→0.0156、262656→0.0313、524800→0.0625 块）。
+     * （65536→0.0059、131584→0.0156、262656→0.0313、524800→0.0625 wu）。
      * 用该标尺判 {@code 0.02} 在远处必然失败，且还会<b>低估</b>真实误差
      * （实测同一批点标尺读 0.01831、真实 0.04419，1043 点超限被漏报）。
      * 这里改用 double 前向，判据与被判对象同口径。</p>
@@ -415,7 +415,7 @@ public final class MorphBoundaryGeometry {
      *
      * <h3>单位（关键）</h3>
      * {@code u = (x + ox)·frequency}，而 {@code frequency = 1/1200} ⇒ <b>u 本身就是格子单位</b>
-     * （1 格 ≈ 1200 块）。故站点格索引 = {@code floor(u)}，下面的 {@code F/dmax} 也全是格单位。
+     * （1 格 = 1200 wu）。故站点格索引 = {@code floor(u)}，下面的 {@code F/dmax} 也全是格单位。
      * <b>绝不可再除以 frequency</b>——那会把 0.6 格放大成 720 个格步，枚举爆到千万级。
      *
      * <h3>严格界</h3>
@@ -440,7 +440,7 @@ public final class MorphBoundaryGeometry {
      * 枚举窗口的格点范围守卫：所有参与 {@code floor/ceil → int} 的量必须先过这里。
      *
      * <p>为什么需要它：本类的盒坐标是 {@code u = (x + o)·f}，{@code f = 1/regionScale}。
-     * 正常世界坐标（|x| ≤ 3×10⁷ 块、scale ≥ 数百）落在 ±10⁵ 格以内，离 int 边界极远；
+     * 正常世界坐标（|x| ≤ 3×10⁷ block = 1.5×10⁷ wu、scale ≥ 数百 wu）落在 ±10⁵ 格以内，离 int 边界极远；
      * 但只要 {@code scale} 被误设成极小值、或坐标本身非有限，{@code (int) Math.floor}
      * 就会<b>饱和</b>而不是抛错 —— 随后 {@code enumCells} 合理性检查会报"枚举太多"，
      * 把读者引向错误的方向。这里先按真实原因失败。</p>
@@ -861,7 +861,7 @@ public final class MorphBoundaryGeometry {
     // ================================================================ 查询
 
     /**
-     * 各格有符号距离（块）：赢家 {@code +d}，其余 {@code -d}，无场景内边界 ⇒ {@code NaN}。
+     * 各格有符号距离（wu）：赢家 {@code +d}，其余 {@code -d}，无场景内边界 ⇒ {@code NaN}。
      *
      * <p>{@link MorphLandField.Tile#weights} 直接按此判据算权重（同一 {@code progress}、
      * 同一归一顺序），只是额外用 bbox 跳过了"贡献恒为 0"的线段。</p>

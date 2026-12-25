@@ -164,8 +164,12 @@ public final class CrustField {
     static final double ISLAND_CHAIN_WU = 420.0;
     /** 岛链噪声盐（新开，与丘陵 SALT_HILLS 系无派生关系）。 */
     private static final long SALT_ISLANDS = 0x7C4A91E3D6052F8BL;
-    /** 洋底"米 → e"换算：与沙箱同一口径（1 e = 11000 地质米）。 */
-    static final double METERS_PER_E = 11000.0;
+    /**
+     * legacy 地壳路径的洋底"米 → e"换算（1 e = 11000 地质米，与旧沙箱同口径）。
+     * 仅 {@link #oceanLocalDelta} / {@link #of} 等 legacy 诊断/回退路径使用；
+     * V2 生产路径用 {@link #V2_METERS_PER_E}（≈4891 m/e），两者不可混用。
+     */
+    static final double LEGACY_METERS_PER_E = 11000.0;
 
     /** 平台模型：脊顶深度 D0（m）。地幔潜能温度决定，全球普遍 −2500 m。 */
     static final double AGE_D0_M = 2500.0;
@@ -302,7 +306,7 @@ public final class CrustField {
         double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
                 seed ^ SALT_ISLANDS);
         double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
-        double e = base + (islandTargetM / METERS_PER_E - base) * kappa;
+        double e = base + (islandTargetM / LEGACY_METERS_PER_E - base) * kappa;
 
         double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
                 seed ^ SALT_HILLS)
@@ -315,8 +319,8 @@ public final class CrustField {
                 + 0.5 * (valueNoise(wx / 75.0, wz / 75.0,
                         seed ^ (SALT_HILLS + 25219L)) - 0.5);
         double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
-        e += (ABYSS_HILLS_M / METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
-        e -= (TRENCH_M / METERS_PER_E)
+        e += (ABYSS_HILLS_M / LEGACY_METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+        e -= (TRENCH_M / LEGACY_METERS_PER_E)
                 * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
                 * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
         return (e - base) * oceanGate;
@@ -325,7 +329,7 @@ public final class CrustField {
     public static double matureOceanE() {
         double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
                 * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
-        return -(matureM / METERS_PER_E);
+        return -(matureM / LEGACY_METERS_PER_E);
     }
 
     // ======================================================= V2 海洋局部层
@@ -334,7 +338,7 @@ public final class CrustField {
     //   （V2OceanComponentProbe）实测：海洋平顶点 555/27422，主因 555/555 都是
     //   crustLocal —— 生产的 250wu κ 岛链带把整条汇聚边界抬到 islandTarget，
     //   在 V2 深基底上增量达 0.36~0.48e，被海床守护统一钉在 −0.02e ⇒ 宽平台。
-    //   另：生产用 METERS_PER_E=11000 把米转 e；V2 的米→e 是 4891，
+    //   另：legacy 路径用 LEGACY_METERS_PER_E=11000 把米转 e；V2 的米→e 是 ≈4891，
     //   直接沿用会把同样米数放大 2.25 倍。
     //
     //   V2 版本只保留「深海丘陵 + 窄海沟」两项有界形态；岛链/海山/洋中脊/弧
@@ -412,9 +416,9 @@ public final class CrustField {
         double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
                 seed ^ SALT_ISLANDS);
         double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
-        double e = base + (islandTargetM / METERS_PER_E - base) * kappa;
+        double e = base + (islandTargetM / LEGACY_METERS_PER_E - base) * kappa;
         e += oceanReliefE(wx, wz, seed, age);
-        e -= (TRENCH_M / METERS_PER_E)
+        e -= (TRENCH_M / LEGACY_METERS_PER_E)
                 * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
                 * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
         return e - base;
@@ -432,7 +436,7 @@ public final class CrustField {
                 + 0.5 * (valueNoise(wx / 75.0, wz / 75.0,
                         seed ^ (SALT_HILLS + 25219L)) - 0.5);
         double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
-        return (ABYSS_HILLS_M / METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+        return (ABYSS_HILLS_M / LEGACY_METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
     }
 
     // ============================================================ 主查询
@@ -530,7 +534,7 @@ public final class CrustField {
             //   深度取平台模型 age=1 的成熟值（与旧场老壳平原同深，连续性）。
             double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
                     * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
-            double e = -(matureM / METERS_PER_E);
+            double e = -(matureM / LEGACY_METERS_PER_E);
             // ---- 岛链（博客原文："Islands can be created this way when
             //      convergent boundaries occur below sea level"）----
             //   κ 抬升目标从陆架锚（-160m 永在水下）改为海面以上；链噪声
@@ -539,7 +543,7 @@ public final class CrustField {
             double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
                     seed ^ SALT_ISLANDS);                       // [−1,1]
             double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
-            e = e + (islandTargetM / METERS_PER_E - e) * kappa;
+            e = e + (islandTargetM / LEGACY_METERS_PER_E - e) * kappa;
 
             // 深海丘陵：10~100 km 尺度的实有洋底地形（世界种子键控）
             double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
@@ -562,7 +566,7 @@ public final class CrustField {
             //   全洋底同振幅 ⇒ 哪里都一样糙的「塑料感」。
             //   age→0（脊轴）：全幅；age→1（深海平原）：30%。
             double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
-            e += (ABYSS_HILLS_M / METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+            e += (ABYSS_HILLS_M / LEGACY_METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
 
             // ★ 阶段七 B（2026-11-17）：<b>轴部裂谷已从本类删除</b>。
             //
@@ -578,7 +582,7 @@ public final class CrustField {
             // 海沟：汇聚边界上的深槽（双侧共用，无需俯冲极性；conv 门控成形度——
             //   ★ 2026-11-19 换 conv：门控语义 =「这条边界足够汇聚吗」，
             //   偶极子瓣不再凭空在海里挖沟）
-            e -= (TRENCH_M / METERS_PER_E)
+            e -= (TRENCH_M / LEGACY_METERS_PER_E)
                     * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
                     * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
 

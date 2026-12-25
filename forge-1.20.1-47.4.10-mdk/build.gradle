@@ -2526,7 +2526,7 @@ task verifyTerrainScale {
             'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java',
             'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java',
         ]
-        def unitScaleNames = ['METERS_PER_E', 'METRES_PER_E', 'V2_METERS_PER_E'] as Set
+        def unitScaleNames = ['LEGACY_METERS_PER_E', 'METERS_PER_E', 'METRES_PER_E', 'V2_METERS_PER_E'] as Set
         // 不带 _E 后缀但语义是 e 阈值的旧别名（迁移后仅允许 = TerrainScale.*）
         def extraThresholdNames = ['E_SOFT_KNEE', 'SEABED_MARGIN', 'V2_SEABED_MARGIN', 'SEA_SOFT'] as Set
         def scanText = { String label, String text ->
@@ -2565,7 +2565,28 @@ task verifyTerrainScale {
             throw new GradleException('高度 e 阈值未收口到 TerrainScale（§7.3）：\n'
                     + offenders.join('\n'))
         }
-        println "TERRAIN SCALE GUARD PASS (${monitored.size()} files)"
+        // 跨契约一致性：morph 包因纯包约束独立声明，但数值必须与全局契约一致。
+        def constValue = { String rel, String name ->
+            def f = file(rel)
+            if (!f.exists()) throw new GradleException("verifyTerrainScale 受管文件不存在: ${rel}")
+            def m = f.getText('UTF-8') =~ /(?m)^\s*(?:public\s+|private\s+|protected\s+)?static\s+final\s+double\s+${name}\s*=\s*([^;]+);/
+            if (!m.find()) throw new GradleException("verifyTerrainScale 未找到常量 ${name} @ ${rel}")
+            Double.parseDouble(m.group(1).trim())
+        }
+        def crossPairs = [
+            ['MorphScale.E_SOFT_KNEE_E', 'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphScale.java', 'E_SOFT_KNEE_E',
+             'TerrainScale.E_SOFT_KNEE_E', 'src/main/java/com/geogenesis/worldgen/terrain/TerrainScale.java', 'E_SOFT_KNEE_E'],
+            ['MorphScale.LAND_E_CAP', 'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphScale.java', 'LAND_E_CAP',
+             'TerrainParams.MAX_LAND_HI_E', 'src/main/java/com/geogenesis/worldgen/terrain/TerrainParams.java', 'MAX_LAND_HI_E'],
+        ]
+        crossPairs.each { pair ->
+            def a = constValue(pair[1], pair[2])
+            def b = constValue(pair[4], pair[5])
+            if (Double.compare(a, b) != 0) {
+                throw new GradleException("跨契约常量不一致：${pair[0]}=${a} vs ${pair[3]}=${b}")
+            }
+        }
+        println "TERRAIN SCALE GUARD PASS (${monitored.size()} files, ${crossPairs.size()} cross-contract pairs)"
     }
 }
 

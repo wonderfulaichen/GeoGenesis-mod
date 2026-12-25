@@ -14,7 +14,7 @@
 |---|---|---|
 | 高度链唯一性 | **基本达标（B+）** | 生产 V2 高度主链单一路径；`HeightCurve` 是唯一 e↔Y 换算；预览已委托生产曲线；但 `PrecipField` 绕缓存、V2 站点布局未扭曲、`CrustField` 两套海洋局部层仍在 |
 | 分层与核心纯度 | **部分达标（B-/C+）** | 172 个核心文件独立编译、无真实 MC/Forge import（白名单 67 个）；但 `Cell → Climate → ForgeConfigSpec` 技术债仍在，`GeoGenesisTerrain` 应用门面放在核心包，水文 49 文件 2.55 万行整体豁免验证 |
-| 单位 / 量程一致性 | **未达标（C）** | e↔Y 与多数边界换算统一；但 Morph 的 `_BLOCKS` 常量实际按 wu 使用、`63/20/127` 硬编码进 V2 海床、legacy `11000 m/e` 与 V2 `4891 m/e` 并存、约 300 处裸阈值不在 `TerrainScale` |
+| 单位 / 量程一致性 | **部分达标（C+）** | e↔Y 与多数边界换算统一；Morph `_BLOCKS`→`_WU`、`TerrainParams`/水文 `STEP` 单位注释、legacy/V2 米↔e 已收口（2026-12-25）；仍有约 300 处裸阈值不在 `TerrainScale` |
 | 模块化 / 可维护性 | **未达标（C-）** | 75 个方法超过 80 行（最长 607 行）；5,617 行 `ModelHydrologyProvider`、4,740 行 `DeterministicSkeleton`、3,525 行 `PreviewDisplay`、2,285 行 `TectonicField`、2,162 行 `GeoGenesisGenerator`；死代码与 v2 归档残留仍在源码树 |
 | 确定性与缓存一致性 | **部分达标（B-/C+）** | 纯函数、缓存、`ProcessRuntime` 同步总体扎实；`sampleHeightNonBlocking` 缓存依赖、`surfaceTileIfCached` 材料投影、`TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性均已修复；剩余全局静态可变状态（批次 B） |
 | 门禁 / 文档可信度 | **部分达标（B-/C+）** | 门禁 33 个依赖覆盖面不小且有自测负控；但 `verifyV2` 不在主门禁、MC 落块/装饰/洞穴适配层无门禁、`AGENTS.md`/`PARAMETERS-V2.md`/`HYDROLOGY.md` 多处数值过期 |
@@ -89,14 +89,28 @@
    - 7 参 `oceanLocalDelta(ts, wx, wz, seed, age)`（`:399-429`）复用 `oceanReliefE` 但**没有 `oceanGate`**；非 V2 海山检查器走 7 参（`MorphTerrainSampler.java:396-399`），生产非 V2 高度走 6 参（`:582`），两处同概念公式已分叉。
    - 另有 legacy `CrustField.of`（`:459-584`）与 V2 `base` 并存，`OCEAN_PLATEAU_MODEL` 等常量只服务诊断；`METERS_PER_E=11000`（`:168`）与 `V2_METERS_PER_E=4500/0.92≈4891`（`:344`）同一 `e` 符号物理米制不同。
 7. **单位标签与真实量程不符（Morph 最严重）**
-   - `MorphBoundaryGeometry.java:58-63` `WARP_DISPLACEMENT_BLOCKS=100 / BAND_TOTAL_BLOCKS=240 / BAND_HALF_BLOCKS=120 / HALO_BLOCKS=120`，以及 `MorphLandField.java:74-85` `TILE_BLOCKS=1024 / QUERY_RADIUS=728 / MAX_SEG_BLOCKS=2.0`，实际都直接作用在 **wu 坐标**上（`MorphLandField.sample(x,z)` 入参是 wu；`MorphTerrainSampler` 用 wu 调用；`tileFor` 除 `TILE_BLOCKS`）。默认 HS=2 时真实尺寸是标称值的 2 倍（120 wu = 240 格）。
-   - `MorphOceanAssembler.java:23-34` 仍写 `OCEAN_DEPTH=63`、`BLOCKS_PER_E_LAND=236`、`BLOCKS_PER_E_SEA=127`（生产已绑定 `unifiedHeight`，但 `sea()` 仍被诊断/旧路径使用）；`MorphTerrainSampler.java:227` `2200/11000*127` 也是写死旧剖面。
-   - `TerrainParams.java:29,120-124` 的噪声尺度注释写“块”，实际按 wu 使用；`TerrainParams.java:176` 默认 `-64/320/63/0.92/mountainCap=288` 仍是 legacy 320 口径，与新世界 `HeightProfile.v2()`（`-64/512/63/20/496`）不一致（预览/旧代码读 `TerrainParams` 时容易混用）。
-   - `ModelHydrologyProvider.java:155` 注释写 `STEP` 是 wu，实际代码 `:172` 及 `HydrologyPipeline`/`ProcessModelTerrainInput` 都按 **blocks**（默认 2 blocks = 1 wu）。
+   - ~~`MorphBoundaryGeometry.java:58-63` `WARP_DISPLACEMENT_BLOCKS=100 / BAND_TOTAL_BLOCKS=240 / BAND_HALF_BLOCKS=120 / HALO_BLOCKS=120`，以及 `MorphLandField.java:74-85` `TILE_BLOCKS=1024 / QUERY_RADIUS=728 / MAX_SEG_BLOCKS=2.0`，实际都直接作用在 **wu 坐标**上~~ ✅ 2026-12-25 已收口：
+     改名 `WARP_DISPLACEMENT_WU`/`BAND_TOTAL_WU`/`BAND_HALF_WU`/`HALO_WU` 与 `TILE_WU`/`QUERY_RADIUS_WU`/`MAX_SEG_WU`，
+     同步 `MorphBoundaryGeometry`/`MorphLandField`/`MorphGeometryTransform`/`MorphRegionPartition` 的坐标注释为 wu
+     （并注明 1 wu = horizontalScale block，默认 2）；行为逐位不变。
+   - ~~`MorphOceanAssembler.java:23-34` 仍写 `OCEAN_DEPTH=63`、`BLOCKS_PER_E_LAND=236`、`BLOCKS_PER_E_SEA=127`；`MorphTerrainSampler.java:227` `2200/11000*127` 写死旧剖面~~ ✅ 2026-12-25 已收口：
+     `MorphOceanAssembler` 私有常量改名 `LEGACY_OCEAN_DEPTH_BLOCKS`/`LEGACY_BLOCKS_PER_E_LAND`，公共 `BLOCKS_PER_E_SEA` 保留 API
+     但注明“仅 legacy 诊断路径，生产绑定 heightBlocksFromE 后不读”；删除未使用的死常量 `MorphTerrainSampler.ACTIVE_SHELF_DROP_BLOCKS`。
+   - ~~`TerrainParams.java:29,120-124` 的噪声尺度注释写“块”，实际按 wu 使用；`defaults()` 默认仍是 legacy 320 口径~~ ✅ 2026-12-25 已收口（文档口径，数值不变）：
+     噪声尺度注释改 wu（并修正 continentScale 默认 4000 说明）；`defaults()` 增 javadoc 明确其为 legacy-320 兼容默认，
+     仅服务旧存档/旧探针/未注入 profile 的回退；新世界纵向范围由 `HeightProfile`（默认 v2-512）给出。
+   - ~~`ModelHydrologyProvider.java:155` 注释写 `STEP` 是 wu，实际按 blocks~~ ✅ 2026-12-25 已收口：
+     `STEP` 注释改为 MC block（默认 2 blocks = 1 wu，hs=2），删除重复错误注释并同步窗口布局说明。
+   - ~~`CrustField` legacy `METERS_PER_E=11000` 与 V2 `V2_METERS_PER_E≈4891` 并存且注释易混~~ ✅ 2026-12-25 已收口：
+     legacy 常量改名 `LEGACY_METERS_PER_E` 并注明仅 legacy `oceanLocalDelta`/`of` 路径使用；V2 路径用 `V2_METERS_PER_E`；
+     `verifyTerrainScale` 单位豁免名单同步登记。
 8. **阈值治理仍窄，`TerrainScale` 的“全部高度阈值”声明不成立**
    - `verifyTerrainScale` 只扫 12 个文件的 `static final *_E` 声明；关键字扫描在这 12 个文件里仍有约 45 处内联数字阈值（`smoothstep/smoothMin/softPos/clamp` 等），全仓约 300 处（52 文件）。
    - 典型未收口：`CrustField.java:300,317,371,378,427,557` 重复 `smoothstep(0.30,0.70,continental01)` / `(0.15,0.75,age)`；`OceanFeatures.java:203-553` 11+ 处内联 e 阈值；`V2InfiniteCrustField.java:39,56,86,353-356,489-510` 的 raw/e 阈值；`V2TypeHeightRange.java` 表；`BiomeClassifier.java:159-162,254-258,490` 的雪线/海滩 e 阈值；`V2HotspotChainField`、`LandFeatures` 的 e 常量；`CoastalDrivers` 的若干无量纲窗；`CellGenerator`/`ProcessContext` 的 0.97/0.98 软顶重复。
    - `TerrainParams.MAX_LAND_HI_E=0.95` 与 `MorphScale.LAND_E_CAP=0.95` 双写；`MorphScale.E_SOFT_KNEE_E=0.02` 与 `TerrainScale.E_SOFT_KNEE_E=0.02` 双写；`verifyV2ParameterRegistry` 只扫 `src/v2/java` 且只查名字是否出现，不看数值/单位/是否仍在用。
+   - ✅ 2026-12-25 已先加跨契约一致性守卫：`verifyTerrainScale` 除扫描外，校验
+     `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E` 与 `MorphScale.LAND_E_CAP == TerrainParams.MAX_LAND_HI_E`
+     （不相等直接红）；其余裸阈值收口仍待后续。
 9. **巨型类与超长函数（与“单函数 ≤80 行”规则冲突）**
    - 近似统计：**75 个方法 >80 行**；最长：`DeterministicSkeleton.java:2884` 607 行、`HydrologyPipeline.java:392` 502 行、`GeoGenesisConfig.java:462` 465 行、`TectonicField.java:1074` 438 行、`HydrologyPipeline.java:457` 436 行、`ModelHydrologyProvider.java:2614` 418 行、`ErosionEngine.java:891` 304 行、`GeoGenesisGenerator.java:1249` 292 行、`MorphTerrainSampler.java:526` 165 行、`GeoGenesisTerrain.java:743` 139 行、`CrustField.java:459` 126 行。
    - 大类：`ModelHydrologyProvider` 5,617 行、`DeterministicSkeleton` 4,740、`PreviewDisplay` 3,525、`GeoGenesisConfigScreen` 2,301、`TectonicField` 2,285、`GeoGenesisGenerator` 2,162、`ErosionEngine` 1,448、`MorphLandField` 1,322、`GeoGenesisTerrain` 976、`MorphTerrainSampler` 861、`ParticleTile` 872。
@@ -165,7 +179,11 @@
 
 ### 批次 B：模块化/单位 P1（约 2–3 回合）
 1. 拆巨型类/长函数：优先 `TectonicField.sample`、`MorphTerrainSampler.terrainSample`、`ErosionEngine.simulateDrop`、`GeoGenesisTerrain.applyHydrologyValley`、`GeoGenesisGenerator` 单函数、`ModelHydrologyProvider.decideColumn`/`HydrologyPipeline`（后两者可并入水文升级）；目标公共方法 ≤80 行、每类单一职责。
-2. 单位收口：Morph 的 `_BLOCKS` 常量改名 `_WU` 或按 `hs` 换算；`TerrainParams` 噪声尺度注释改 wu；`ModelHydrologyProvider.STEP` 注释改 blocks；统一 legacy/V2 米↔e 说明；把 `TerrainParams` 默认与新世界 `HeightProfile` 解耦（明确 legacy 默认只服务旧存档/探针）。
+2. ~~单位收口：Morph 的 `_BLOCKS` 常量改名 `_WU` 或按 `hs` 换算；`TerrainParams` 噪声尺度注释改 wu；`ModelHydrologyProvider.STEP` 注释改 blocks；统一 legacy/V2 米↔e 说明；把 `TerrainParams` 默认与新世界 `HeightProfile` 解耦~~ ✅ 2026-12-25 已完成：
+   Morph `_BLOCKS`→`_WU`（MorphBoundaryGeometry/MorphLandField）+ 坐标注释统一；MorphOceanAssembler legacy 常量改名并标注；
+   删除死常量 `ACTIVE_SHELF_DROP_BLOCKS`；`TerrainParams` 噪声尺度注释改 wu 且 `defaults()` 标注 legacy-320 兼容；
+   `ModelHydrologyProvider.STEP` 改 MC block；`CrustField` `LEGACY_METERS_PER_E` 与 `V2_METERS_PER_E` 分开口径；
+   `verifyTerrainScale` 增 2 组跨契约一致性校验。行为零变化（P1 三 SHA、V2 deltaSha 不变）。
 3. 阈值治理：把 `OceanFeatures`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2TypeHeightRange`、`BiomeClassifier`、`LandFeatures`、`CoastalDrivers` 等纳入 `TerrainScale` 或各自显式契约，`verifyTerrainScale` 扩文件范围并增加跨契约一致性检查（如 `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E`、`LAND_E_CAP == MAX_LAND_HI_E`）；`verifyV2ParameterRegistry` 扩到 `src/main` 并核对值/单位。
 4. 删除死代码/残留：`MacroClimateHint`、`RuneErosionFilter`（连同自检迁移/删除）、`WorldChannelGeometry`、`SurfaceCellAdapter`、`CellGenerator` 死字段/死方法、`Cell.landFeat` 及死分支、`LandFeatures` 或明确归档、v2 归档 66 文件与 7 个编译死文件移出源码树；`MorphTerrainSampler` 未用 import。
 5. 全局静态状态实例化/快照化：`CaveShape`/`OreVeins` 配置/种子、`ContinuousRiverNetwork` 开关、`GeoGenesisGenerator` 世界参数、`WorldHeightSettings`、`VanillaDecorationFilter` 缓存等，至少保证同进程多世界/预览隔离；`SpawnSelection` 时间戳只留应用层并标注。

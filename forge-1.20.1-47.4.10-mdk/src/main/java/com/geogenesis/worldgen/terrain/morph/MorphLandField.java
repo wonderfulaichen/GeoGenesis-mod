@@ -12,7 +12,7 @@ import java.util.Map;
  *
  * <h3>一条链</h3>
  * <pre>
- * site 权重  —— {@link MorphBoundaryGeometry} 的 Voronoi 权重（±120 块 smoothstep，块为单位的
+ * site 权重  —— {@link MorphBoundaryGeometry} 的 Voronoi 权重（±120 wu smoothstep，wu 为单位的
  *               world 折线距离；<b>不用</b> edge 值乘常数冒充距离）
  *      ↓ 按 {@code catalog.slotEntry(geometry.slotOfCell(cell))} 归并同一 recipe
  * 条目权重   —— 和归一到 1，单条目时走内核的 onehot 重载
@@ -36,8 +36,8 @@ import java.util.Map;
  *
  * <h3>★ 分窗：世界固定 tile + 局部几何，不做整幅大几何</h3>
  * <p>{@link MorphBoundaryGeometry} 的一次构建会枚举盒子内的站点、求精确 Voronoi 边并把边映回
- * world（反 warp 牛顿，折线密集到 2 块）。整幅 1401² 一个几何 ⇒ 站点/边/折线同时爆炸。
- * 本类改成<b>世界固定 1024 块 tile</b>：</p>
+ * world（反 warp 牛顿，折线密集到 2 wu）。整幅 1401² 一个几何 ⇒ 站点/边/折线同时爆炸。
+ * 本类改成<b>世界固定 1024 wu tile</b>：</p>
  * <pre>
  *   tile 中心 = (floor(x/1024)+0.5)·1024        ← 只由坐标决定，可世界无限平移
  *   查询圆半径 ≥ √2·512 = 724.0779             ← tile 内任一点都在圆内（含对角）
@@ -49,7 +49,7 @@ import java.util.Map;
  * <h3>★ 性能：只做必要缓存</h3>
  * <ul>
  *   <li>每个 tile 把全部 world 折线拆成<b>线段</b>，按格（site）索引，并给每条线段、每个格、
- *       每 16 段的分块各存 bbox；查询时 bbox 距离 &gt; 120 直接跳过 —— 该段对 {@code progress}
+ *       每 16 段的分块各存 bbox；查询时 bbox 距离 &gt; 120 wu 直接跳过 —— 该段对 {@code progress}
  *       的贡献<b>恒为精确 0</b>，所以跳过不改变产出（不是"用 edge 常数近似距离"）。</li>
  *   <li>同点复用：{@code sample(x,z)} 缓存最近一次 (x,z) 的完整结果。</li>
  *   <li>tile 几何按世界 tile 键做 LRU（{@value #CACHE_TILES} 个），不整幅常驻。</li>
@@ -70,25 +70,25 @@ public final class MorphLandField {
 
     // ============================================================ 常量
 
-    /** 世界固定 tile 边长（块）。 */
-    static final double TILE_BLOCKS = 1024.0;
+    /** 世界固定 tile 边长（wu；1 wu = horizontalScale block，默认 2 ⇒ 2048 blocks）。 */
+    static final double TILE_WU = 1024.0;
     /**
-     * 查询圆半径（块）。下界 = tile 半对角 {@code √2·512 = 724.0779...}；
+     * 查询圆半径（wu）。下界 = tile 半对角 {@code √2·512 = 724.0779...}；
      * 取 728 使 {@code (半径 + 120) − 半对角 ≈ 123.9 > 120}，即 ±120 权重带整体落在几何盒内。
      */
-    static final double QUERY_RADIUS = 728.0;
+    static final double QUERY_RADIUS_WU = 728.0;
     /** {@link MorphBoundaryGeometry#of} 的站点窗口半宽下限（格）；实际值由闭式界自动放大。 */
     static final int REQ_HALF = 4;
-    /** world 折线弦偏差（块）。 */
+    /** world 折线弦偏差（wu）。 */
     static final double CHORD_TOL = 0.02;
-    /** world 折线单段最大长度（块），防中点采样漏掉 S 形。 */
-    static final double MAX_SEG_BLOCKS = 2.0;
+    /** world 折线单段最大长度（wu），防中点采样漏掉 S 形。 */
+    static final double MAX_SEG_WU = 2.0;
     /** tile 几何 LRU 容量。1401² 图跨 2×2 tile，留 8 个足够且不会爆内存。 */
     static final int CACHE_TILES = 8;
     static final int ENTRY_COUNT = MorphCatalog.ENTRY_COUNT;
     /** 覆盖层用的旧台地条目下标（= {@code unmixable[0]}）。 */
-    /** 权重带半宽（块），直接取几何口径，不另写常数。 */
-    private static final double BAND = MorphBoundaryGeometry.BAND_HALF_BLOCKS;
+    /** 权重带半宽（wu），直接取几何口径，不另写常数。 */
+    private static final double BAND = MorphBoundaryGeometry.BAND_HALF_WU;
     /** 每 cell 有序线段的分块大小（连续段数）；分块 bbox 粗剔除用。 */
     private static final int CHUNK_SEGMENTS = 16;
     /**
@@ -173,7 +173,7 @@ public final class MorphLandField {
     /**
      * @param catalog    18 条目目录（族种子由它派生）
      * @param assembly   同一种子的组装骨架（分区/票槽/遮罩/覆盖族）
-     * @param regionScale 区域尺度（块）
+     * @param regionScale 区域尺度（wu）
      */
     MorphLandField(MorphCatalog catalog, MorphAssembly assembly, float regionScale) {
         this(catalog, assembly, regionScale, true);
@@ -436,7 +436,7 @@ public final class MorphLandField {
         //   与台地 overlay 同机制（用户裁定：火山属于「地形类型 = 局部具体化」）。
         //
         //   · 增盈式：`covered + edifice`（火山是建在既有地形上的山体，加法物理正确；
-        //     幅度 0.24e 只影响局部 240 块半径，不触发 trend 那样的预算问题）
+        //     幅度 0.24e 只影响局部 240 wu 半径，不触发 trend 那样的预算问题）
         //   · 陆上门控：edifice 内部按<b>火山中心</b>用 `volcanoLandProbe` 判定
         //     （基线 `centerFactorOf` 的教训——逐点门控会让火山跨海岸线被斜切）
         //   · trend=0 且无火山 ⇒ 逐位不变（原式分支）
@@ -847,9 +847,9 @@ public final class MorphLandField {
         // 换来的是"绝大多数采样不必排队等别人建几何"。
         long t0 = System.nanoTime();
         MorphBoundaryGeometry g = MorphBoundaryGeometry.of(assembly.partition(), regionScale,
-                center(tx), center(tz), QUERY_RADIUS, REQ_HALF, CHORD_TOL,
+                center(tx), center(tz), QUERY_RADIUS_WU, REQ_HALF, CHORD_TOL,
                 assembly.slotCount(), assembly.slotCategories(), assembly.seed());
-        g.setMaxSeg(MAX_SEG_BLOCKS);
+        g.setMaxSeg(MAX_SEG_WU);
         Tile built = new Tile(catalog, g, tx, tz, (System.nanoTime() - t0) / 1_000_000L, siteWeightsFn);
         synchronized (tileLock) {
             Tile existing = tiles.get(key);
@@ -870,7 +870,7 @@ public final class MorphLandField {
      * 余量，所以这道守卫在合法输入上永不触发。</p>
      */
     static int tileIndex(double v) {
-        double t = v / TILE_BLOCKS;
+        double t = v / TILE_WU;
         if (!Double.isFinite(t) || t <= Integer.MIN_VALUE + 2 || t >= Integer.MAX_VALUE - 2) {
             throw new IllegalArgumentException("world coordinate outside tile-index range: " + v);
         }
@@ -878,7 +878,7 @@ public final class MorphLandField {
     }
 
     static double center(int tileIndex) {
-        return (tileIndex + 0.5) * TILE_BLOCKS;
+        return (tileIndex + 0.5) * TILE_WU;
     }
 
     // ============================================================ 数据载体
@@ -920,7 +920,7 @@ public final class MorphLandField {
      * 通过粗剔除的段仍走原 {@code segmentOutsideBand + segmentDistance} 判据。</p>
      *
      * <p><b>⚠ 为什么不能用 {@code dx²+dz² > BAND²} 做粗筛</b>（本副本曾如此，已改）：
-     * 线段侧判据是 {@code fl(sqrt(fl(dx²+dz²))) > 120}，块侧若是
+     * 线段侧判据是 {@code fl(sqrt(fl(dx²+dz²))) > 120}（wu），块侧若是
      * {@code fl(dx²+dz²) > 14400}，两者在边界上<b>可以不同真</b>。反例路径：块被打到
      * {@code fl(dx²+dz²) = 14400 + 1ulp}（判为"剔除"），而块内某线段的
      * {@code sqrt(fl(...))} 落在 {@code (120, 120+ulp/2)} 区间 ⇒ 舍入回 <b>恰好 120.0</b>

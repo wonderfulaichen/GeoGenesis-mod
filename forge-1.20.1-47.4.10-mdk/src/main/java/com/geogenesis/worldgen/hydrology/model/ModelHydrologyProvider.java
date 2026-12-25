@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <h2>窗口布局（与 RegionContractProbe 验证口径严格一致）</h2>
  * <pre>
  *   region = 512×512 block（世界对齐，floorDiv）
- *   窗口中心 = region 中心；半径 = 256 + 96(halo) = 352（step=4 整除）
+ *   窗口中心 = region 中心；半径 = 256 + 96(halo) = 352（默认 step=2 blocks 整除）
  *   ⇒ 区域内所有点距窗口缘 ≥ 96 块 = RegionContractProbe 的 interior 口径
  *     （该探针实测：双方 interior 同点水位逐位一致 max|Δ|=0、河道一致 99.2%）
  * </pre>
@@ -150,13 +150,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * <p>要实验：{@code -Dgeogenesis.modelHalo=512}。</p>
      */
     private static final int HALO = Integer.getInteger("geogenesis.modelHalo", 96);
-    /** 网格步长（block）—— 生产形态（方案 P3 实测口径）。 */
     /**
-     * 水文模型格距（wu）。<b>默认 2</b>。
+     * 水文模型格距（MC block）。<b>默认 2 blocks</b>（默认 horizontalScale=2 ⇒ 1 wu）；
+     * REGION/HALO/窗口坐标与 {@link HydrologyPipeline} 的网格坐标均以 MC block 计，
+     * 仅采样地形时由门面换 wu，不要把 STEP 当 wu。
      *
      * <p><b>为什么是 2 而不是 4 或 1</b>（2026-10-21 实测）：</p>
      * <table border="1">
-     *   <tr><th>STEP</th><th>贴合率中位</th><th>&gt;60° 夹角</th><th>生产图耗时</th></tr>
+     *   <tr><th>STEP（blocks）</th><th>贴合率中位</th><th>&gt;60° 夹角</th><th>生产图耗时</th></tr>
      *   <tr><td>4</td><td>41.9%</td><td>—</td><td>290 s</td></tr>
      *   <tr><td><b>2</b></td><td><b>97.8%</b></td><td><b>18.5%</b></td><td><b>300 s</b></td></tr>
      *   <tr><td>1</td><td>100.0%</td><td>15.5%</td><td>568 s（×2）</td></tr>

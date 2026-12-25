@@ -22,9 +22,9 @@ package com.geogenesis.worldgen.terrain.morph;
  */
 final class MorphRegionPartition {
 
-    /** 参考预设 {@code terrainRegionSize = 1200}（{@code Presets.java:36}）。 */
+    /** 参考预设 {@code terrainRegionSize = 1200 wu}（{@code Presets.java:36}）。 */
     static final float REGION_SCALE = 1200f;
-    /** 区域边界扭曲：{@code simplex(400, 1)} 两级，位移 ±200/2（{@code Heightmap.java:99-109}）。 */
+    /** 区域边界扭曲：{@code simplex(400, 1)} 两级，位移 ±200/2（wu；{@code Heightmap.java:99-109}）。 */
     private static final float WARP_SCALE = 400f;
     private static final float WARP_STRENGTH = 200f;
 
@@ -85,7 +85,7 @@ final class MorphRegionPartition {
 
     int seed() { return seed; }
 
-    /** 分区频率（{@code 1/regionScale}），单位 1/块。 */
+    /** 分区频率（{@code 1/regionScale}），单位 1/wu。 */
     float frequency() { return frequency; }
 
     float regionScale() { return regionScale; }

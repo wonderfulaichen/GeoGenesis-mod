@@ -77,7 +77,7 @@ import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
  */
 public final class MorphTerrainSampler {
 
-    /** 陆地场默认区域尺度（块），与参考预设 {@code terrainRegionSize} 同值。 */
+    /** 陆地场默认区域尺度（wu；默认 1200 wu = 2400 blocks），与参考预设 {@code terrainRegionSize} 同值。 */
     static final float REGION_SCALE = 1200f;
     /** 深海噪声的种子偏移（与正典口径一致）。 */
     static final long OCEAN_SEED_OFFSET = 3L;
@@ -218,15 +218,6 @@ public final class MorphTerrainSampler {
      */
     private static final boolean CRUST_OCEAN_EBASE =
             !"false".equals(System.getProperty("geogenesis.crustOceanEBase"));
-
-    /**
-     * ★ 阶段二（2026-11-14）：陆缘剖面——<b>主动陆缘削减</b>的幅度（格）。
-     *
-     * <p>2200 地质米 × (127 格/e ÷ 11000 m/e) = 25.4 格：主动陆缘（俯冲带邻近）的
-     * 陆架控制点从 −7 格压到 ≈−32 格 ⇒ 海岸直接临 2~4km 深水（无陆架）。
-     * 被动陆缘（margin=0）保持 −7 格（地球陆架 <200m）。</p>
-     */
-    static final double ACTIVE_SHELF_DROP_BLOCKS = 2200.0 / 11000.0 * 127.0;
 
     /**
      * 主动陆缘因子 0~1：会聚（conv 正侧）× 离边界近（distRaw 衰减）。
@@ -413,7 +404,7 @@ public final class MorphTerrainSampler {
     /**
      * 可指定区域尺度的构造器：尺度越小 ⇒ Voronoi 类型格越密、地貌斑块越碎。
      *
-     * @param regionScale 区域尺度（块），必须 &gt; 0
+     * @param regionScale 区域尺度（wu），必须 &gt; 0
      */
     public MorphTerrainSampler(long seed, TerrainParams params, int minY, int maxY, float regionScale) {
         this(seed, params, HeightProfile.legacy(minY, maxY, params.seaLevel()), regionScale, null);

@@ -24,7 +24,7 @@ package com.geogenesis.worldgen.terrain.morph;
  */
 final class MorphGeometryTransform {
 
-    /** warp 位移幅度（块），与 {@link MorphRegionPartition} 的 § WARP_STRENGTH 同值同义。 */
+    /** warp 位移幅度（wu），与 {@link MorphRegionPartition} 的 § WARP_STRENGTH 同值同义。 */
     static final double STRENGTH = 200.0;
 
     private final Axis warpX;
@@ -79,7 +79,7 @@ final class MorphGeometryTransform {
         return new double[]{(x + o[0]) * frequency, (z + o[1]) * frequency};
     }
 
-    /** {@code {u, v, du/dx, du/dz, dv/dx, dv/dz}}（u 每块）。 */
+    /** {@code {u, v, du/dx, du/dz, dv/dx, dv/dz}}（u 每 1 wu）。 */
     double[] forwardAndJacobian(double x, double z) {
         double[] j = offsetAndJacobian(x, z);
         return new double[]{(x + j[0]) * frequency, (z + j[1]) * frequency,
