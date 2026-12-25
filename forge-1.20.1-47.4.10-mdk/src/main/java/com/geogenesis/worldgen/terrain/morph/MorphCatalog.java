@@ -130,21 +130,12 @@ final class MorphCatalog {
     private final int[] slotTable;
 
     /**
-     * ★ 2026-12-06（仅 V2）：dales 等配方里的「线性窗口」改 C¹ 平滑窗口
-     * （见 {@link HillsRecipe} 的 {@code smoothWindows}）。生产链固定 false ⇒ P1 SHA 不动。
-     */
-    private final boolean smoothRecipeWindows;
-
-    /**
      * @param seed 世界种子；族种子 = {@code seed + 固定偏移}
+     *
+     * <p>配方窗口统一使用 C¹ 平滑窗口（原线性窗口分支已随 legacy 删除）。</p>
      */
     MorphCatalog(long seed) {
-        this(seed, false);
-    }
-
-    MorphCatalog(long seed, boolean smoothRecipeWindows) {
         this.seed = seed;
-        this.smoothRecipeWindows = smoothRecipeWindows;
         buildAtoms();
         int[] cursor = {base(seed)};
         buildComposites(cursor);
@@ -183,19 +174,19 @@ final class MorphCatalog {
     }
 
     private HillsRecipe dales(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.DALES_GEO, smoothRecipeWindows);
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.DALES_GEO, true);
         h.seed(familySeed);
         return h;
     }
 
     private HillsRecipe hills1(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_1_GEO, smoothRecipeWindows);
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_1_GEO, true);
         h.seed(familySeed);
         return h;
     }
 
     private HillsRecipe hills2(long familySeed) {
-        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_2, smoothRecipeWindows);
+        HillsRecipe h = new HillsRecipe(HillsRecipe.Variant.HILLS_2, true);
         h.seed(familySeed);
         return h;
     }
@@ -257,7 +248,7 @@ final class MorphCatalog {
      * {@code scaler=Perlin(b+5,200,3)}。</p>
      */
     private Entry badlands(long familySeed) {
-        BadlandsRecipe b = new BadlandsRecipe(smoothRecipeWindows);
+        BadlandsRecipe b = new BadlandsRecipe(true);
         b.seed(familySeed);
         MorphNoise.Node height = b.heightNode();
         MorphNoise.Node dbgHills = b.hillsNode();
@@ -284,7 +275,7 @@ final class MorphCatalog {
      * 断言结构后取 {@code Erosion.input} 作 raw，并把 direction 与 erosion 种子交给引擎。</p>
      */
     private Entry mountain(long familySeed) {
-        MountainsRecipe m = new MountainsRecipe(MountainsRecipe.Variant.M1_GEO, smoothRecipeWindows);
+        MountainsRecipe m = new MountainsRecipe(MountainsRecipe.Variant.M1_GEO, true);
         m.seed(familySeed);
         MorphNoise.Node height = m.heightNode();
         if (!(height instanceof MorphNoise.Mul mul) || !(mul.b() instanceof MorphNoise.Constant c)
@@ -322,7 +313,7 @@ final class MorphCatalog {
                 //   过渡带读作「规律带」。V2 改为 3 倍频（600/300/150）并归一化回单倍频
                 //   幅度（0.5/0.875）⇒ 过渡带宽不变、边界变为有机不规则
                 //   （与站点 ±120 边界带同类的自然形状）。生产保持 1 倍频原样，P1 逐位不变。
-                MorphNoise.Node selector = smoothRecipeWindows
+                MorphNoise.Node selector = true
                         ? new MorphNoise.Mul(
                                 MorphNoise.Perlin.ofScale(cursor[0], SELECTOR_SCALE, 3),
                                 // RMS 归一化（3 倍频 σ≈0.573·0.35 vs 单倍频 0.5·0.35 ⇒ ×0.875），
@@ -334,7 +325,7 @@ final class MorphCatalog {
                         SELECTOR_SCALE / 2f);
                 entries[k] = Entry.composite(k, entries[i].id + "+" + entries[j].id,
                         (entries[i].weight + entries[j].weight) / 2f, entries[i], entries[j],
-                        selector, smoothRecipeWindows);
+                        selector, true);
                 k++;
             }
         }

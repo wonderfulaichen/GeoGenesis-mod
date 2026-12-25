@@ -9,6 +9,13 @@
 > `地理常识` = 地质/地理量级区间；`原型标定` = 测试确定（**须附日志**）
 >
 > ⚠ 本文只登记**影响地形产出**的常量。纯实现细节（缓存大小、搜索半径）标为 `实现`。
+>
+> ⚠ **2026-12-25 legacy-320 分支已删除**：下文 §5.16–§5.18 等历史记录中的
+> “生产/legacy 对照”、`CrustField.oceanLocalDelta`、`ProductionBaseProvider`、
+> `-Dgeogenesis.baseProvider=v2` 与旧 P1 SHA（`0584ed82…`/`42899fb8…`）均为历史留档，
+> 不再代表可切换路径。现行唯一生产链是 V2；P1 新基准为
+> `productionCellSha=0ad9bb05f0e547cce75f1d25931e38573c42d710dd0477106ad67fb200d15053`、
+> `landCellSha=5bf33113f01879b0c6a55ebb35c20759afc47ad9d90e651dd249416eabaa417b`（landCells=712396）。
 
 ---
 
@@ -933,7 +940,7 @@ V2 基底身份（`v2-envelope-16`）已递增。
 （×0.875：3 倍频 σ≈0.573×0.35 vs 单倍频 0.5×0.35），恢复 alpha 分布与类型平衡，
 同时保留多倍频带来的有机边界细节。缓存 203 / `v2-envelope-23`。
 
-**缓存身份（现行）**：`CACHE_SCHEMA_VERSION=204`、`ProcessContext`
+**缓存身份（当时）**：`CACHE_SCHEMA_VERSION=204`、`ProcessContext`
 V2 基底身份 `v2-envelope-24`（复合选择器多倍频 RMS 归一 + 水线斜率连续化 +
 权重反馈软饱和 + v2 海洋局部层恢复）。
 

@@ -6,7 +6,7 @@ import java.util.Objects;
  * 世界纵向范围的纯 Java profile。
  *
  * <p>世界边界负责区块可用空间，surface 边界负责自然地表的高度契约。
- * 旧构造器会创建 legacy profile，保持历史高度映射不变。</p>
+ * 所有 profile 统一使用 V2 自然地表高度映射（海岸斜率连续积分、接近上下界连续收束）。</p>
  */
 public record HeightProfile(
         String id,
@@ -14,21 +14,15 @@ public record HeightProfile(
         int worldMaxY,
         int seaLevelY,
         int surfaceMinY,
-        int surfaceMaxY,
-        boolean naturalSurfaceBounds) {
+        int surfaceMaxY) {
 
-    public static final String LEGACY_ID = "legacy-320";
     public static final String V2_ID = "v2-512";
 
-    private static final HeightProfile LEGACY_DEFAULT =
-            new HeightProfile(LEGACY_ID, -64, 320, 63, -64, 320, false);
     /**
      * v2：世界 -64..512；自然地表上限 496（留 16 格构建余量）。
-     * <p>★ 2026-12-16：陆地斜率改用 512 预算（旧版仍用 legacy 320 预算，
-     * 导致 v2 实际峰顶只有约 200–270，与“512 世界 / 峰顶 300+”口径冲突）。</p>
      */
     private static final HeightProfile V2_DEFAULT =
-            new HeightProfile(V2_ID, -64, 512, 63, 20, 496, true);
+            new HeightProfile(V2_ID, -64, 512, 63, 20, 496);
 
     public HeightProfile {
         Objects.requireNonNull(id, "id");
@@ -41,26 +35,22 @@ public record HeightProfile(
         }
     }
 
-    public static HeightProfile legacy() {
-        return LEGACY_DEFAULT;
-    }
-
-    /** 保留诊断/旧 API 可传入的任意世界边界，同时使用历史映射语义。 */
-    public static HeightProfile legacy(int minY, int maxY, int seaLevel) {
-        if (minY == -64 && maxY == 320 && seaLevel == 63) return LEGACY_DEFAULT;
-        return new HeightProfile(LEGACY_ID, minY, maxY, seaLevel, minY, maxY, false);
-    }
-
     public static HeightProfile v2() {
         return V2_DEFAULT;
     }
 
     /**
-     * 自定义世界纵向设置（新建世界的世界底/顶/海平面/自然地表范围）。
+     * 以给定世界边界构造 profile，surface 取世界边界。
+     * 仅用于诊断/测试的便利构造；生产世界纵向范围由 {@code WorldHeightSettings} 派生。
+     */
+    public static HeightProfile range(int worldMinY, int worldMaxY, int seaLevelY) {
+        return custom(worldMinY, worldMaxY, seaLevelY, worldMinY, worldMaxY);
+    }
+
+    /**
+     * 自定义世界纵向设置（世界底/顶/海平面/自然地表范围）。
      *
-     * <p>与 {@code v2-512} 相同语义：{@code naturalSurfaceBounds=true}，海侧用软收束、
-     * 陆侧按当前世界顶部预算；如果数值恰好等于内置 profile，返回规范内置实例，
-     * 以保持默认世界的缓存键/产出完全一致。</p>
+     * <p>如果数值恰好等于内置 profile，返回规范内置实例，以保持默认世界的缓存键/产出完全一致。</p>
      */
     public static HeightProfile custom(int worldMinY, int worldMaxY, int seaLevelY,
                                        int surfaceMinY, int surfaceMaxY) {
@@ -73,13 +63,12 @@ public record HeightProfile(
         String id = "custom:" + worldMinY + ":" + worldMaxY + ":" + seaLevelY
                 + ":" + surfaceMinY + ":" + surfaceMaxY;
         return new HeightProfile(id, worldMinY, worldMaxY, seaLevelY,
-                surfaceMinY, surfaceMaxY, true);
+                surfaceMinY, surfaceMaxY);
     }
 
     public static HeightProfile fromId(String id) {
         if (V2_ID.equals(id)) return V2_DEFAULT;
-        if (LEGACY_ID.equals(id) || id == null || id.isBlank()) return LEGACY_DEFAULT;
-        if (id.startsWith("custom:")) {
+        if (id != null && id.startsWith("custom:")) {
             String[] p = id.split(":", -1);
             if (p.length == 6) {
                 try {
@@ -91,10 +80,6 @@ public record HeightProfile(
             }
         }
         throw new IllegalArgumentException("Unknown GeoGenesis height profile: " + id);
-    }
-
-    public boolean isV2() {
-        return V2_ID.equals(id);
     }
 
     public double clampNaturalSurface(double worldY) {

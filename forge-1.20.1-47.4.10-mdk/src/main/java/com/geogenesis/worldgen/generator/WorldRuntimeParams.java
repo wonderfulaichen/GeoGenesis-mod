@@ -13,7 +13,7 @@ import com.geogenesis.worldgen.terrain.TerrainParams;
 public final class WorldRuntimeParams {
 
     private static volatile TerrainParams params = null;
-    private static volatile HeightProfile heightProfile = HeightProfile.legacy();
+    private static volatile HeightProfile heightProfile = HeightProfile.v2();
     private static volatile boolean morphBase = true;
 
     private WorldRuntimeParams() { }
@@ -25,7 +25,7 @@ public final class WorldRuntimeParams {
     public static HeightProfile heightProfile() { return heightProfile; }
 
     public static void setHeightProfile(HeightProfile value) {
-        heightProfile = value != null ? value : HeightProfile.legacy();
+        heightProfile = value != null ? value : HeightProfile.v2();
     }
 
     public static boolean morphBase() { return morphBase; }
@@ -35,7 +35,7 @@ public final class WorldRuntimeParams {
     /** 回到未绑定世界时的默认值。 */
     public static void reset() {
         params = null;
-        heightProfile = HeightProfile.legacy();
+        heightProfile = HeightProfile.v2();
         morphBase = true;
     }
 
@@ -49,7 +49,7 @@ public final class WorldRuntimeParams {
     public static void restore(Snapshot s) {
         if (s == null) return;
         params = s.params();
-        heightProfile = s.heightProfile() != null ? s.heightProfile() : HeightProfile.legacy();
+        heightProfile = s.heightProfile() != null ? s.heightProfile() : HeightProfile.v2();
         morphBase = s.morphBase();
     }
 }

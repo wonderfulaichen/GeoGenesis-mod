@@ -141,11 +141,10 @@ public record TerrainParams(
     public static final double MAX_LAND_HI_E = 0.95;
 
     /**
-     * 历史/兼容默认参数（legacy-320 口径：minY=-64/maxY=320/seaLevel=63，e=0 → Y=63）。
+     * 诊断/测试默认参数（海平面 63；minY/maxY 保留历史诊断默认值 -64/320）。
      *
-     * <p>⚠ 新世界的纵向范围/海平面由 {@link HeightProfile}（默认 {@code v2-512}: -64..512，
-     * surface 20..496，海平面 63）决定；本默认值只服务旧存档/旧探针与未注入 profile 的回退，
-     * 不要用它推断新世界高度包络。</p>
+     * <p>⚠ 世界纵向范围/海平面由 {@link HeightProfile}（默认 {@code v2-512}: -64..512，
+     * surface 20..496，海平面 63）决定；不要用本默认值推断新世界高度包络。</p>
      */
     public static TerrainParams defaults() {
         return new TerrainParams(

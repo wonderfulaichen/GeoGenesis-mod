@@ -52,19 +52,12 @@ public final class V2SlopeSectionProbe {
             TerrainParams params = config.params();   // 读真实 toml（与出图探针同口径）
             config.printSummary(SEED);
             System.out.printf(Locale.ROOT,
-                    "JVM: baseProvider=%s v2SiteShares=%s tectonicFeatures=%s "
-                            + "tectonicTrend=%s%n",
-                    System.getProperty("geogenesis.baseProvider", "<profile>"),
+                    "JVM: baseProvider=v2-envelope-37 v2SiteShares=%s tectonicFeatures=%s%n",
                     System.getProperty("geogenesis.v2SiteShares", "true"),
-                    System.getProperty("geogenesis.tectonicFeatures", "true"),
-                    System.getProperty("geogenesis.tectonicTrend", "true"));
+                    System.getProperty("geogenesis.tectonicFeatures", "true"));
 
             MorphTerrainSampler sampler = new MorphTerrainSampler(
                     SEED, params, HeightProfile.fromId(profileId));
-            if (!sampler.usesV2BaseProvider()) {
-                throw new IllegalStateException("本探针要求 V2 整体层：profile 应为 v2-512，"
-                        + "或显式 -Dgeogenesis.baseProvider=v2");
-            }
             HeightCurve curve = sampler.heightCurve();
             double hs = params.horizontalScale();
             // 布局（与采样器内部同一骨架参数）：定位「距离包络」这类硬切来源。

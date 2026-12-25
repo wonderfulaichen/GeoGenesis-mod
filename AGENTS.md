@@ -102,7 +102,7 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 
 **守护方式：`gradlew verifyBaseCore`（已纳入 `runWorldgenGate`）。**
 不拆 Gradle 多模块；用「自动扫描 worldgen/ + 应用层白名单 + 真实编译」守边界。
-2026-12-25 实测（批次 B 收口后）：核心 165 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
+2026-12-25 实测（legacy-320 分支移除后）：核心 164 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
 
 ⚠ **已登记技术债**（白名单里标「⚠」的项，迁完应删除）：
 `Cell → Climate → ForgeConfigSpec` 链已于 2026-12-25 解耦——`Climate`/`ClimateZone` 改读纯 Java
@@ -125,7 +125,7 @@ Forge 配置（白名单 ⚠ 项），待后续迁到适配端；`hydrology/**` 
 | `worldgen/terrain/TectonicField.java` + `TectonicDeformation.java` | 构造骨架（Voronoi 板块 + 连续加权投票应力）。★ **构造→高度已有三条活通道**（2026-11-13~17 接线，详见结构事实 §一与 [`audit/geology/GeoGenesis-模组结构核查-20261118.md`](audit/geology/GeoGenesis-模组结构核查-20261118.md)）：`CrustField` 海床基准 / `TectonicTrend` 陆地趋势 / `OceanFeatures` 洋中脊·海山·弧沟。`elevationOffset` 仍探针专用；形变 `TectonicDeformation.offset` 仍未接生产 |
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（默认 v2 约 413 格/e），海侧不吃（127 格/e），两者不对称；预览已委托同一 `HeightCurve`（`PlanePainter`/`PreviewDisplay`/`TerrainPreview`） |
 | `worldgen/terrain/TerrainScale.java` | ★ **高度路径阈值统一契约（纯 Java）**：`COAST_SLOPE_BAND_E`、`SEA_ATTEN_DEPTH_E/PER_STEP`、`SHORE_BAND_BLOCKS`、`SEABED_MARGIN_E`、`MORPH_GATE_*`、`LAND_WEIGHT_*_E`、`INLAND_SEA_FLOOR_OFFSET_RAW` 等集中登记；名字带 `_E`/`_BLOCKS`/`_RAW` 单位。新增高度/水文/侵蚀阈值先登记于此，禁止在业务类里写裸数字；`verifyTerrainScale`（已入 `runWorldgenGate`）静态守卫受管文件的 `*_E`/e 阈值常量必须引用 `TerrainScale`/`MorphScale`（纯 morph 内核对保持零父包依赖，用 `MorphScale`），带自测负控 |
-| `worldgen/terrain/HeightProfile.java` + `worldgen/generator/WorldHeightSettings.java` | 世界纵向范围（世界底/顶、海平面、自然地表边界）。2026-12-17 起 `seaLevel/minY/maxY` 是 `MORPH_ONLY` 真实新建世界设置（0=自动对齐），应用层 `PerformanceSettings`/`WorldProfileDatapack` 写入 `dimension_type` + world preset 数据包；已有世界只读存档中的 profile |
+| `worldgen/terrain/HeightProfile.java` + `worldgen/generator/WorldHeightSettings.java` | 世界纵向范围（世界底/顶、海平面、自然地表边界）。2026-12-17 起 `seaLevel/minY/maxY` 是 `MORPH_ONLY` 真实新建世界设置（0=自动对齐），应用层 `PerformanceSettings`/`WorldProfileDatapack` 写入 `dimension_type` + world preset 数据包；已有世界只读存档中的 profile。★ 2026-12-25 起 legacy-320 分支已删除，所有 profile 统一 V2 高度映射（大陆 `worldMaxY` 预算 + 海岸斜率积分 + 地表包络收束） |
 | `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
 | `worldgen/hydrology/**` | **水文：见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
@@ -310,14 +310,14 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
   ⚠ **不要写死探针数量** —— 增删频繁（2026-11-06 一天内就归档了 60 个 Java 探针
   + 42 个 `.py` 驱动）。要现数用：
   `git ls-files 'forge-1.20.1-47.4.10-mdk/src/diagnostics/**/*.java' | wc -l`
-  （2026-12-25 实测：652 个 tracked `.java`，其中 517 个是 `*Probe`/`*Check`）。
+  （2026-12-25 实测：645 个 tracked `.java`，其中 510 个是 `*Probe`/`*Check`）。
 - **探针进程无 Forge 环境，配置恒为默认值**；用户调过参数时，探针须解析
   `run/config/geogenesis-common.toml` 才能复现游戏行为。
 - **邻居 tile 连带生成极慢**：用单 tile 直取的探针专用方法，勿走会 fire-and-forget
   生成 8 邻居的常规入口。
 - ⚠ **带判据的探针必须使进程以非零状态退出**（`System.exit(非零)` 或未捕获异常让 `JavaExec` 失败），
-  否则 Gradle 报 `BUILD SUCCESSFUL`、门禁名存实亡。2026-12-25 实测：652 个诊断 `.java` 里
-  **165 个文件**出现 `System.exit`（其余多以抛异常承载失败，如 `P1CellRenderProbe`/`ProcessRuntimeCheck`）。现数：
+  否则 Gradle 报 `BUILD SUCCESSFUL`、门禁名存实亡。2026-12-25 实测：645 个诊断 `.java` 里
+  **163 个文件**出现 `System.exit`（其余多以抛异常承载失败，如 `P1CellRenderProbe`/`ProcessRuntimeCheck`）。现数：
   `git grep -l 'System\.exit' -- 'forge-1.20.1-47.4.10-mdk/src/diagnostics/**/*.java' | wc -l`
 - ⚠ **不要用受 `.gitignore` 过滤的搜索工具判断"文件是否存在"** ——
   权威做法是 `git status --ignored` 或显式路径列目录。

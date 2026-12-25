@@ -53,15 +53,15 @@ public final class InGameSeamScanner {
             seed = 0L;
             LOGGER.warn("[SeamScan] 非单机模式无法获取世界种子，扫描基于 seed=0，结果与服务器地形不符");
         }
-        // HeightProfile：取当前世界真实纵向档位（v2/legacy 决定 e↔Y 高度映射），
-        // 而不是用 params.minY/maxY 隐式拼一个 legacy profile。
+        // HeightProfile：取当前世界真实纵向档位（决定 e↔Y 高度映射与地表包络），
+        // 而不是用 params.minY/maxY 隐式猜一个 profile。
         // 单机经集成服务器 overworld 的生成器读取，与实机生成同源；
-        // 联机/非 GeoGenesis 生成器时拿不到服务端 profile → 不猜测，降级 legacy 并告警。
+        // 联机/非 GeoGenesis 生成器时拿不到服务端 profile → 不猜测，回退默认 v2-512 并告警。
         HeightProfile resolvedProfile = resolveCurrentWorldHeightProfile(mc);
         if (resolvedProfile == null) {
-            LOGGER.warn("[SeamScan] 无法安全获取当前世界 HeightProfile，扫描回退 legacy，结果可能与实机地形不符");
+            LOGGER.warn("[SeamScan] 无法安全获取当前世界 HeightProfile，扫描回退 v2-512，结果可能与实机地形不符");
         }
-        final HeightProfile heightProfile = resolvedProfile != null ? resolvedProfile : HeightProfile.legacy();
+        final HeightProfile heightProfile = resolvedProfile != null ? resolvedProfile : HeightProfile.v2();
         new Thread(() -> {
             try {
                 TerrainParams p = GeoGenesisConfig.INSTANCE.buildParams();
@@ -150,7 +150,7 @@ public final class InGameSeamScanner {
      * {@code GeoGenesisConfigScreen#currentGenerator} 已用的安全入口。</p>
      *
      * <p>非单机、或生成器不是 {@link GeoGenesisGenerator} 时返回 {@code null}
-     * —— 客户端无法安全拿到服务端的 profile，调用方据此降级 legacy 并告警，
+     * —— 客户端无法安全拿到服务端的 profile，调用方据此回退默认 v2-512 并告警，
      * <b>不凭配置猜测</b>。</p>
      */
     private static HeightProfile resolveCurrentWorldHeightProfile(Minecraft mc) {

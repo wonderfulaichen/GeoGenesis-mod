@@ -70,8 +70,7 @@ public final class V2OceanComponentProbe {
                     "=== V2 海洋分量归因 seed=%d 窗口 %.0fwu @ (%.0f, %.0f) n=%d ===%n",
                     seed, span, cx, cz, n));
             report.append(String.format(Locale.ROOT,
-                    "JVM: baseProvider=%s tectonicFeatures=%s%n",
-                    System.getProperty("geogenesis.baseProvider", "<unset>"),
+                    "JVM: baseProvider=v2-envelope-37 tectonicFeatures=%s%n",
                     System.getProperty("geogenesis.tectonicFeatures", "<unset>")));
 
             int k = 0;

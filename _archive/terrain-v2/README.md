@@ -103,3 +103,16 @@
 1. 归档 = 把文件 `git mv` 到 `_archive/terrain-v2/src/`，并同步 `build.gradle` / 本文 / `V2-ARCHITECTURE.md`
 2. **归档前后出图 SHA 必须一致**（只做代码组织，不改地形逻辑）
 3. 新文件先确认是否已有文件能承担 —— 本目录曾堆到 78 个文件只有 15 个在跑
+
+---
+
+## 第三批：legacy-320 旧地壳模型诊断（2026-12-25）
+
+`CrustField.of` / `oceanLocalDelta` / `OCEAN_PLATEAU_MODEL` 旧米制平台模型已随
+legacy-320 分支删除；依赖它的 7 个诊断同步移出源码树、对应 `build.gradle` 任务已删除：
+
+- `CrustFieldProbe`、`FieldAnomalyProbe`、`OceanABProbe`、`OceanLayerProbe`、
+  `RidgeDecomposeProbe`、`RidgeDotProbe`、`RidgeViewProbe`。
+
+**替代关系**：现行海洋局部层由 `CrustField.oceanLocalDeltaV2` + `OceanFeatures`
+（`runV2OceanComponentProbe` / `runOceanFeaturesProbe` / `runV2EnvelopeLayoutProbe` 等）观测。

@@ -87,7 +87,7 @@ import java.util.Random;
  */
 public final class RiverDepthViewProbe {
 
-    /** 与旧高度预设 {@code HeightProfile.legacy()} 的 worldMinY / worldMaxY / seaLevelY 同值。 */
+    /** 诊断默认世界纵向范围（历史诊断范围；legacy 预设已删除）。 */
     static final int MIN_Y = -64, MAX_Y = 320, BASE_WATER_Y = 63;
     /** 生产水类（与 ProductionViewProbe 的私常量同值，仅用于本探针内部分支）。 */
     static final int DRY = 0, SEA = 1, LAKE = 2, RIVER = 3;

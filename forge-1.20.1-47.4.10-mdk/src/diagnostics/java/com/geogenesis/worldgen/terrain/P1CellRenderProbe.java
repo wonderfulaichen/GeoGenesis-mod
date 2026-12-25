@@ -135,15 +135,13 @@ public final class P1CellRenderProbe {
      * 全图 SHA 变；陆侧 SHA 仍 155 逐位一致。157 留档 f0f6aaf1…。</p>
      */
     /**
-     * ★ 第 7 次锚重立（2026-12-04，V2 骨架归位 Step 1）：morph 链重构与 V2 接线期间
-     * （2026-11-21 起）产出漂移未逐次重锚；本分支此前多轮会话连续验证的
-     * 0584ed82… / landCellSha 42899fb8…（landCells 572736）已是事实基线，本次正式立锚。
-     * 160 基准留档 d4456542… / c63ed047…（landCells 621353）。
-     * 重锚当日验证：HEAD 与 Step 1 工作区（v2 模式共享骨架改 V2 参数）产出逐位一致 ——
-     * 即本锚只证生产模式（不带 -Dgeogenesis.baseProvider），不证 v2 模式。
+     * ★ 第 8 次锚重立（2026-12-25，legacy-320 移除）：P1 改用新世界默认 {@code v2-512}
+     * HeightProfile，旧 legacy-320 基准（0584ed82… / 42899fb8…）随分支删除，不再保留。
+     * 同轮把火山陆门控对齐 V2 landWeight（VOLCANO_MIN_LAND 0.004→0.06，移除了
+     * 沉水的假火山 `(3700,150)`）；本锚只证当前唯一生产链（V2）的 Cell 高度产出。
      */
     private static final String EXPECTED =
-            "0584ed82aead0b6bca1e402328e28bdc64af165c1adb2cf95838110f2426ce67";
+            "0ad9bb05f0e547cce75f1d25931e38573c42d710dd0477106ad67fb200d15053";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
@@ -172,7 +170,7 @@ public final class P1CellRenderProbe {
      * = 用户两轮圈出的"陆地与海洋的边被切掉/泡水"。landCells 611397→621353
      * （岸坡收窄 ⇒ 原浅海平台变陆地/深水）。159 留档 a8add98c…/85591538…。
      */
-    private static final String EXPECTED_LAND = "42899fb8578e8e49f9b93dfe62ab8624f1abb6cec998e69415f1e6d7659561de";
+    private static final String EXPECTED_LAND = "5bf33113f01879b0c6a55ebb35c20759afc47ad9d90e651dd249416eabaa417b";
 
     public static void main(String[] args) throws Exception {
         // ★ 2026-12-03 安全加固：输出目录**不再读外部参数**，固定为仓库内 build/p1-gate。
@@ -188,7 +186,7 @@ public final class P1CellRenderProbe {
             TerrainParams p = GeoGenesisConfig.INSTANCE.buildParams();
             requireFrozenProducingParams(p, cfg);
             System.out.println("frozenParams=" + p);
-            CellGenerator gen = new CellGenerator(p, -64, 320, true);
+            CellGenerator gen = new CellGenerator(p, HeightProfile.v2(), true);
             GeoGenesisTerrain terrain = new GeoGenesisTerrain(gen);
             terrain.seed(SEED);
             require(terrain.usesMorphBase(), "morphBase must be on (P1 asset is the morph path)");
@@ -197,10 +195,10 @@ public final class P1CellRenderProbe {
             checkChunks(terrain, gen, p, out);
             checkWorldMarkers();
             // 非正典种子/坐标的有限性自检（与 EXPECTED 无关，只证明纯函数不崩）。
-            CellGenerator other = new CellGenerator(p, -64, 320, true);
+            CellGenerator other = new CellGenerator(p, HeightProfile.v2(), true);
             other.seed(12345L);
             require(Double.isFinite(other.sample(0.5, 0.5).height), "noncanonical sampling");
-            CellGenerator third = new CellGenerator(p, -64, 320, true);
+            CellGenerator third = new CellGenerator(p, HeightProfile.v2(), true);
             third.seed(12345L);
             require(Double.isFinite(third.sample(10.5, -11.5).height), "noncanonical Cell");
             System.out.println("P1 CELL PASS: HS=2, no external erosion/hydrology, markers roundtrip");
@@ -241,7 +239,7 @@ public final class P1CellRenderProbe {
         require(p.verticalScale() == 1.0,
                 "frozen input: verticalScale must be 1.0 (got " + p.verticalScale() + ")");
         require(p.seaLevel() == 63 && p.minY() == -64 && p.maxY() == 320,
-                "frozen input: world height must be sea=63 minY=-64 maxY=320 (got "
+                "frozen input: TerrainParams sea/min/max defaults must be 63/-64/320 (got "
                         + p.seaLevel() + "/" + p.minY() + "/" + p.maxY() + ")");
 
         // ---- 过程开关：P1 资产明确排除侵蚀与水文 ----
@@ -316,16 +314,17 @@ public final class P1CellRenderProbe {
         String landSha = HexFormat.of().formatHex(landDigest.digest());
         Files.write(ProbePaths.outputFile(out, "p1-biome-ordinals.bin").toPath(), biomeGrid);
         System.out.println("landCells=" + landCells + " landCellSha=" + landSha);
-        require(sha.equals(EXPECTED), "P1 height drift from verified P0");
-        // EXPECTED_LAND 为空 = 首次标定跑（先记值）；非空 = 断言陆侧逐位不变。
+        if (!EXPECTED.isEmpty()) {
+            require(sha.equals(EXPECTED), "P1 height drift from verified V2 baseline");
+        }
         if (!EXPECTED_LAND.isEmpty()) {
-            require(landSha.equals(EXPECTED_LAND), "P1 LAND-side drift (S2 must keep land bit-identical)");
+            require(landSha.equals(EXPECTED_LAND), "P1 LAND-side drift from verified V2 baseline");
         }
     }
 
     private static void checkChunks(GeoGenesisTerrain terrain, CellGenerator gen, TerrainParams p, File out) throws Exception {
         MessageDigest metadata = MessageDigest.getInstance("SHA-256");
-        MorphTerrainSampler reference = new MorphTerrainSampler(SEED, p, -64, 320);
+        MorphTerrainSampler reference = new MorphTerrainSampler(SEED, p, HeightProfile.v2());
         int count = 0;
         float maxSlope = 0;
         for (int[] pos : new int[][]{{0, 0}, {-401, -233}, {207, 286}, {420, 33}}) {

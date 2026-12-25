@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
 import com.geogenesis.worldgen.terrain.CellGenerator;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 import java.awt.image.BufferedImage;
@@ -48,7 +49,7 @@ public final class CenterlineCrossSectionProbe {
                 : RiverCenterlines.Params.defaults().bankRise();
 
         TerrainParams tp = TerrainParams.defaults();
-        CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
+        CellGenerator gen = new CellGenerator(tp, HeightProfile.v2(), true);
         gen.seed(seed);
         var climate = new LakeWaterBalance.Climate(0.004, 0.002, 0.3);
 

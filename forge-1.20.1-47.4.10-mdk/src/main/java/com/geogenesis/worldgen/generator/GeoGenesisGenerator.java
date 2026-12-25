@@ -92,7 +92,6 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     /** 结构底座/树木避让诊断（仅 -Dgeogenesis.structureDebug=true，默认关）。 */
     private static final boolean STRUCTURE_DEBUG =
             "true".equals(System.getProperty("geogenesis.structureDebug"));
-    private static final String LEGACY_HEIGHT_PROFILE = HeightProfile.LEGACY_ID;
     private final HeightProfile heightProfile;
 
     /**
@@ -179,15 +178,15 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public static final Codec<GeoGenesisGenerator> CODEC = RecordCodecBuilder.create(instance ->
         instance.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
-            Codec.STRING.optionalFieldOf("height_profile", LEGACY_HEIGHT_PROFILE)
+            Codec.STRING.optionalFieldOf("height_profile", HeightProfile.V2_ID)
                     .forGetter(g -> g.heightProfile.id())
         ).apply(instance, GeoGenesisGenerator::new)
     );
 
     /**
      * 本生成器的纵向契约（唯一事实来源）：世界底/顶、海平面、自然地表边界都从这里取。
-     * 新建 GeoGenesis 世界为 {@code v2-512}；旧存档缺字段时解码为 {@code legacy-320}。
-     * ⚠ 不再有编译期高度常量 —— 探针要旧口径请显式用 {@link HeightProfile#legacy()}。
+     * 新建 GeoGenesis 世界为 {@code v2-512}；旧存档缺字段时也解码为 {@code v2-512}
+     * （legacy-320 兼容分支已删除）。
      */
     public HeightProfile heightProfile() { return heightProfile; }
     private int worldMinY() { return heightProfile.worldMinY(); }
@@ -685,7 +684,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      */
     public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
                                            TerrainParams params, boolean morphBase) {
-        offerPreviewTerrain(terrain, seed, params, morphBase, HeightProfile.legacy());
+        offerPreviewTerrain(terrain, seed, params, morphBase, WorldHeightSettings.current());
     }
 
     public static void offerPreviewTerrain(GeoGenesisTerrain terrain, long seed,
@@ -735,7 +734,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     public static void bindWorld(long seed, TerrainParams params, boolean morphBase) {
-        bindWorld(seed, params, morphBase, HeightProfile.legacy());
+        bindWorld(seed, params, morphBase, WorldHeightSettings.current());
     }
 
     public static void bindWorld(long seed, TerrainParams params, boolean morphBase,
@@ -803,10 +802,6 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     private static HeightProfile heightProfileForCurrentWorld() {
         return WorldRuntimeParams.heightProfile();
-    }
-
-    public static boolean isV2HeightProfile() {
-        return WorldRuntimeParams.heightProfile().isV2();
     }
 
     public static int minWorldYForCaves() {
@@ -916,7 +911,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * @return 可复用的存档 terrain；不匹配或无存档时 null
      */
     public static GeoGenesisTerrain previewReusableTerrain(long desiredSeed, TerrainParams desiredParams) {
-        return previewReusableTerrain(desiredSeed, desiredParams, HeightProfile.legacy());
+        return previewReusableTerrain(desiredSeed, desiredParams, WorldHeightSettings.current());
     }
 
     public static GeoGenesisTerrain previewReusableTerrain(long desiredSeed, TerrainParams desiredParams,
@@ -934,7 +929,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     }
 
     public GeoGenesisGenerator(BiomeSource biomeSource) {
-        this(biomeSource, LEGACY_HEIGHT_PROFILE);
+        this(biomeSource, HeightProfile.V2_ID);
     }
 
     private GeoGenesisGenerator(BiomeSource biomeSource, String heightProfileId) {
@@ -1266,13 +1261,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // ★ RTF 范式（2026-08-26）：河谷已由 generateChunk 雕刻回写 cell.height（Zone1-4
         //   平滑谷），此处不再二次雕刻，仅按 waterTable 水面做灌水判定（Streams isStreamBed：
         //   雕刻后地面 < 水面 − 0.5 才灌水；岸坡/漫滩只塑形不上水）。
-        double groundY = heightProfile.naturalSurfaceBounds()
-                ? terrain.clampNaturalSurface(cell.height) : cell.height;
+        double groundY = terrain.clampNaturalSurface(cell.height);
         cell.height = groundY;
-        cell.riverSurfaceY = heightProfile.naturalSurfaceBounds()
-                ? terrain.clampNaturalSurface(cell.riverSurfaceY) : cell.riverSurfaceY;
-        cell.riverLipY = heightProfile.naturalSurfaceBounds()
-                ? terrain.clampNaturalSurface(cell.riverLipY) : cell.riverLipY;
+        cell.riverSurfaceY = terrain.clampNaturalSurface(cell.riverSurfaceY);
+        cell.riverLipY = terrain.clampNaturalSurface(cell.riverLipY);
         boolean riverWater = false;
         boolean riverWall = false;
         double waterTop = getSeaLevel();

@@ -119,7 +119,13 @@ public final class MorphLandField {
      * 火山中心门控阈值。Sampler 同时检查形态分布场与统一地质基底，都必须大于此值。
      * 形态场避免火山落在旧大陆之外，基底场保证火山中心不在地质海床上。
      */
-    private static final double VOLCANO_MIN_LAND = 0.004;
+    /**
+     * ★ 2026-12-25：V2 生产下火山要真正落到地形上，需 landWeight≈0.65
+     * （morphGate 从 landWeight 0.45 才开始放大 edifice）；旧门限 0.004 只保证
+     * baseE 刚过海面，会出现 portal 火山被 morphGate 压成浅海（VolcanoShapeProbe
+     * 的「锥顶不淹」实证）⇒ 按 V2 landWeight smoothstep(-0.06,0.12) 反解取 0.06。
+     */
+    private static final double VOLCANO_MIN_LAND = 0.06;
     private final double blendLow;
     private final double blendHigh;
     /**

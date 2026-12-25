@@ -66,7 +66,7 @@ public final class WorldStateIsolationProbe {
                     && ContinuousRiverNetwork.momentumWeight == 0.6, "river knobs restored");
             check(WorldRuntimeParams.params() != null && WorldRuntimeParams.morphBase(),
                     "runtime world params restored");
-            check(WorldRuntimeParams.heightProfile().equals(HeightProfile.legacy()), "runtime height profile restored");
+            check(WorldRuntimeParams.heightProfile().equals(HeightProfile.v2()), "runtime height profile restored");
             check(SpawnSelection.snapshot() != null && SpawnSelection.snapshot().equals(spawnA),
                     "spawn selection restored");
 
@@ -114,7 +114,7 @@ public final class WorldStateIsolationProbe {
         ContinuousRiverNetwork.overflowParentFallback = true;
         ContinuousRiverNetwork.momentumWeight = 0.6;
         WorldRuntimeParams.setParams(TerrainParams.defaults());
-        WorldRuntimeParams.setHeightProfile(HeightProfile.legacy());
+        WorldRuntimeParams.setHeightProfile(HeightProfile.v2());
         WorldRuntimeParams.setMorphBase(true);
         SpawnSelection.offer(12, 34, 1111L);
     }

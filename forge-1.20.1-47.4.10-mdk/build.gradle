@@ -2251,51 +2251,11 @@ task runRidgeFormProbe(type: JavaExec) {
     mainClass = 'com.geogenesis.worldgen.terrain.tectonicsand.RidgeFormProbe'
 }
 
-// 洋中脊点状折痕猎手（2026-11-18）：坡度尖峰定位 + 分量归因。
-//   gradlew runRidgeDotProbe [-PprobeArgs="<cx> <cz> <half> <step>"]
-task runRidgeDotProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.RidgeDotProbe'
-    systemProperties System.getProperties().findAll {
-        it.key.startsWith('geogenesis.') || it.key.startsWith('gg.')
-    }
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    } else {
-        // 临时：淡点链迹线采样（分析用，验证完删除）
-        args = ['100', '1750', '500', 'trace', '-150', '1770', '230', '1886']
-    }
-}
-
 // 边界应力分布诊断（2026-11-17）：离散/汇聚边界的 stress 实际分布。
 //   gradlew runRidgeStressProbe
 task runRidgeStressProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.RidgeStressProbe'
-}
-
-// 洋中脊「俯视 + 剖面」双视图（2026-11-17）：左俯视 hillshade、右横剖面曲线。
-//   gradlew runRidgeViewProbe [-PprobeArgs="<cx> <cz> <half>"]
-task runRidgeViewProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.RidgeViewProbe'
-    systemProperties System.getProperties().findAll {
-        it.key.startsWith('geogenesis.') || it.key.startsWith('gg.')
-    }
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
-// 洋中脊分量分解（2026-11-17）：age-law / ridge / residual(裂谷) / final 四张图 +
-//   裂谷对称性与平台化自动判据。回答「感觉像海沟 / 被破坏的海沟」。
-//   gradlew runRidgeDecomposeProbe [-PprobeArgs="<cx> <cz> <half>"]
-task runRidgeDecomposeProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.RidgeDecomposeProbe'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
 }
 
 // 洋中脊剖面诊断（2026-11-17）：判定「深→浅边界」是 edge（大陆距离）还是年龄律产物。
@@ -2479,20 +2439,6 @@ task runContinentAnchorProbe(type: JavaExec) {
     }
 }
 
-// 陆缘剖面 A/B 对比图（2026-11-14 阶段二）：三状态（旧均衡式/平台律/加陆缘削减）
-//   同窗渲染 + 两张差值热图，供目检验收。只渲染、无 PASS/FAIL，不入门禁。
-//   产出 build/ocean-ab/ab-{A,B,C}.png 与 ab-diff-{BA,CB}.png。
-//   gradlew runOceanABProbe [-PprobeArgs="<size> <radius>"]
-task runOceanABProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.OceanABProbe'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    } else {
-        args = ['700', '3000', '18000', '-27000']
-    }
-}
-
 // SimpleTectonics 纯 Java 复刻（2026-11-13）：形态基准，非生产、不进门禁。
 //   gradlew runTectReplicaProbe [-PprobeArgs="<outDir> <steps> <seed>"]
 //
@@ -2508,20 +2454,6 @@ task runTectReplicaProbe(type: JavaExec) {
     } else {
         def outDir = layout.buildDirectory.dir('tectreplica').get().asFile
         args = [outDir.absolutePath, '500']
-    }
-}
-
-// 桥接 S2 标定探针（2026-11-13）：CrustField 物理量图/剖面/范式对比，仪表不进门禁。
-//   gradlew runCrustFieldProbe [-PprobeArgs="<toml> <outDir> [size] [cxB] [czB] [rB]"]
-task runCrustFieldProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.CrustFieldProbe'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    } else {
-        def defaultToml = file('tools/p1-frozen-input.toml')
-        def outDir = layout.buildDirectory.dir('crustfield').get().asFile
-        args = [defaultToml.absolutePath, outDir.absolutePath]
     }
 }
 
@@ -4655,18 +4587,6 @@ task runCoastSlopeProbe(type: JavaExec) {
     }
 }
 
-// 海洋地形分层渲染探针（2026-11-18）：海洋 e 合成链逐层出图（7 层，每层只多一件事），
-//   定位"海洋地形奇怪"来自哪一层。同窗口同配色，附逐层差值统计。不入门禁（只报告）。
-//   gradlew runOceanLayerProbe [-PprobeArgs="ox oz size step"]
-task runOceanLayerProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.OceanLayerProbe'
-    maxHeapSize = '2g'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
 // 配对稳定性验证探针（2026-11-19）：沿边界法向打点，看 c1/c2 是否换人——
 //   这是 conv/btype 语义跳变的前提诊断。
 //   gradlew runPairStabilityProbe [-PprobeArgs="x z len"]
@@ -4810,17 +4730,6 @@ task runTripleJunctionTaxonomyProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.terrain.tectonic.TripleJunctionTaxonomyProbe'
     maxHeapSize = '2g'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
-//   spike 模式逐项分解 eBase（年龄律/碰撞抬升/丘陵/海沟），band 模式打印 shell 剖面。
-//   不入门禁（只报告）。
-//   gradlew runFieldAnomalyProbe [-PprobeArgs="spike x z [len step] | band z x0 x1 [step]"]
-task runFieldAnomalyProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.FieldAnomalyProbe'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }

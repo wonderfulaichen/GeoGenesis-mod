@@ -247,3 +247,33 @@
 - V2 `siteLayout` 未扭曲 vs 高度扭曲的实际观感影响未出图量化；`PrecipField` 绕过缓存的实际性能损耗未做 JFR 量化；`MorphOceanAssembler` 旧路径在生产是否仍有隐藏调用未完全追踪（已确认主路径绑定 `unifiedHeight`，`sea()` 仅诊断）。
 - 未逐条审查 655 个诊断探针与全部 128 个 `-D` 开关的运行时效果；未做多世界/并发压力测试；未审查 `src/acceptance` 与 UI 细节。
 - 结论中的“约 300 处裸阈值 / 75 个长函数”为启发式扫描统计，用于量级判断；逐条修复时需按文件复核。
+
+---
+
+## 七、2026-12-25 追加：legacy-320 分支移除
+
+用户裁定开发阶段不保留旧存档/旧探针兼容，`legacy-320` 分支彻底删除：
+
+- `HeightProfile`：删 `LEGACY_ID/LEGACY_DEFAULT/legacy()/isV2()` 与 `naturalSurfaceBounds`
+  字段；`fromId("legacy-320")` 改为 `IllegalArgumentException`；所有 profile（含 `custom:`）
+  统一 V2 高度映射。顺带修复原 `isV2()` 仅匹配 `v2-512`、导致自定义 profile 高度走 V2 曲线
+  但基底/类型布局走旧生产分支的混配。
+- `MorphTerrainSampler` 固定 `V2BaseProvider`，删除 `ProductionBaseProvider`、`useV2`、
+  `baseProvider` 系统属性、`TECTONIC_TREND`/`CRUST_OCEAN_EBASE` 死开关；`MorphCatalog`
+  固定 C¹ 配方窗口；`MorphOceanAssembler` 删除未绑定 unifiedHeight 的线性 fallback。
+- `HeightCurve`/`ProcessContext`/`GeoGenesisTerrain`/`GeoGenesisGenerator` 删除旧斜率/旧软化/
+  旧 profile 默认回退；`CrustField` 删除旧米制平台模型；`MorphOceanAssembler`/`MorphTerrainSampler`
+  注释与量纲同步。
+- 归档 7 个依赖旧模型的诊断到 `_archive/terrain-v2/src/` 并删对应 Gradle task；
+  同步修正门禁探针到 V2 口径：`CenterlineCrossSectionProbe`/`ProcessRuntimeCheck`/`VolcanoShapeProbe`
+  改用 `HeightProfile.v2()`，`ProcessRuntimeCheck` 移除旧 softcap 断言并改用 V2 活跃陆地点，
+  `VolcanoShapeProbe` 的 1 座沉水假火山由 `MorphLandField.VOLCANO_MIN_LAND` 0.004→0.06 修复。
+- `P1CellRenderProbe` 改用 `v2-512`；同轮修 V2 火山陆门控（`VOLCANO_MIN_LAND` 0.004→0.06，
+  火山须落在 `landWeight≈0.65` 以上，移除 1 座被 morphGate 压成浅海的假火山；`runVolcanoShapeProbe`
+  20 座、覆盖 2.63%<3% PASS），并重锚（第 8 次）：`productionCellSha=0ad9bb05…`、
+  `landCellSha=5bf33113…`（landCells=712396）；旧基准 `0584ed82…`/`42899fb8…` 随分支作废。
+- `PreviewCacheKeys.SCHEMA_VERSION` 236→237；`verifyBaseCore` 核心 164 / 白名单 62。
+
+验证：`compileJava`/`compileDiagnosticsJava` PASS；`verifyBaseCore`/`verifyTerrainScale`/
+`verifyV2`/`runHeightProfileProbe`/`runErosionDeltaHashProbe`（`deltaSha=e6ee1b9f…` 不变）/
+`runP1CellRenderProbe`（新基准）PASS；`runWorldgenGate` PASS（16m10s，50 tasks）。

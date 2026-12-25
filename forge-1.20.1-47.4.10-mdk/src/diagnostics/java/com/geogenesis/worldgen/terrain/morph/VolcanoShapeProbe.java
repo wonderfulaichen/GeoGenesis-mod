@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.terrain.morph;
 
 import com.geogenesis.worldgen.terrain.TerrainClass;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 import java.util.ArrayList;
@@ -53,7 +54,7 @@ public final class VolcanoShapeProbe {
         double step = args.length > 1 ? Double.parseDouble(args[1]) : 50.0;
 
         MorphTerrainSampler smp = new MorphTerrainSampler(SEED,
-                TerrainParams.defaults(), -64, 320);
+                TerrainParams.defaults(), HeightProfile.v2());
         VolcanoRecipe recipe = new VolcanoRecipe();
         recipe.seed(SEED + MorphAssembly.OFF_VOLCANO);
 

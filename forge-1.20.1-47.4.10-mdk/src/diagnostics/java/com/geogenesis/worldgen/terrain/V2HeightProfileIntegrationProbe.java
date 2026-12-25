@@ -11,9 +11,6 @@ public final class V2HeightProfileIntegrationProbe {
         HeightProfile profile = HeightProfile.v2();
         BaseWorldSampler sampler = new BaseWorldSampler(SEED, TerrainParams.defaults(), profile,
                 BaseWorldSettings.defaults());
-        if (!sampler.usesV2BaseProvider()) {
-            throw new AssertionError("v2-512 did not select V2 base provider");
-        }
         double[] points = {-12000, -6000, 0, 6000, 12000};
         for (double x : points) {
             for (double z : points) {

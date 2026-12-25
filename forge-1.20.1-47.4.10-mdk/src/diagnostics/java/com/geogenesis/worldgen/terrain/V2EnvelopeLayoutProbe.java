@@ -37,8 +37,7 @@ import java.util.Locale;
  * <pre>
  *   gradlew runV2EnvelopeLayoutProbe -PprobeArgs="&lt;tag&gt; &lt;size&gt; &lt;radiusWu&gt; &lt;cx&gt; &lt;cz&gt; [seed] [profileId]"
  * </pre>
- * <p>profileId 缺省 {@code v2-512}（新世界默认预设）；要旧口径对照传 {@code legacy-320}
- * 并显式带 {@code -Dgeogenesis.baseProvider=v2}。</p>
+ * <p>profileId 缺省 {@code v2-512}（当前唯一生产 profile；legacy-320 已删除）。</p>
  */
 public final class V2EnvelopeLayoutProbe {
     /** 与 V2TypeLayoutOverlapProbe 同口径：构造带判定门限（包络 0..1）。 */
@@ -107,8 +106,7 @@ public final class V2EnvelopeLayoutProbe {
             report.append(String.format(Locale.ROOT,
                     "=== V2 包络/布局对照 tag=%s profile=%s seed=%d ===%n",
                     o.tag(), o.profile().id(), o.seed()));
-            report.append(String.format(Locale.ROOT, "JVM: baseProvider=%s tectonicFeatures=%s%n",
-                    System.getProperty("geogenesis.baseProvider", "<unset>"),
+            report.append(String.format(Locale.ROOT, "JVM: baseProvider=v2-envelope-37 tectonicFeatures=%s%n",
                     System.getProperty("geogenesis.tectonicFeatures", "<unset>")));
             contractOk = run(o, params, report);
         }
@@ -121,10 +119,6 @@ public final class V2EnvelopeLayoutProbe {
 
     private static boolean run(Options o, TerrainParams params, StringBuilder out) throws Exception {
         MorphTerrainSampler sampler = new MorphTerrainSampler(o.seed(), params, o.profile());
-        if (!sampler.usesV2BaseProvider()) {
-            throw new IllegalStateException("本探针要求 V2 整体层：profile 应为 v2-512，"
-                    + "或显式 -Dgeogenesis.baseProvider=v2");
-        }
         // 布局包络取自同种子的 V2 整体层（与采样器内部同一骨架参数）。
         V2InfiniteTerrain v2 = new V2InfiniteTerrain(o.seed(),
                 new TectonicField(o.seed(), params,

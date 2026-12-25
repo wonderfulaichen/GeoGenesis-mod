@@ -49,8 +49,10 @@ public final class PreviewCacheKeys {
      * 洋壳层厚随年龄调制；陆壳岩序/层厚不变。</p>
      * <p>236（2026-12-25）：V2 站点类型布局改用与高度/地壳同源的扭曲板界（默认开），
      * 类型份额/局部高度随真实构造带对齐。</p>
+     * <p>237（2026-12-25）：删除 legacy-320 高度兼容分支；所有 profile 统一走 V2 链，
+     * 自定义 HeightProfile 的高度映射从此与 V2 基底/类型布局同源。</p>
      */
-    public static final int SCHEMA_VERSION = 236;
+    public static final int SCHEMA_VERSION = 237;
 
     private PreviewCacheKeys() { }
 
@@ -58,9 +60,7 @@ public final class PreviewCacheKeys {
     public static long of(TerrainParams params, GeoGenesisTerrain terrain) {
         long cfg = GeoGenesisConfig.configFingerprint();
         long strategy = ModelHydrologyProvider.outputStrategyFingerprint();
-        long algorithm = terrain.usesMorphBase()
-                ? (terrain.generator().baseProfileUsesV2Provider() ? 2L : 1L)
-                : 0L;
+        long algorithm = terrain.usesMorphBase() ? 2L : 0L;
         long height = terrain.heightCurve().profile().hashCode();
         long terminal = ProcessContext.terminalDepositDefault() ? 1L : 0L;
         long regolith = ProcessContext.regolithErosionDefault() ? 1L : 0L;

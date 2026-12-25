@@ -689,9 +689,7 @@ public final class GeoGenesisTerrain {
         writeSurfaceWater(columns, seaLevel);
         // 湖岸 1 块精度精修（lakeFineFlood / LAKE_FINE_FLOOD）已删除（2026-10-20）：
         // 依赖 legacy RiverLineRegion.LakeNode，且 P2-2 实锤"掩码外灌水"后恒关。
-        if (curve.profile().naturalSurfaceBounds()) {
-            clampNaturalSurfaceCells(cells);
-        }
+        clampNaturalSurfaceCells(cells);
         applyWetlandWater(cells);
         writeWetlandSurface(cells, cx, cz);
         // ★ 2026-12-17：把水文雕刻+沉积后的最终地面回写 SurfaceTile，

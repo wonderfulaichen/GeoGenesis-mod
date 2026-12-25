@@ -16,12 +16,13 @@
 > 本节是代码实读后的现状口径；下文逐日段落里的「未接入 Minecraft/生产」「纯 Java 候选」
 > 等表述只对当时记录有效。用户 2026-12-17 指出「很多已经落地、文档未更新」，固在此集中更正。
 
-- **V2 整体层已进生产**：新建 GeoGenesis 世界默认 `HeightProfile.v2()`（id `v2-512`，
-  世界 `[-64,512)`、海平面 63、自然地表上限 496；2026-12-16 起 `HeightCurve` 陆侧斜率
-  按 512 预算，实测峰顶 Y≈344）。`MorphTerrainSampler.useV2(profile)` 为真时
+- **V2 整体层是唯一生产链**：新建世界默认 `HeightProfile.v2()`（id `v2-512`，
+  世界 `[-64,512)`、海平面 63、自然地表上限 496；`HeightCurve` 陆侧斜率按 `worldMaxY`
+  预算，实测峰顶 Y≈344）。`MorphTerrainSampler` 固定使用
   `V2BaseProvider`（`src/v2/java` 的 `V2InfiniteTerrain` / `V2InfiniteCrustField` /
   `V2InfiniteUpliftField` 等，Gradle `main` sourceSet 已把 `src/v2/java` 纳入编译并排除归档清单）
-  提供基底与陆壳占比；旧 `ProductionBaseProvider` 只用于 `legacy-320` 旧存档/探针。
+  提供基底与陆壳占比。**2026-12-25 起 `legacy-320`、`useV2/baseProvider` 切换与
+  `ProductionBaseProvider` 已全部删除**，所有 `HeightProfile` 统一走 V2 高度映射与 V2 基底。
 - **板块骨架统一**：`MorphTerrainSampler` 与 `V2BaseProvider` 共享同一份生产 `TectonicField`；
   v2 模式用 `TectonicField.Parameters.V2_REFERENCE`（3600 格/1800wu、半幅 jitter 0.45、
   无域扭曲、旋转 0.6、半径 2、`LayoutMode.V2_REFERENCE`）。`TectonicField` 明确 **走滑无垂向

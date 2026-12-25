@@ -46,9 +46,6 @@ public final class V2CreaseScanProbe {
                             TerrainParams params) {
         MorphTerrainSampler sampler = new MorphTerrainSampler(SEED, params,
                 HeightProfile.fromId(HeightProfile.V2_ID));
-        if (!sampler.usesV2BaseProvider()) {
-            throw new IllegalStateException("本探针要求 V2 整体层（profile=v2-512 或 baseProvider=v2）");
-        }
         HeightCurve curve = sampler.heightCurve();
         int nx = (int) Math.floor((x1 - x0) / step) + 1;
         int nz = (int) Math.floor((z1 - z0) / step) + 1;

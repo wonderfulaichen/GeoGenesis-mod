@@ -46,9 +46,9 @@ public final class CanonicalViewProbe {
                 : HydrologyPipeline.RiverModel.D8;
         // 第 7 参：流线采样数（仅 continuous 用）
         int streamSamples = par.length > 6 ? Integer.parseInt(par[6]) : 600_000;
-        // 第 8 参：高度 profile（默认 legacy；V2 世界用 v2-512）。
+        // 第 8 参：高度 profile（默认 v2-512，当前唯一生产 profile）。
         String profileId = par.length > 7
-                ? par[7] : com.geogenesis.worldgen.terrain.HeightProfile.LEGACY_ID;
+                ? par[7] : com.geogenesis.worldgen.terrain.HeightProfile.V2_ID;
         var heightProfile = com.geogenesis.worldgen.terrain.HeightProfile.fromId(profileId);
 
         // ★★★ R1（2026-10-09）：`-Dhydro.viaProvider=true` ⇒ 正典图走【生产 provider】★★★

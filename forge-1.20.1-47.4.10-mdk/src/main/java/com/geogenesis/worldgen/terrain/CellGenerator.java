@@ -45,7 +45,7 @@ public final class CellGenerator {
 
     /** P1 is selected by the world's persisted algorithm, not by the erosion/river TOML flags. */
     public CellGenerator(TerrainParams p, double minWorldY, double maxWorldY, boolean morphBase) {
-        this(p, HeightProfile.legacy((int) minWorldY, (int) maxWorldY, p.seaLevel()), morphBase);
+        this(p, HeightProfile.range((int) minWorldY, (int) maxWorldY, p.seaLevel()), morphBase);
     }
 
     public CellGenerator(TerrainParams p, HeightProfile heightProfile, boolean morphBase) {
@@ -166,17 +166,6 @@ public final class CellGenerator {
     public boolean processErosionEnabled() { return processRuntime != null; }
 
     public HeightProfile heightProfile() { return heightProfile; }
-
-    public boolean baseUsesV2Provider() {
-        return baseWorld != null && baseWorld.usesV2BaseProvider();
-    }
-
-    public boolean baseProfileUsesV2Provider() {
-        return processContext != null
-                ? processContext.baseUsesV2Provider()
-                : com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .profileUsesV2BaseProvider(heightProfile);
-    }
 
     /** 新 P 层运行时；model 侧据此绑定同一份 B/P。 */
     public com.geogenesis.worldgen.process.ProcessRuntime processRuntime() { return processRuntime; }

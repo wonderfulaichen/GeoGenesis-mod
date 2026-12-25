@@ -24,10 +24,8 @@ public final class MorphAlphaKinkProbe {
         double x1 = Double.parseDouble(a[3]);
         double z1 = Double.parseDouble(a[4]);
         int steps = Integer.parseInt(a[5]);
-        // 第 7 参：smooth/v2 = 用 V2 的 C¹ alpha 窗口；linear = 生产线性窗口（默认）。
-        boolean smooth = a.length > 6 && ("smooth".equals(a[6]) || "v2".equals(a[6]));
-
-        MorphCatalog catalog = new MorphCatalog(MorphCatalog.CANONICAL_SEED, smooth);
+        // 第 7 参保留但不再区分：线性窗口分支已随 legacy 删除，统一使用 C¹ alpha 窗口。
+        MorphCatalog catalog = new MorphCatalog(MorphCatalog.CANONICAL_SEED);
         if (entryIndex < 0) {
             if (entryIndex == -2) {
                 scanKernel(catalog, x0, z0, x1, z1, steps);

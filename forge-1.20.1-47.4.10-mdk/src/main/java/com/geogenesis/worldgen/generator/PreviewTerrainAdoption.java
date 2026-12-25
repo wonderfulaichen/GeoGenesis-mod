@@ -46,7 +46,7 @@ public final class PreviewTerrainAdoption {
                                       long wantSeed, TerrainParams wantParams,
                                       boolean wantMorphBase) {
         return shouldAdopt(offered, offeredSeed, offeredParams, offeredMorphBase,
-                HeightProfile.legacy(), wantSeed, wantParams, wantMorphBase, HeightProfile.legacy());
+                HeightProfile.v2(), wantSeed, wantParams, wantMorphBase, HeightProfile.v2());
     }
 
     public static boolean shouldAdopt(GeoGenesisTerrain offered,
@@ -67,7 +67,7 @@ public final class PreviewTerrainAdoption {
                                       long wantSeed, TerrainParams wantParams,
                                       boolean wantMorphBase) {
         return rejectReason(offered, offeredSeed, offeredParams, offeredMorphBase,
-                HeightProfile.legacy(), wantSeed, wantParams, wantMorphBase, HeightProfile.legacy());
+                HeightProfile.v2(), wantSeed, wantParams, wantMorphBase, HeightProfile.v2());
     }
 
     public static String rejectReason(GeoGenesisTerrain offered,

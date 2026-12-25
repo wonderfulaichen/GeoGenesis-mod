@@ -33,8 +33,7 @@ public final class TectonicResponseProbe {
         TectonicField tectonic = new TectonicField(SEED, params);
 
         System.out.println("=== 构造响应分布诊断 ===");
-        System.out.printf(Locale.ROOT, "provider=%s  window ±%.0f%n%n",
-                System.getProperty("geogenesis.baseProvider", "production"), SPAN * 0.5);
+        System.out.printf(Locale.ROOT, "provider=v2-envelope-37  window ±%.0f%n%n", SPAN * 0.5);
 
         // 统计海域内的构造量
         int seaCount = 0;

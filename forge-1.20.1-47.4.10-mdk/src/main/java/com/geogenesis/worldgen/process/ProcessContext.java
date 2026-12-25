@@ -139,7 +139,7 @@ public final class ProcessContext {
                           float strength, boolean material, String parameterSource) {
             this(seed, baseAlgorithm, terrain, settings, minY, maxY, mode, particle,
                     strength, material, parameterSource,
-                    HeightProfile.legacy(minY, maxY, terrain.seaLevel()));
+                    HeightProfile.range(minY, maxY, terrain.seaLevel()));
         }
 
         public Definition {
@@ -199,17 +199,12 @@ public final class ProcessContext {
                 : new BaseWorldSampler(definition.seed(), definition.terrain(),
                         definition.heightProfile(), definition.settings());
         curve = new HeightCurve(definition.terrain(), definition.heightProfile());
-        String heightIdentity = definition.heightProfile().isV2()
-                ? definition.heightProfile().toString()
-                : definition.minY() + "|" + definition.maxY();
+        String heightIdentity = definition.heightProfile().toString();
         baseIdentity = "B|" + definition.seed() + "|" + definition.baseAlgorithm() + "|"
                 + definition.terrain() + "|" + definition.settings() + "|" + heightIdentity
                 + "|horizontal=wu;vertical=e->HeightCurveY"
-                // ★ 2026-12-04 骨架归位：v2 模式（-Dgeogenesis.baseProvider=v2）下整体层
-                //   换成 V2 成因链 ⇒ 同一 identity 下的地形输入不同，缓存必须按模式隔离。
-                //   生产模式不加后缀 —— identity 逐字符不变，生产缓存零失效。
-                //   ★ 2026-12-05 阶段 4：v2 动态高度范围 + 站点级类型布局 ⇒ 再换后缀。
-                + (base.usesV2BaseProvider() ? "|base=v2-envelope-37" : "")
+                // 整体层为 V2 成因链（legacy-320 分支已删除）。
+                + "|base=v2-envelope-37"
                 // 2026-12-23：自由海岸（默认）改 B 高度；旧固定海岸臂
                 // （-Dgeogenesis.freeCoast=false）与旧缓存必须隔离。
                 + ("|coast=" + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.FREE_COAST
@@ -249,17 +244,13 @@ public final class ProcessContext {
     public Definition definition() { return definition; }
     public String identity() { return identity; }
     public String baseIdentity() { return baseIdentity; }
-    public boolean baseUsesV2Provider() { return base.usesV2BaseProvider(); }
     String baseCacheSamplerId() { return Integer.toHexString(System.identityHashCode(base)); }
     public BaseSample sampleBase(double x, double z) {
         TileGeometry.checkPoint(x, z);
         return baseSample(x, z, baseE(x, z));
     }
     BaseSample baseSample(double x, double z, double e) {
-        double y = curve.heightFromE(e);
-        if (definition.heightProfile().naturalSurfaceBounds()) {
-            y = curve.clampNaturalSurface(y);
-        }
+        double y = curve.clampNaturalSurface(curve.heightFromE(e));
         return new BaseSample(baseIdentity, x, z, e, y);
     }
     BaseSample sampleBase(double x, double z, com.geogenesis.worldgen.core.BaseCacheDiagnostics.Input input) {
@@ -330,9 +321,7 @@ public final class ProcessContext {
         return base.rockTypeFor(s, true, layer);
     }
     double height(double e) {
-        double y = curve.heightFromE(e);
-        return definition.heightProfile().naturalSurfaceBounds()
-                ? curve.clampNaturalSurface(y) : y;
+        return curve.clampNaturalSurface(curve.heightFromE(e));
     }
 
     /** {@link #height} 的逆：高度（block）→ e。风蚀净搬走/堆下的质量按高度回灌到 e。 */
@@ -406,16 +395,7 @@ public final class ProcessContext {
     }
     double assemble(double eB, double delta) {
         if (definition.mode() == Mode.OFF) return eB;
-        double e = eB + delta;
-        if (definition.heightProfile().naturalSurfaceBounds()) {
-            // v2 预设：HeightCurve 自身对 e→Y 连续收束（旧斜率 + 上界渐近），不再压 e。
-            return e;
-        }
-        if (e <= 0) return Math.max(-1, e);
-        double hi = com.geogenesis.worldgen.terrain.TerrainParams.MAX_LAND_HI_E;
-        double start = hi * .97;
-        if (e <= start) return e;
-        double span = hi * .98 - start;
-        return start + span * (1 - 1 / (1 + (e - start) / span));
+        // HeightCurve 自身对 e→Y 连续收束（海岸斜率积分 + 上下界渐近），不再压 e。
+        return eB + delta;
     }
 }

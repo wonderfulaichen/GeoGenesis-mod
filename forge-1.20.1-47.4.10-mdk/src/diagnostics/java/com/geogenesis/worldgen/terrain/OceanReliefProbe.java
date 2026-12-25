@@ -15,7 +15,7 @@ import java.util.Locale;
  *   <li>生产 vs V2 接入后的差异</li>
  * </ol>
  *
- * <p>用法：{@code gradlew runOceanReliefProbe} 或加 {@code -Dgeogenesis.baseProvider=v2}</p>
+ * <p>用法：{@code gradlew runOceanReliefProbe}（当前唯一生产 V2 链）。</p>
  */
 public final class OceanReliefProbe {
     private static final long SEED = 12_345L;
@@ -31,8 +31,7 @@ public final class OceanReliefProbe {
         MorphTerrainSampler sampler = new MorphTerrainSampler(SEED, params, -64, 320);
 
         System.out.println("=== 海洋地貌诊断 ===");
-        System.out.printf(Locale.ROOT, "provider=%s  window ±%.0f 格  step=%.1f%n%n",
-                System.getProperty("geogenesis.baseProvider", "production"),
+        System.out.printf(Locale.ROOT, "provider=v2-envelope-37  window ±%.0f 格  step=%.1f%n%n",
                 SPAN * 0.5, SPAN / STEPS);
 
         double[] e = new double[STEPS * STEPS];

@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.process;
 
 import com.geogenesis.worldgen.core.*;
 import com.geogenesis.worldgen.erosion.ParticleErosionParams;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import java.util.*;
 import java.util.concurrent.*;
@@ -12,7 +13,8 @@ public final class ProcessRuntimeCheck {
     static ProcessContext context(ProcessContext.Mode mode) {
         return new ProcessContext(new ProcessContext.Definition(9139912035078620160L,
                 "P1-frozen-20261105", TerrainParams.defaults(), BaseWorldSettings.defaults(), -64, 320,
-                mode, new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true, "spec-loaded=.5"));
+                mode, new ParticleErosionParams(1, 1, .5, 1, 2, .1), 1, true, "spec-loaded=.5",
+                HeightProfile.v2()));
     }
 
     /** V2 活跃陆地窗口（45000,-4100 附近）；用于 real/nonzero negative control。 */
@@ -54,8 +56,8 @@ public final class ProcessRuntimeCheck {
     }
     static void geometryAndOff() throws Exception {
         var ctx = context(ProcessContext.Mode.OFF);
-        var direct = new BaseWorldSampler(9139912035078620160L, TerrainParams.defaults(), -64, 320,
-                BaseWorldSettings.defaults());
+        var direct = new BaseWorldSampler(9139912035078620160L, TerrainParams.defaults(),
+                HeightProfile.v2(), BaseWorldSettings.defaults());
         try (var r = new ProcessRuntime(ctx, new ProcessRuntime.Budget(1, 4, 4))) {
             for (double x : new double[]{-96.0001, -48.0001, -48, -.001, 0, .25, 47.9999, 48, 48.1}) {
                 for (double z : new double[]{-48.001, -48, -.25, 0, 47.999, 48}) {
@@ -85,10 +87,12 @@ public final class ProcessRuntimeCheck {
         require(lo < -.2f && lo > -.22f, "negative soft cap");
         var on = context(ProcessContext.Mode.PARTICLE);
         for (double e : new double[]{-2, -.2, 0, .2, .9215, .95, 2}) {
-            same(on.height(e), new com.geogenesis.worldgen.terrain.HeightCurve(TerrainParams.defaults(), -64, 320)
-                    .heightFromE(e), "height mapping");
+            same(on.height(e), new com.geogenesis.worldgen.terrain.HeightCurve(
+                            TerrainParams.defaults(), HeightProfile.v2()).heightFromE(e),
+                    "height mapping");
             double p = on.assemble(e, .01);
-            require(Double.isFinite(p) && (e <= -.01 || p < .95), "softcap mapping");
+            same(p, e + .01, "assemble passes e (V2 HeightCurve handles ceiling)");
+            require(Double.isFinite(on.height(p)) && on.height(p) <= 496.0, "natural surface clamp");
         }
         require(!ctx.identity().equals(on.identity()), "OFF stage identity");
         System.out.println("PASS geometry/OFF/B/floor/cap/units");
@@ -217,9 +221,10 @@ public final class ProcessRuntimeCheck {
             TerrainParams terrain=TerrainParams.class.getDeclaredConstructor(types).newInstance(values);
             var ctx=new ProcessContext(new ProcessContext.Definition(9139912035078620160L,"P1-frozen-20261105",
                     terrain,BaseWorldSettings.defaults(),-64,320,ProcessContext.Mode.PARTICLE,
-                    new ParticleErosionParams(1,1,.5,1,2,.1),1,material,"test explicit HS/material"));
+                    new ParticleErosionParams(1,1,.5,1,2,.1),1,material,"test explicit HS/material",
+                    HeightProfile.v2()));
             try(var r=new ProcessRuntime(ctx,new ProcessRuntime.Budget(1,8,8))) {
-                result[index++]=r.exactP(-2137.5,-3165.5).eP();
+                result[index++]=r.exactP(45024.5,-4100.5).eP();
             }
         }
         require(result[0]!=result[1] && result[2]!=result[3],"material coupling effective");

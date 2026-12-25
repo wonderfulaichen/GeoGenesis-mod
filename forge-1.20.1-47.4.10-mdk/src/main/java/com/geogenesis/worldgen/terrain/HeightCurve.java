@@ -1,7 +1,5 @@
 package com.geogenesis.worldgen.terrain;
 
-import com.geogenesis.worldgen.noise.NoiseUtil;
-
 /**
  * 海洋深度样条（offset.json 式 cubic Hermite）。
  *
@@ -25,31 +23,23 @@ public final class HeightCurve {
     /** 实际峰顶占 maxY 的比例（余量避免触顶世界构建上限） */
     private final double peakFraction;
 
-    /**
-     * v2 预设的陆地斜率基准（★ 2026-12-16 口径修正）：
-     * 旧版复用了 legacy 320 世界的斜率，导致 512 世界实际峰顶只有约 200–270。
-     * 现在直接按 {@code worldMaxY=512} 的高度预算缩放，e=1 处的理论峰顶
-     * = 海平面 + (512−63)×peakFraction（默认 0.92 ≈ 476，0.60 ≈ 332）。
-     * 接近地表上限 496 时仍用指数渐近收束，不触顶、不平顶。
+    /*
+     * 陆地斜率基准按当前 profile 的 worldMaxY 预算缩放：e=1 处的理论峰顶
+     * = 海平面 + (worldMaxY−seaLevel)×peakFraction（v2-512 默认 0.92 ≈ 476）。
+     * 接近地表上限时用指数渐近收束，不触顶、不平顶。
      */
-    private static final double LEGACY_REFERENCE_MAX_Y = 320.0;
     /** v2 逆映射的上端点：取「距峰顶上界 0.01 格」处的 e（曲线渐近，永不真正到达）。 */
     private static final double NATURAL_TOP_EPSILON = 0.01;
 
     public HeightCurve(TerrainParams p, double minWorldY, double maxWorldY) {
-        this(p, HeightProfile.legacy((int) minWorldY, (int) maxWorldY, p.seaLevel()), true, p.seaLevel());
+        this(p, HeightProfile.range((int) minWorldY, (int) maxWorldY, p.seaLevel()));
     }
 
     public HeightCurve(TerrainParams p, HeightProfile profile) {
-        this(p, profile, !profile.naturalSurfaceBounds(), p.seaLevel());
-    }
-
-    private HeightCurve(TerrainParams p, HeightProfile profile, boolean legacyParamsSeaLevel,
-                        int paramsSeaLevel) {
         this.profile = profile;
         this.minY = profile.worldMinY();
         this.maxY = profile.worldMaxY();
-        this.seaLevelY = legacyParamsSeaLevel ? paramsSeaLevel : profile.seaLevelY();
+        this.seaLevelY = profile.seaLevelY();
         this.verticalScale = p.verticalScale();
         this.peakFraction = p.peakHeightFraction();
         this.locations = p.oceanLocations();
@@ -71,39 +61,17 @@ public final class HeightCurve {
      * 超出可映射范围的高度钳到对应端点；陆侧触顶平台返回开始触顶的最小 e。
      */
     public double eFromHeightF(double worldY) {
-        if (profile.naturalSurfaceBounds()) return invertNaturalSurface(worldY);
-        double surfaceMin = profile.surfaceMinY();
-        if (worldY <= seaLevelY) {
-            double range = seaLevelY - surfaceMin;
-            if (range <= 0.0 || worldY <= surfaceMin) return -1.0;
-            return -1.0 + (worldY - surfaceMin) / range;
-        }
-
-        double range = (maxY - seaLevelY) * peakFraction;
-        if (range <= 0.0) return 1.0;
-        double scaledE = Math.max(0.0, Math.min(1.0, (worldY - seaLevelY) / range));
-        return scaledE / Math.max(1.0e-9, verticalScale);
+        return invertNaturalSurface(worldY);
     }
 
     /**
      * 由 e 映射到世界高度 Y。
      *
-     * <p><b>legacy 预设</b>（非对称映射，带垂直缩放）：e ∈ [-1,0] → [minY, seaLevel]；
-     * e ∈ [0,+1] → [seaLevel, maxY]。海洋侧不受 VS 影响，陆地侧 e 乘以 VS 后钳位到 [0,1]。</p>
-     *
-     * <p><b>v2 预设</b>（{@link #naturalSurfaceFromE}）：海侧沿用旧斜率，
-     * 陆侧按 512 世界高度预算；只在接近海床下限 / 峰顶上界时连续收束。</p>
+     * <p>V2 自然地表映射（{@link #naturalSurfaceFromE}）：海侧沿用 127 格/e 斜率，
+     * 陆侧按当前 profile 世界高度预算；只在接近海床下限 / 峰顶上界时连续收束。</p>
      */
     public double heightFromE(double e) {
-        if (profile.naturalSurfaceBounds()) return naturalSurfaceFromE(e);
-        if (e <= 0.0) {
-            double t = NoiseUtil.clamp(-e, 0.0, 1.0); // 0→海平面, 1→世界底
-            return seaLevelY - t * (seaLevelY - profile.surfaceMinY());
-        } else {
-            double t = NoiseUtil.clamp(e * verticalScale, 0.0, 1.0);
-            // Keep legacy floating-point operation order so frozen world hashes remain exact.
-            return seaLevelY + t * (maxY - seaLevelY) * peakFraction;
-        }
+        return naturalSurfaceFromE(e);
     }
 
     /**
@@ -124,7 +92,7 @@ public final class HeightCurve {
      * ★ 2026-12-08（用户口径：海陆交界也要像类型过渡一样自然）：
      * 水线斜率连续化。旧行为海侧 127 格/e、陆侧 236 格/e，在 e=0 处<b>导数跳变 86%</b>
      * ⇒ 沿岸一条坡度折痕（C¹ 断裂）。现在斜率在海岸带内连续过渡；两端斜率与旧式
-     * 逐位一致，远离海岸的高度不变。仅 v2 预设（naturalSurfaceBounds）。
+     * 逐位一致，远离海岸的高度不变。
      * ★ 2026-12-23（P0）：过渡带扩到 ±0.12e，并改为对斜率积分（见下）。
      */
     /**
@@ -140,8 +108,8 @@ public final class HeightCurve {
      * 127 平滑升到 413 格/e；海岸线两侧不再有“先陡后缓”的折点。</p>
      */
     private double naturalSurfaceFromE(double e) {
-        double raw = seaLevelY + e * legacySeaSlope()
-                + (landSlope() - legacySeaSlope()) * coastSlopeIntegral(e);
+        double raw = seaLevelY + e * seaSlope()
+                + (landSlope() - seaSlope()) * coastSlopeIntegral(e);
         if (raw < seaLevelY) {
             double depth = seaLevelY - raw;
             double maxDepth = seaLevelY - profile.surfaceMinY();
@@ -177,25 +145,18 @@ public final class HeightCurve {
         return width * (poly - SMOOTH_HALF_INTEGRAL);
     }
 
-    /** 旧海侧斜率（格/e）：海平面 → 旧世界底。 */
-    private double legacySeaSlope() {
+    /** 海侧斜率（格/e）：海平面 → 世界底。 */
+    private double seaSlope() {
         // 默认 profile worldMinY=-64 时等于旧口径 127 格/e；自定义世界底/海平面时跟随 profile，
         // 与 TerrainScale.v2OceanFloorE 使用同一斜率契约。
         return TerrainScale.seaSlopeBlocksPerE(profile);
     }
 
-    /** 旧陆侧斜率（格/e）：legacy 320 曲线用；v2 已改用 {@link #landSlope()}。 */
-    private double legacyLandSlope() {
-        return verticalScale * (LEGACY_REFERENCE_MAX_Y - seaLevelY) * peakFraction;
-    }
-
     /**
-     * 当前 profile 的陆地斜率（格/e）。
-     * <p>legacy：沿用 320 预算（旧存档逐位不变）。v2：按 {@code worldMaxY} 预算
-     * （★ 2026-12-16 口径修正，见 {@link #naturalSurfaceFromE}）。</p>
+     * 当前 profile 的陆地斜率（格/e）：按 {@code worldMaxY} 预算
+     * （★ 2026-12-16 口径修正，见 {@link #naturalSurfaceFromE}）。
      */
     private double landSlope() {
-        if (!profile.naturalSurfaceBounds()) return legacyLandSlope();
         return verticalScale * (maxY - seaLevelY) * peakFraction;
     }
 

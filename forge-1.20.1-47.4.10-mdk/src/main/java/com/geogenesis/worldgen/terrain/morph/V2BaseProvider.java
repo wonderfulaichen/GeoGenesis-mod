@@ -23,10 +23,10 @@ import com.geogenesis.worldgen.terrain.v2.V2InfiniteUpliftField;
  * {@code toE} 换成 e（陆地 4500m→0.92、海洋 7358m→0.32），保留供 A/B/回滚。
  * 两条臂最终都走同一个 {@link com.geogenesis.worldgen.terrain.HeightCurve}。</p>
  *
- * <h2>与生产实现的差异</h2>
+ * <h2>与旧生产整体层的差异（旧层已随 legacy-320 删除）</h2>
  * <table border="1">
  *   <caption>整体层替换带来什么</caption>
- *   <tr><th></th><th>生产 ProductionBaseProvider</th><th>本类 V2BaseProvider</th></tr>
+ *   <tr><th></th><th>旧生产整体层（已删除）</th><th>本类 V2BaseProvider</th></tr>
  *   <tr><td>基底</td><td>CrustPropertyField 浮力 + BackgroundReliefField</td>
  *       <td>V2 baseElevation（陆核复合瓣驱动的基底）</td></tr>
  *   <tr><td>构造</td><td>TectonicTrend（预算式权重调制）</td>

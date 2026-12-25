@@ -75,7 +75,7 @@ public final class StructurePlacementAuditProbe {
 
         TerrainParams tp = TerrainParams.defaults();
         // 与新建世界的默认高度剖面对齐：V2（-64..512）。
-        // 旧版用 tp.minY()/tp.maxY() 会退回 legacy-320，海陆分布与实机不一致。
+        // 旧版用 tp.minY()/tp.maxY() 构造 profile，海陆分布与实机 v2-512 不一致。
         HeightProfile heightProfile = HeightProfile.v2();
         CellGenerator gen = new CellGenerator(tp, heightProfile, true);
         gen.seed(seed);
