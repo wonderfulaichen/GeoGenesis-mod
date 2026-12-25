@@ -12,6 +12,10 @@ import com.geogenesis.worldgen.terrain.TerrainScale;
  * <p>水陆判别固定读 <b>B 场</b>（侵蚀前高度，经 {@link SeaField} 取值）：开敞度与近海程度
  * 是区域尺度属性，用 B 保证同一世界点在任意 tile 里取值一致；格子自身高度由调用方给出
  * ——{@link SurfaceTile} 用 post-delta 地形（风蚀阶段），水蚀核用 B 高度（侵蚀前阶段）。</p>
+ *
+ * <p><b>阈值契约（2026-12-25 批次 B-4）</b>：e/block 阈值统一取
+ * {@link TerrainScale}（{@code SEA_SOFT_E}/{@code SHORE_BAND_BLOCKS}）；本类只保留
+ * 无量纲权重与采样半径（wu，见各常量注释），不再内联裸数字阈值。</p>
  */
 public final class CoastalDrivers {
     /** B 场高度取值（双线性，世界 wu 坐标）；只用于判断水陆，不参与地形。 */

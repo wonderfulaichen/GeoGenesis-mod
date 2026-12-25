@@ -1,7 +1,7 @@
 # 地形参数登记表（V2）
 
 > 日期：2026-12-03
-> 状态：现行（覆盖 V2 在跑的 15 个文件）
+> 状态：现行（覆盖 V2 在跑的 8 个生产类 + 主契约类；机器核对表见 §八）
 > 依据：`docs/reference/TERRAIN-PRINCIPLES.md` 的 **P2 参数登记制**
 >
 > **来源类别**四选一：
@@ -35,7 +35,7 @@
 | 名称 | 含义 | 单位 | 范围 | 默认值 | 来源 | 验收项 |
 |---|---|---|---|---|---|---|
 | `DEFAULT_CONTINENT_GRID` | 陆核格距（一格≈一块大陆） | 格 | >0 | 9000 | **用户裁定 2026-12-08**（板块保持 3600，缩小大陆） | 大陆尺寸观感 |
-| `LOBE_BLEND` | 前两大陆瓣 smoothMax 的过渡宽度（rawCrust） | 比值 | ≥0 | 0.04 | 消除 max 中垂线折痕 | 瓣接缝 |
+| `LOBE_BLEND` | 前两大陆瓣 smoothMax 的过渡宽度（rawCrust） | raw | ≥0 | 0.10 | 消除 max 中垂线折痕 | 瓣接缝 |
 | `INLAND_SEA_FLOOR_OFFSET` | 内海下限相对海面值的偏移（rawCrust，低于海面） | 比值 | ≥0 | 0.02 | 内海负瓣不得压到深渊带 | 内海深洞 |
 | `SHELF_BREAK_ACTIVE` | 活动陆缘的陆架坡折（地壳值，越大陆架越窄） | 比值 | 0–1 | 0.52 | Wegener `SHELF_CB_ACTIVE` | 陆架宽度 |
 | `SHELF_BREAK_PASSIVE` | 被动陆缘的陆架坡折（越大陆架越窄） | 比值 | 0–1 | 0.34 | Wegener `SHELF_CB_PASSIVE` | 陆架宽度 |
@@ -44,11 +44,11 @@
 | `PASSIVE_LO_WU` | 被动陆缘判定的近端距离 | wu | ≥0 | 1500 | Wegener `PASSIVE_LO` | 陆架宽度 |
 | `PASSIVE_HI_WU` | 被动陆缘判定的远端距离 | wu | ≥0 | 3800 | Wegener `PASSIVE_HI` | 陆架宽度 |
 | `DEFAULT_DRIFT_BLOCKS` | **古陆场按板块速度漂移的量**（地壳成因链核心） | 格/单位速度 | ≥0 | 1500 | 借鉴 wegener `DRIFT`，待我方 A/B 标定 | 大陆随板块移动（`runV2CrustProvenanceProbe`） |
-| `LAND_TARGET` | 目标陆地占比 | 比例 | 0–1 | 0.45 | 用户指定（35–45%） | 实测陆占比 |
+| `LAND_TARGET` | 目标陆地占比 | 比例 | 0–1 | 0.38 | 用户指定（35–45%） | 实测陆占比 |
 | `CALIBRATION_SHARE` | 标定余量 | 比例 | 0–1 | 0.97 | 原型标定 | — |
 | `SEA_VALUE` | 分位扣减 | — | — | 0.008 | 原型标定 | — |
 | `BLOCKS_PER_DEGREE` | 1° 对应块数 | 格 | — | 4000/360 ≈ 11.11 | 参考项目换算 | 响应宽度 |
-| `COAST_AMPLITUDE` | 海岸噪声幅度 | — | — | 0.36 | 借鉴 wegener | 海岸碎边观感 |
+| `COAST_AMPLITUDE` | 海岸噪声幅度 | raw | — | 0.20 | 借鉴 wegener | 海岸碎边观感 |
 | `COAST_WAVELENGTH` | 海岸噪声波长 | 格 | — | 140° ≈ 1556 | 借鉴 wegener | 海岸尺度 |
 | `COAST_OCTAVES` | 海岸噪声倍频 | — | — | 6 | 借鉴 wegener | — |
 | `WARP_AMPLITUDE` / `WARP_WAVELENGTH` | 域扭曲 | 格 | — | ≈355 / 1556 | 借鉴 wegener | — |
@@ -57,7 +57,7 @@
 
 > ⚠ **尺度来源 = 游戏性裁定，不是地球真实尺寸**（用户 2026-12-03 明确纠正：
 > 「2000 米谁玩啊？不是让你按现实尺寸套」）。
-> 锚点是项目已裁定的板块尺度 `PLATE_SPACING = 2400 wu`（= 4800 格）。
+> 锚点是项目已裁定的板块尺度 `PLATE_SPACING_BLOCKS`（当前值见 §八 机器核对表）。
 
 | 名称 | 含义 | 单位 | 默认值 | 来源 | 验收项 |
 |---|---|---|---|---|---|
@@ -93,7 +93,7 @@
 | `ANDES_WIDTH_BLOCKS` | 安第斯增厚宽度 | 格 | 2250 | 借鉴 wegener | — |
 | `ANDES_REACH_BLOCKS` | 安第斯增厚最远距离 | 格 | 7000 | 原型标定 | — |
 | `OPEN_THIN` | 张裂带地壳减薄幅度 | — | 0.5 | 借鉴 1.0 的 5 成 | 张裂带陆地率 < 全球 |
-| `DIVERGENCE_ROUND` | 拉张减薄正部的圆化半宽（convRaw 单位） | — | 0.02 | 2026-12-06 消除 convRaw=0 折痕（smoothPos） |
+| `DIVERGENCE_KNEE` | 拉张减薄正部的圆化膝宽（convRaw 单位） | — | 0.12 | 2026-12-06 起 C∞ softPos 消除 convRaw=0 折痕（**2026-12-25 与代码对齐：旧值 0.02 已过时**） |
 | `DIVERGENCE_REACH_BLOCKS` | 拉张减薄的软作用半径（到离散边界距离） | 格 | 350 | 2026-12-06 第六轮：隔离远场配对平均的翻转伪影（见 §5.13） |
 | `FEEDBACK_STRENGTH` | 构造反馈总倍率（0=关闭） | — | 1.0 | 原型标定 | A/B 开关 |
 
@@ -139,8 +139,8 @@
 | `LOBE_DIST_MIN` / `LOBE_DIST_MAX` | 副瓣偏移（×主瓣半径） | 0.6 / 1.1 | 借鉴 wegener |
 | `LOBE_R_MIN` / `LOBE_R_MAX` | 副瓣半径（×主瓣半径） | 0.35 / 0.70 | 借鉴 wegener |
 | `PEN_PROB` | 半岛出现概率 | 0.55 | 借鉴 wegener |
-| `PEN_R_MIN` / `PEN_R_MAX` | 半岛尺度（×主瓣） | 0.35 / 0.55 | 借鉴 wegener |
-| `PEN_EL_MIN` / `PEN_EL_MAX` | 半岛扁率 | 0.45 / 0.60 | 借鉴 wegener |
+| `PEN_R_MIN` / `PEN_R_MAX` | 半岛尺度（×主瓣） | 0.42 / 0.62 | 借鉴 wegener |
+| `PEN_EL_MIN` / `PEN_EL_MAX` | 半岛扁率 | 0.60 / 0.72 | 借鉴 wegener |
 | `SEA_PROB` | 内海出现概率 | 0.45 | 借鉴 wegener |
 | `SEA_R_MIN` / `SEA_R_MAX` | 内海半径（×主瓣） | 0.24 / 0.42 | 借鉴 wegener |
 | `SEA_DEPTH` | 内海压深度系数 | 0.32（代码内联） | 借鉴 wegener |
@@ -1489,13 +1489,230 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 
 ---
 
+## 八、机器核对表（2026-12-25 批次 B-4）
+
+> 本表由 `verifyV2ParameterRegistry` 逐行解析：每行必须能在源码中找到同名常量，
+> 且数值与单位必须与代码一致；扫描范围为 `src/v2/java` 8 个生产类，以及
+> `TerrainScale` / `MorphScale` / `V2TypeHeightRange` / `V2BaseProvider` / `TerrainParams`
+> 契约类。纯实现常量（缓存大小、预览布局、种子等）见任务内 `implOnly` 白名单。
+> 单位词表：`e`、`block`、`wu`、`m`、`Ma`、`h`、`raw`、`e/c`、`block/deg`、`ratio`、`count`。
+
+<!-- v2-registry:begin -->
+| 常量 | 值 | 单位 |
+|---|---|---|
+| `TerrainScale.COAST_SLOPE_BAND_E` | 0.12 | e |
+| `TerrainScale.SEA_FLOOR_KNEE_BLOCKS` | 8 | block |
+| `TerrainScale.PEAK_RESERVE_BLOCKS` | 32 | block |
+| `TerrainScale.BACKGROUND_RELIEF_AMPLITUDE_E` | 0.08 | e |
+| `TerrainScale.SEA_ATTEN_DEPTH_E` | 0.08 | e |
+| `TerrainScale.SEA_ATTEN_PER_STEP` | 0.92 | ratio |
+| `TerrainScale.SEA_SOFT_E` | 0.002 | e |
+| `TerrainScale.SHORE_BAND_BLOCKS` | 6 | block |
+| `TerrainScale.SEABED_MARGIN_E` | 0.02 | e |
+| `TerrainScale.SEABED_SOFT_SAT_E` | 0.03 | e |
+| `TerrainScale.E_SOFT_KNEE_E` | 0.02 | e |
+| `TerrainScale.LAND_WEIGHT_LO_E` | -0.06 | e |
+| `TerrainScale.LAND_WEIGHT_HI_E` | 0.12 | e |
+| `TerrainScale.MORPH_GATE_LO` | 0.45 | ratio |
+| `TerrainScale.MORPH_GATE_HI_LEGACY` | 0.85 | ratio |
+| `TerrainScale.MORPH_GATE_HI_V2` | 1.05 | ratio |
+| `TerrainScale.INLAND_SEA_FLOOR_OFFSET_RAW` | 0.02 | raw |
+| `TerrainScale.FREE_COAST_C` | 0.56 | raw |
+| `TerrainScale.FREE_ABYSS_E` | -0.2 | e |
+| `TerrainScale.FREE_INLAND_E` | 0.1145 | e |
+| `TerrainScale.FREE_SLOPE_SEA` | 0.4 | e/c |
+| `TerrainScale.FREE_SLOPE_COAST` | 0.3 | e/c |
+| `TerrainScale.FREE_SLOPE_INLAND` | 0.17 | e/c |
+| `TerrainScale.FREE_RELIEF_E` | 0.38 | e |
+| `TerrainScale.V2_LAND_PEAK_E` | 0.92 | e |
+| `TerrainScale.V2_SEA_DEPTH_E` | 0.32 | e |
+| `TerrainScale.V2_OCEAN_FLOOR_E` | -0.33858267716535434 | e |
+| `TerrainScale.V2_TRENCH_KNEE_E` | 0.05 | e |
+| `TerrainScale.SEAMOUNT_DEPTH_MIN_E` | -0.2 | e |
+| `TerrainScale.OCEAN_FADE_LO_E` | -0.05 | e |
+| `TerrainScale.OCEAN_FADE_HI_E` | 0 | e |
+| `TerrainScale.RIDGE_FADE_LO_E` | -0.25 | e |
+| `TerrainScale.RIDGE_FADE_HI_E` | -0.08 | e |
+| `TerrainScale.ARC_FADE_LO_E` | -0.16 | e |
+| `TerrainScale.ARC_FADE_HI_E` | -0.1 | e |
+| `TerrainScale.SEAMOUNT_AMP_MIN_E` | 0.08 | e |
+| `TerrainScale.SEAMOUNT_AMP_RANGE_E` | 0.08 | e |
+| `TerrainScale.RIDGE_SEA_MARGIN_E` | 0.06 | e |
+| `TerrainScale.RIDGE_SOFT_CAP_E` | 0.04 | e |
+| `TerrainScale.ARC_SEA_MARGIN_E` | 0.02 | e |
+| `TerrainScale.ARC_SOFT_SAT_E` | 0.03 | e |
+| `TerrainScale.V2_ARC_HEIGHT_E` | 0.62 | e |
+| `TerrainScale.V2_ARC_ISLAND_PEAK_E` | 0.62 | e |
+| `TerrainScale.V2_ARC_EMERGE_MAX_E` | 0.18 | e |
+| `TerrainScale.BEACH_MAX_E` | 0.03 | e |
+| `TerrainScale.V2_SHELF_BREAK_ACTIVE_C` | 0.52 | raw |
+| `TerrainScale.V2_SHELF_BREAK_PASSIVE_C` | 0.34 | raw |
+| `TerrainScale.V2_SLOPE_C0` | 0.04 | raw |
+| `TerrainScale.V2_LAND_TARGET_RATIO` | 0.38 | ratio |
+| `TerrainScale.V2_COAST_AMPLITUDE_RAW` | 0.2 | raw |
+| `TerrainScale.V2_SEA_VALUE_RAW` | 0.008 | raw |
+| `TerrainScale.V2_CALIBRATION_SHARE` | 0.97 | ratio |
+| `TerrainScale.V2_COLL_THICKEN_RAW` | 0.35 | raw |
+| `TerrainScale.V2_ANDES_THICKEN_RAW` | 0.18 | raw |
+| `TerrainScale.V2_OPEN_THIN_RAW` | 0.5 | raw |
+| `TerrainScale.V2_DIVERGENCE_KNEE` | 0.12 | raw |
+| `TerrainScale.V2_SUBDUCTION_KNEE` | 0.08 | raw |
+| `TerrainScale.V2_CRUST_TANH_SLOPE` | 3.3333333 | ratio |
+| `TerrainScale.V2_FEEDBACK_STRENGTH` | 1 | ratio |
+| `MorphScale.GROUND_E` | 0.02 | e |
+| `MorphScale.E_SPAN` | 1.5 | e |
+| `MorphScale.E_SOFT_KNEE_E` | 0.02 | e |
+| `MorphScale.TREND_PEAK` | 0.17 | e |
+| `MorphScale.LAND_E_CAP` | 0.95 | e |
+| `MorphScale.TYPE_OROGEN_GAIN_H` | 0.42 | h |
+| `MorphScale.TYPE_COLLISION_GAIN_H` | 0.3 | h |
+| `MorphScale.TYPE_RIFT_GAIN_H` | 0.2 | h |
+| `MorphScale.TYPE_GAIN_KNEE_H` | 0.15 | h |
+| `MorphScale.TYPE_MIN_SPAN_H` | 0.05 | h |
+| `MorphScale.TYPE_CAP_ROUND_H` | 0.02 | h |
+| `MorphScale.TYPE_STRENGTH_ROUND_RAW` | 0.02 | raw |
+| `V2TypeHeightRange.OROGEN_GAIN` | 0.42 | h |
+| `V2TypeHeightRange.COLLISION_GAIN` | 0.3 | h |
+| `V2TypeHeightRange.RIFT_GAIN` | 0.2 | h |
+| `V2TypeHeightRange.GAIN_KNEE` | 0.15 | h |
+| `V2TypeHeightRange.MIN_SPAN` | 0.05 | h |
+| `V2TypeHeightRange.CAP_ROUND` | 0.02 | h |
+| `V2TypeHeightRange.STRENGTH_ROUND` | 0.02 | raw |
+| `V2BaseProvider.LAND_PEAK_M` | 4500 | m |
+| `V2BaseProvider.LAND_PEAK_E` | 0.92 | e |
+| `V2BaseProvider.SEA_DEPTH_M` | 7358 | m |
+| `V2BaseProvider.SEA_DEPTH_E` | 0.32 | e |
+| `V2InfiniteTerrain.PLATE_SPACING_BLOCKS` | 3600 | block |
+| `V2InfiniteTerrain.DEFAULT_HORIZONTAL_SCALE` | 2 | ratio |
+| `V2InfiniteTerrain.BELT_REACH_BLOCKS` | 760 | block |
+| `V2InfiniteTerrain.SHELF_BREAK_ACTIVE_C` | 0.52 | raw |
+| `V2InfiniteTerrain.SHELF_BREAK_PASSIVE_C` | 0.34 | raw |
+| `V2InfiniteTerrain.SLOPE_C0` | 0.04 | raw |
+| `V2InfiniteTerrain.COAST_C` | 0.56 | raw |
+| `V2InfiniteTerrain.PASSIVE_LO_WU` | 1500 | wu |
+| `V2InfiniteTerrain.PASSIVE_HI_WU` | 3800 | wu |
+| `V2InfiniteTerrain.ISLAND_SHELF_FLOOR_M` | -380 | m |
+| `V2InfiniteTerrain.SHELF_RELIEF_M` | 420 | m |
+| `V2InfiniteTerrain.ISLAND_SHELF_RELIEF_M` | 500 | m |
+| `V2InfiniteTerrain.SHELF_BRIDGE_FLOOR_M` | -900 | m |
+| `V2InfiniteTerrain.SHELF_BRIDGE_RELIEF_M` | 260 | m |
+| `V2InfiniteTerrain.SHELF_RELIEF_WAVELENGTH` | 450 | block |
+| `V2InfiniteTerrain.SHELF_RELIEF_OCTAVES` | 4 | count |
+| `V2InfiniteTerrain.FREE_RELIEF_E` | 0.38 | e |
+| `V2InfiniteTerrain.FREE_RELIEF_WU` | 4000 | wu |
+| `V2InfiniteTerrain.FREE_RELIEF_OCTAVES` | 6 | count |
+| `V2InfiniteTerrain.FREE_RELIEF_LACUNARITY` | 2.2 | ratio |
+| `V2InfiniteTerrain.FREE_RELIEF_PERSISTENCE` | 0.7 | ratio |
+| `V2InfiniteTerrain.FREE_WARP_WU_1` | 1500 | wu |
+| `V2InfiniteTerrain.FREE_WARP_WU_2` | 450 | wu |
+| `V2InfiniteTerrain.FREE_WARP_WU_AMPLITUDE_1` | 450 | wu |
+| `V2InfiniteTerrain.FREE_WARP_WU_AMPLITUDE_2` | 130 | wu |
+| `V2InfiniteCrustField.BLOCKS_PER_DEGREE` | 11.11111111111111 | block/deg |
+| `V2InfiniteCrustField.LAND_TARGET` | 0.38 | ratio |
+| `V2InfiniteCrustField.INLAND_SEA_FLOOR_OFFSET` | 0.02 | ratio |
+| `V2InfiniteCrustField.COAST_AMPLITUDE` | 0.2 | ratio |
+| `V2InfiniteCrustField.COAST_WAVELENGTH` | 1555.5555555555554 | block |
+| `V2InfiniteCrustField.COAST_OCTAVES` | 6 | count |
+| `V2InfiniteCrustField.WARP_AMPLITUDE` | 355.55555555555554 | block |
+| `V2InfiniteCrustField.WARP_WAVELENGTH` | 1555.5555555555554 | block |
+| `V2InfiniteCrustField.SEA_VALUE` | 0.008 | raw |
+| `V2InfiniteCrustField.CALIBRATION_SHARE` | 0.97 | ratio |
+| `V2InfiniteCrustField.DEFAULT_CONTINENT_GRID` | 9000 | block |
+| `V2InfiniteCrustField.DEFAULT_DRIFT_BLOCKS` | 1500 | block |
+| `V2InfiniteCrustField.COLL_THICKEN` | 0.35 | ratio |
+| `V2InfiniteCrustField.COLL_CENTER_BLOCKS` | 600 | block |
+| `V2InfiniteCrustField.COLL_WIDTH_BLOCKS` | 3000 | block |
+| `V2InfiniteCrustField.COLL_REACH_BLOCKS` | 9000 | block |
+| `V2InfiniteCrustField.ANDES_THICKEN` | 0.18 | ratio |
+| `V2InfiniteCrustField.ANDES_CENTER_BLOCKS` | 1100 | block |
+| `V2InfiniteCrustField.ANDES_WIDTH_BLOCKS` | 2250 | block |
+| `V2InfiniteCrustField.ANDES_REACH_BLOCKS` | 7000 | block |
+| `V2InfiniteCrustField.OPEN_THIN` | 0.5 | ratio |
+| `V2InfiniteCrustField.DIVERGENCE_KNEE` | 0.12 | raw |
+| `V2InfiniteCrustField.GATE_CENTER` | -0.15 | raw |
+| `V2InfiniteCrustField.GATE_SLOPE` | 5 | raw |
+| `V2InfiniteCrustField.SUBDUCTION_KNEE` | 0.08 | raw |
+| `V2InfiniteCrustField.CRUST_TANH_SLOPE` | 3.3333333 | ratio |
+| `V2InfiniteCrustField.FEEDBACK_STRENGTH` | 1 | ratio |
+| `V2InfiniteCrustField.DIVERGENCE_REACH_BLOCKS` | 350 | block |
+| `V2InfiniteUpliftField.LAYOUT_CONV_REF` | 0.2 | ratio |
+| `V2InfiniteUpliftField.LAYOUT_DIV_REF` | 0.2 | ratio |
+| `V2InfiniteUpliftField.SITE_FULL_FRACTION` | 0.6 | ratio |
+| `V2InfiniteUpliftField.LAYOUT_KNEE` | 0.05 | ratio |
+| `V2ContinentLobeFields.EXIST` | 0.92 | ratio |
+| `V2ContinentLobeFields.JITTER` | 0.7 | ratio |
+| `V2ContinentLobeFields.R_MIN` | 0.24 | ratio |
+| `V2ContinentLobeFields.R_MAX` | 0.55 | ratio |
+| `V2ContinentLobeFields.AGG_CELL` | 3 | count |
+| `V2ContinentLobeFields.AGG_PROB` | 0.65 | ratio |
+| `V2ContinentLobeFields.AGG_PULL` | 0.3 | ratio |
+| `V2ContinentLobeFields.AGG_MAX` | 0.3 | ratio |
+| `V2ContinentLobeFields.LOBES` | 2 | count |
+| `V2ContinentLobeFields.LOBE_DIST_MIN` | 0.6 | ratio |
+| `V2ContinentLobeFields.LOBE_DIST_MAX` | 1.1 | ratio |
+| `V2ContinentLobeFields.LOBE_R_MIN` | 0.35 | ratio |
+| `V2ContinentLobeFields.LOBE_R_MAX` | 0.7 | ratio |
+| `V2ContinentLobeFields.PEN_PROB` | 0.55 | ratio |
+| `V2ContinentLobeFields.PEN_R_MIN` | 0.42 | ratio |
+| `V2ContinentLobeFields.PEN_R_MAX` | 0.62 | ratio |
+| `V2ContinentLobeFields.PEN_EL_MIN` | 0.6 | ratio |
+| `V2ContinentLobeFields.PEN_EL_MAX` | 0.72 | ratio |
+| `V2ContinentLobeFields.SEA_PROB` | 0.45 | ratio |
+| `V2ContinentLobeFields.SEA_R_MIN` | 0.24 | ratio |
+| `V2ContinentLobeFields.SEA_R_MAX` | 0.42 | ratio |
+| `V2ContinentLobeFields.TAPER_MAX` | 0.75 | ratio |
+| `V2ContinentLobeFields.ISLAND_SITE_PROB` | 0.4 | ratio |
+| `V2ContinentLobeFields.ISLAND_COUNT_MIN` | 3 | ratio |
+| `V2ContinentLobeFields.ISLAND_COUNT_MAX` | 6 | ratio |
+| `V2ContinentLobeFields.ISLAND_R_MIN` | 0.035 | ratio |
+| `V2ContinentLobeFields.ISLAND_R_MAX` | 0.14 | ratio |
+| `V2ContinentLobeFields.ISLAND_SPREAD` | 0.26 | ratio |
+| `V2ContinentLobeFields.ISLAND_BANK_BAND_OF_R` | 0.8 | ratio |
+| `V2ContinentLobeFields.ISLAND_BANK_BAND_MIN` | 180 | block |
+| `V2ContinentLobeFields.ISLAND_BANK_BAND_MAX` | 420 | block |
+| `V2ContinentLobeFields.BANK_EDGE_WL` | 620 | block |
+| `V2ContinentLobeFields.BANK_EDGE_AMPL` | 0.34 | ratio |
+| `V2ContinentLobeFields.SEA_FLOOR_KNEE` | 0.06 | ratio |
+| `V2ContinentLobeFields.SEA_FLOOR_SLOPE` | 0.25 | ratio |
+| `V2ContinentLobeFields.LOBE_BLEND` | 0.1 | raw |
+| `V2ContinentLobeFields.SEA_DEPTH` | 0.32 | ratio |
+| `V2ContinentLobe.LOBE_M_MIN` | 0.2 | ratio |
+| `V2ContinentLobe.LOBE_KINK` | -0.45 | ratio |
+| `V2HotspotIslandFields.HS_GRID` | 11000 | block |
+| `V2HotspotIslandFields.HS_PROB` | 0.55 | ratio |
+| `V2HotspotIslandFields.HS_COUNT` | 6 | count |
+| `V2HotspotIslandFields.HS_TRAIL` | 2600 | block |
+| `V2HotspotIslandFields.HS_R_MIN` | 900 | block |
+| `V2HotspotIslandFields.HS_R_MAX` | 1300 | block |
+| `V2HotspotIslandFields.HS_SHRINK` | 0.11 | ratio |
+| `V2HotspotIslandFields.HS_SINK` | 0.3 | ratio |
+| `V2HotspotIslandFields.HS_BANK_BAND_OF_R` | 0.8 | ratio |
+| `V2HotspotIslandFields.HS_BANK_BAND_MIN` | 180 | block |
+| `V2HotspotIslandFields.HS_BANK_BAND_MAX` | 420 | block |
+| `V2ArcIslandFields.ARC_SITE_GRID` | 2600 | block |
+| `V2ArcIslandFields.ARC_SITE_PROB` | 0.55 | ratio |
+| `V2ArcIslandFields.ARC_R_MIN` | 315 | block |
+| `V2ArcIslandFields.ARC_R_MAX` | 900 | block |
+| `V2ArcIslandFields.ARC_CONV_LO` | 0.15 | ratio |
+| `V2ArcIslandFields.ARC_CONV_HI` | 0.55 | ratio |
+| `V2ArcIslandFields.ARC_BANK_BAND_OF_R` | 0.8 | ratio |
+| `V2ArcIslandFields.ARC_BANK_BAND_MIN` | 180 | block |
+| `V2ArcIslandFields.ARC_BANK_BAND_MAX` | 420 | block |
+| `V2ReferencePlanet.CALIBRATION_SHARE` | 0.97 | ratio |
+| `V2ReferencePlanet.SEA_VALUE` | 0.008 | raw |
+| `V2ReferencePlanet.FACE_FADE` | 0.004 | ratio |
+| `TerrainParams.MAX_LAND_HI_E` | 0.95 | e |
+<!-- v2-registry:end -->
+
+---
+
 ## 六、待办（P2 未完成部分）
 
 - [ ] 抬升幅值（§三）补标定日志，或重新定值
 - [ ] 复合瓣参数（§二下）在引入构造成因后整体复核
 - [ ] 侵蚀/海岸后处理参数（`V2ReferenceErosion` / `V2ReferenceCoastal`）
       —— 第三方实现，待我方自研设计取代时一并登记
-- [ ] 登记表与代码的一致性检查工具（类似 wegener 的 `PARAMETERS.md` 核对）
+- [x] 登记表与代码的一致性检查工具（2026-12-25 批次 B-4：`verifyV2ParameterRegistry` 扩展为值/单位核对）
 
 ---
 

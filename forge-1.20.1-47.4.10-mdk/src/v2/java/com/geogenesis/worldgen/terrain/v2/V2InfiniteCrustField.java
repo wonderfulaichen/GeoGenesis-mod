@@ -36,7 +36,7 @@ public final class V2InfiniteCrustField {
      * 的符号决定。实测 crust 标定到 45% 时，最终陆地是 47~49%（uplift 会把一部分
      * 近岸海底抬到海面以上）。压低到 0.40 补偿这个偏移。</p>
      */
-    private static final double LAND_TARGET = 0.38;
+    private static final double LAND_TARGET = TerrainScale.V2_LAND_TARGET_RATIO;
 
     /**
      * 内海下限：取 {@code shift - 0.02}，让内海落在浅海带而不是深渊带。
@@ -83,14 +83,14 @@ public final class V2InfiniteCrustField {
      * 海岸过渡带加宽后，0.36 的噪声在浅海里留下大量孤立小高点（图上 1~2 像素的碎绿点）。
      * 降到 0.20 仍保留海岸的碎边质感，但不再产生成片噪点。</p>
      */
-    private static final double COAST_AMPLITUDE = 0.20;
+    private static final double COAST_AMPLITUDE = TerrainScale.V2_COAST_AMPLITUDE_RAW;
     private static final double COAST_WAVELENGTH = 140.0 * BLOCKS_PER_DEGREE;
     private static final int COAST_OCTAVES = 6;
     /** Reference domain warp: 0.32 of a four-octave noise. */
     private static final double WARP_AMPLITUDE = 0.32 * 100.0 * BLOCKS_PER_DEGREE;
     private static final double WARP_WAVELENGTH = COAST_WAVELENGTH;
-    private static final double SEA_VALUE = 0.008;
-    private static final double CALIBRATION_SHARE = 0.97;
+    private static final double SEA_VALUE = TerrainScale.V2_SEA_VALUE_RAW;
+    private static final double CALIBRATION_SHARE = TerrainScale.V2_CALIBRATION_SHARE;
 
     private final V2ContinentLobeFields lobeField;
     /** 岛弧 / 热点链的小尺寸陆块群（与群岛同一套复合瓣与尺寸，选址不同）。 */
@@ -171,7 +171,7 @@ public final class V2InfiniteCrustField {
     // 参考 wegener COLL_THICKEN=0.55 / ANDES_THICKEN=0.28 / OPEN_THIN=1.0，
     // 我方先取约 6 成幅度（配合门控与分位标定，避免陆地占比爆表）。
     /** 陆陆碰撞带地壳增厚幅度（地壳值单位，0~1 量纲）。 */
-    private static final double COLL_THICKEN = 0.35;
+    private static final double COLL_THICKEN = TerrainScale.V2_COLL_THICKEN_RAW;
     /** 碰撞增厚的钟形峰值距边界距离（块）。 */
     private static final double COLL_CENTER_BLOCKS = 600.0;
     /** 碰撞增厚的钟形宽度（块）。 */
@@ -180,7 +180,7 @@ public final class V2InfiniteCrustField {
     private static final double COLL_REACH_BLOCKS = 9_000.0;
 
     /** 俯冲侧陆缘（安第斯型）增厚幅度。 */
-    private static final double ANDES_THICKEN = 0.18;
+    private static final double ANDES_THICKEN = TerrainScale.V2_ANDES_THICKEN_RAW;
     /** 安第斯增厚的钟形峰值距边界距离（块）。 */
     private static final double ANDES_CENTER_BLOCKS = 1_100.0;
     /** 安第斯增厚的钟形宽度（块）。 */
@@ -189,7 +189,7 @@ public final class V2InfiniteCrustField {
     private static final double ANDES_REACH_BLOCKS = 7_000.0;
 
     /** 快速张裂带的地壳减薄幅度。 */
-    private static final double OPEN_THIN = 0.5;
+    private static final double OPEN_THIN = TerrainScale.V2_OPEN_THIN_RAW;
     /**
      * 拉张减薄正部的<b>膝宽</b>（convRaw 单位）。
      *
@@ -203,7 +203,7 @@ public final class V2InfiniteCrustField {
      * ⇒ 空间膝宽约 12wu，钳制边界被摊成缓坡；远处仍趋近 {@code −convRaw}
      * （|convRaw|=0.5 时误差 &lt;2%），裂谷强度标定不变。</p>
      */
-    private static final double DIVERGENCE_KNEE = 0.12;
+    private static final double DIVERGENCE_KNEE = TerrainScale.V2_DIVERGENCE_KNEE;
     /**
      * 陆核门控（{@code gate}）的 tanh 中心与斜率：{@code gate = 0.5(1+tanh(k(x−c)))}。
      *
@@ -217,14 +217,14 @@ public final class V2InfiniteCrustField {
     /** 见 {@link #GATE_CENTER}。 */
     private static final double GATE_SLOPE = 5.0;
     /** 俯冲项 {@code softPos(strengthConv−collision)} 的膝宽（强度单位）。 */
-    private static final double SUBDUCTION_KNEE = 0.08;
+    private static final double SUBDUCTION_KNEE = TerrainScale.V2_SUBDUCTION_KNEE;
     /**
      * 地壳值映射的 tanh 斜率：{@code crust = 0.5 + 0.5·tanh(slope·(raw−shift)/0.45)}。
      * 取 3.333，使 x=0 处斜率（1.667）与原 {@code smooth(-0.45,0.45)} 相同。
      */
-    private static final double CRUST_TANH_SLOPE = 3.3333333;
+    private static final double CRUST_TANH_SLOPE = TerrainScale.V2_CRUST_TANH_SLOPE;
     /** 构造反馈总强度倍率（0 = 关闭；用于 A/B）。 */
-    private static final double FEEDBACK_STRENGTH = 1.0;
+    private static final double FEEDBACK_STRENGTH = TerrainScale.V2_FEEDBACK_STRENGTH;
     /**
      * 张裂减薄的软作用半径（格）。见 {@link #feedbackTerms} 第三轮注释：
      * 只让"真的靠近离散边界"的 convRaw 参与减薄，压掉远场配对平均的翻转伪影。

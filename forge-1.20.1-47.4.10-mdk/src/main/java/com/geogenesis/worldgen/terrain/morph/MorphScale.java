@@ -46,5 +46,21 @@ final class MorphScale {
      */
     static final double LAND_E_CAP = 0.95;
 
+    // ---- V2 类型高度上下限映射（V2TypeHeightRange）的显式契约（h 单位）----
+    /** 满强度造山把上限抬高多少 h。 */
+    static final double TYPE_OROGEN_GAIN_H = 0.42;
+    /** 满强度碰撞把上限抬高多少 h。 */
+    static final double TYPE_COLLISION_GAIN_H = 0.30;
+    /** 满强度裂谷把上限压低多少 h。 */
+    static final double TYPE_RIFT_GAIN_H = 0.20;
+    /** 映射增益软下限的膝宽（h）。 */
+    static final double TYPE_GAIN_KNEE_H = 0.15;
+    /** 类型范围最小跨度（h）：防纯低地把跨度压到 0。 */
+    static final double TYPE_MIN_SPAN_H = 0.05;
+    /** 端点软收的半宽（h）；MIN_SPAN 必须大于 2×它。 */
+    static final double TYPE_CAP_ROUND_H = 0.02;
+    /** 构造强度零侧的圆化半宽（布局 0..1 无量纲）。 */
+    static final double TYPE_STRENGTH_ROUND_RAW = 0.02;
+
     private MorphScale() { }
 }

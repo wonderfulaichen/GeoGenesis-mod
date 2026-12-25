@@ -194,7 +194,10 @@
    删除死常量 `ACTIVE_SHELF_DROP_BLOCKS`；`TerrainParams` 噪声尺度注释改 wu 且 `defaults()` 标注 legacy-320 兼容；
    `ModelHydrologyProvider.STEP` 改 MC block；`CrustField` `LEGACY_METERS_PER_E` 与 `V2_METERS_PER_E` 分开口径；
    `verifyTerrainScale` 增 2 组跨契约一致性校验。行为零变化（P1 三 SHA、V2 deltaSha 不变）。
-3. 阈值治理：把 `OceanFeatures`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2TypeHeightRange`、`BiomeClassifier`、`LandFeatures`、`CoastalDrivers` 等纳入 `TerrainScale` 或各自显式契约，`verifyTerrainScale` 扩文件范围并增加跨契约一致性检查（如 `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E`、`LAND_E_CAP == MAX_LAND_HI_E`）；`verifyV2ParameterRegistry` 扩到 `src/main` 并核对值/单位。
+3. ~~阈值治理：把 `OceanFeatures`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2TypeHeightRange`、`BiomeClassifier`、`LandFeatures`、`CoastalDrivers` 等纳入 `TerrainScale` 或各自显式契约，`verifyTerrainScale` 扩文件范围并增加跨契约一致性检查（如 `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E`、`LAND_E_CAP == MAX_LAND_HI_E`）；`verifyV2ParameterRegistry` 扩到 `src/main` 并核对值/单位。~~ ✅ 2026-12-25 已完成（B-4）：
+   `TerrainScale` 收口 OceanFeatures e 阈值（`SEAMOUNT_DEPTH_MIN_E`/`OCEAN_FADE_*`/`RIDGE_FADE_*`/`ARC_FADE_*`/`RIDGE_AMP_*`/`ARC_*`/`V2_ARC_*`）、`BEACH_MAX_E`、V2 陆架/地壳 raw 阈值（`V2_SHELF_BREAK_*_C`/`V2_COAST_AMPLITUDE_RAW`/`V2_COLL_THICKEN_RAW` 等）；
+   `MorphScale` 收口 `V2TypeHeightRange` 标量（`TYPE_*_H`/`TYPE_*_RAW`）；`OceanFeatures`/`BiomeClassifier`/`CoastalDrivers`/`V2InfiniteTerrain`/`V2InfiniteCrustField` 改同源别名并删除 7 个未使用死常量；
+   `verifyTerrainScale` 扩到 15 文件并校验 2 组数值跨契约 + 35 组别名同源（含 `_H` 后缀）；`verifyV2ParameterRegistry` 扩到 `src/main` 契约类 + 8 个 V2 生产类，共 202 常量逐行核对源码值/单位（`PARAMETERS-V2.md` §八 机器核对表）。行为零变化（`deltaSha=e6ee1b9f…`、`V2Envelope` PASS）；`runWorldgenGate` PASS（14m02s，42 tasks）。
 4. ~~删除死代码/残留：`MacroClimateHint`、`RuneErosionFilter`（连同自检迁移/删除）、`WorldChannelGeometry`、`SurfaceCellAdapter`、`CellGenerator` 死字段/死方法、`Cell.landFeat` 及死分支、`LandFeatures` 或明确归档、v2 归档 66 文件与 7 个编译死文件移出源码树；`MorphTerrainSampler` 未用 import。~~ ✅ 2026-12-25 已完成（B-2 + B-3）：
    删除 5 个零引用 main 类与 6 个对应诊断/自检 + 2 份 Rune license；`CellGenerator` 清死字段/方法并合并 `classifyTerrain` 为单一 7 参；
    `GeoGenesisTerrain` 删 `fillRiverDistance`/`LAKE_ESCAPE_LEVEL`；`Cell.landFeat` 移除；31 个诊断 `terrainEQuick`→`terrainE`；

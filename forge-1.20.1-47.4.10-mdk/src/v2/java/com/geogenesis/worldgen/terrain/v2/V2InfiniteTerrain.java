@@ -367,12 +367,13 @@ public final class V2InfiniteTerrain {
      * 陆架坡折的地壳值：活动陆缘（窄陆架）与被动陆缘（宽陆架）。
      * 机制来自 Wegener {@code SHELF_CB_ACTIVE/PASSIVE}（MacroTerrain:139-144, 1770-1773）。
      */
-    private static final double SHELF_BREAK_ACTIVE = 0.52;
-    private static final double SHELF_BREAK_PASSIVE = 0.34;
-    /** 陆坡起点（地壳值）；Wegener {@code SLOPE_C0=0.04}。 */
-    private static final double SLOPE_C0 = 0.04;
-    /** 海岸地壳值；Wegener 用 0.56。 */
-    private static final double COAST_C = 0.56;
+    // 2026-12-25 批次 B-4：raw c 阈值统一登记在 TerrainScale，本类只保留别名。
+    private static final double SHELF_BREAK_ACTIVE_C = TerrainScale.V2_SHELF_BREAK_ACTIVE_C;
+    private static final double SHELF_BREAK_PASSIVE_C = TerrainScale.V2_SHELF_BREAK_PASSIVE_C;
+    /** 陆坡起点（raw c 比值）。 */
+    private static final double SLOPE_C0 = TerrainScale.V2_SLOPE_C0;
+    /** 海岸地壳值（raw c 比值，与自由海岸共享）。 */
+    private static final double COAST_C = TerrainScale.FREE_COAST_C;
     /** 被动陆缘判定：离最近板块边界的距离（wu）。 */
     private static final double PASSIVE_LO_WU = 1_500.0;
     private static final double PASSIVE_HI_WU = 3_800.0;
@@ -454,8 +455,8 @@ public final class V2InfiniteTerrain {
         final double shelf = -900.0;    // 陆架/浅海（游戏尺度可辨的 5 格左右）
         final double coast = 40.0;      // 海岸以上陆地起点
         final double inland = 560.0;    // 内陆
-        double cb = SHELF_BREAK_PASSIVE
-                + (SHELF_BREAK_ACTIVE - SHELF_BREAK_PASSIVE) * passive;
+        double cb = SHELF_BREAK_PASSIVE_C
+                + (SHELF_BREAK_ACTIVE_C - SHELF_BREAK_PASSIVE_C) * passive;
         return abyss
                 + (shelf - abyss) * smooth(SLOPE_C0, cb, c)   // 陆坡
                 + (coast - shelf) * smooth(cb, COAST_C, c)    // 陆架

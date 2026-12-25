@@ -40,19 +40,19 @@ public final class OceanFeatures {
     private boolean v2Landmarks;
     /** 世界种子（轴向分段/海山撒点用）。 */
     private long worldSeed;
-    /** 粗格点间距（块）。每个格子约 20% 概率生成一座海山。
+    /** 粗格点间距（wu；1wu=hs 块）。每个格子约 20% 概率生成一座海山。
      *  2026-08-06 调稀：用户反馈海山太多。网格保持 500（相位/深度过滤不变），概率 40%→20%
      *  → 数量线性降为原来的 52%。曾试 800/650 网格（相位漂移+深度区重合不确定）与 15%
      *  （4096 区域期望 <1 座、波动到 0）——20% 为"少一半且可见"的平衡点。 */
     private static final double SEAMOUNT_GRID = 500.0;
     /** 海山生成概率（0~65535 阈值） */
     private static final int SEAMOUNT_CHANCE = (int) (0.20 * 65536);
-    /** 海山半径范围 [min, max) */
+    /** 海山半径范围 [min, max)（wu）。 */
     private static final double SEAMOUNT_RADIUS_MIN = 70.0;
-    private static final double SEAMOUNT_RADIUS_RANGE = 80.0; // 70~150
-    /** 海山抬升幅度范围 [min, max)（e 单位） */
-    private static final double SEAMOUNT_AMP_MIN = 0.08;
-    private static final double SEAMOUNT_AMP_RANGE = 0.08; // 0.08~0.16
+    private static final double SEAMOUNT_RADIUS_RANGE = 80.0; // 70~150 wu
+    /** 海山抬升幅度范围 [min, max)（e 单位）；数值登记在 {@link TerrainScale}。 */
+    private static final double SEAMOUNT_AMP_MIN_E = TerrainScale.SEAMOUNT_AMP_MIN_E;
+    private static final double SEAMOUNT_AMP_RANGE_E = TerrainScale.SEAMOUNT_AMP_RANGE_E; // 0.08~0.16 e
     private long seamountSeed;
 
     /**
@@ -200,7 +200,7 @@ public final class OceanFeatures {
         // 2026-08-06 修复：fade 语义 = "深海 1 / 近岸 0"（x 越低值越大）→ 必须 1-smoothstep(low,high,x)。
         // 原 smoothstep(0,-0.05,...) 区间反转与平滑版（无 1-）都会使 fade 恒 0，海山/洋中脊从未生成
         // （探针实测 maxSeamountAmp=0）。
-        double fade = eOcean < 0 ? 1.0 - smoothstep(-0.05, 0.0, eOcean) : 0.0;
+        double fade = eOcean < 0 ? 1.0 - smoothstep(TerrainScale.OCEAN_FADE_LO_E, TerrainScale.OCEAN_FADE_HI_E, eOcean) : 0.0;
         if (fade <= 0.0) return new FeatureResult(0, 0, 0, 0, eOcean);
 
         double ridgeDelta = 0.0;
@@ -211,7 +211,7 @@ public final class OceanFeatures {
         // 1. 洋中脊：smoothstep 平滑淡入（eOcean ≥ -0.08 无脊，≤ -0.25 全幅）
         // 2026-08-06 修复：ridgeFade 语义 = "深海 1 / 浅海 0" → 1-smoothstep(-0.25,-0.08,eOcean)。
         // 原实现（区间反转 / 无 1-）ridgeFade 恒 0，洋中脊从未生效。
-        double ridgeFade = eOcean < -0.08 ? 1.0 - smoothstep(-0.25, -0.08, eOcean) : 0.0;
+        double ridgeFade = eOcean < TerrainScale.RIDGE_FADE_HI_E ? 1.0 - smoothstep(TerrainScale.RIDGE_FADE_LO_E, TerrainScale.RIDGE_FADE_HI_E, eOcean) : 0.0;
         if (ridgeFade > 0) {
             double ridgeOut = 0.0;
             if (tect != null) {
@@ -296,9 +296,9 @@ public final class OceanFeatures {
                         //   里海沟项早就用了 smoothMin，我却给脊项用了 Math.min）。
                         //   现改为 C¹ 软钳制 smoothMin（宽 0.04e ≈ 5 格）。
                         double add = profile * segment * beads;
-                        double maxAdd = Math.max(0.0, -eOcean - RIDGE_SEA_MARGIN);
+                        double maxAdd = Math.max(0.0, -eOcean - RIDGE_SEA_MARGIN_E);
                         double capped = add > 0
-                                ? TectonicField.smoothMin(add, maxAdd, 0.04) : add;
+                                ? TectonicField.smoothMin(add, maxAdd, TerrainScale.RIDGE_SOFT_CAP_E) : add;
                         ridgeOut = capped * constitution;
                         // 类型包络：脊带成员资格（谷底也算——地堑是洋中脊的一部分）。
                         //   用 distRaw 判定：d < FOOT 全带。
@@ -335,7 +335,7 @@ public final class OceanFeatures {
         //     ⇒ 最高 −0.06 < 0；渐变区 arcFade=k 时 eOcean ∈[−0.16,−0.10]，
         //     叠加 ≤ k×0.10 ⇒ 最高 ≤ −0.16+k×0.16−… 恒 < 0。故**数学上不可能抬出海平面**。
         double arcEmerge = 0.0;
-        double arcFade = eOcean < -0.10 ? 1.0 - smoothstep(-0.16, -0.10, eOcean) : 0.0;
+        double arcFade = eOcean < TerrainScale.ARC_FADE_HI_E ? 1.0 - smoothstep(TerrainScale.ARC_FADE_LO_E, TerrainScale.ARC_FADE_HI_E, eOcean) : 0.0;
         if (arcFade > 0.0) {
             {
             double v = Math.max(0.0, arcProf) * arcFade;
@@ -354,8 +354,8 @@ public final class OceanFeatures {
             //       **非 T6 引入**；弧（1 例）实际比洋中脊（21 例）还轻。
             //     彻底消除需改"海陆判定由类型场与 c 场双场决定"这一用户既定架构，超出本次范围。
             if (v > 0.0) {
-                double cap = -eOcean - ARC_SEA_MARGIN;
-                arcDelta = cap <= 0.0 ? 0.0 : TectonicField.smoothMin(v, cap, ARC_SOFT_SAT);
+                double cap = -eOcean - ARC_SEA_MARGIN_E;
+                arcDelta = cap <= 0.0 ? 0.0 : TectonicField.smoothMin(v, cap, ARC_SOFT_SAT_E);
             } else {
                 arcDelta = 0.0;       // 负部海沟由 CrustField 单独负责
             }
@@ -406,7 +406,7 @@ public final class OceanFeatures {
                 double asz = 0.62 + 0.72 * f01(cell, 8);
                 best = smoothMax(best,
                         arcCone(wx, wz, cx, cz, r, peak, ang, asx, asz), 0.01);
-                emerge = smoothMax(emerge, V2_ARC_EMERGE_MAX
+                emerge = smoothMax(emerge, V2_ARC_EMERGE_MAX_E
                         * coneApex(wx, wz, cx, cz, r, ang, asx, asz), 0.005);
                 // 寄生锥 ×2：让岛形有肩部/侧峰，不是单圆盘。
                 for (int k = 0; k < 2; k++) {
@@ -422,7 +422,7 @@ public final class OceanFeatures {
                     double pzz = cz + off * Math.sin(pa);
                     best = smoothMax(best,
                             arcCone(wx, wz, pxx, pzz, pr, pp, pang, pasx, pasz), 0.01);
-                    emerge = smoothMax(emerge, 0.4 * V2_ARC_EMERGE_MAX
+                    emerge = smoothMax(emerge, 0.4 * V2_ARC_EMERGE_MAX_E
                             * coneApex(wx, wz, pxx, pzz, pr, pang, pasx, pasz), 0.005);
                 }
             }
@@ -475,86 +475,23 @@ public final class OceanFeatures {
         return V2_ARC_CHAIN_MIN + (1.0 - V2_ARC_CHAIN_MIN) * gate;
     }
 
-    /**
-     * 洋中脊幅度上限（e 单位）——<b>轴部额外凸起</b>，≈19 格（0.15e）。
-     *
-     * <p>⚠ 2026-11-17 三次定标：0.05（6 格）→「山脊没一点痕迹」；0.09（11 格）
-     * 在特写图上仍看不出（自动选点探针实测：全图<b>没有一段</b>「两侧深海夹一脊」
-     * ——洋中脊全部落在大陆坡斜坡上，脊梁被斜坡掩盖 ⇒ 剖面是单调上升的斜坡）。
-     * 0.15e 使脊梁在斜坡上也明显；真实 MOR 轴部 vs 深海平原 ≈ 2500m ≈ 0.25e
-     * （其中 0.08e 由年龄律提供，ridge 项负责剩余部分）。
-     * 实际幅度还受<b>浅水余量</b>自适应压缩（见 compute 的 amp 计算），
-     * 不会把轴部顶穿水面。</p>
-     *
-     * <p>⚠ 2026-11-17 二次定标：先取 0.05（"轴部凸起 500m"）——实测特写图上
-     * 脊轴与两侧只有 ~6 格落差、8 级色带不换色、光照算不出坡 ⇒ 用户反馈
-     * 「明显看不到，山脊都没一点痕迹」。回 0.09 + 收窄 σ（320→200）做陡坡，
-     * 配合探针光照的视觉放大，脊梁在图上与实机都能看出来。</p>
-     *
-     * <p>⚠ 定标修正（2026-11-17 阶段七 A）：旧值 0.18 是「脊轴相对深海平原的
-     * <b>总</b>抬升」，但<b>年龄律已经提供这部分</b>（CrustField 平台模型
-     * D0=2500m → D∞=5700m：age=0 的洋壳本身就是最浅的）。归位到洋底层后
-     * 再叠 0.18 等于重复叠加：实测轴部 eBase(−0.225) + ridge(0.19) = −0.034，
-     * 直接顶穿浅水锚（−7 格）并叠上海床细节 ⇒ 轴部离水面只剩 3.4 格。
-     * 现在只保留「轴部高地/脊肩」的额外起伏（~500m），总脊带落差由年龄律
-     * 提供（深海 −0.40 → 轴部 −0.175 ≈ 24 格水下，视觉上仍是明显的宽脊）。</p>
-     */
-    private static final double RIDGE_AMPLITUDE = 0.15;
-    /**
-     * 洋中脊带的半宽（wu）：{@code gaussian(dist, σ)} 的 σ。
-     *
-     * <p>取 130wu ≈ 3.5 块 ≈ 中心带 ~20 块宽。参考项目用 35px（其世界 ~2048 宽 ⇒
-     * 约 1.7% 世界宽）；本项目板块间距 2000wu ⇒ 同比例约 35~100wu。
-     * 130 稍宽是因为本项目的 {@code dist} 已被 {@code blurDist} 平滑过
-     * （折痕被抹圆 ⇒ 有效带宽略涨）。</p>
-     */
-    private static final double RIDGE_BAND_SIGMA = 130.0;
+    // ===== 阈值契约（2026-12-25 批次 B-4）=====
+    // e 阈值统一登记在 {@link TerrainScale}，本类只保留别名（编译期同源）；
+    // 几何/概率常量保留本类，单位见各自注释（坐标均为 wu；1wu=hs 块）。
+    private static final double SEAMOUNT_DEPTH_MIN_E = TerrainScale.SEAMOUNT_DEPTH_MIN_E;
+    private static final double RIDGE_SEA_MARGIN_E = TerrainScale.RIDGE_SEA_MARGIN_E;
+    private static final double ARC_SEA_MARGIN_E = TerrainScale.ARC_SEA_MARGIN_E;
+    private static final double ARC_SOFT_SAT_E = TerrainScale.ARC_SOFT_SAT_E;
+    private static final double V2_ARC_ISLAND_PEAK_E = TerrainScale.V2_ARC_ISLAND_PEAK_E;
+    private static final double V2_ARC_EMERGE_MAX_E = TerrainScale.V2_ARC_EMERGE_MAX_E;
 
-    /**
-     * ★ 阶段七 A（2026-11-17）：洋中脊脊翼半宽（wu）——高斯剖面的 σ。
-     *
-     * <p>用户观察：「你这个洋山脊好像是单噪声山脊？」——旧实现把体形交给
-     * {@code Ridge(1/600)} 单频噪声（等值线是噪声网络：闭合圈、分叉），
-     * 位置虽是构造的，形态却是「噪声鼓包」。真实洋中脊是<b>离轴距离的
-     * 确定性剖面</b>：轴部最高、两翼对称热沉降（等深线天然平行脊轴），
-     * 噪声只应负责表面粗糙度。</p>
-     *
-     * <p>尺度：320wu 半宽 ⇒ 脊翼总宽 ~1280wu（板块间距 2000+wu 的 64%），
-     * 轴部 0.09e≈11 格、200wu 处 61%、400wu 处 14%、远处并入热沉降。
-     * σ 从 320 收到 200：更陡的轴部高地（真实 MOR 的 axial high 比整个
-     * 热沉降翼窄得多）。</p>
-     */
-    private static final double RIDGE_WING_SIGMA = 200.0;
-    /** 脊轴到海平面的最小余量（e）：自适应幅度的下限保护（≈7.6 格）。 */
-    private static final double RIDGE_SEA_MARGIN = 0.06;
-
-    // ===== ★ 2026-09-13 Phase T6：火山弧"永不露头"的软天花板 =====
-    /** 弧顶与海平面之间的最小余量（e 单位，≈3.8 块）。 */
-    private static final double ARC_SEA_MARGIN = 0.02;
-    /** 软饱和的过渡宽度（e 单位）：在此宽度内平滑逼近天花板（一阶连续，无折痕）。 */
-    private static final double ARC_SOFT_SAT = 0.03;
-
-    // ===== ★ 2026-12-09 v2：岛弧链峰出水（仅 v2 模式）=====
-    /** v2 弧高（e）：旧 0.10 只在水下；v2 要 0.62 才能在深海汇聚带抬出链峰。 */
-    private static final double V2_ARC_HEIGHT = 0.62;
-    /** 链调制下限（谷段仍留 16% 弧，保持水下弧脊连续）。 */
+    /** 链调制下限（谷段仍留 16% 弧，保持水下弧脊连续；无量纲）。 */
     private static final double V2_ARC_CHAIN_MIN = 0.16;
-    /** 弧轴在 conv 上的位置与半宽：弧带 = conv 的 cos² 窗（连续，不用距离场）。 */
-    private static final double V2_ARC_CONV_CENTER = 0.50;
-    private static final double V2_ARC_CONV_HALF = 0.70;
-
-    // ===== ★ 2026-12-09 v2 岛弧：对象式离散火山岛（不依赖任何距离场）=====
-    /** 岛格点间距（块）与格点成岛概率（再乘 conv 门控）。 */
+    /** v2 岛弧离散火山岛：岛格点间距（wu）、成岛概率、主锥底半径（wu）。 */
     private static final double V2_ARC_ISLAND_GRID = 900.0;
     private static final double V2_ARC_ISLAND_PROB = 0.55;
-    /** 岛主锥底半径范围（块）与峰高（e）。 */
     private static final double V2_ARC_ISLAND_R_MIN = 150.0;
     private static final double V2_ARC_ISLAND_R_MAX = 350.0;
-    private static final double V2_ARC_ISLAND_PEAK_E = 0.62;
-    /** 峰顶短波纹理（±35%），让单个出水段的轮廓也碎。 */
-    private static final double V2_ARC_PEAK_TEX = 0.35;
-    /** 弧峰最大出水高度（e，≈23 格）：只露峰顶，不整条带出水。 */
-    private static final double V2_ARC_EMERGE_MAX = 0.18;
 
     // （smoothMin 已上移到 TectonicField 作为公共工具，供地面护栏等复用，
     //   避免两处各写一份 —— 见 TectonicField.smoothMin 的注释。）
@@ -588,7 +525,7 @@ public final class OceanFeatures {
                         if (seamountDepthCache.size() > 8192) seamountDepthCache.clear();
                         seamountDepthCache.put(ck, eOceanAtCenter);
                     }
-                    if (eOceanAtCenter > -0.20) continue;
+                    if (eOceanAtCenter > SEAMOUNT_DEPTH_MIN_E) continue;
                 }
 
                 // 形状 / 几何：独立 64 位哈希（修复旧 48 位截断 radius 恒 70 的 bug）
@@ -598,7 +535,7 @@ public final class OceanFeatures {
                 double asx = 0.6 + ((hg >>> 12) & 0xFF) / 255.0 * 0.8;
                 double asz = 0.6 + ((hg >>> 20) & 0xFF) / 255.0 * 0.8;
                 double radius = SEAMOUNT_RADIUS_MIN + ((hg >>> 28) & 0xFFFF) / 65536.0 * SEAMOUNT_RADIUS_RANGE;
-                double amp = SEAMOUNT_AMP_MIN + ((hg >>> 44) & 0xFF) / 255.0 * SEAMOUNT_AMP_RANGE;
+                double amp = SEAMOUNT_AMP_MIN_E + ((hg >>> 44) & 0xFF) / 255.0 * SEAMOUNT_AMP_RANGE_E;
 
                 // 域扭曲（幅度正比 radius，频率固定 1/200 防 Jacobian 折叠）
                 double wamp = radius * 0.4;

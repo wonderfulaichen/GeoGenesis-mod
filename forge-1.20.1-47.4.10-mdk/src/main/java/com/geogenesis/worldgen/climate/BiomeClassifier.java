@@ -3,6 +3,7 @@ package com.geogenesis.worldgen.climate;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.RockType;
 import com.geogenesis.worldgen.terrain.TerrainClass;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -251,7 +252,7 @@ public final class BiomeClassifier {
      * （e ∈ (0, 0.03] + PLAIN）即海岸带；温度决定 beach / stony_shore / snowy_beach。
      * 不改高度、不复活 TerrainClass.BEACH。
      */
-    private static final double BEACH_MAX_E = 0.03;
+    private static final double BEACH_MAX_E = TerrainScale.BEACH_MAX_E;
 
     private static ResourceKey<Biome> beachVariant(Cell cell, Climate climate) {
         if (cell == null || cell.terrainType != TerrainClass.PLAIN) return null;
@@ -289,7 +290,7 @@ public final class BiomeClassifier {
     static final double WIND_STRONG_DEFAULT = 0.62;
 
     /** 河流绿洲走廊半宽（wu）：超出此距离的干旱地不受河流补水影响。 */
-    private static final double OASIS_REACH = 24.0;
+    private static final double OASIS_REACH_WU = 24.0;
 
     /**
      * 河流绿洲（RTG {@code SurfaceRiverOasis} 范式）：干旱群区里高流量河段沿岸长出草地
@@ -297,7 +298,7 @@ public final class BiomeClassifier {
      *
      * <p>三个关键细节，缺一就退化成不自然的连续绿带：
      * <ol>
-     *   <li><b>只在走廊内</b>：{@link Cell#riverDistance} 超出 {@link #OASIS_REACH} 即失效；</li>
+     *   <li><b>只在走廊内</b>：{@link Cell#riverDistance} 超出 {@link #OASIS_REACH_WU} 即失效；</li>
      *   <li><b>大尺度噪声门控</b>（{@link Cell#oasisNoise}）：绿洲成断续斑块，不是整条河都绿；</li>
      *   <li><b>高度截断</b>：海平面以上越高越难成绿洲（高处留不住水）。</li>
      * </ol>
@@ -308,8 +309,8 @@ public final class BiomeClassifier {
      * 否则本规则只在预览生效 —— 见 {@code GeoGenesisTerrain.fillRiverDistance}。
      */
     private static ResourceKey<Biome> riverOasis(Cell cell, ResourceKey<Biome> base) {
-        if (!base.equals(Biomes.DESERT) || !(cell.riverDistance < OASIS_REACH)) return base;
-        double near = 1.0 - cell.riverDistance / OASIS_REACH;      // 河心 1 → 走廊外缘 0
+        if (!base.equals(Biomes.DESERT) || !(cell.riverDistance < OASIS_REACH_WU)) return base;
+        double near = 1.0 - cell.riverDistance / OASIS_REACH_WU;      // 河心 1 → 走廊外缘 0
         double alt = Math.max(0.0, cell.eClimate);                 // 海平面以上高度（e 单位）
         double gate = near + cell.oasisNoise * 0.35 - alt * 0.6;   // 斑块门控 + 高处截断
         return gate > 0.55 ? Biomes.SAVANNA : base;

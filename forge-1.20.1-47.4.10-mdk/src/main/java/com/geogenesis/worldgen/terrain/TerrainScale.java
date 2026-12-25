@@ -143,4 +143,86 @@ public final class TerrainScale {
 
     /** V2 海沟目标深度软收束膝宽（e），对应 smoothMin 的 k 参数。 */
     public static final double V2_TRENCH_KNEE_E = 0.05;
+
+    // ---- 海洋特征（OceanFeatures）----
+    // 2026-12-25 批次 B-4：由 OceanFeatures 迁入，禁止在业务类里再写裸 e 阈值。
+
+    /** 海山中心水深门槛（e）：eOcean 高于此值（不够深）则跳过该海山。 */
+    public static final double SEAMOUNT_DEPTH_MIN_E = -0.20;
+
+    /** 海洋特征总淡入下界（e）：与上界构成 1-smoothstep 曲线，深海满值、近岸归零。 */
+    public static final double OCEAN_FADE_LO_E = -0.05;
+    /** 海洋特征总淡入上界（e）：海岸线处归零，避免抬出海平面。 */
+    public static final double OCEAN_FADE_HI_E = 0.0;
+
+    /** 洋中脊淡入下界（e）：低于此值全幅（深海）。 */
+    public static final double RIDGE_FADE_LO_E = -0.25;
+    /** 洋中脊淡入上界（e）：高于此值无脊（浅海）。 */
+    public static final double RIDGE_FADE_HI_E = -0.08;
+
+    /** 火山弧淡入下界（e）：低于此值满值。 */
+    public static final double ARC_FADE_LO_E = -0.16;
+    /** 火山弧淡入上界（e）：高于此值归零。 */
+    public static final double ARC_FADE_HI_E = -0.10;
+
+    /** 海山抬升幅度下限（e）。 */
+    public static final double SEAMOUNT_AMP_MIN_E = 0.08;
+    /** 海山抬升幅度变化范围（e）：幅度 ∈ [MIN, MIN+RANGE]。 */
+    public static final double SEAMOUNT_AMP_RANGE_E = 0.08;
+
+    /** 洋中脊脊轴到海平面的最小余量（e）。 */
+    public static final double RIDGE_SEA_MARGIN_E = 0.06;
+    /** 洋中脊软钳制宽度（e），对应 smoothMin 的 k 参数。 */
+    public static final double RIDGE_SOFT_CAP_E = 0.04;
+    /** 火山弧弧顶到海平面的最小余量（e）。 */
+    public static final double ARC_SEA_MARGIN_E = 0.02;
+    /** 火山弧软饱和过渡宽度（e），对应 smoothMin 的 k 参数。 */
+    public static final double ARC_SOFT_SAT_E = 0.03;
+
+    /** v2 弧高（e）：旧 0.10 只在水下，v2 取 0.62 才能在深海汇聚带抬出链峰（当前未使用，保留契约登记）。 */
+    public static final double V2_ARC_HEIGHT_E = 0.62;
+    /** v2 岛弧离散火山岛峰高（e）。 */
+    public static final double V2_ARC_ISLAND_PEAK_E = 0.62;
+    /** v2 弧峰最大出水高度（e）。 */
+    public static final double V2_ARC_EMERGE_MAX_E = 0.18;
+
+    // ---- 群系（BiomeClassifier）----
+
+    /** 海滩群系高度上限（e）：低海拔陆上平原 e ∈ (0, 0.03] + PLAIN 归入海滩变体。 */
+    public static final double BEACH_MAX_E = 0.03;
+
+    // ---- V2 地壳/基底 raw c 阈值（V2InfiniteTerrain.ramp 旧米制锚点）----
+    // 注：生产自由海岸走 FREE_* 常量；以下为 legacy ramp(c) 与诊断路径保留的显式契约。
+
+    /** 活动陆缘陆架坡折（raw c 比值）。 */
+    public static final double V2_SHELF_BREAK_ACTIVE_C = 0.52;
+    /** 被动陆缘陆架坡折（raw c 比值）。 */
+    public static final double V2_SHELF_BREAK_PASSIVE_C = 0.34;
+    /** 旧 ramp(c) 陆坡起点（raw c 比值）。 */
+    public static final double V2_SLOPE_C0 = 0.04;
+
+    // ---- V2 地壳标定/构造反馈（V2InfiniteCrustField）----
+
+    /** 陆核分位标定目标陆地占比（0..1 比例）。 */
+    public static final double V2_LAND_TARGET_RATIO = 0.38;
+    /** 海岸噪声幅度（raw c 比值）。 */
+    public static final double V2_COAST_AMPLITUDE_RAW = 0.20;
+    /** 分位扣减（raw c 比值）。 */
+    public static final double V2_SEA_VALUE_RAW = 0.008;
+    /** 标定余量（0..1 比例）。 */
+    public static final double V2_CALIBRATION_SHARE = 0.97;
+    /** 陆陆碰撞带地壳增厚幅度（raw c 比值）。 */
+    public static final double V2_COLL_THICKEN_RAW = 0.35;
+    /** 俯冲陆缘增厚幅度（raw c 比值）。 */
+    public static final double V2_ANDES_THICKEN_RAW = 0.18;
+    /** 张裂带地壳减薄幅度（raw c 比值）。 */
+    public static final double V2_OPEN_THIN_RAW = 0.5;
+    /** 拉张减薄正部圆化膝宽（convRaw 单位，无量纲）。 */
+    public static final double V2_DIVERGENCE_KNEE = 0.12;
+    /** 俯冲项 softPos 膝宽（强度单位，无量纲）。 */
+    public static final double V2_SUBDUCTION_KNEE = 0.08;
+    /** 地壳值 tanh 映射斜率（raw c 单位）。 */
+    public static final double V2_CRUST_TANH_SLOPE = 3.3333333;
+    /** 构造反馈总强度倍率（无量纲；0=关闭）。 */
+    public static final double V2_FEEDBACK_STRENGTH = 1.0;
 }

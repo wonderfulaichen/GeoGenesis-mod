@@ -886,25 +886,150 @@ task verifyV2ParameterRegistry {
                 // 派生量：由已登记常量计算得出
                 'RESPONSE_BLOCKS_PER_DEGREE', 'METRES_PER_E'
         ] as Set
-        def offenders = []
-        // src/v2/java 只保留 8 个生产类；归档文件已移出源码树（_archive/terrain-v2/src/）。
-        fileTree('src/v2/java').matching { include '**/*.java' }.each { f ->
+
+        // 扫描范围：V2 8 个生产类 + 主契约类（2026-12-25 批次 B-4 扩到 src/main）。
+        def scannedFiles = new LinkedHashMap<String, File>()
+        [
+                'TerrainScale': file('src/main/java/com/geogenesis/worldgen/terrain/TerrainScale.java'),
+                'MorphScale': file('src/main/java/com/geogenesis/worldgen/terrain/morph/MorphScale.java'),
+                'V2TypeHeightRange': file('src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java'),
+                'V2BaseProvider': file('src/main/java/com/geogenesis/worldgen/terrain/morph/V2BaseProvider.java'),
+                'TerrainParams': file('src/main/java/com/geogenesis/worldgen/terrain/TerrainParams.java'),
+        ].each { k, v -> scannedFiles[k] = v }
+        fileTree('src/v2/java').matching { include '**/*.java' }.files.sort { it.name }.each { f ->
+            scannedFiles[f.name.replaceAll(/\.java$/, '')] = f
+        }
+
+        def allByClass = [:]
+        scannedFiles.each { cls, f ->
+            if (!f.exists()) throw new GradleException("V2 参数登记扫描文件不存在: ${f}")
+            def m = [:]
             f.getText('UTF-8').readLines().each { line ->
-                def m = line =~ /static final (?:double|int|long|float) (\w+)/
-                if (m.find()) {
-                    def name = m.group(1)
-                    if (implOnly.contains(name)) return
-                    if (!text.contains(name)) offenders << "${f.name}: ${name}"
+                def mm = line =~ /static final (?:double|int|long|float) (\w+)\s*=\s*([^;]+);/
+                if (mm.find()) m[mm.group(1)] = mm.group(2).trim()
+            }
+            allByClass[cls] = m
+        }
+
+        // 轻量求值器：解析常量别名/算术表达式（仅限静态 final 数值常量）。
+        def shell = new GroovyShell()
+        def evalConst
+        def evalExpr
+        def stack = new ArrayList<String>()
+        evalExpr = { String expr, String cls ->
+            String src = expr.trim()
+            src = src.replaceAll(/Math\.PI/, '3.141592653589793')
+            src = src.replaceAll(/\(int\)\s*/, '').replaceAll(/\(long\)\s*/, '')
+            while (src ==~ /.*\d_\d.*/) { src = src.replaceAll(/(\d)_(?=\d)/, '$1') }
+            src = src.replaceAll(/(\d)[lLfFdD]\b/, '$1')
+            src = src.replaceAll(/\b([A-Za-z]\w*)\.([A-Za-z_]\w*)\b/) { Object[] g ->
+                String full = g[0], c = g[1], n = g[2]
+                if (allByClass.containsKey(c) && allByClass[c].containsKey(n)) {
+                    return Double.toString(evalConst.call(c, n))
+                }
+                return full
+            }
+            src = src.replaceAll(/\b([A-Z][A-Z0-9_]{1,})\b/) { Object[] g ->
+                String full = g[0], n = g[1]
+                if (allByClass[cls].containsKey(n)) {
+                    return Double.toString(evalConst.call(cls, n))
+                }
+                def cands = allByClass.findAll { k, v -> v.containsKey(n) }
+                if (cands.size() == 1) {
+                    String c = cands.keySet().iterator().next()
+                    return Double.toString(evalConst.call(c, n))
+                }
+                return full
+            }
+            if (!(src ==~ /[0-9eE\.\+\-\*\/\(\)\s]+/)) {
+                throw new GradleException("V2 参数求值失败: ${expr} -> ${src}")
+            }
+            def v = shell.evaluate(src)
+            return (v instanceof Number) ? v.doubleValue() : Double.NaN
+        }
+        evalConst = { String cls, String name ->
+            String key = cls + '.' + name
+            if (stack.contains(key)) throw new GradleException("V2 参数循环引用: ${key}")
+            stack.add(key)
+            try {
+                return evalExpr.call(allByClass[cls][name], cls)
+            } finally {
+                stack.remove(key)
+            }
+        }
+
+        // 解析机器核对表（§八 v2-registry 块）。
+        int b = text.indexOf('<!-- v2-registry:begin -->')
+        int e = text.indexOf('<!-- v2-registry:end -->')
+        if (b < 0 || e < 0 || e <= b) {
+            throw new GradleException('PARAMETERS-V2.md 缺少 v2-registry 机器核对块（§八）')
+        }
+        def doc = [:]
+        text.substring(b, e).readLines().each { line ->
+            def mm = line =~ /^\|\s*`([A-Za-z0-9_]+)\.([A-Z0-9_]+)`\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$/
+            if (mm.find()) {
+                String key = mm.group(1) + '.' + mm.group(2)
+                if (doc.containsKey(key)) throw new GradleException("V2 参数重复登记: ${key}")
+                doc[key] = [val: Double.parseDouble(mm.group(3).trim()), unit: mm.group(4).trim()]
+            }
+        }
+
+        def expectedUnit = { String name ->
+            if (name == 'BLOCKS_PER_DEGREE') return 'block/deg'
+            if (name.endsWith('_E')) return 'e'
+            if (name.endsWith('_BLOCKS')) return 'block'
+            if (name.endsWith('_WU') || name.contains('_WU_')) return 'wu'
+            if (name.endsWith('_H')) return 'h'
+            if (name.endsWith('_C') || name.endsWith('_RAW')) return 'raw'
+            if (name.endsWith('_MA')) return 'Ma'
+            if (name.endsWith('_M')) return 'm'
+            if (name.endsWith('_DEG') || name.endsWith('DEGREES') || name.endsWith('PER_DEGREE')) return 'deg'
+            if (name.endsWith('_OCTAVES') || name.endsWith('_COUNT') || name == 'AGG_CELL' || name == 'LOBES') return 'count'
+            return null
+        }
+
+        def offenders = []
+        int checked = 0
+        // 1) 完整性：扫描到的每个非 implOnly 常量必须登记。
+        allByClass.each { cls, consts ->
+            consts.each { name, rhs ->
+                if (implOnly.contains(name)) return
+                String key = cls + '.' + name
+                if (!doc.containsKey(key)) {
+                    offenders << "未登记: ${key} = ${rhs}"
                 }
             }
         }
+        // 2) 值/单位核对：每条登记必须对应源码常量，值一致，单位后缀一致。
+        doc.each { key, entry ->
+            int dot = key.indexOf('.')
+            String cls = key.substring(0, dot), name = key.substring(dot + 1)
+            if (!allByClass.containsKey(cls) || !allByClass[cls].containsKey(name)) {
+                offenders << "登记项在源码中不存在: ${key}"
+                return
+            }
+            if (implOnly.contains(name)) {
+                offenders << "implOnly 常量不应出现在机器核对表: ${key}"
+                return
+            }
+            double actual = evalConst.call(cls, name)
+            double given = entry.val
+            double tol = Math.max(1.0e-9, 1.0e-9 * Math.max(Math.abs(actual), Math.abs(given)))
+            if (Double.isNaN(actual) || Math.abs(actual - given) > tol) {
+                offenders << "值不一致: ${key} 源码=${actual} 文档=${given}"
+            }
+            String exp = expectedUnit.call(name)
+            if (exp != null && exp != entry.unit) {
+                offenders << "单位不一致: ${key} 源码后缀应为=${exp} 文档=${entry.unit}"
+            }
+            checked++
+        }
         if (!offenders.isEmpty()) {
             throw new GradleException(
-                    'V2 地形常量未在 docs/reference/PARAMETERS-V2.md 登记（P2）：\n'
-                            + offenders.unique().join('\n')
-                            + '\n\n要么补登记，要么加入 verifyV2ParameterRegistry 的 implOnly 白名单并写理由。')
+                    'V2 参数登记表与源码不一致（P2）：\n  ' + offenders.unique().join('\n  ')
+                            + '\n\n请更新 docs/reference/PARAMETERS-V2.md §八 机器核对表，或修正 implOnly 白名单。')
         }
-        println 'V2 PARAMETER REGISTRY PASS'
+        println "V2 PARAMETER REGISTRY PASS (${checked} constants / ${scannedFiles.size()} files; values+units checked)"
     }
 }
 
@@ -2413,16 +2538,21 @@ task verifyTerrainScale {
             'src/main/java/com/geogenesis/worldgen/terrain/UnifiedBaseField.java',
             'src/main/java/com/geogenesis/worldgen/erosion/ErosionEngine.java',
             'src/main/java/com/geogenesis/worldgen/surface/CoastalDrivers.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java',
+            'src/main/java/com/geogenesis/worldgen/climate/BiomeClassifier.java',
             'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphTerrainSampler.java',
             'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphLandField.java',
             'src/main/java/com/geogenesis/worldgen/terrain/morph/MorphOceanAssembler.java',
             'src/main/java/com/geogenesis/worldgen/terrain/morph/V2BaseProvider.java',
+            'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java',
             'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java',
             'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java',
         ]
         def unitScaleNames = ['LEGACY_METERS_PER_E', 'METERS_PER_E', 'METRES_PER_E', 'V2_METERS_PER_E'] as Set
         // 不带 _E 后缀但语义是 e 阈值的旧别名（迁移后仅允许 = TerrainScale.*）
-        def extraThresholdNames = ['E_SOFT_KNEE', 'SEABED_MARGIN', 'V2_SEABED_MARGIN', 'SEA_SOFT'] as Set
+        def extraThresholdNames = ['E_SOFT_KNEE', 'SEABED_MARGIN', 'V2_SEABED_MARGIN', 'SEA_SOFT',
+                                  'OROGEN_GAIN', 'COLLISION_GAIN', 'RIFT_GAIN', 'GAIN_KNEE', 'MIN_SPAN',
+                                  'CAP_ROUND', 'STRENGTH_ROUND'] as Set
         def scanText = { String label, String text ->
             def bad = []
             text.readLines().eachWithIndex { line, idx ->
@@ -2432,7 +2562,7 @@ task verifyTerrainScale {
                 if (!m.find()) return
                 def name = m.group(1)
                 if (unitScaleNames.contains(name)) return
-                if (!name.endsWith('_E') && !extraThresholdNames.contains(name)) return
+                if (!name.endsWith('_E') && !name.endsWith('_H') && !extraThresholdNames.contains(name)) return
                 def rhs = m.group(2)
                 // TerrainScale（全局 e 阈值契约）或 MorphScale（morph 局部高度口径契约）均合法；
                 // 禁的是业务类里的数字裸值与自造 e 表达式。
@@ -2448,6 +2578,8 @@ task verifyTerrainScale {
         assert scanText('selftest', 'static final double OK_E = MorphScale.GROUND_E;').isEmpty()
         assert scanText('selftest', 'private static final double E_SOFT_KNEE = 0.02;').size() == 1
         assert scanText('selftest', 'private static final double EPS = 1e-9;').isEmpty()
+        assert scanText('selftest', 'private static final double BAD_H = 0.10;').size() == 1
+        assert scanText('selftest', 'private static final double OK_H = MorphScale.TYPE_OK_H;').isEmpty()
 
         def offenders = []
         monitored.each { rel ->
@@ -2480,7 +2612,53 @@ task verifyTerrainScale {
                 throw new GradleException("跨契约常量不一致：${pair[0]}=${a} vs ${pair[3]}=${b}")
             }
         }
-        println "TERRAIN SCALE GUARD PASS (${monitored.size()} files, ${crossPairs.size()} cross-contract pairs)"
+        // 别名同源校验：被收口的常量必须是 = TerrainScale.* / MorphScale.*，禁止再抄数字。
+        def aliasChecks = [
+            ['BiomeClassifier.BEACH_MAX_E', 'src/main/java/com/geogenesis/worldgen/climate/BiomeClassifier.java', 'BEACH_MAX_E', 'TerrainScale.BEACH_MAX_E'],
+            ['CoastalDrivers.SEA_SOFT', 'src/main/java/com/geogenesis/worldgen/surface/CoastalDrivers.java', 'SEA_SOFT', 'TerrainScale.SEA_SOFT_E'],
+            ['CoastalDrivers.SHORE_BAND_BLOCKS', 'src/main/java/com/geogenesis/worldgen/surface/CoastalDrivers.java', 'SHORE_BAND_BLOCKS', 'TerrainScale.SHORE_BAND_BLOCKS'],
+            ['OceanFeatures.SEAMOUNT_AMP_MIN_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'SEAMOUNT_AMP_MIN_E', 'TerrainScale.SEAMOUNT_AMP_MIN_E'],
+            ['OceanFeatures.SEAMOUNT_AMP_RANGE_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'SEAMOUNT_AMP_RANGE_E', 'TerrainScale.SEAMOUNT_AMP_RANGE_E'],
+            ['OceanFeatures.SEAMOUNT_DEPTH_MIN_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'SEAMOUNT_DEPTH_MIN_E', 'TerrainScale.SEAMOUNT_DEPTH_MIN_E'],
+            ['OceanFeatures.RIDGE_SEA_MARGIN_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'RIDGE_SEA_MARGIN_E', 'TerrainScale.RIDGE_SEA_MARGIN_E'],
+            ['OceanFeatures.ARC_SEA_MARGIN_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'ARC_SEA_MARGIN_E', 'TerrainScale.ARC_SEA_MARGIN_E'],
+            ['OceanFeatures.ARC_SOFT_SAT_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'ARC_SOFT_SAT_E', 'TerrainScale.ARC_SOFT_SAT_E'],
+            ['OceanFeatures.V2_ARC_ISLAND_PEAK_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'V2_ARC_ISLAND_PEAK_E', 'TerrainScale.V2_ARC_ISLAND_PEAK_E'],
+            ['OceanFeatures.V2_ARC_EMERGE_MAX_E', 'src/main/java/com/geogenesis/worldgen/terrain/OceanFeatures.java', 'V2_ARC_EMERGE_MAX_E', 'TerrainScale.V2_ARC_EMERGE_MAX_E'],
+            ['V2InfiniteTerrain.SHELF_BREAK_ACTIVE_C', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java', 'SHELF_BREAK_ACTIVE_C', 'TerrainScale.V2_SHELF_BREAK_ACTIVE_C'],
+            ['V2InfiniteTerrain.SHELF_BREAK_PASSIVE_C', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java', 'SHELF_BREAK_PASSIVE_C', 'TerrainScale.V2_SHELF_BREAK_PASSIVE_C'],
+            ['V2InfiniteTerrain.SLOPE_C0', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java', 'SLOPE_C0', 'TerrainScale.V2_SLOPE_C0'],
+            ['V2InfiniteTerrain.COAST_C', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java', 'COAST_C', 'TerrainScale.FREE_COAST_C'],
+            ['V2InfiniteTerrain.FREE_RELIEF_E', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteTerrain.java', 'FREE_RELIEF_E', 'TerrainScale.FREE_RELIEF_E'],
+            ['V2InfiniteCrustField.INLAND_SEA_FLOOR_OFFSET', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'INLAND_SEA_FLOOR_OFFSET', 'TerrainScale.INLAND_SEA_FLOOR_OFFSET_RAW'],
+            ['V2InfiniteCrustField.LAND_TARGET', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'LAND_TARGET', 'TerrainScale.V2_LAND_TARGET_RATIO'],
+            ['V2InfiniteCrustField.COAST_AMPLITUDE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'COAST_AMPLITUDE', 'TerrainScale.V2_COAST_AMPLITUDE_RAW'],
+            ['V2InfiniteCrustField.SEA_VALUE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'SEA_VALUE', 'TerrainScale.V2_SEA_VALUE_RAW'],
+            ['V2InfiniteCrustField.CALIBRATION_SHARE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'CALIBRATION_SHARE', 'TerrainScale.V2_CALIBRATION_SHARE'],
+            ['V2InfiniteCrustField.COLL_THICKEN', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'COLL_THICKEN', 'TerrainScale.V2_COLL_THICKEN_RAW'],
+            ['V2InfiniteCrustField.ANDES_THICKEN', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'ANDES_THICKEN', 'TerrainScale.V2_ANDES_THICKEN_RAW'],
+            ['V2InfiniteCrustField.OPEN_THIN', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'OPEN_THIN', 'TerrainScale.V2_OPEN_THIN_RAW'],
+            ['V2InfiniteCrustField.DIVERGENCE_KNEE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'DIVERGENCE_KNEE', 'TerrainScale.V2_DIVERGENCE_KNEE'],
+            ['V2InfiniteCrustField.SUBDUCTION_KNEE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'SUBDUCTION_KNEE', 'TerrainScale.V2_SUBDUCTION_KNEE'],
+            ['V2InfiniteCrustField.CRUST_TANH_SLOPE', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'CRUST_TANH_SLOPE', 'TerrainScale.V2_CRUST_TANH_SLOPE'],
+            ['V2InfiniteCrustField.FEEDBACK_STRENGTH', 'src/v2/java/com/geogenesis/worldgen/terrain/v2/V2InfiniteCrustField.java', 'FEEDBACK_STRENGTH', 'TerrainScale.V2_FEEDBACK_STRENGTH'],
+            ['V2TypeHeightRange.OROGEN_GAIN', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'OROGEN_GAIN', 'MorphScale.TYPE_OROGEN_GAIN_H'],
+            ['V2TypeHeightRange.COLLISION_GAIN', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'COLLISION_GAIN', 'MorphScale.TYPE_COLLISION_GAIN_H'],
+            ['V2TypeHeightRange.RIFT_GAIN', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'RIFT_GAIN', 'MorphScale.TYPE_RIFT_GAIN_H'],
+            ['V2TypeHeightRange.GAIN_KNEE', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'GAIN_KNEE', 'MorphScale.TYPE_GAIN_KNEE_H'],
+            ['V2TypeHeightRange.MIN_SPAN', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'MIN_SPAN', 'MorphScale.TYPE_MIN_SPAN_H'],
+            ['V2TypeHeightRange.CAP_ROUND', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'CAP_ROUND', 'MorphScale.TYPE_CAP_ROUND_H'],
+            ['V2TypeHeightRange.STRENGTH_ROUND', 'src/main/java/com/geogenesis/worldgen/terrain/morph/V2TypeHeightRange.java', 'STRENGTH_ROUND', 'MorphScale.TYPE_STRENGTH_ROUND_RAW'],
+        ]
+        aliasChecks.each { a ->
+            def f = file(a[1])
+            if (!f.exists()) throw new GradleException("verifyTerrainScale 别名文件不存在: ${a[1]}")
+            def m = f.getText('UTF-8') =~ /(?m)^\s*(?:public\s+|private\s+|protected\s+)?static\s+final\s+double\s+${a[2]}\s*=\s*${a[3]}\s*;/
+            if (!m.find()) {
+                throw new GradleException("契约别名未同源：${a[0]} 必须为 = ${a[3]};")
+            }
+        }
+        println "TERRAIN SCALE GUARD PASS (${monitored.size()} files, ${crossPairs.size()} cross-contract pairs, ${aliasChecks.size()} aliases)"
     }
 }
 

@@ -68,20 +68,21 @@ final class V2TypeHeightRange {
             0.55, 0.80, 0.30, 1.00
     };
 
+    // 2026-12-25 批次 B-4：标量阈值迁至 MorphScale 显式契约（h 单位），本类只保留别名。
     /** 满强度造山把上限抬高多少 h（≈0.18e；再经 MORPH_LOCAL_SCALE/budget 缩放）。 */
-    private static final double OROGEN_GAIN = 0.42;
+    private static final double OROGEN_GAIN = MorphScale.TYPE_OROGEN_GAIN_H;
     /** 满强度碰撞把上限抬高多少 h。 */
-    private static final double COLLISION_GAIN = 0.30;
+    private static final double COLLISION_GAIN = MorphScale.TYPE_COLLISION_GAIN_H;
     /** 满强度裂谷把上限压低多少 h。 */
-    private static final double RIFT_GAIN = 0.20;
-    /** 映射增益软下限的膝宽（增益单位）：C∞ 过渡，禁止 max(1,·) 硬切换。 */
-    private static final double GAIN_KNEE = 0.15;
+    private static final double RIFT_GAIN = MorphScale.TYPE_RIFT_GAIN_H;
+    /** 映射增益软下限的膝宽（h）：C∞ 过渡，禁止 max(1,·) 硬切换。 */
+    private static final double GAIN_KNEE = MorphScale.TYPE_GAIN_KNEE_H;
     /** 范围最小跨度（h）：防纯低地把跨度压到 0。 */
-    private static final double MIN_SPAN = 0.05;
+    private static final double MIN_SPAN = MorphScale.TYPE_MIN_SPAN_H;
     /** 端点软收的半宽（h）；{@link #MIN_SPAN} 必须大于 2×它。 */
-    private static final double CAP_ROUND = 0.02;
-    /** 构造强度零侧的圆化半宽（布局 0..1 单位）。 */
-    private static final double STRENGTH_ROUND = 0.02;
+    private static final double CAP_ROUND = MorphScale.TYPE_CAP_ROUND_H;
+    /** 构造强度零侧的圆化半宽（布局 0..1 无量纲）。 */
+    private static final double STRENGTH_ROUND = MorphScale.TYPE_STRENGTH_ROUND_RAW;
 
     private V2TypeHeightRange() {
     }
