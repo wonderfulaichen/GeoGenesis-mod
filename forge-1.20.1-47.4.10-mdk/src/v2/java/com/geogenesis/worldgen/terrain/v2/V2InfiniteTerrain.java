@@ -95,6 +95,14 @@ public final class V2InfiniteTerrain {
     public static final boolean FREE_COAST =
             !"false".equals(System.getProperty("geogenesis.freeCoast"));
 
+    /**
+     * 站点类型布局是否使用与高度/地壳同源的 V2 扭曲板界（{@code sampleWarpedTectonics}）。
+     * <b>默认开</b>（2026-12-25，修正类型站点与真实高度边界错位）；
+     * {@code -Dgeogenesis.v2SiteLayoutWarped=false} 保留未扭曲采样 A/B 臂。
+     */
+    public static final boolean SITE_LAYOUT_WARPED =
+            !"false".equals(System.getProperty("geogenesis.v2SiteLayoutWarped"));
+
     /** 使用 V2 默认板块布局和坐标比例。 */
     public V2InfiniteTerrain(long worldSeed) {
         this(worldSeed, new TectonicField(worldSeed,
@@ -218,15 +226,33 @@ public final class V2InfiniteTerrain {
      */
     public V2InfiniteUpliftField.Layout siteLayout(double c, double xBlocks, double zBlocks,
                                                    double neighborhoodReachBlocks) {
-        return V2InfiniteUpliftField.siteLayoutOf(
-                tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale),
-                c, horizontalScale, neighborhoodReachBlocks);
+        TectonicField.Sample ts = SITE_LAYOUT_WARPED && crust != null
+                ? crust.sampleWarpedTectonics(xBlocks, zBlocks)
+                : tectonic.sample(xBlocks / horizontalScale, zBlocks / horizontalScale);
+        return V2InfiniteUpliftField.siteLayoutOf(ts, c, horizontalScale, neighborhoodReachBlocks);
     }
 
     /** 便捷重载：自己采样地壳值（站点级调用，每站点一次，成本可忽略）。 */
     public V2InfiniteUpliftField.Layout siteLayout(double xBlocks, double zBlocks,
                                                    double neighborhoodReachBlocks) {
         return siteLayout(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks, neighborhoodReachBlocks);
+    }
+
+    /**
+     * 诊断/A-B 用：与 {@link #siteLayout} 同输入，仅把构造采样换成与高度/地壳同源的
+     * V2 扭曲板界（{@code sampleWarpedTectonics}），用于量化类型站点与真实高度板界的错位。
+     */
+    V2InfiniteUpliftField.Layout siteLayoutWarped(double xBlocks, double zBlocks,
+                                                  double neighborhoodReachBlocks) {
+        return siteLayoutWarped(crust.crust(xBlocks, zBlocks), xBlocks, zBlocks,
+                neighborhoodReachBlocks);
+    }
+
+    V2InfiniteUpliftField.Layout siteLayoutWarped(double c, double xBlocks, double zBlocks,
+                                                  double neighborhoodReachBlocks) {
+        return V2InfiniteUpliftField.siteLayoutOf(
+                crust.sampleWarpedTectonics(xBlocks, zBlocks),
+                c, horizontalScale, neighborhoodReachBlocks);
     }
 
     public Sample sample(double xBlocks, double zBlocks) {

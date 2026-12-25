@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <h3>铁律</h3>
  * <p>{@link HeightFn} <b>必须廉价、且绝不能触发侵蚀 tile</b>（设计文档 §3.1）——
- * 约定实现为 {@code heightFromE(terrainEQuick(x, z))}。</p>
+ * 生产由 {@code BaseWorldSampler::height} 提供（复用其 {@code sampleE} 缓存），
+ * 不要直接接 {@code terrain::height} 绕过缓存重复求值。</p>
  */
 public final class PrecipField {
 

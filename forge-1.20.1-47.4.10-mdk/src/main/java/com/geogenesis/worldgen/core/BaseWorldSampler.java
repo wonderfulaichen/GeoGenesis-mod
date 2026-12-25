@@ -76,7 +76,9 @@ public final class BaseWorldSampler {
         Noises.seedAll(wetlandDetailNoise, seed, 0);
         regions = new ClimateRegion(regionSize);
         regions.seed(seed);
-        precipitation = new PrecipField(seed, terrain::height, params.latitudeScale(),
+        // 降水地形调制复用本类 sampleE 缓存（而非 terrain::height 直接绕过缓存重复求值）；
+        // PrecipField 构造期不回调 height，sampleCache 在构造末赋值，回调只会在 sample() 后发生。
+        precipitation = new PrecipField(seed, this::height, params.latitudeScale(),
                 settings.precip(), settings.wind(), terrain.heightCurve().seaLevelY());
         sampleCache = SAMPLE_CACHE
                 ? new java.util.concurrent.atomic.AtomicReferenceArray<>(CACHE_SIZE) : null;

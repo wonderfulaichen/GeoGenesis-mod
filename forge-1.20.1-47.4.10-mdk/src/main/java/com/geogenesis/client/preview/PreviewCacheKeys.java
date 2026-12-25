@@ -47,8 +47,10 @@ public final class PreviewCacheKeys {
      * 岩性带沿真实扭曲板界分布，抗蚀变化传导到 P 层高度/材料。</p>
      * <p>235（2026-12-25）：V2 非汇聚洋壳岩序改按 V2 年龄选（年轻洋脊玄武岩 vs 老洋壳沉积盖层），
      * 洋壳层厚随年龄调制；陆壳岩序/层厚不变。</p>
+     * <p>236（2026-12-25）：V2 站点类型布局改用与高度/地壳同源的扭曲板界（默认开），
+     * 类型份额/局部高度随真实构造带对齐。</p>
      */
-    public static final int SCHEMA_VERSION = 235;
+    public static final int SCHEMA_VERSION = 236;
 
     private PreviewCacheKeys() { }
 
@@ -85,7 +87,9 @@ public final class PreviewCacheKeys {
                         .v2RockTectonicEnabled() ? 1024L : 0L)
                 // V2 洋壳年龄岩序（默认 V2；=false 回退 btype）隔离预览缓存。
                 + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2RockSequenceEnabled() ? 2048L : 0L);
+                        .v2RockSequenceEnabled() ? 2048L : 0L)
+                // V2 站点类型布局扭曲板界（默认开；=false 回退未扭曲）隔离预览缓存。
+                + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain.SITE_LAYOUT_WARPED ? 4096L : 0L);
         hash = hash * 31L + post;
         return climate != 0L ? hash * 31L + 1L : hash;
     }

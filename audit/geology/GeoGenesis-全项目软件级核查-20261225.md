@@ -61,12 +61,19 @@
      `MorphOceanAssembler.withHeightBlocks` 用当前 `HeightCurve.heightFromE(e)-seaLevelY`。
    - 默认 v2-512 精确不变（127、-43/127、0.32 逐位保持）；`HeightProfileProbe` 增自定义
      `sea=80/surfaceMin=37` 派生与 `MorphTerrainSampler` 生产采样窗口检查（finite/包络/海陆存在）。
-4. **V2 高度用扭曲板界，站点类型布局却用未扭曲板界**
-   - `V2InfiniteTerrain.java:181-195` `tectonicLayout` 用 `crust.sampleWarpedTectonics`（与高度/地壳同源）；`:219-224` `siteLayout` 用 `tectonic.sample(xBlocks/hs, ...)`（未扭曲），但 javadoc 声称“同一套构造采样”。
-   - `V2SiteTypeSelector.java:76` 生产使用 `provider.siteLayout`；`V2_SITE_SHARES` 默认开（`MorphTerrainSampler.java:258-259,359-364`）。类型放置（造山带/碰撞/裂谷权重）与真实高度/海岸的扭曲板界可能错位，需探针/出图确认实际观感影响。
-5. **`PrecipField` 绕过 `BaseWorldSampler` 的 e 缓存**
-   - `BaseWorldSampler.java:79` 把 `terrain::height` 传给 `PrecipField`；`MorphTerrainSampler.height`（`:720-722`）直接调自己的 `sampleE`，绕过 `BaseWorldSampler.sampleE` 缓存。`BaseWorldSampler.java:132-140` 注释明确警告“不能直接调 `terrain.height`”，当前接线正好违反。
-   - 结果不是错误（同函数），但每个 `BaseWorldSampler.sample` 的降水计算都会重复昂贵高度求值，且存在“同点两套缓存/两套 e 路径”的漂移风险。
+4. **V2 高度用扭曲板界，站点类型布局却用未扭曲板界 —— ✅ 2026-12-25 已修复**
+   - 原缺陷：`sampleLayout`/`tectonicLayout` 用 `crust.sampleWarpedTectonics`，`siteLayout` 用未扭曲
+     `tectonic.sample`；`V2SiteTypeSelector` 生产默认走它。
+   - 量化：41×41（步长 2000 块）网格 1681 点 `siteLayout` vs 扭曲版：43.2% 点位有差异、
+     19.6% 差异 >0.05、116 点主导类型变化、maxAbs=1.0。
+   - 修复：`V2InfiniteTerrain.SITE_LAYOUT_WARPED` 默认开（`=false` 回退未扭曲），`siteLayout` 用
+     `crust.sampleWarpedTectonics`；精确 256²/192² A/B：高地窗 elevation 45.1%/terrain_type 33.4%
+     （差值仅河谷/边线）、rift 窗 elevation 96.1%/terrain_type 88.8%（整体色阶微移，无新峭壁/破面），
+     目检轮廓一致；`SCHEMA_VERSION` 235→236，`ProcessContext`/`PreviewCacheKeys` 隔离两臂。
+5. **`PrecipField` 绕过 `BaseWorldSampler` 的 e 缓存 —— ✅ 2026-12-25 已修复**
+   - 原缺陷：`BaseWorldSampler` 把 `terrain::height` 传给 `PrecipField`，绕过自身 `sampleE` 缓存重复求值。
+   - 修复：改接 `this::height`（复用 `BaseWorldSampler.sampleE` 缓存）；`PrecipField` 构造期不回调 height，
+     `sampleCache` 构造末赋值；输出逐位不变（P1 三 SHA / `deltaSha=e6ee1b9f…` / V2Envelope 不变）。
 
 ### P1：结构债——重复实现、单位混乱、巨型类、全局状态
 
@@ -130,7 +137,8 @@
 2. ~~自定义 `HeightProfile` 推导~~ ✅ 2026-12-25 已完成：`TerrainScale.seaSlopeBlocksPerE/v2OceanFloorE`
    按 profile 派生；`HeightCurve`/`CrustField`/`MorphTerrainSampler`/`V2BaseProvider`/`MorphOceanAssembler`
    接入；默认 v2-512 数值逐位不变，`HeightProfileProbe` 覆盖自定义 sea=80 窗口。
-3. 对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界（先探针/出图量化，再改默认），并修正 `PrecipField` 使用 `BaseWorldSampler` 缓存 e 的同源回调。
+3. ~~对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界，并修正 `PrecipField` 缓存同源回调~~ ✅ 2026-12-25 已完成：
+   `siteLayout` 扭曲默认开（SCHEMA 236，A/B 目检通过）；`PrecipField` 改走 `BaseWorldSampler.height` 缓存。
 4. `Cell → Climate → ForgeConfigSpec` 解耦：把 `Climate`/`ClimateZone` 阈值改为显式 `Snapshot` 输入，从 `verifyBaseCore` 白名单删除 `Cell/Climate/ClimateZone/CellGenerator/GeoGenesisTerrain` 的 config 项（目标核心可脱离 Forge 编译）。
 5. 清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约（或改为按确定性 owner 构建）。
 

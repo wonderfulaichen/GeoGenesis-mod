@@ -1762,6 +1762,16 @@ task runRockSequenceProbe(type: JavaExec) {
     }
 }
 
+// V2 site layout warp mismatch diagnostic (2026-12-25)
+task runV2SiteWarpMismatchProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.v2.V2SiteWarpMismatchProbe'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // Stratum / rock type probe (2026-09-12, geology Phase T4): gradlew runStratumProbe [seed]
 task runStratumProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath

@@ -222,7 +222,10 @@ public final class ProcessContext {
                         .v2RockTectonicEnabled() ? "v2warp" : "raw"))
                 // V2 洋壳岩序（默认按 V2 年龄；=false 按 btype）改岩性/抗蚀 → 隔离缓存。
                 + ("|rockseq=" + (com.geogenesis.worldgen.terrain.morph.MorphTerrainSampler
-                        .v2RockSequenceEnabled() ? "v2age" : "btype"));
+                        .v2RockSequenceEnabled() ? "v2age" : "btype"))
+                // V2 站点类型布局板界（默认扭曲；=false 未扭曲）改类型份额/高度 → 隔离缓存。
+                + ("|sitewarp=" + (com.geogenesis.worldgen.terrain.v2.V2InfiniteTerrain
+                        .SITE_LAYOUT_WARPED ? "warped" : "raw"));
         // Full canonical identity, not a short digest; execution budgets deliberately absent.
         // 后处理是一个阶段：整体状态 + 每个过程的实际生效状态都进 identity（任何组合不共用缓存）。
         identity = baseIdentity + "|P|" + ALGORITHM + "|terminal="
