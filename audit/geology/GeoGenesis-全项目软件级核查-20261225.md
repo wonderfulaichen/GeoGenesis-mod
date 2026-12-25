@@ -144,11 +144,24 @@
     - `Cell.landFeat` 全仓无赋值（`MorphCellAdapter` 只拷 `oceanFeat`；`BaseColumn` 注释声称两者都拷是假的）；`CellGenerator.volcanoClass/classifyTerrain` 的 `landFeat` 分支因此是死分支。
     - `src/v2/java` 82 文件中 **66 个归档排除项**（不参与 main/v2Preview 编译），仅 16 个生产文件；其中 `V2PreviewFrame/Metadata/Output/Painting`、`V2ReferenceCoastal/Erosion`、`V2ZeroContour` 等 7 个仍被编译但无生产/诊断引用；`V2HotspotChainField.java`（v2 版）只是 4 行迁移占位注释。
     - `MorphTerrainSampler` 有未使用 import `V2HotspotChainField`；`CrustField.of` legacy 模型仅诊断；`MorphOceanAssembler` 旧插值路径仅诊断。
-12. **门禁覆盖缺口**
-    - `verifyV2`（V2Envelope/LayerConsistency/UpliftContinuity/参数登记/纯度）**不在** `runWorldgenGate`；主门禁只有 RockWarp/RockSequence 两个 V2 相关探针。
-    - 无门禁：MC 落块/`applyBiomeDecoration`/树与特征放置；`CaveCarver`/`applyCarvers` MC 适配；`StructurePlacementAdapter`/`createStructures` 集成；生产窗 `sedimentThickness/depositSediment` 与湖泊水量平衡；预览一致性探针（`PreviewSameSourceProbe`/`PreviewUnifiedProbe`）；配置项“改键真改变产出”（`ConfigEffectProbe`）；`sampleHeightNonBlocking` 缓存命中/未命中一致性。
-    - `P1CellRenderProbe` 与 `ProcessRuntimeCheck` 无 `System.exit`（靠抛异常让 Gradle 失败，门禁有效但与 AGENTS 铁律字面不符）；`src/test` 为空，全靠探针。
-13. **文档与代码事实不一致（部分已过时）**
+12. ~~**门禁覆盖缺口**~~ ◐ 2026-12-25 批次 C 已补核心可接入项：
+    - ✅ `verifyV2`（Envelope/LayerConsistency/Uplift/Registry/Purity）已纳入 `runWorldgenGate`；
+      ✅ 预览一致性 `runPreviewUnifiedProbe`/`runPreviewSameSourceProbe` 已纳入；
+      ✅ 新增 `runWorldStateIsolationProbe`（静态世界状态 A→B→恢复逐位一致）入主门禁；
+      ✅ `P1CellRenderProbe` 与 `ProcessRuntimeCheck` 靠抛异常让 `JavaExec` 失败，AGENTS 探针铁律已改为
+        「非零退出（`System.exit(非零)` 或未捕获异常）」，措辞与实现对齐；`src/test` 仍为空、靠探针。
+    - ⚠ 仍需 MC 运行时引导的整链门禁（`fillTerrainColumn`/树特征放置、`applyBiomeDecoration` MC 侧、
+      `CaveCarver`/`applyCarvers`、`StructurePlacementAdapter`/`createStructures` 集成、生产窗完整
+      `sedimentThickness/depositSediment`、`ConfigEffectProbe` 全键）**未纳入**：前几项需真实 MC
+      bootstrap（probe JVM 无 Forge 引导），`ConfigEffectProbe` 默认轻量键全跑仍过慢（十余分钟级）。
+      生产窗 `SurfaceWaterWritebackProbe`/`ProductionMaterialProbe`/`StructurePlacementGateProbe`/
+      `OreFilterBehaviorProbe`/`CaveShapeProbe` 已在门禁内覆盖纯 Java/可离线部分。
+13. ~~**文档与代码事实不一致（部分已过时）**~~ ✅ 2026-12-25 批次 C 已同步主要条目（下文保留原始发现作证据）：
+    AGENTS 计数（核心 165/白名单 62）、`BaseWorldSampler` 生产共享一份、`HeightCurve` 预览委托、
+    诊断 652/517/165；PARAMETERS-V2 的 `LAND_TARGET` 0.38、`COAST_AMPLITUDE` 0.20、斜率 413/Y≈476、
+    `PEN_*`/`LOBE_BLEND`/`HS_TRAIL`/已删开关；HYDROLOGY schema 236 / `modelStep=2` / docs 版本保护说明；
+    `Climate` 与 `BaseColumn` 注释、Morph 单位与 `STEP` 单位、cascade 默认 0.5、`intlandResolved` 拼写。
+    原始发现（证据）：
     - `AGENTS.md:105` 写核心 104/白名单 62，实际 172/67；`:121,200-203` 写“每世界两份 `BaseWorldSampler`”，实际共享一份（仅预览面板/诊断另建）；`:126` 写“HeightCurve 预览两份复制”，实际已委托；`:314-323` 写诊断 446/340/101，实际 655 文件/520 `*Probe|*Check`/166 含 `System.exit`。
     - `PARAMETERS-V2.md`：`LAND_TARGET` 0.45（代码 0.38）、`COAST_AMPLITUDE` 0.36（代码 0.20）、陆侧斜率/峰顶仍写 236.44/Y≈299（代码 v2 为 413 格/e、Y≈476）、`PLATE_SPACING` 仍写 2400wu（V2 `V2_REFERENCE` 为 1800wu）、`V2_SITE_TYPES/v2TypeBias/v2ContinentRadiusScale` 等已不存在/改名；未登记 `TerrainScale` 常量。
     - `HYDROLOGY.md`：顶部 schema 223 / 下文 232（当前 235）；`modelStep` 写 4（代码 2）；`hydrologyModelPipelineEnabled` 已无读取；`docs/` 被忽略的说法已过期（24 个受版本保护文档）。
@@ -214,9 +227,17 @@
    ① `CaveShape`/`OreVeins`/`CaveBiomeSelector`/`WorldHeightSettings`/`VanillaDecorationFilter`/`StructureGateTuning`/`ContinuousRiverNetwork`/`SpawnSelection` 均提供 `snapshot()/restore()`；② 生成器世界参数抽成纯 Java `WorldRuntimeParams`（params/heightProfile/morphBase + 快照），`GeoGenesisGenerator` 改委托并保留 `snapshotWorldParams()/restoreWorldParams()`（含 customTreesEnabled）；③ 应用层聚合 `com.geogenesis.config.WorldStateSnapshot.capture()/restore()/isolate()`（AutoCloseable 作用域，异常也恢复），供预览/多世界/探针隔离；④ `SpawnSelection.Pending.createdAtMs` 明确标注仅应用层一次性交接过期用，非确定性世界状态；⑤ 新增 `WorldStateIsolationProbe`（入 `runWorldgenGate`）：状态 A → 切换 B → 恢复 A 后 cave/ore/caveBiome 指纹逐位一致，作用域关闭自动恢复。局限：`WORLD_LIFECYCLE` 地形实例引用与 hydrology 内部深耦合状态未实例化，待水文升级一并处理；`runWorldgenGate` PASS（13m29s，43 tasks）。
 
 ### 批次 C：门禁/文档 P2（约 1 回合）
-1. `verifyV2`（Envelope/LayerConsistency/Uplift/Registry/Purity）纳入 `runWorldgenGate`；补 MC 落块/装饰/洞穴适配/结构适配/生产沉积/预览一致性的最小门禁；`P1CellRenderProbe`/`ProcessRuntimeCheck` 统一 `System.exit` 或更新 AGENTS 铁律措辞。
-2. 同步 `AGENTS.md`、`PARAMETERS-V2.md`、`HYDROLOGY.md`、`audit/README.md` 的过期计数/数值/开关名（本轮核查已列出具体条目）；给 `Climate`、`BaseColumn`、Morph 单位注释纠错；修 `geogenesis.intlandResolved` 拼写与 cascade 默认注释。
+1. ~~`verifyV2`（Envelope/LayerConsistency/Uplift/Registry/Purity）纳入 `runWorldgenGate`；补 MC 落块/装饰/洞穴适配/结构适配/生产沉积/预览一致性的最小门禁；`P1CellRenderProbe`/`ProcessRuntimeCheck` 统一 `System.exit` 或更新 AGENTS 铁律措辞。~~ ◐ 2026-12-25 已完成可离线项（C-1）：
+   `runWorldgenGate` 增 `verifyV2`、`runPreviewUnifiedProbe`、`runPreviewSameSourceProbe`、`runWorldStateIsolationProbe`；
+   AGENTS 探针铁律改为「非零退出（`System.exit(非零)` 或未捕获异常）」。MC 运行时整链门禁与 `ConfigEffectProbe` 全键留作后续（见 §12 局限）。
+2. ~~同步 `AGENTS.md`、`PARAMETERS-V2.md`、`HYDROLOGY.md`、`audit/README.md` 的过期计数/数值/开关名（本轮核查已列出具体条目）；给 `Climate`、`BaseColumn`、Morph 单位注释纠错；修 `geogenesis.intlandResolved` 拼写与 cascade 默认注释。~~ ✅ 2026-12-25 已完成（C-2）：
+   AGENTS 计数与 `BaseWorldSampler`/`HeightCurve`/诊断统计；PARAMETERS-V2 关键数值与已删开关；
+   HYDROLOGY schema 236 / `modelStep=2` / docs 保护说明；`Climate`/`BaseColumn`/Morph/`ModelHydrologyProvider.STEP`
+   均已在 A/B 批次清零；`intlandResolved` 拼写与 cascade 默认 0.5 注释已修。
 3. 验收口径：以上批次全部完成后，再跑一次全量门禁 + W4/精确图目检；以“无重复高度/单位入口、无缓存依赖输出、无 >80 行核心公共函数、无生产零引用类、无文档数值漂移”作为软件级收口清单。
+   ◐ 2026-12-25 批次 A/B/C 完成后：批次 A 消除缓存依赖放置高度与 `Cell→Climate` 配置耦合；B 清死代码/归档、
+   单位收口、阈值契约与机器核对、核心长函数拆分、静态状态快照化；C 把 `verifyV2`/预览一致性/静态隔离接入主门禁并同步主要文档。
+   剩余未做：§7.2 产沙耦合（归口水文升级）、水文巨型类拆分、`hydrology/**` 独立验证、MC 运行时整链门禁与 `ConfigEffectProbe` 全键。
 
 ---
 

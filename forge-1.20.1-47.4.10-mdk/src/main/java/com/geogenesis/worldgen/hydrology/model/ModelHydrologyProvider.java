@@ -533,7 +533,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             "geogenesis.bedConcave", "geogenesis.bedConcaveStep",
             // ---- 湖 / 判据 ----
             "geogenesis.lakeSinkOff", "geogenesis.localLakeLevel", "geogenesis.flatBreak",
-            "geogenesis.inlandResolved", "geogenesis.intlandResolved", "geogenesis.sewGap",
+            "geogenesis.inlandResolved", "geogenesis.sewGap",
             // ---- 几何收尾 ----
             "geogenesis.particleAmp", "geogenesis.particleMomentum",
             "geogenesis.boundaryPorts", "geogenesis.widthSmooth", "geogenesis.widthMonotone",

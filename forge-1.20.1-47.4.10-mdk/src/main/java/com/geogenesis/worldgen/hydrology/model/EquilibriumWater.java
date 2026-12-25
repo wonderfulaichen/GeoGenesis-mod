@@ -156,7 +156,7 @@ public final class EquilibriumWater {
             //   ⇒ B 组（含窗外出口）的结果**在本窗口内是自洽且局部的**，应当信任。
             //   ⇒ 无海时 `resolved` 取 true（不再要求"与 A 组相同"——A 组本就不存在）。
             //
-            // 【开关】`-Dgeogenesis.intlandResolved=true` 启用；默认 false = 原行为（零变更）。
+            // 【开关】`-Dgeogenesis.inlandResolved`（默认 true，置 false 可关）。
             boolean same;
             if (anyTrueDrain) {
                 same = Double.isFinite(levelA[k]) && Double.isFinite(levelB[k])

@@ -301,7 +301,7 @@ budget    = LAND_E_CAP − reliefBaseE            （reliefBaseE = 不含构造�
 火山与类型起伏乘同一个 gain（放大封顶 1.5），并受同一个岸线门控 ⇒ 火山在有效范围内。
 
 **标定依据**（`MorphEntryRangeProbe` 实测 h 值域；下表格数按默认参数 peakFraction 0.92
-即 236.44 格/e 计，用户配置改了峰高比例时按比例缩放，增益本身是比例不受影响）：
+v2 默认 512 剖面约 413 格/e 计，用户配置改了峰高比例时按比例缩放，增益本身是比例不受影响）：
 
 | 配方 | h 中位 | h P99 | 板内 Y | 造山带核心 Y |
 |---|---|---|---|---|
@@ -322,8 +322,8 @@ budget    = LAND_E_CAP − reliefBaseE            （reliefBaseE = 不含构造�
 
 - **海侧**：沿用旧斜率 127 格/e（海平面 → 旧世界底 −64），接近海床下限（20）
   处用 smoothMin 软收束（`SEA_FLOOR_KNEE_BLOCKS`=8 格）⇒ 深海 Y≈21~22。
-- **陆侧**：沿用旧斜率（(320−海平面)×峰顶比例×VS，默认 236.44 格/e），
-  e=1.0 仍等于旧峰顶（Y≈299）；超过它之后按 `1−exp(−x)` 渐近逼近 400。
+- **陆侧**：沿用 v2-512 斜率（(512−海平面)×峰顶比例×VS，默认约 413 格/e），理论峰顶 Y≈476；
+  接近 `surfaceMaxY` 时按 `1−exp(−x)` 渐近收束（默认从 e≈0.82 开始）。
 - 因普通段与 legacy 同斜率，所有按 e 标定的量（雪线 0.70e ≈ Y229、侵蚀 ±0.22e…）
   在新预设下的格数含义不变。
 - v2 预设下 `CellGenerator.softCapLandE` / `ProcessContext.assemble` 的「0.93e 压顶」
@@ -478,11 +478,11 @@ M1 山地脊线）在 V2 走 `PerlinRidge.ofScaleRounded(..., RIDGE_ROUND=0.02)`
 
 | 名称 | 含义 | 默认值 |
 |---|---|---|
-| `V2_TYPE_BIAS` | v2 类型偏置总开关（`-Dgeogenesis.v2TypeBias=false` 关） | 开 |
+| `V2_TYPE_BIAS` | v2 类型偏置总开关（⚠ 2026-12-25 已删除，旧 `-Dgeogenesis.v2TypeBias` 无代码读取） | 已移除 |
 | `V2_TYPE_BIAS_MAX` | 带心最多迁给山地/高原的低地质量份额 | 0.50 |
 | `V2_TYPE_BIAS_MAX_ROUND` | `max(orogen, collision)` 的圆化半宽（0..1 布局单位） | 0.02 |
 | `V2_RIFT_BIAS_MAX` | 裂谷最多迁回丘陵的山地/台地份额 | 0.35 |
-| `V2_SITE_TYPES` | 阶段 4b 硬换条目（**实验，默认关**；`-Dgeogenesis.v2SiteTypes=true` 才开） | 关 |
+| `V2_SITE_TYPES` | 阶段 4b 硬换条目（⚠ 2026-12-25 已删除；现由 `V2SiteTypeSelector` 站点软份额取代） | 已移除 |
 
 **验证**（2026-12-06 实测）：同窗三图对照 `compare-final-20261206.png`（A 硬换条目 /
 B 无类型耦合 / C 权重偏置）；`runV2EnvelopeContractProbe` 全 PASS ——
@@ -1028,8 +1028,8 @@ V2 基底身份 `v2-envelope-24`（复合选择器多倍频 RMS 归一 + 水线�
 
 **改动**：`V2InfiniteCrustField.DEFAULT_CONTINENT_GRID` 11500 → **9000**。
 诊断覆盖保留（默认值分别对应新常量）：
-`-Dgeogenesis.v2ContinentGridBlocks`、`-Dgeogenesis.v2ContinentRadiusScale`、
-`-Dgeogenesis.v2LandTarget` —— 全仓各只在一个方法读取，默认不设时逐位走新常量。
+`-Dgeogenesis.v2ContinentGridBlocks`、`-Dgeogenesis.v2LandTarget` —— 全仓各只在一个方法读取，
+默认不设时逐位走新常量（旧 `-Dgeogenesis.v2ContinentRadiusScale` 已删除）。
 
 **验证**：P1 双 SHA 不变（`0584ed82…` / `42899fb8…`）；
 `verifyV2` / `verifyBaseCore` / `runWorldgenGate` 全 PASS；
@@ -1222,7 +1222,7 @@ coast8000 窗口陆地从 52.2% 降至 **43.2%**，海洋特征（洋中脊/海�
 | 常量 | 含义 | 初值 |
 |---|---|---|
 | `HS_GRID` / `HS_PROB` | 热点格距 / 概率 | 11000 wu / 0.55 |
-| `HS_COUNT` / `HS_TRAIL` | 链长（座）/ 间距 | 6 / 1800 wu |
+| `HS_COUNT` / `HS_TRAIL` | 链长（座）/ 间距 | 6 / 2600 wu |
 | `HS_RADIUS_MIN` / `MAX` | 主锥底半径 | 260 / 620 wu |
 | `HS_PEAK_E` / `HS_SUBSIDE_E` | 最新锥峰高 / 每老一座下沉 | 0.85 / 0.18 e |
 | `HS_EMERGE_E` | 最新锥允许出水（j=0；j=1 为 0.47×、j=2 为 0.20×） | 0.30 e |

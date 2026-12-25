@@ -264,7 +264,7 @@ public final class GeoGenesisConfig {
     public final ForgeConfigSpec.DoubleValue erosionDropsMul;
     /** [BOTH] 侵蚀速率倍率。 */
     public final ForgeConfigSpec.DoubleValue erosionErodeMul;
-    /** [BOTH] 局部 cascade 级联强度。侵蚀后按高度差向最低邻居 settling，平滑河床底部。0=关闭，默认 0.3，范围 [0, 1]。 */
+    /** [BOTH] 局部 cascade 级联强度。侵蚀后按高度差向最低邻居 settling，平滑河床底部。0=关闭，默认 0.5，范围 [0, 1]。 */
     public final ForgeConfigSpec.DoubleValue erosionCascadeStrength;
 
     // `erosionRoutingAdaptive` 键已删除（2026-11-07）：只被 src/diagnostics 的

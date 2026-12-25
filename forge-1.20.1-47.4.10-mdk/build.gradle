@@ -2759,6 +2759,13 @@ task runWorldgenGate {
     // 地表水面写回 + 盆地沉积几何/材料（2026-12-24 纳入门禁）：
     //   校验湖/河/海/干列、沉积后水深与 material 落地，防后处理材料链静默回归。
     dependsOn 'runSurfaceWaterWritebackProbe'
+    // 批次 C（2026-12-25）：verifyV2 整链（Envelope/LayerConsistency/Uplift/Registry/Purity）
+    //   纳入主门禁，防止整体层退化只在单跑 verifyV2 时才发现。
+    dependsOn 'verifyV2'
+    // 预览一致性（2026-12-25 纳入门禁）：平面/沙盘共用一份数据 + 独立预览窗口与游戏内
+    //   精确档同源（TerrainQueue/CellCache vs getChunkCells 逐字段一致）。
+    dependsOn 'runPreviewUnifiedProbe'
+    dependsOn 'runPreviewSameSourceProbe'
 }
 
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:

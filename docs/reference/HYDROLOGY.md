@@ -1,7 +1,7 @@
 # 水文系统 —— 历史基线 / 待重核（2026-10-09 重建，2026-11-22 效力降级）
 
 > ⚠ **效力声明（2026-11-22；数值口径 2026-12-13 更新）**：本文成文于 2026-10 月，当时
-> `CACHE_SCHEMA_VERSION` 为 106~108（2026-11-22 为 176；**现值以代码常量为准，2026-12-16 已到 223**）。
+> `CACHE_SCHEMA_VERSION` 为 106~108（2026-11-22 为 176；**现值以代码常量为准，2026-12-25 已到 236**）。
 > 期间地形统一基底重构（`56a2970`/`d6a7706`）与水文多轮推进，本文的**具体数值/基准图/SHA 多为历史快照**。
 > 以下仍可采信：**§〇 用户口径**（用户裁定，不随代码过期）、§二"生产唯一链"的
 > 方向性结论、§三铁律。**其余数值一律以当前代码 + 现跑探针为准**：
@@ -131,7 +131,7 @@ model 链内部有 D8/CONTINUOUS 两个模型变体；`WaterField` 是死代码�
 | `geogenesis.boundaryPorts`（-D） | true | 跨区端口/typed 接力/双 pass；`false` 退回旧行为 |
 | `geogenesis.riverCrossSection`（-D） | **true**（2026-10-28 起） | 按河宽定深；`false` 退回旧断面 A/B |
 | `geogenesis.riverBankHeight`（-D） | false | 坡度岸水高差候选（下移河面 0—1 格） |
-| `geogenesis.modelRegion/modelHalo/modelStep`（-D） | 512/96/4 | model 窗口参数（诊断用） |
+| `geogenesis.modelRegion/modelHalo/modelStep`（-D） | 512/96/2 | model 窗口参数（诊断用；`STEP=2 blocks=1 wu`） |
 | `geogenesis.riverThresholdFrac`（-D） | 0 | model 成河阈值面积比（0=关） |
 | `geogenesis.sourceSpacing`（-D） | 24 | model 中心线源头间距裁剪（0=关） |
 | `geogenesis.inlandResolved` | **true**（代码默认） | model 链内陆窗口可信判据（`e952901` 起默认开） |
@@ -805,7 +805,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   本区 pass-1 与最终 region 仍为 `STEP = 2 blocks`（1 wu）；端口/出口种子由粗骨架给出。
 - 实测（seed `9139912035078620160`，V2）：1 chunk 135.8s→61.8s（2.20×），P tile 625→196；
   W4 四窗口 3/4 逐像素一致、w2 ≤0.02% 像素差；256×256 精确图 0.28% 像素差（局部河缘）。
-- 策略指纹包含 `hydroCoarseNeighbors` / `hydroCoarseNeighborStep`；预览 `SCHEMA_VERSION=232`。
+- 策略指纹包含 `hydroCoarseNeighbors` / `hydroCoarseNeighborStep`；预览 `SCHEMA_VERSION=232`（2026-12-25 现值 236）。
 - 详细 A/B 见 `audit/performance/GeoGenesis-流式地形架构与性能评估-20261223.md` §5.2/§5.4/§5.5。
 
 ---
@@ -914,7 +914,7 @@ gradlew runCanonicalViewProbe -Dhydro.viaProvider=true -Dgeogenesis.inlandResolv
    ⇒ 重叠区全在窗口深处、本来就一致 ⇒ 对照组与实验组结果无差别（0.00% vs 0.05%），
    **验收无效**。（原提交的 1456/1458 比较的是 `margin=320` 的边界带。）
 7. **改地形/水文产出必须升 `PreviewDisplay.CACHE_SCHEMA_VERSION`**。
-8. **`docs/` 与 `参考/` 被 `.gitignore` 忽略** ⇒ 新文档放仓库根才入库。
+8. **`docs/` 已受版本保护（`.gitignore` 仅忽略 `docs/_local-legacy/` 与 `参考/`）** ⇒ 新文档按 `docs/README.md` 登记入库。
 
 ---
 
