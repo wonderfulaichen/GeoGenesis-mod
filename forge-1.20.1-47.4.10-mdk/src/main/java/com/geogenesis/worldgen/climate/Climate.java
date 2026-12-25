@@ -1,8 +1,5 @@
 package com.geogenesis.worldgen.climate;
 
-import com.geogenesis.config.ConfigSafe;
-import com.geogenesis.config.GeoGenesisConfig;
-
 /**
  * 气候容器（零依赖，不持颜色）。
  *
@@ -15,48 +12,26 @@ import com.geogenesis.config.GeoGenesisConfig;
  * 输出连续区域权重（tent 函数），实现平滑过渡而非硬边界跳变。
  *
  * <p>v3（2026-07-22）：加入 continentality 字段，用于群系大陆性分支判断。
+ *
+ * <p>★ 2026-12-25：阈值改读纯 Java 快照 {@link ClimateThresholds}（应用层配置适配器
+ * 注入），本类不再依赖 Forge 配置；默认快照与旧未加载回退值逐位一致。
  */
 public record Climate(double temperature, double humidity, double continentality, double precipitation) {
 
     public static final Climate DEFAULT = new Climate(0.0, 0.0, 0.0, 0.0);
 
-    /** 从 GeoGenesisConfig 加载阈值（在 mod 初始化时调用，兼容旧代码） */
-    public static void loadFromConfig() {
-        // 阈值现在直接从 config 读取，此方法保留兼容
-    }
+    // ===== 样条权重方法（阈值快照驱动） =====
 
-    // ===== 样条权重方法（新 API） =====
-
-    /**
-     * 获取温度样条（从配置构建，每次调用重新构建以支持运行时配置变更）。
-     * 性能优化：高频调用场景应缓存结果。
-     */
     private static ClimateSpline tempSpline() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            // ConfigSafe：预览/探针进程配置未加载时 get() 抛 IllegalStateException → 回退默认值
-            return ClimateSpline.temperature(
-                ConfigSafe.dbl(cfg.tempFrozenThreshold, -0.6),
-                ConfigSafe.dbl(cfg.tempColdThreshold, -0.2),
-                ConfigSafe.dbl(cfg.tempWarmThreshold, 0.2),
-                ConfigSafe.dbl(cfg.tempHotThreshold, 0.5));
-        }
-        // 默认值
-        return ClimateSpline.temperature(-0.6, -0.2, 0.2, 0.5);
+        return ClimateThresholds.current().tempSpline();
     }
 
-    /**
-     * 获取湿度样条（从配置构建）。
-     */
     private static ClimateSpline humSpline() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return ClimateSpline.humidity(
-                ConfigSafe.dbl(cfg.humidityDryThreshold, -0.3),
-                ConfigSafe.dbl(cfg.humiditySemiThreshold, 0.0),
-                ConfigSafe.dbl(cfg.humidityWetThreshold, 0.3));
-        }
-        return ClimateSpline.humidity(-0.3, 0.0, 0.3);
+        return ClimateThresholds.current().humSpline();
+    }
+
+    private static ClimateSpline contSpline() {
+        return ClimateThresholds.current().contSpline();
     }
 
     // ----- 温度连续权重 -----
@@ -126,23 +101,6 @@ public record Climate(double temperature, double humidity, double continentality
 
     // ===== 大陆性样条方法 =====
 
-    /**
-     * 获取大陆性样条（从配置构建）。
-     */
-    private static ClimateSpline contSpline() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return ClimateSpline.continentality(
-                ConfigSafe.dbl(cfg.continentDeepOceanThreshold, -0.8),
-                ConfigSafe.dbl(cfg.continentNearOceanThreshold, -0.4),
-                ConfigSafe.dbl(cfg.continentCoastThreshold, -0.1),
-                ConfigSafe.dbl(cfg.continentTransitionalThreshold, 0.15),
-                ConfigSafe.dbl(cfg.continentNearInlandThreshold, 0.4),
-                ConfigSafe.dbl(cfg.continentInlandThreshold, 0.7));
-        }
-        return ClimateSpline.continentality(-0.8, -0.4, -0.1, 0.15, 0.4, 0.7);
-    }
-
     /** 深海区域权重 [0,1] */
     public double deepOceanWeight() {
         return contSpline().zoneWeight(continentality, ClimateSpline.CONT_DEEP_OCEAN);
@@ -188,81 +146,38 @@ public record Climate(double temperature, double humidity, double continentality
 
     /** 沿海/过渡权重和 > 0.5 → 判断为沿海区域 */
     public boolean isCoastal() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return coastalWeight() + transitionalWeight() > 0.5;
-        }
-        return continentality > 0.0 && continentality < 0.4;
+        return coastalWeight() + transitionalWeight() > 0.5;
     }
 
     /** 近内陆/内陆/深内陆权重和 > 0.5 → 判断为内陆区域 */
     public boolean isInland() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return nearInlandWeight() + inlandWeight() + deepInlandWeight() > 0.5;
-        }
-        return continentality > 0.6;
+        return nearInlandWeight() + inlandWeight() + deepInlandWeight() > 0.5;
     }
 
     // ===== 兼容旧 API（boolean 方法，委托给样条权重） =====
 
-    /**
-     * 严寒判断（冰冻海洋）。
-     * 样条版本：frozenWeight + coldWeight > 0.5 视为"寒冷"。
-     */
+    /** 严寒判断（冰冻海洋）：frozenWeight + coldWeight > 0.5。 */
     public boolean isFrozen() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return frozenWeight() + coldWeight() > 0.5;
-        }
-        return temperature < -0.6;
+        return frozenWeight() + coldWeight() > 0.5;
     }
 
-    /**
-     * 低温判断（用于雪线）。
-     * 样条版本：frozenWeight + coldWeight > 0.3 视为"冷"。
-     */
+    /** 低温判断（用于雪线）：frozenWeight + coldWeight > 0.3。 */
     public boolean isCold() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return frozenWeight() + coldWeight() > 0.3;
-        }
-        return temperature < -0.2;
+        return frozenWeight() + coldWeight() > 0.3;
     }
 
-    /**
-     * 高温判断（暖洋）。
-     * 样条版本：warmWeight + hotWeight > 0.5 视为"热"。
-     */
+    /** 高温判断（暖洋）：warmWeight + hotWeight > 0.5。 */
     public boolean isHot() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return warmWeight() + hotWeight() > 0.5;
-        }
-        return temperature > 0.5;
+        return warmWeight() + hotWeight() > 0.5;
     }
 
-    /**
-     * 干燥判断。
-     * 样条版本：dryWeight + semiDryWeight > 0.5 视为"干"。
-     */
+    /** 干燥判断：dryWeight + semiDryWeight > 0.5。 */
     public boolean isDry() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return dryWeight() + semiDryWeight() > 0.5;
-        }
-        return humidity < -0.3;
+        return dryWeight() + semiDryWeight() > 0.5;
     }
 
-    /**
-     * 湿润判断。
-     * 样条版本：wetWeight + humidWeight > 0.5 视为"湿"。
-     */
+    /** 湿润判断：wetWeight + humidWeight > 0.5。 */
     public boolean isWet() {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            return wetWeight() + humidWeight() > 0.5;
-        }
-        return humidity > 0.3;
+        return wetWeight() + humidWeight() > 0.5;
     }
 }

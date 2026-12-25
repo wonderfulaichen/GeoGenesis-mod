@@ -42,9 +42,8 @@ public class GeoGenesisMod {
 
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, GeoGenesisConfig.SPEC);
 
-        // 加载气候阈值配置
-        com.geogenesis.worldgen.climate.Climate.loadFromConfig();
-        com.geogenesis.worldgen.climate.ClimateZone.loadFromConfig();
+        // 同步气候阈值快照（配置加载/重载事件与配置屏应用时还会再次同步）
+        com.geogenesis.config.ClimateConfigAdapter.sync();
 
         var bus = net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus();
         GENERATORS.register(bus);

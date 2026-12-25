@@ -47,10 +47,17 @@
      注释与契约同步。结构底座仍由 `fillFromNoise` 以同一 B 目标确定性整平。
    - 验证：`ProductionMaterialProbe` 扩展为 64 个放置点冷态/已缓存/直采逐位一致、冷查询零 chunk 生成、
      且窗口内最终地形 64/64 与 B 不同（防空过）；`P1CellRenderProbe` 三个 SHA 即可 → 不变。
-2. **`Cell → Climate → ForgeConfigSpec` 核心边界技术债仍在**
-   - `Cell.java:3,78` 持有 `Climate`；`Climate.java:3-4` / `ClimateZone.java:3-4` import `ConfigSafe`、`GeoGenesisConfig`，并在 `Climate.java:35,52,133,191,200,214,226,238,250,262` 直接读 `GeoGenesisConfig.INSTANCE`；`ConfigSafe.java:3` / `GeoGenesisConfig.java:456-462` 依赖 Forge。
-   - `CellGenerator.java:114,763,767`、`GeoGenesisTerrain.java:6,153` 也直读 Forge 配置；`verifyBaseCore` 靠白名单放行，核心实际无法脱离 Forge 独立运行。
-   - `Climate.java:6` 注释还写着“零依赖”，与 import 矛盾；`tempSpline()`/`humSpline()` 每次调用重建样条，且在 `BiomeClassifier.pickKey` 的海洋格分支被反复调用。
+2. **`Cell → Climate → ForgeConfigSpec` 核心边界技术债 —— ✅ 2026-12-25 已解耦**
+   - 原缺陷：`Cell` 持有 `Climate`，`Climate`/`ClimateZone` 直读 `GeoGenesisConfig`/`ConfigSafe`（Forge），
+     `verifyBaseCore` 只能白名单放行；`Climate` javadoc 还误称零依赖。
+   - 修复：新增纯 Java `ClimateThresholds` 不可变快照（13 阈值 + 默认回退值）；`Climate`/`ClimateZone`
+     只读快照、删除 `loadFromConfig` 与 Forge import；应用层新增 `ClimateConfigAdapter.snapshot()/sync()`
+     与 `ClimateConfigEvents`（`ModConfigEvent.Loading/Reloading`），并接入 `GeoGenesisMod`、
+     配置屏 `doApply()` 与 `BaseWorldConfigAdapter.snapshot()` 兜底同步。
+   - 结果：`Cell`/`Climate`/`ClimateZone` 从 `verifyBaseCore` 白名单移除，核心闭包 172→**176 文件**、
+     白名单 67→**64**；默认/探针输出逐位不变（P1 三 SHA、V2 `deltaSha=e6ee1b9f…`）。
+   - 剩余边界债：`CellGenerator`/`GeoGenesisTerrain` 仍直读 Forge 配置（白名单 ⚠ 项），
+     `RecordSerializer`/`CaveCarver`/`BiomeClassifier` 属应用适配。
 3. **自定义世界高度范围会被写死的 V2 剖面常量算错 —— ✅ 2026-12-25 已修复**
    - 原缺陷：`TerrainScale.V2_OCEAN_FLOOR_E` 写死 `-(63-20)/127`；`HeightCurve.legacySeaSlope` 写死 `-64`；
      `V2BaseProvider.SEA_DEPTH_E=0.32` 固定；`MorphOceanAssembler` 用固定 236/127 块/e 换算。
@@ -139,7 +146,9 @@
    接入；默认 v2-512 数值逐位不变，`HeightProfileProbe` 覆盖自定义 sea=80 窗口。
 3. ~~对齐 V2 `siteLayout` 与 `sampleLayout` 的扭曲板界，并修正 `PrecipField` 缓存同源回调~~ ✅ 2026-12-25 已完成：
    `siteLayout` 扭曲默认开（SCHEMA 236，A/B 目检通过）；`PrecipField` 改走 `BaseWorldSampler.height` 缓存。
-4. `Cell → Climate → ForgeConfigSpec` 解耦：把 `Climate`/`ClimateZone` 阈值改为显式 `Snapshot` 输入，从 `verifyBaseCore` 白名单删除 `Cell/Climate/ClimateZone/CellGenerator/GeoGenesisTerrain` 的 config 项（目标核心可脱离 Forge 编译）。
+4. ~~`Cell → Climate → ForgeConfigSpec` 解耦~~ ✅ 2026-12-25 已完成：`ClimateThresholds` 快照 +
+   `ClimateConfigAdapter`/`ClimateConfigEvents`；`Cell`/`Climate`/`ClimateZone` 移出白名单（核心 176/白名 64）。
+   剩余 `CellGenerator`/`GeoGenesisTerrain` 读 Forge 配置待后续迁移。
 5. 清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约（或改为按确定性 owner 构建）。
 
 ### 批次 B：模块化/单位 P1（约 2–3 回合）

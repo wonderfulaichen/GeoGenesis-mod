@@ -102,13 +102,13 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 
 **守护方式：`gradlew verifyBaseCore`（已纳入 `runWorldgenGate`）。**
 不拆 Gradle 多模块；用「自动扫描 worldgen/ + 应用层白名单 + 真实编译」守边界。
-2026-11-21 实测：核心 104 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
+2026-12-25 实测：核心 176 文件可仅用普通 Java 库独立编译通过，白名单 64 个。
 
 ⚠ **已登记技术债**（白名单里标「⚠」的项，迁完应删除）：
-`Cell → Climate → ForgeConfigSpec` 是一条完整链——核心数据载体 `Cell` 持有 `Climate`，
-而 `Climate` 直读 Forge 配置。**只要 `Climate` 不解耦，核心就离不开 Forge。**
-解法：阈值改为显式输入（Snapshot），`Climate` 只留纯数据 + 样条计算。
-另：`hydrology/**` 整体属运行层，内部深度互耦，待独立验证。
+`Cell → Climate → ForgeConfigSpec` 链已于 2026-12-25 解耦——`Climate`/`ClimateZone` 改读纯 Java
+`ClimateThresholds` 快照（应用层 `ClimateConfigAdapter`/`ClimateConfigEvents` 注入），
+`Cell`/`Climate`/`ClimateZone` 已移出白名单。**剩余**：`CellGenerator`/`GeoGenesisTerrain` 仍直读
+Forge 配置（白名单 ⚠ 项），待后续迁到适配端；`hydrology/**` 整体属运行层，内部深度互耦，待独立验证。
 
 ## 架构速览
 

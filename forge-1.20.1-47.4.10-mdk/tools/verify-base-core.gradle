@@ -66,10 +66,7 @@ allprojects {
             //   解法（待做）：把阈值改为显式输入（Snapshot），
             //   Climate 只保留纯数据 + 样条计算。
             // 迁移完成后从白名单删除（届时本脚本会要求清理）。
-            'terrain/Cell.java'                       : '⚠ 技术债：核心数据载体，但持有 Climate（后者读 Forge 配置）',
             'terrain/WaterSurfaceUnifier.java'        : '区块装配：按 Cell[] 统一水面高度（消费 Cell，属应用侧）',
-            'climate/Climate.java'                    : '⚠ 技术债：内部直读 GeoGenesisConfig 阈值，待改为显式输入',
-            'climate/ClimateZone.java'                : '⚠ 技术债：仍直读 GeoGenesisConfig 阈值，待改为显式输入',
             'terrain/CellGenerator.java'              : '⚠ 技术债：门面 + 仍直读 ForgeConfigSpec（cfgDbl/cfgBool），待迁出',
             'terrain/GeoGenesisTerrain.java'          : '⚠ 技术债：区块装配 + 仍引用 GeoGenesisConfig，待收敛到适配端',
             // 理由（2026-11-21 实测）：hydrology/** 是区域组织 + 有界缓存 + 跨区汇流，

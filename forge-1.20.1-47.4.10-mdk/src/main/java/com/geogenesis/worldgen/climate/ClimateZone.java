@@ -1,11 +1,9 @@
 package com.geogenesis.worldgen.climate;
 
-import com.geogenesis.config.ConfigSafe;
-import com.geogenesis.config.GeoGenesisConfig;
 import com.geogenesis.worldgen.terrain.Cell;
 
 /**
- * Koppen简版气候带（零依赖，纯分类）。
+ * Koppen简版气候带（零依赖，纯分类；阈值来自 ClimateThresholds 纯快照）。
  *
  * <p>v2 重构（2026-07-21）：使用 ClimateSpline 样条权重替代硬阈值判断。
  * 气候带分类基于温度和湿度的连续区域权重，实现平滑过渡。
@@ -22,11 +20,6 @@ public final class ClimateZone {
         E  // 极地（极寒）
     }
 
-    /** 从 GeoGenesisConfig 加载阈值（在 mod 初始化时调用，兼容旧代码） */
-    public static void loadFromConfig() {
-        // 阈值现在直接从 config 读取，此方法保留兼容
-    }
-
     /**
      * 温度+湿度→气候带（使用样条权重）。
      *
@@ -40,28 +33,11 @@ public final class ClimateZone {
      * </ul>
      */
     public static Zone classify(double temperature, double humidity) {
-        GeoGenesisConfig cfg = GeoGenesisConfig.INSTANCE;
-        if (cfg != null) {
-            // 构建样条（ConfigSafe：预览/探针进程配置未加载时 get() 抛异常 → 回退默认值）
-            ClimateSpline tempSpl = ClimateSpline.temperature(
-                ConfigSafe.dbl(cfg.tempFrozenThreshold, -0.6),
-                ConfigSafe.dbl(cfg.tempColdThreshold, -0.2),
-                ConfigSafe.dbl(cfg.tempWarmThreshold, 0.2),
-                ConfigSafe.dbl(cfg.tempHotThreshold, 0.5));
-            ClimateSpline humSpl = ClimateSpline.humidity(
-                ConfigSafe.dbl(cfg.humidityDryThreshold, -0.3),
-                ConfigSafe.dbl(cfg.humiditySemiThreshold, 0.0),
-                ConfigSafe.dbl(cfg.humidityWetThreshold, 0.3));
-
-            return classifyFromWeights(tempSpl.zoneWeights(temperature),
-                                       humSpl.zoneWeights(humidity));
-        }
-        // fallback
-        if (temperature > 0.5) return Zone.A;
-        if (temperature < -0.5) return Zone.E;
-        if (humidity < -0.3) return Zone.B;
-        if (temperature > 0.0) return Zone.C;
-        return Zone.D;
+        ClimateThresholds t = ClimateThresholds.current();
+        ClimateSpline tempSpl = t.tempSpline();
+        ClimateSpline humSpl = t.humSpline();
+        return classifyFromWeights(tempSpl.zoneWeights(temperature),
+                humSpl.zoneWeights(humidity));
     }
 
     /**

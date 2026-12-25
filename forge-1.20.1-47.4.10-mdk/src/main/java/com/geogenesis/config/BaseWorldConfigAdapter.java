@@ -8,6 +8,8 @@ public final class BaseWorldConfigAdapter {
     private BaseWorldConfigAdapter() { }
 
     public static BaseWorldSettings snapshot() {
+        // 兜底同步气候阈值快照：确保任何建世界/预览路径都使用当前配置值。
+        ClimateConfigAdapter.sync();
         GeoGenesisConfig c = GeoGenesisConfig.INSTANCE;
         if (c == null) return BaseWorldSettings.defaults();
         WindField.Params d = WindField.Params.defaults();

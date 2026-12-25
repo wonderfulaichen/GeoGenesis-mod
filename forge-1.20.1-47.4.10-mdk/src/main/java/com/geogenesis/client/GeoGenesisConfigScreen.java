@@ -849,6 +849,7 @@ public class GeoGenesisConfigScreen extends Screen {
     private void doApply() {
         GeoGenesisConfig.SPEC.save();
         com.geogenesis.config.PerformanceSettings.sync();
+        com.geogenesis.config.ClimateConfigAdapter.sync();
         // 「应用」= 唯一提交点：把当前编辑值登记为已应用快照（后续种子重建/关闭回滚都以它为准）。
         snapshotAppliedConfig();
         saved = true;
