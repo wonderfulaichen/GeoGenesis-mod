@@ -106,6 +106,8 @@ public final class CaveShape {
     private static final Noise3 LAYER = new Simplex3(SALT_LAYER);
 
     private static volatile boolean seeded = false;
+    /** 最近一次 {@link #setSeed} 的世界种子（快照/恢复用；0 合法，配合 seeded 判断）。 */
+    private static volatile long seededWorldSeed = 0L;
 
     // ===================== ★ 配置注入（2026-09-15 可开关配置）=====================
 
@@ -216,7 +218,36 @@ public final class CaveShape {
         seedOne(TUNNEL_B, worldSeed, 1);
         seedOne(CHAMBER, worldSeed, 2);
         seedOne(LAYER, worldSeed, 3);
+        seededWorldSeed = worldSeed;
         seeded = true;
+    }
+
+    /** 静态世界状态快照（种子/配置/诊断倍率/刷新回调）。 */
+    public record Snapshot(long worldSeed, boolean seeded, CaveConfig config, boolean configDirty,
+                           Runnable configRefresher, double dbgYScaleMul, double dbgThresholdMul,
+                           double dbgChamberMul, double dbgLayerMul) { }
+
+    /** 捕获当前全部洞穴静态状态（供多世界/预览隔离）。 */
+    public static synchronized Snapshot snapshot() {
+        return new Snapshot(seededWorldSeed, seeded, cfg, configDirty, configRefresher,
+                dbgYScaleMul, dbgThresholdMul, dbgChamberMul, dbgLayerMul);
+    }
+
+    /** 恢复静态状态（与 {@link #snapshot()} 对称）。 */
+    public static synchronized void restore(Snapshot s) {
+        if (s == null) return;
+        if (s.seeded()) {
+            setSeed(s.worldSeed());
+        } else {
+            seeded = false;
+        }
+        setConfig(s.config());
+        configDirty = s.configDirty();
+        configRefresher = s.configRefresher();
+        dbgYScaleMul = s.dbgYScaleMul();
+        dbgThresholdMul = s.dbgThresholdMul();
+        dbgChamberMul = s.dbgChamberMul();
+        dbgLayerMul = s.dbgLayerMul();
     }
 
     private static void seedOne(Noise3 n, long worldSeed, int level) {

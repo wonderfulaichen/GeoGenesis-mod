@@ -2662,6 +2662,14 @@ task verifyTerrainScale {
     }
 }
 
+// Global static world-state isolation probe (B-6): snapshot -> mutate -> restore bit-exact.
+task runWorldStateIsolationProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.diagnostics.WorldStateIsolationProbe'
+    maxHeapSize = '1g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+}
+
 task runWorldgenGate {
     group = 'verification'
     description = '世界生成门禁：只跑当前实�?ALL PASS 的判据型探针（任一 FAIL 即构建失败）'
@@ -2696,6 +2704,7 @@ task runWorldgenGate {
     // Config key guard (2026-11-06): fails when a GeoGenesisConfig key is not read
     // by production code (CLIENT_ONLY / UNREAD). See tools/config-key-guard-allowlist.txt.
     dependsOn 'runConfigKeyGuardProbe'
+    dependsOn 'runWorldStateIsolationProbe'
     // Config-panel structure self-check (2026-11-07). Static: panel-visible keys <-> key catalog
     // <-> tab layout <-> built-in presets must all agree. Zero MC dependency, seconds to run.
     dependsOn 'runConfigPanelCoverageProbe'

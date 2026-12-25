@@ -37,6 +37,19 @@ public final class StructureGateTuning {
         oceanMinWaterDepth = DEFAULT_OCEAN_MIN_DEPTH;
     }
 
+    /** 静态调参快照。 */
+    public record Snapshot(double slopeTolerance, double oceanMinWaterDepth) { }
+
+    public static Snapshot snapshot() {
+        return new Snapshot(slopeTolerance, oceanMinWaterDepth);
+    }
+
+    public static void restore(Snapshot s) {
+        if (s == null) return;
+        slopeTolerance = s.slopeTolerance();
+        oceanMinWaterDepth = s.oceanMinWaterDepth();
+    }
+
     private static double clamp(double value, double min, double max, double fallback) {
         if (Double.isNaN(value) || Double.isInfinite(value)) return fallback;
         return Math.max(min, Math.min(max, value));

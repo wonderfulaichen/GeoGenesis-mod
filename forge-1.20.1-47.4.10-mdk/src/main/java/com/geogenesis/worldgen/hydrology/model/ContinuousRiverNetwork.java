@@ -1382,6 +1382,41 @@ public final class ContinuousRiverNetwork {
     public static volatile double momentumWeight =
             Double.parseDouble(System.getProperty("hydro.momentum", "0.6"));
 
+    /**
+     * 水文实验开关 + 诊断墨水字段的静态快照（仅调试/多世界隔离用）。
+     *
+     * <p>注：这些字段是<b>进程级实验开关</b>（首次由 {@code -Dhydro.*} 读取），不属于世界产出状态；
+     * 快照用于防止探针/预览改动泄漏到后续运行。</p>
+     */
+    public record Snapshot(boolean relaxFloorGate, double floorMul, int visitCap,
+                           boolean deadOnGeoWet, double relFloor, double absFloorMul,
+                           boolean recoverNoInk, boolean channelUseRawFlux,
+                           boolean overflowParentFallback, double momentumWeight,
+                           double[] lastParallelInk, long lastRecoverInk, long lastMainInk) { }
+
+    public static Snapshot snapshot() {
+        return new Snapshot(relaxFloorGate, floorMul, visitCap, deadOnGeoWet, relFloor,
+                absFloorMul, recoverNoInk, channelUseRawFlux, overflowParentFallback,
+                momentumWeight, lastParallelInk, lastRecoverInk, lastMainInk);
+    }
+
+    public static void restore(Snapshot s) {
+        if (s == null) return;
+        relaxFloorGate = s.relaxFloorGate();
+        floorMul = s.floorMul();
+        visitCap = s.visitCap();
+        deadOnGeoWet = s.deadOnGeoWet();
+        relFloor = s.relFloor();
+        absFloorMul = s.absFloorMul();
+        recoverNoInk = s.recoverNoInk();
+        channelUseRawFlux = s.channelUseRawFlux();
+        overflowParentFallback = s.overflowParentFallback();
+        momentumWeight = s.momentumWeight();
+        lastParallelInk = s.lastParallelInk();
+        lastRecoverInk = s.lastRecoverInk();
+        lastMainInk = s.lastMainInk();
+    }
+
     /** 8 邻域（{@link #descendByLevel} 用于在湖域内找溢出口方向）。 */
     private static final int[][] DIRS8 = {
             {1, 0}, {-1, 0}, {0, 1}, {0, -1},

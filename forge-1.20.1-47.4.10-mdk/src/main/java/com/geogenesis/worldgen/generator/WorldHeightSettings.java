@@ -30,6 +30,20 @@ public final class WorldHeightSettings {
         configuredSeaLevel = seaLevel;
     }
 
+    /** 静态配置快照（新建世界纵向范围）。 */
+    public record Snapshot(int minY, int maxY, int seaLevel) { }
+
+    public static Snapshot snapshot() {
+        return new Snapshot(configuredMinY, configuredMaxY, configuredSeaLevel);
+    }
+
+    public static void restore(Snapshot s) {
+        if (s == null) return;
+        configuredMinY = s.minY();
+        configuredMaxY = s.maxY();
+        configuredSeaLevel = s.seaLevel();
+    }
+
     /** 当前配置对应的新建世界 profile（并按 16 对齐）。 */
     public static HeightProfile current() {
         return fromValues(configuredMinY, configuredMaxY, configuredSeaLevel);

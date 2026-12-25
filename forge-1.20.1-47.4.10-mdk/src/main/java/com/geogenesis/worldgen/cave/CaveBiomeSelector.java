@@ -163,12 +163,28 @@ public final class CaveBiomeSelector {
     }
 
     private static volatile boolean seeded = false;
+    /** 最近一次 {@link #setSeed} 的世界种子（快照/恢复用）。 */
+    private static volatile long seededWorldSeed = 0L;
 
     /** 换世界种子（与地形/洞穴/矿脉同批失效，避免跨存档串扰）。 */
     public static synchronized void setSeed(long worldSeed) {
         if (LUSH_MIX instanceof Simplex3 s3) s3.seed(worldSeed, 0);
         if (TRANSITION_MIX instanceof Simplex3 s3) s3.seed(worldSeed, 1);
+        seededWorldSeed = worldSeed;
         seeded = true;
+    }
+
+    /** 静态世界状态快照（种子）。 */
+    public record Snapshot(long worldSeed, boolean seeded) { }
+
+    public static synchronized Snapshot snapshot() {
+        return new Snapshot(seededWorldSeed, seeded);
+    }
+
+    public static synchronized void restore(Snapshot s) {
+        if (s == null) return;
+        if (s.seeded()) setSeed(s.worldSeed());
+        else seeded = false;
     }
 
     /** 是否已播种。 */

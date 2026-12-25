@@ -292,13 +292,42 @@ public final class OreVeins {
     // ===================== 播种 =====================
 
     private static volatile boolean seeded = false;
+    /** 最近一次 {@link #setSeed} 的世界种子（快照/恢复用）。 */
+    private static volatile long seededWorldSeed = 0L;
 
     /** 换世界种子（与地形/河网/洞穴同批失效，避免跨存档串扰）。 */
     public static synchronized void setSeed(long worldSeed) {
         if (PROSPECT instanceof Simplex s) s.seed(worldSeed, 0);
         seedOne(VEIN_A, worldSeed, 1);
         seedOne(VEIN_B, worldSeed, 2);
+        seededWorldSeed = worldSeed;
         seeded = true;
+        invalidateColumnGate();
+    }
+
+    /** 静态世界状态快照（种子/总开关/诊断倍率/刷新回调）。 */
+    public record Snapshot(long worldSeed, boolean seeded, boolean enabled, boolean configDirty,
+                           Runnable configRefresher, double dbgVeinMul, double dbgProspectMul) { }
+
+    /** 捕获当前全部矿脉静态状态（供多世界/预览隔离）。 */
+    public static synchronized Snapshot snapshot() {
+        return new Snapshot(seededWorldSeed, seeded, cfgEnabled, configDirty, configRefresher,
+                dbgVeinMul, dbgProspectMul);
+    }
+
+    /** 恢复静态状态（与 {@link #snapshot()} 对称）。 */
+    public static synchronized void restore(Snapshot s) {
+        if (s == null) return;
+        if (s.seeded()) {
+            setSeed(s.worldSeed());
+        } else {
+            seeded = false;
+        }
+        cfgEnabled = s.enabled();
+        configDirty = s.configDirty();
+        configRefresher = s.configRefresher();
+        dbgVeinMul = s.dbgVeinMul();
+        dbgProspectMul = s.dbgProspectMul();
         invalidateColumnGate();
     }
 

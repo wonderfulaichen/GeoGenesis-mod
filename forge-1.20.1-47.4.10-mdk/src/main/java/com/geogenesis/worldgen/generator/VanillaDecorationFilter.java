@@ -267,6 +267,19 @@ public final class VanillaDecorationFilter {
         CACHE.clear();
     }
 
+    /** 静态开关快照（自定义树 / 原版金属矿覆盖）；缓存是派生值，恢复时按需失效。 */
+    public record Snapshot(boolean customTreesEnabled, boolean overrideVanillaOre) { }
+
+    public static Snapshot snapshot() {
+        return new Snapshot(customTreesEnabled, overrideVanillaOre);
+    }
+
+    public static void restore(Snapshot s) {
+        if (s == null) return;
+        setCustomTreesEnabled(s.customTreesEnabled());
+        setOverrideVanillaOre(s.overrideVanillaOre());
+    }
+
     /** 注入给 {@code ChunkGenerator} 的 getter（带缓存 + 世代校验）。 */
     public static BiomeGenerationSettings filter(Holder<Biome> biome) {
         while (true) {

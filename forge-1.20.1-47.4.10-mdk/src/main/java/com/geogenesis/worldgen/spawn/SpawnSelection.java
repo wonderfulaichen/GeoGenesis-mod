@@ -73,6 +73,22 @@ public final class SpawnSelection {
      *
      * @return 采纳的选点；种子不符 / 过期 / 从没选过 → {@code null}
      */
+    /**
+     * 隔离快照：返回当前待用选点（含墙钟时间戳）。
+     *
+     * <p>⚠ 本类的 {@code createdAtMs} 只用<b>应用层</b>一次性交接过期判断（客户端配置屏 →
+     * 服务端 CreateSpawnPosition），<b>不是</b>确定性世界生成状态；快照/恢复只用于同进程
+     * 预览/多世界隔离与探针，不参与核心地形数学。</p>
+     */
+    public static Pending snapshot() {
+        return pending;
+    }
+
+    /** 恢复快照（与 {@link #snapshot()} 对称）。 */
+    public static void restore(Pending p) {
+        pending = p;
+    }
+
     public static Pending take(long seed) {
         Pending p = pending;
         pending = null;

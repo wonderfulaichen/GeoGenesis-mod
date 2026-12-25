@@ -650,12 +650,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * <p>
      * 用静态持有：单 JVM 同一时刻只有一个主世界，与现有 {@code worldSeed} 静态方案一致。
      */
-    private static volatile TerrainParams currentWorldParams = null;
-    private static volatile HeightProfile currentWorldHeightProfile = HeightProfile.legacy();
-    // New-world preview defaults to P1; loading an existing save explicitly replaces this choice.
-    private static volatile boolean currentWorldMorphBase = true;
-
-    public static boolean usesCurrentWorldMorphBase() { return currentWorldMorphBase; }
+    // 世界运行时参数存放在纯 Java WorldRuntimeParams（可快照/恢复，探针可独立加载）。
+    public static boolean usesCurrentWorldMorphBase() { return WorldRuntimeParams.morphBase(); }
 
     /**
      * 预览算好、<b>等待进世界接管</b>的地形实例（★ 2026-11-09）。
@@ -721,7 +717,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         GeoGenesisTerrain retired;
         synchronized (WORLD_LIFECYCLE) {
             retired = WORLD_LIFECYCLE.current();
-            currentWorldMorphBase = morphBase;
+            WorldRuntimeParams.setMorphBase(morphBase);
             WORLD_LIFECYCLE.invalidate();
         }
         retireTerrain(retired);
@@ -732,7 +728,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         GeoGenesisTerrain retired;
         synchronized (WORLD_LIFECYCLE) {
             retired = WORLD_LIFECYCLE.current();
-            currentWorldParams = p;
+            WorldRuntimeParams.setParams(p);
             WORLD_LIFECYCLE.invalidate();
         }
         retireTerrain(retired);
@@ -748,9 +744,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         java.util.Objects.requireNonNull(heightProfile);
         GeoGenesisTerrain retired;
         synchronized (WORLD_LIFECYCLE) {
-            currentWorldParams = params;
-            currentWorldMorphBase = morphBase;
-            currentWorldHeightProfile = heightProfile;
+            WorldRuntimeParams.setParams(params);
+            WorldRuntimeParams.setMorphBase(morphBase);
+            WorldRuntimeParams.setHeightProfile(heightProfile);
             retired = bindSeedLocked(seed);
         }
         retireTerrain(retired);
@@ -761,9 +757,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         synchronized (WORLD_LIFECYCLE) {
             retired = WORLD_LIFECYCLE.current();
             WORLD_LIFECYCLE.unbind();
-            currentWorldParams = null;
-            currentWorldMorphBase = true;
-            currentWorldHeightProfile = HeightProfile.legacy();
+            WorldRuntimeParams.reset();
             invalidateSteepJitter();
         }
         retireTerrain(retired);
@@ -775,26 +769,48 @@ public class GeoGenesisGenerator extends ChunkGenerator {
 
     /** 解析当前世界参数：存档优先，缺失回退全局 toml。 */
     public static TerrainParams resolveParams() {
-        return currentWorldParams != null ? currentWorldParams : GeoGenesisConfig.INSTANCE.buildParams();
+        return WorldRuntimeParams.params() != null ? WorldRuntimeParams.params() : GeoGenesisConfig.INSTANCE.buildParams();
     }
 
     /** 当前是否已有<b>存档级</b>参数（= 已绑定世界）。 */
-    public static boolean hasWorldParams() { return currentWorldParams != null; }
+    public static boolean hasWorldParams() { return WorldRuntimeParams.params() != null; }
+
+    /** 静态世界参数快照（参数/高度剖面/morphBase/自定义树开关；地形实例 WORLD_LIFECYCLE 不在此列）。 */
+    public record WorldParamsSnapshot(TerrainParams params, HeightProfile heightProfile,
+                                      boolean morphBase, boolean customTreesEnabled) { }
+
+    public static WorldParamsSnapshot snapshotWorldParams() {
+        synchronized (WORLD_LIFECYCLE) {
+            return new WorldParamsSnapshot(WorldRuntimeParams.params(), WorldRuntimeParams.heightProfile(),
+                    WorldRuntimeParams.morphBase(), customTreesEnabled);
+        }
+    }
+
+    public static void restoreWorldParams(WorldParamsSnapshot s) {
+        if (s == null) return;
+        synchronized (WORLD_LIFECYCLE) {
+            WorldRuntimeParams.restore(new WorldRuntimeParams.Snapshot(
+                    s.params(), s.heightProfile(), s.morphBase()));
+            customTreesEnabled = s.customTreesEnabled();
+            steepJitterSeeded = false;
+        }
+        VanillaDecorationFilter.setCustomTreesEnabled(s.customTreesEnabled());
+    }
 
     public static HeightProfile resolvePreviewHeightProfile(boolean forNewWorld) {
-        return forNewWorld ? WorldHeightSettings.current() : currentWorldHeightProfile;
+        return forNewWorld ? WorldHeightSettings.current() : WorldRuntimeParams.heightProfile();
     }
 
     private static HeightProfile heightProfileForCurrentWorld() {
-        return currentWorldHeightProfile;
+        return WorldRuntimeParams.heightProfile();
     }
 
     public static boolean isV2HeightProfile() {
-        return currentWorldHeightProfile.isV2();
+        return WorldRuntimeParams.heightProfile().isV2();
     }
 
     public static int minWorldYForCaves() {
-        return currentWorldHeightProfile.worldMinY();
+        return WorldRuntimeParams.heightProfile().worldMinY();
     }
 
     /**
@@ -824,14 +840,14 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      *
      * <p>配置屏此前写的是
      * {@code worldCtx != null || level == null || usesCurrentWorldMorphBase()}，
-     * 与进游戏真正使用的 {@code currentWorldMorphBase} <b>不是同一个判据</b>
+     * 与进游戏真正使用的 {@code WorldRuntimeParams.morphBase()} <b>不是同一个判据</b>
      * （前者在"创建新世界"时恒为 true）。</p>
      * <p>⇒ 这里给出与 {@link #buildTerrain} 完全一致的读法。
-     * 创建新世界时 {@code currentWorldMorphBase} 本来就是新世界默认值（true），
+     * 创建新世界时 {@code WorldRuntimeParams.morphBase()} 本来就是新世界默认值（true），
      * 因此不需要额外分支。</p>
      */
     public static boolean resolvePreviewMorphBase() {
-        return currentWorldMorphBase;
+        return WorldRuntimeParams.morphBase();
     }
 
     /**
@@ -853,9 +869,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     public static GeoGenesisTerrain buildTerrain(TerrainParams params, HeightProfile heightProfile) {
         synchronized (WORLD_LIFECYCLE) {
             return WORLD_LIFECYCLE.getOrBuild(seed -> {
-                TerrainParams effective = currentWorldParams != null ? currentWorldParams : params;
+                TerrainParams effective = WorldRuntimeParams.params() != null ? WorldRuntimeParams.params() : params;
                 CellGenerator gen = new CellGenerator(effective, heightProfile,
-                        currentWorldMorphBase);
+                        WorldRuntimeParams.morphBase());
                 GeoGenesisTerrain built = new GeoGenesisTerrain(gen);
                 built.seed(seed);
                 built.enableHydrologyDiskCache();
@@ -909,8 +925,8 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         synchronized (WORLD_LIFECYCLE) {
             if (!WORLD_LIFECYCLE.isBound()) return null;
             if (WORLD_LIFECYCLE.seed() != desiredSeed) return null;
-            if (!java.util.Objects.equals(currentWorldParams, desiredParams)
-                    || !currentWorldHeightProfile.equals(desiredProfile)) return null;
+            if (!java.util.Objects.equals(WorldRuntimeParams.params(), desiredParams)
+                    || !WorldRuntimeParams.heightProfile().equals(desiredProfile)) return null;
             GeoGenesisTerrain current = WORLD_LIFECYCLE.current();
             if (current == null) return null;
             return current.isUsable() ? current : null;
@@ -1056,7 +1072,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         //   探针进程无法加载它（BuiltInRegistries 未 bootstrap），判据必须独立可测。
         if (off != null && PreviewTerrainAdoption.shouldAdopt(
                 off.terrain(), off.seed(), off.params(), off.morphBase(), off.heightProfile(),
-                seed, currentWorldParams, currentWorldMorphBase, currentWorldHeightProfile)) {
+                seed, WorldRuntimeParams.params(), WorldRuntimeParams.morphBase(), WorldRuntimeParams.heightProfile())) {
             GeoGenesisTerrain retired = WORLD_LIFECYCLE.current();
             WORLD_LIFECYCLE.unbind();
             configureWorldSeed(seed);
@@ -1072,7 +1088,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         if (off != null) {
             LOGGER.info("[Preview] 不接管预览地形：{}", PreviewTerrainAdoption.rejectReason(
                     off.terrain(), off.seed(), off.params(), off.morphBase(), off.heightProfile(),
-                    seed, currentWorldParams, currentWorldMorphBase, currentWorldHeightProfile));
+                    seed, WorldRuntimeParams.params(), WorldRuntimeParams.morphBase(), WorldRuntimeParams.heightProfile()));
             // 已交出所有权但未被接管 ⇒ 关闭其执行器，避免线程池/缓存随静态引用泄漏。
             off.terrain().closeProcessErosion();
         }

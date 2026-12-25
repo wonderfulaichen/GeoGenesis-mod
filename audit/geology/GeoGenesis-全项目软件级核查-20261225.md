@@ -210,7 +210,8 @@
    `GeoGenesisTerrain` 删 `fillRiverDistance`/`LAKE_ESCAPE_LEVEL`；`Cell.landFeat` 移除；31 个诊断 `terrainEQuick`→`terrainE`；
    V2 74 个非生产文件 `git mv` 至 `_archive/terrain-v2/src/`，`src/v2/java` 仅留 8 个生产类，`build.gradle` 去 `v2ArchivedSources`。
    验证：`verifyBaseCore` PASS（164 文件/白名单 62）、`verifyV2` PASS、`runDocGuard` PASS、`runWorldgenGate` PASS（13m38s，42 tasks）。
-5. 全局静态状态实例化/快照化：`CaveShape`/`OreVeins` 配置/种子、`ContinuousRiverNetwork` 开关、`GeoGenesisGenerator` 世界参数、`WorldHeightSettings`、`VanillaDecorationFilter` 缓存等，至少保证同进程多世界/预览隔离；`SpawnSelection` 时间戳只留应用层并标注。
+5. ~~全局静态状态实例化/快照化：`CaveShape`/`OreVeins` 配置/种子、`ContinuousRiverNetwork` 开关、`GeoGenesisGenerator` 世界参数、`WorldHeightSettings`、`VanillaDecorationFilter` 缓存等，至少保证同进程多世界/预览隔离；`SpawnSelection` 时间戳只留应用层并标注。~~ ✅ 2026-12-25 已完成（B-6）：
+   ① `CaveShape`/`OreVeins`/`CaveBiomeSelector`/`WorldHeightSettings`/`VanillaDecorationFilter`/`StructureGateTuning`/`ContinuousRiverNetwork`/`SpawnSelection` 均提供 `snapshot()/restore()`；② 生成器世界参数抽成纯 Java `WorldRuntimeParams`（params/heightProfile/morphBase + 快照），`GeoGenesisGenerator` 改委托并保留 `snapshotWorldParams()/restoreWorldParams()`（含 customTreesEnabled）；③ 应用层聚合 `com.geogenesis.config.WorldStateSnapshot.capture()/restore()/isolate()`（AutoCloseable 作用域，异常也恢复），供预览/多世界/探针隔离；④ `SpawnSelection.Pending.createdAtMs` 明确标注仅应用层一次性交接过期用，非确定性世界状态；⑤ 新增 `WorldStateIsolationProbe`（入 `runWorldgenGate`）：状态 A → 切换 B → 恢复 A 后 cave/ore/caveBiome 指纹逐位一致，作用域关闭自动恢复。局限：`WORLD_LIFECYCLE` 地形实例引用与 hydrology 内部深耦合状态未实例化，待水文升级一并处理；`runWorldgenGate` PASS（13m29s，43 tasks）。
 
 ### 批次 C：门禁/文档 P2（约 1 回合）
 1. `verifyV2`（Envelope/LayerConsistency/Uplift/Registry/Purity）纳入 `runWorldgenGate`；补 MC 落块/装饰/洞穴适配/结构适配/生产沉积/预览一致性的最小门禁；`P1CellRenderProbe`/`ProcessRuntimeCheck` 统一 `System.exit` 或更新 AGENTS 铁律措辞。
