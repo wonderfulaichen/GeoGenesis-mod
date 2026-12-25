@@ -16,7 +16,7 @@
 | 分层与核心纯度 | **部分达标（B-/C+）** | 172 个核心文件独立编译、无真实 MC/Forge import（白名单 67 个）；但 `Cell → Climate → ForgeConfigSpec` 技术债仍在，`GeoGenesisTerrain` 应用门面放在核心包，水文 49 文件 2.55 万行整体豁免验证 |
 | 单位 / 量程一致性 | **未达标（C）** | e↔Y 与多数边界换算统一；但 Morph 的 `_BLOCKS` 常量实际按 wu 使用、`63/20/127` 硬编码进 V2 海床、legacy `11000 m/e` 与 V2 `4891 m/e` 并存、约 300 处裸阈值不在 `TerrainScale` |
 | 模块化 / 可维护性 | **未达标（C-）** | 75 个方法超过 80 行（最长 607 行）；5,617 行 `ModelHydrologyProvider`、4,740 行 `DeterministicSkeleton`、3,525 行 `PreviewDisplay`、2,285 行 `TectonicField`、2,162 行 `GeoGenesisGenerator`；死代码与 v2 归档残留仍在源码树 |
-| 确定性与缓存一致性 | **部分达标（B-/C+）** | 纯函数、缓存、`ProcessRuntime` 同步总体扎实；但 `sampleHeightNonBlocking` 的高度随 chunk 缓存命中与否变化，直接冲撞“地物放置读最终地形”铁律；另有 `surfaceTileIfCached` 材料投影、`TectonicField.setSeed` 漏清 ThreadLocal、全局静态可变状态 |
+| 确定性与缓存一致性 | **部分达标（B-/C+）** | 纯函数、缓存、`ProcessRuntime` 同步总体扎实；`sampleHeightNonBlocking` 缓存依赖、`surfaceTileIfCached` 材料投影、`TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性均已修复；剩余全局静态可变状态（批次 B） |
 | 门禁 / 文档可信度 | **部分达标（B-/C+）** | 门禁 33 个依赖覆盖面不小且有自测负控；但 `verifyV2` 不在主门禁、MC 落块/装饰/洞穴适配层无门禁、`AGENTS.md`/`PARAMETERS-V2.md`/`HYDROLOGY.md` 多处数值过期 |
 
 **总体判断**：最近 7.1/7.3/7.4 的方向是对的（统一高度节点、岩性来源、阈值守卫、门禁补强），没有再造平行高度链；但**离“以后升级不会再拆墙换墙”还差一轮结构性收口**，估计还需 **3 批 / 约 4–6 个推进回合**（见 §五）。不建议现在宣布整个项目达到软件级。
@@ -103,8 +103,17 @@
    - 包职责混合：`GeoGenesisTerrain`（核心 `terrain` 包）同时承担 chunk 缓存、P 运行时生命周期、水文实验调度、表面水写回、盆地沉积、湿地/地面写回、预加载；`morph` 包混有纯内核（`MorphScale`/`MorphLandField`/配方）与集成桥（`V2BaseProvider`/`MorphTerrainSampler`/`MorphCellAdapter`）；`hydrology` 49 文件 2.55 万行整体豁免核心验证，内部深度互耦。
 10. **全局静态可变状态削弱多实例/多世界隔离**
     - `CaveShape.java:108-138,177-179,484-490`、`CaveBiomeSelector.java:165` 静态种子/配置/调试倍率；`OreVeins.java:294-311,327-377,404-408,701-703` 静态 seed/config/cache；`GeoGenesisGenerator.java:104,485,653-672` 静态世界参数/自定义树开关；`WorldHeightSettings.java:20-22` 静态 minY/maxY/sea；`VanillaDecorationFilter.java:164-166,204,231` 静态缓存与开关；`GeoGenesisTerrain.java:113` `public static volatile RIVER_CUT_NONNEGATIVE`；`ContinuousRiverNetwork.java:525-1382` 约 10 个 `public static volatile` 行为开关；`LakeWaterBalance`/`DirectionRule` 静态旋钮。
-    - 同进程多世界/预览与服务器并存时可能互相污染；`TectonicField.java:479-517,608-618` `setSeed` 未清 `ThreadLocal` 的 `pairValid` 窗口缓存（生产每世界新建实例所以当前不触发，诊断 `OrogenFieldProbe` 复用实例时有潜伏风险）；`LongObjectCache.clear()`（`:112-116`）非原子。
-    - `CellGenerator.extractFromTile` 的材料投影依赖 `projectableSurface`（`surfaceTileIfCached`，`:474-489`）；`ProcessRuntime.completed` 有容量淘汰（`ProcessRuntime.java:433-436`），理论上存在“exactP 刚建好的 owner 在投影前被淘汰”的缓存依赖窗口（默认 32 槽通常不会，但契约上仍是按缓存状态给材料）。
+    - 同进程多世界/预览与服务器并存时可能互相污染（全局静态状态仍在，批次 B 处理）。
+    - ~~`TectonicField.setSeed` 未清 `ThreadLocal` 的 `pairValid` 窗口缓存；`LongObjectCache.clear()` 非原子~~ ✅ 2026-12-25 已修复：
+      `TectonicField` 增 `seedEpoch`，`SampleScratch` 增 `pairEpoch`，`ensurePairCache` 校验世代、`setSeed` 递增；
+      `LongObjectCache` 共享表改 volatile 引用并先换新表再递增 `epoch`，读端按 `(epoch, map)` 快照同步本地表。
+      新增 `CoreCacheConsistencyProbe`（已入 `runWorldgenGate`）：`setSeed` 后同窗口采样与新建同种子实例逐位一致，
+      并发读者在 `clear` 返回后不再读到旧值。
+    - ~~`CellGenerator.extractFromTile` 的材料投影依赖 `projectableSurface`（`surfaceTileIfCached`）~~ ✅ 2026-12-25 已修复：
+      `ProcessRuntime.Sample` 新增随结果返回的 `SurfaceTile surface`（main owner，与本次精确 P 同一组装），
+      `extractFromTile` 直接消费、不再查 `completed` LRU；`remember` 不把 `SurfaceTile` 引用存入有界点缓存
+      （避免长期运行持有已淘汰 tile）；`ProcessRuntimeCheck` 增 `completedTiles=1` 跨 tile 边界回归
+      （旧查询 `surfaceTileIfCached` 为 null，新 `exactP` 仍返回 main surface）。
 11. **死代码 / 残留 / 归档仍留在源码树**
     - 生产零引用 main 类：`MacroClimateHint`（无任何引用）、`RuneErosionFilter`（仅 `RuneErosionCheck` 验证，且被 `verifyBaseCore` 自检持续跑）、`WorldChannelGeometry`（仅探针）、`SurfaceCellAdapter`（仅探针）；`LandFeatures` 无生产实例化（仅 `CellGenerator` 旧签名/注释）。
     - `CellGenerator` 死字段/死方法：`tempFreq/tempWarp/humidityNoise/climateRegion/regionWarp`（`:38-44,82-91,222-225` 只赋值/播种不读）、`landFactorAt`/`lfEntries`/`clearEqCache`、`terrainEQuick`（仅诊断）、`elevationTempDrop/elevationMoistureDrop/continentMoisture`（与 `BaseWorldSampler` 重复且零调用）、`cfgDbl/cfgBool`、`LAKE_ESCAPE_LEVEL`、`fillRiverDistance` 恒写无穷大（oasis 距离永久禁用）。
@@ -129,7 +138,7 @@
 2. **阈值没有单一事实源**：`TerrainScale` 只覆盖 12 文件的静态 `_E` 常量；内联 `smoothstep`/`smoothMin`、`OceanFeatures`、`V2InfiniteCrustField`、`V2TypeHeightRange`、`BiomeClassifier` 等大量阈值在守卫盲区。
 3. **巨型类与超长函数**：`TectonicField.sample` 438 行、`MorphTerrainSampler.terrainSample` 165 行、`GeoGenesisTerrain.applyHydrologyValley` 139 行、`GeoGenesisGenerator` 单函数 292 行，任何局部修改都要同时推理多个子系统，正是历史上“边界/量程/缓存”类回归的温床。
 4. **核心与配置/运行层未完全解耦**：`Climate` 读 Forge 配置、`GeoGenesisTerrain` 同时是核心门面与应用装配、`hydrology` 整包豁免验证；一旦改动跨边界，编译门禁不能提前报警。
-5. **确定性契约存在“例外路径”**：`sampleHeightNonBlocking` 的缓存分支、`sampleCellLight` 的 B-only、`surfaceTileIfCached` 投影；这些被注释合理化为“性能权衡”，但在软件级口径下仍是隐性非确定性。
+5. **确定性契约存在“例外路径”**：`sampleHeightNonBlocking` 的缓存分支与 `surfaceTileIfCached` 材料投影已修复；目前仅保留 `sampleCellLight` 的 B-only 口径（需在应用层明确其用途）。
 6. **文档/参数台账滞后**：`AGENTS`/`PARAMETERS-V2`/`HYDROLOGY` 仍留有多个过期数值与类名，下一轮开发按文档会改错位置（本轮核查就发现多处）。
 
 ---
@@ -149,7 +158,10 @@
 4. ~~`Cell → Climate → ForgeConfigSpec` 解耦~~ ✅ 2026-12-25 已完成：`ClimateThresholds` 快照 +
    `ClimateConfigAdapter`/`ClimateConfigEvents`；`Cell`/`Climate`/`ClimateZone` 移出白名单（核心 176/白名 64）。
    剩余 `CellGenerator`/`GeoGenesisTerrain` 读 Forge 配置待后续迁移。
-5. 清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约（或改为按确定性 owner 构建）。
+5. ~~清理 `TectonicField.setSeed` ThreadLocal 缓存、`LongObjectCache.clear` 原子性、`surfaceTileIfCached` 材料投影契约~~ ✅ 2026-12-25 已完成：
+   `TectonicField.seedEpoch`/`SampleScratch.pairEpoch`；`LongObjectCache` volatile 换表 + epoch 快照；
+   `ProcessRuntime.Sample` 随 `exactP` 携带 main owner `SurfaceTile`，`CellGenerator.extractFromTile` 不再查 completed LRU；
+   `ProcessRuntimeCheck` + `CoreCacheConsistencyProbe` 入 `runWorldgenGate`。
 
 ### 批次 B：模块化/单位 P1（约 2–3 回合）
 1. 拆巨型类/长函数：优先 `TectonicField.sample`、`MorphTerrainSampler.terrainSample`、`ErosionEngine.simulateDrop`、`GeoGenesisTerrain.applyHydrologyValley`、`GeoGenesisGenerator` 单函数、`ModelHydrologyProvider.decideColumn`/`HydrologyPipeline`（后两者可并入水文升级）；目标公共方法 ≤80 行、每类单一职责。

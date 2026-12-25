@@ -24,7 +24,12 @@ public final class LongObjectCache<V> {
     private static final int WAYS = 4;
 
     private final int setMask;
-    private final ConcurrentHashMap<Long, V> shared = new ConcurrentHashMap<>();
+    /**
+     * 共享表按世代整体替换（volatile）：{@link #clear()} 先换表再递增 {@link #epoch}。
+     * 读端按「先读 epoch、再读 map」的 acquire 顺序取得一致世代快照，避免
+     * 「已清空本地表却仍从旧共享表读回旧值」的竞态。
+     */
+    private volatile ConcurrentHashMap<Long, V> shared = new ConcurrentHashMap<>();
     private final ThreadLocal<Local<V>> local;
     private volatile long epoch;
 
@@ -51,7 +56,9 @@ public final class LongObjectCache<V> {
 
     /** 使用调用方预先取得的本地表查询（避免每次 ThreadLocal 查找）。 */
     public V get(long key, Local<V> l) {
-        sync(l);
+        long e = epoch;
+        ConcurrentHashMap<Long, V> map = shared;
+        sync(l, e);
         int base = base(key);
         for (int i = 0; i < WAYS; i++) {
             int s = base + i;
@@ -59,7 +66,7 @@ public final class LongObjectCache<V> {
                 return l.value(s);
             }
         }
-        V value = shared.get(key);
+        V value = map.get(key);
         if (value != null) {
             store(l, key, value);
         }
@@ -72,12 +79,14 @@ public final class LongObjectCache<V> {
         if (value != null) {
             return value;
         }
+        long e = epoch;
+        ConcurrentHashMap<Long, V> map = shared;
         // 冷键并发只允许一个线程构建；其余线程等待后直接取结果，避免 N 个 worker
         // 同时重跑昂贵的大陆/瓣场构建（实测总 CPU 会随 worker 数线性上涨）。
-        value = shared.computeIfAbsent(key, loader::apply);
-        if (value != null) {
+        value = map.computeIfAbsent(key, loader::apply);
+        if (value != null && epoch == e) {
             Local<V> l = local.get();
-            sync(l);
+            sync(l, e);
             store(l, key, value);
         }
         return value;
@@ -95,24 +104,31 @@ public final class LongObjectCache<V> {
 
     /** 使用调用方预先取得的本地表写入。 */
     public void put(long key, V value, Local<V> l) {
-        shared.put(key, value);
-        sync(l);
-        store(l, key, value);
+        long e = epoch;
+        ConcurrentHashMap<Long, V> map = shared;
+        sync(l, e);
+        map.put(key, value);
+        if (epoch == e) store(l, key, value);
     }
 
     /** 若键不存在则写入；返回旧值（无旧值返回 null）。 */
     public V putIfAbsent(long key, V value) {
+        long e = epoch;
+        ConcurrentHashMap<Long, V> map = shared;
         Local<V> l = local.get();
-        sync(l);
-        V prev = shared.putIfAbsent(key, value);
-        store(l, key, prev != null ? prev : value);
+        sync(l, e);
+        V prev = map.putIfAbsent(key, value);
+        if (epoch == e) store(l, key, prev != null ? prev : value);
         return prev;
     }
 
-    /** 整体失效：共享表清空，各线程本地表在下次访问时清空。 */
+    /**
+     * 整体失效：先替换共享表、再递增 epoch（两个 volatile 写同线程有序）。
+     * 返回后任何新读端看到新 epoch，也必然看到新表/已清空的本地表。
+     */
     public void clear() {
+        shared = new ConcurrentHashMap<>();
         epoch++;
-        shared.clear();
     }
 
     /** 共享表规模（用于容量上限判断）。 */
@@ -147,8 +163,7 @@ public final class LongObjectCache<V> {
         l.valid[s] = true;
     }
 
-    private void sync(Local<V> l) {
-        long e = epoch;
+    private void sync(Local<V> l, long e) {
         if (l.epoch != e) {
             l.epoch = e;
             Arrays.fill(l.valid, false);

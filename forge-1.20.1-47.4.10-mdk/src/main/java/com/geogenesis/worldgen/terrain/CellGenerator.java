@@ -161,18 +161,27 @@ public final class CellGenerator {
      * 这里取 {@code exactP} 的 e 增量，由 {@link #applyProcessDelta} 施加到 cell。
      */
     private double processErosionDeltaE(double wuX, double wuZ) {
-        if (processRuntime == null) return 0.0;
+        return processDeltaOf(processSample(wuX, wuZ));
+    }
+
+    /** 精确 P 结果（含 main owner SurfaceTile）；失败时返回 null（本格按未侵蚀兜底）。 */
+    private com.geogenesis.worldgen.process.ProcessRuntime.Sample processSample(double wuX, double wuZ) {
+        if (processRuntime == null) return null;
         try {
-            var s = processRuntime.exactP(wuX, wuZ);
-            return s.yP() == 0.0 && s.base().yB() == 0.0 ? 0.0 : s.deltaE();
+            return processRuntime.exactP(wuX, wuZ);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return 0.0;
+            return null;
         } catch (java.util.concurrent.ExecutionException e) {
             LOGGER.warn("[PROCESS] exactP 失败于 ({},{})，本格不施加增量：{}", wuX, wuZ,
                     e.getCause() == null ? e.toString() : e.getCause().toString());
-            return 0.0;
+            return null;
         }
+    }
+
+    private static double processDeltaOf(com.geogenesis.worldgen.process.ProcessRuntime.Sample s) {
+        if (s == null) return 0.0;
+        return s.yP() == 0.0 && s.base().yB() == 0.0 ? 0.0 : s.deltaE();
     }
 
     /** 释放新 P 层执行器（world 关闭 / 重建时调用）。幂等。 */
@@ -439,33 +448,18 @@ public final class CellGenerator {
     public void extractFromTile(Cell[] cells, int chunkX, int chunkZ) {
         double hs = params.horizontalScale();
         double invHs = (hs > 0.01 && hs != 1.0) ? 1.0 / hs : 1.0;
-        SurfaceTile surface = null;
-        int surfaceX = 0, surfaceZ = 0;
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Cell cell = cells[lx * 16 + lz];
                 int bx = chunkX * 16 + lx, bz = chunkZ * 16 + lz;
                 double wuX = bx * invHs, wuZ = bz * invHs;
-                applyTileDelta(cell, wuX, wuZ); // 含侵蚀增量 + height 重算 + 陆地重分类
-                // S2.5d：把共享环境（含风蚀）的材料投影回 Cell —— 落块层只认 Cell.material。
-                // 只读已完成的 owner tile；未启用 surfaceTile 时恒 null，产出零变化。
-                // 同一行内 owner 通常不变，缓存最近一个 tile 即可（每行至多 1~2 次查询）。
-                int ax = Math.floorDiv((int) Math.floor(wuX), 48) * 48;
-                int az = Math.floorDiv((int) Math.floor(wuZ), 48) * 48;
-                if (surface == null || ax != surfaceX || az != surfaceZ) {
-                    surface = projectableSurface(ax, az);
-                    surfaceX = ax;
-                    surfaceZ = az;
-                }
+                // 同一次 exactP 同时返回侵蚀增量与该点 main owner 的 SurfaceTile；
+                // 材料投影不再另查 completed LRU（否则并发淘汰会让同格材料随缓存状态漂移）。
+                SurfaceTile surface = applyTileDelta(cell, wuX, wuZ);
                 if (surface != null) applySurfaceMaterial(cell, surface, wuX, wuZ);
             }
         }
-    }
-
-    /** 已完成的 owner tile 的共享状态；未启用/未构建返回 null（绝不触发生成）。 */
-    private SurfaceTile projectableSurface(int ownerX, int ownerZ) {
-        return processRuntime == null ? null : processRuntime.surfaceTileIfCached(ownerX, ownerZ);
     }
 
     /** 共享环境的材料 → Cell.material（solute 沿用共享值；无风化层给 EMPTY）。 */
@@ -506,10 +500,15 @@ public final class CellGenerator {
                 cell.landFeat, cell.oceanFeat);
     }
 
-    /** 装配增量并按基础地形差分计算坡度（B 差分，不依赖旧 tile postErosion 场）。 */
-    private void applyTileDelta(Cell cell, double wuX, double wuZ) {
-        applyProcessDelta(cell, processErosionDeltaE(wuX, wuZ));
+    /**
+     * 装配增量并按基础地形差分计算坡度（B 差分，不依赖旧 tile postErosion 场）。
+     * @return 与本次精确 P 同一组装结果的 main owner {@link SurfaceTile}（未启用/失败为 null）
+     */
+    private SurfaceTile applyTileDelta(Cell cell, double wuX, double wuZ) {
+        var sample = processSample(wuX, wuZ);
+        applyProcessDelta(cell, processDeltaOf(sample));
         cell.gradient = baseGradient(wuX, wuZ);
+        return sample == null ? null : sample.surface();
     }
 
     private float baseGradient(double wuX, double wuZ) {

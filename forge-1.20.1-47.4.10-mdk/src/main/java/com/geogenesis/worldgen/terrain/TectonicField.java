@@ -394,7 +394,9 @@ public final class TectonicField {
     private static final int CELL_SLOTS = 1 << CELL_BITS;
     private static final int CELL_MASK = CELL_SLOTS - 1;
 
-    private long seed;
+    private volatile long seed;
+    /** 种子世代：setSeed 递增，使每线程 pair 缓存（依赖种子）随换种子失效。 */
+    private volatile long seedEpoch;
 
     /** 本实例的骨架参数（默认构造 = 生产常量，逐位不变）。 */
     private final Parameters plateParameters;
@@ -453,6 +455,7 @@ public final class TectonicField {
         final boolean[] pValid;
         final double[] pSn, pGC, pGD, pVelX, pVelZ, pCol;
         boolean pairValid;
+        long pairEpoch;
         int pairBaseX, pairBaseZ, pairCount;
         Object pairCont;
 
@@ -478,11 +481,14 @@ public final class TectonicField {
      */
     private void ensurePairCache(SampleScratch sc, int baseX, int baseZ,
                                  java.util.function.DoubleBinaryOperator continentalAt, int wnCount) {
-        if (sc.pairValid && sc.pairBaseX == baseX && sc.pairBaseZ == baseZ
+        long epoch = seedEpoch;
+        if (sc.pairValid && sc.pairEpoch == epoch
+                && sc.pairBaseX == baseX && sc.pairBaseZ == baseZ
                 && sc.pairCont == continentalAt) {
             return;
         }
         sc.pairValid = true;
+        sc.pairEpoch = epoch;
         sc.pairBaseX = baseX;
         sc.pairBaseZ = baseZ;
         sc.pairCont = continentalAt;
@@ -613,6 +619,9 @@ public final class TectonicField {
                 CELL_SLOT.setRelease(cellSlots, i, null);
             }
         }
+        // 每线程 pair 缓存同样依赖种子（CellConst 几何/速度）。只清 cellSlots 不清它
+        // 会让换种子后在相同板块窗口内复用旧种子的成对常量 ⇒ 局部构造结果错误。
+        seedEpoch++;
     }
 
     /**

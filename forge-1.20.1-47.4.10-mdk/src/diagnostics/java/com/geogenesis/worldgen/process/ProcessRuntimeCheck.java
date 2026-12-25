@@ -46,6 +46,7 @@ public final class ProcessRuntimeCheck {
         trueInputAndBlend();
         hsAndMaterial();
         realAndOrder();
+        surfaceFollowsExactPoint();
         subscriberCancellation();
         lateAndRetry();
         failuresAndBudget();
@@ -180,6 +181,27 @@ public final class ProcessRuntimeCheck {
             }
         }
         System.out.println("PASS real146/hard121/independent kernel assembly/side and corner blend");
+    }
+    static void surfaceFollowsExactPoint() throws Exception {
+        // completedTiles=1 + 跨边界的 2-tile footprint：main 先发布、side 最后留下，
+        // 旧实现另查 completed 会拿不到 main SurfaceTile；新契约要求 exactP 随结果直接携带。
+        var ctx = contextV2(ProcessContext.Mode.PARTICLE);
+        double x = 47.9, z = 24.0;
+        var f = TileGeometry.footprint(x, z);
+        require(f.main().x() == 0 && f.main().z() == 0 && f.fx() > 0 && f.fz() == 0,
+                "surface contract point must straddle x boundary");
+        try (var r = new ProcessRuntime(ctx, new ProcessRuntime.Budget(1, 24, 1))) {
+            var sample = r.exactP(x, z);
+            require(sample.surface() != null, "exactP must carry main owner SurfaceTile");
+            require(sample.surface().originX() == f.main().x()
+                            && sample.surface().originZ() == f.main().z(),
+                    "exactP surface must be the main owner SurfaceTile");
+            require(r.surfaceTileIfCached(x, z) == null,
+                    "negative control: completed LRU has evicted main owner");
+            require(r.surfaceAt(x, z) != null,
+                    "surfaceAt must follow exactP, not completed cache lookup");
+        }
+        System.out.println("PASS surface follows exactP (eviction-independent main owner)");
     }
     static void hsAndMaterial() throws Exception {
         TerrainParams original = TerrainParams.defaults();

@@ -1741,6 +1741,14 @@ task runRockWarpProbe(type: JavaExec) {
     }
 }
 
+// Core state cache consistency probe (2026-12-25): TectonicField.setSeed pair cache + LongObjectCache.clear atomicity
+task runCoreCacheConsistencyProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.terrain.CoreCacheConsistencyProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+}
+
 // Production chunk material & order-independence probe (2026-12-25)
 task runProductionMaterialProbe(type: JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
@@ -2641,6 +2649,8 @@ task runWorldgenGate {
     // P 层运行时契约（2026-12-24 纳入门禁）：OFF/B 精确相等、海床输入、软饱和、
     //   4-owner 混合、tile 缓存/取消/失败重试；此前仅在诊断里单跑，改动 P 链无人守。
     dependsOn 'runProcessRuntimeCheck'
+    // 核心缓存状态一致性（2026-12-25）：TectonicField 换种子/每线程 pair 缓存失效、LongObjectCache.clear 原子失效。
+    dependsOn 'runCoreCacheConsistencyProbe'
     // 侵蚀过程账本（2026-12-24 纳入门禁）：开关账本 delta 逐位相同、账本闭合、
     //   重复/逆序构建一致；默认窗改为 V2 陆窗（海窗 eroded=0 会让判据空过）。
     dependsOn 'runErosionLedgerProbe'

@@ -15,7 +15,11 @@ public final class ProcessRuntime implements AutoCloseable {
             }
         }
     }
-    public record Sample(String identity, ProcessContext.BaseSample base, double eP, double yP) {
+    public record Sample(String identity, ProcessContext.BaseSample base, double eP, double yP,
+                         SurfaceTile surface) {
+        public Sample(String identity, ProcessContext.BaseSample base, double eP, double yP) {
+            this(identity, base, eP, yP, null);
+        }
         public double deltaE() { return eP - base.eB(); }
         public double deltaY() { return yP - base.yB(); }
         public String dischargeAvailability() {
@@ -211,11 +215,13 @@ public final class ProcessRuntime implements AutoCloseable {
     /**
      * S2.5a：返回该点所在 48wu owner 的共享 SurfaceTile（仅
      * {@code -Dgeogenesis.surfaceTile=true} 时非 null）。不改变地形产出。
+     *
+     * <p>直接取 {@link #exactP} 返回值随附的 main owner surface：与本次精确 P
+     * 同一次组装结果，不依赖 completed LRU 是否已淘汰/被并发换出。</p>
      */
     public SurfaceTile surfaceAt(double x, double z)
             throws InterruptedException, ExecutionException {
-        exactP(x, z);
-        return surfaceTileIfCached(x, z);
+        return exactP(x, z).surface();
     }
 
     /** 只读已完成的 48wu owner 共享状态；未构建/未启用返回 null，绝不触发 tile 生成。 */
@@ -537,7 +543,7 @@ public final class ProcessRuntime implements AutoCloseable {
         if (context.definition().mode() == ProcessContext.Mode.OFF) {
             synchronized (gate) { if (closed) return null; }
             var base = assembleBase(x, z, null);
-            return new Sample(context.identity(), base, base.eB(), base.yB());
+            return new Sample(context.identity(), base, base.eB(), base.yB(), null);
         }
         TileGeometry.Footprint f = TileGeometry.footprint(x, z);
         ParticleTile main, sideX = null, sideZ = null, corner = null;
@@ -572,10 +578,14 @@ public final class ProcessRuntime implements AutoCloseable {
         if (!Double.isFinite(eP)) throw new IllegalStateException("invalid P point");
         // 关闭后不再返回旧 runtime 的值；让调用方回退 requestExact（其会抛取消异常）。
         synchronized (gate) { if (closed) return null; }
-        return new Sample(context.identity(), b, eP, context.height(eP));
+        return new Sample(context.identity(), b, eP, context.height(eP), main.surface());
     }
     private Sample remember(Sample sample) {
-        points.put(new Point(sample.base().x(), sample.base().z()), sample);
+        // points 只保存数值快照；不把 SurfaceTile 引用绑进有界点缓存，避免长期运行
+        // 时已淘汰 tile 的共享状态被 64K 点缓存继续持有。
+        Sample cached = sample.surface() == null ? sample
+                : new Sample(sample.identity(), sample.base(), sample.eP(), sample.yP());
+        points.put(new Point(sample.base().x(), sample.base().z()), cached);
         while (points.size() > (long) budget.completedTiles() * 64) {
             points.remove(points.keySet().iterator().next());
         }
@@ -619,7 +629,7 @@ public final class ProcessRuntime implements AutoCloseable {
         var b = assembleBase(x, z, timing);
         if (timing != null) timing.baseNs.add(System.nanoTime() - start);
         if (context.definition().mode() == ProcessContext.Mode.OFF) {
-            return new Sample(context.identity(), b, b.eB(), b.yB());
+            return new Sample(context.identity(), b, b.eB(), b.yB(), null);
         }
         double d00 = tiles.get(f.main()).at(x, z), delta = d00;
         if (f.fx() > 0 || f.fz() > 0) {
@@ -632,7 +642,8 @@ public final class ProcessRuntime implements AutoCloseable {
         }
         double eP = context.assemble(b.eB(), delta);
         if (!Double.isFinite(eP)) throw new IllegalStateException("invalid P point");
-        return new Sample(context.identity(), b, eP, context.height(eP));
+        return new Sample(context.identity(), b, eP, context.height(eP),
+                tiles.get(f.main()).surface());
         } finally {
             if (timing != null) {
                 timing.assembles.increment(); timing.assembleNs.add(System.nanoTime() - start);
