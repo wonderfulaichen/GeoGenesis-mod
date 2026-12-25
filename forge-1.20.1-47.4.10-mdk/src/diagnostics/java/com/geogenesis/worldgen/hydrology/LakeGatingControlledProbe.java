@@ -57,8 +57,8 @@ public final class LakeGatingControlledProbe {
         double hs = tp.horizontalScale();
 
         RiverLineNetwork net = new RiverLineNetwork(
-                (wx, wz) -> gen.terrainEQuick(wx, wz),
-                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz)),
+                (wx, wz) -> gen.terrainE(wx, wz),
+                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz)),
                 gen.heightCurve(), seed, hs, rp);
 
         System.out.printf("=== LakeGatingControlledProbe seed=%d 窗口 wu(%.0f,%.0f)±%d（步长 %d）===%n",
@@ -92,7 +92,7 @@ public final class LakeGatingControlledProbe {
                 //   ⇒ 本探针的 OOB 结论只能做【本探针历史自比】，不代表生产口径。
                 if (ln != null && !floodDone.contains(ln)) {
                     java.util.function.ToDoubleBiFunction<Double, Double> ey =
-                            (a, b) -> gen.heightCurve().heightFromE(gen.terrainEQuick(a, b));
+                            (a, b) -> gen.heightCurve().heightFromE(gen.terrainE(a, b));
                     double sp = ln.erodedWaterLevel(ey);
                     boolean oob = ln.computeFlood(ey, sp, rp.gridCell() * 0.5, rp.gridCell());
                     floodDone.add(ln);

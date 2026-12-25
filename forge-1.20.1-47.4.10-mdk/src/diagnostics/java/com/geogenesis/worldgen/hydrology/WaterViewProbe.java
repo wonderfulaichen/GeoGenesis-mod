@@ -213,7 +213,7 @@ public final class WaterViewProbe {
             int dx1 = args.length > 6 ? Integer.parseInt(args[6]) : Integer.MIN_VALUE;
             int dz1 = args.length > 7 ? Integer.parseInt(args[7]) : Integer.MIN_VALUE;
             if (dx1 != Integer.MIN_VALUE) {
-                RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, gen.heightCurve(), seed);
+                RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, gen.heightCurve(), seed);
                 RiverLineParams rlp = RiverLineParams.defaults();
                 net.region((int) Math.floor(dx1 / rlp.regionSize()),
                         (int) Math.floor((double) dz1 / rlp.regionSize()));
@@ -268,7 +268,7 @@ public final class WaterViewProbe {
                 // ★ hit 剖面：湖认领范围 = inDomain && lakeDist <= bestRiverDist
                 //   ⇒ 湖/河两个距离场的【等分线】—— 疑似"直边"的真正来源。
                 //   沿同一列采样 net.sample，看 isLake / dist 在哪一行翻转。
-                RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, gen.heightCurve(), seed);
+                RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, gen.heightCurve(), seed);
                 // ⚠ 必须先定位 region —— 否则查的是 region(0,0) 的河网（实测：查错 region
                 //   ⇒ 整列无湖命中，与图上蓝水矛盾）。湖在 region(floor(x/640), floor(z/640))。
                 RiverLineParams rlp = RiverLineParams.defaults();

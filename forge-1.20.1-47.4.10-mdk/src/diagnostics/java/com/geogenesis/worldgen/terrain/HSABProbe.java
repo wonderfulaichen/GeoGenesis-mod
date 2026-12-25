@@ -63,13 +63,13 @@ public final class HSABProbe {
         System.out.printf("  total=%d mism=%d maxDelta=%e %s%n", total2, mism2, maxD2,
             mism2 == 0 ? "PASS" : "FAIL");
 
-        System.out.println("[3] terrainEQuick 同 wu 恒等式");
+        System.out.println("[3] terrainE 同 wu 恒等式");
         int mism3 = 0, total3 = 0;
         double maxD3 = 0;
         for (int z = -128; z <= 128; z += 11) {
             for (int x = -128; x <= 128; x += 9) {
                 total3++;
-                double d = Math.abs(g1.terrainEQuick(x, z) - g2.terrainEQuick(x, z));
+                double d = Math.abs(g1.terrainE(x, z) - g2.terrainE(x, z));
                 maxD3 = Math.max(maxD3, d);
                 if (d > 1e-9) mism3++;
             }

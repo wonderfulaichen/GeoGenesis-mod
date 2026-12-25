@@ -148,7 +148,7 @@ public final class RiverLineSeamProbe {
         for (double[] t : aTail) {
             if (!matched(t, bHead)) {
                 gapTotal++;
-                boolean land = terrain.terrainEQuick(t[0], t[1]) > oceanE;
+                boolean land = terrain.terrainE(t[0], t[1]) > oceanE;
                 double d = bAll.isEmpty() ? HARD_BREAK : minDistTo(t, bAll);
                 if (bAll.isEmpty()) hard++;
                 if (land) { gapLand++; lastLandGaps.add(d); }
@@ -158,7 +158,7 @@ public final class RiverLineSeamProbe {
         for (double[] t : bTail) {
             if (!matched(t, aHead)) {
                 gapTotal++;
-                boolean land = terrain.terrainEQuick(t[0], t[1]) > oceanE;
+                boolean land = terrain.terrainE(t[0], t[1]) > oceanE;
                 double d = aAll.isEmpty() ? HARD_BREAK : minDistTo(t, aAll);
                 if (aAll.isEmpty()) hard++;
                 if (land) { gapLand++; lastLandGaps.add(d); }
@@ -223,7 +223,7 @@ public final class RiverLineSeamProbe {
         double step = 32.0;
         int land = 0, total = 0;
         for (double t = lo; t <= hi; t += step) {
-            double e = horizontal ? terrain.terrainEQuick(S, t) : terrain.terrainEQuick(t, S);
+            double e = horizontal ? terrain.terrainE(S, t) : terrain.terrainE(t, S);
             total++;
             if (e > oceanE) land++;
         }

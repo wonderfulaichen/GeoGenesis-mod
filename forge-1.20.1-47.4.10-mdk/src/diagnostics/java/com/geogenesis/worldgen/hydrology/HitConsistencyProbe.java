@@ -39,8 +39,8 @@ public final class HitConsistencyProbe {
         double hs = tp.horizontalScale();
 
         RiverLineNetwork net = new RiverLineNetwork(
-                (wx, wz) -> gen.terrainEQuick(wx, wz),
-                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz)),
+                (wx, wz) -> gen.terrainE(wx, wz),
+                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz)),
                 gen.heightCurve(), seed, hs, rp);
 
         System.out.printf("=== HitConsistencyProbe seed=%d 中心块(%d,%d)±%d（步长 %d 块）===%n",

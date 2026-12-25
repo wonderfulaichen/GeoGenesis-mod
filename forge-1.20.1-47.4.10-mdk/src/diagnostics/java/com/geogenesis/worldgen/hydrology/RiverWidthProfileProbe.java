@@ -38,7 +38,7 @@ public final class RiverWidthProfileProbe {
         TerrainParams tp = TerrainParams.defaults();
         CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(seed);
-        RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, gen.heightCurve(), seed);
+        RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, gen.heightCurve(), seed);
 
         for (int dx = 0; dx < rn; dx++) {
             for (int dz = 0; dz < rn; dz++) {

@@ -30,7 +30,7 @@ public final class RiverOasisProbe {
         gen.seed(seed);
 
         RiverLineNetwork net = new RiverLineNetwork(
-            gen::terrainEQuick,
+            gen::terrainE,
             (wx, wz) -> gen.sample(wx, wz).height,
             null, 0.0,
             gen.heightCurve(), seed, p.horizontalScale(),

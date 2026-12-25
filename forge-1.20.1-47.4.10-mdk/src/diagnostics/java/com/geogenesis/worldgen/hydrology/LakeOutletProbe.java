@@ -43,12 +43,12 @@ public final class LakeOutletProbe {
         double hs = tp.horizontalScale();
         double seaLevel = gen.heightCurve().seaLevelY();
 
-        // ★ 统一用【廉价地形口径】：terrainEQuick → heightFromE（与 groundYAt 同口径，
+        // ★ 统一用【廉价地形口径】：terrainE → heightFromE（与 groundYAt 同口径，
         //   且不触发侵蚀 tile 生成）。生产用 sampleWu，此处先看【结构】。
         com.geogenesis.worldgen.hydrology.riverline.MidpointDisplacement.ElevationSampler eQuick =
-                (wx, wz) -> gen.terrainEQuick(wx, wz);
+                (wx, wz) -> gen.terrainE(wx, wz);
         java.util.function.BiFunction<Double, Double, Double> ground =
-                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz));
+                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz));
 
         RiverLineNetwork net = new RiverLineNetwork(eQuick,
                 (wx, wz) -> ground.apply(wx, wz), gen.heightCurve(), seed, hs, rp);

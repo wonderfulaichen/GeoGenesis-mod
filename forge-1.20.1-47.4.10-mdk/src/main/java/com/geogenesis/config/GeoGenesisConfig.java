@@ -66,7 +66,7 @@ public final class GeoGenesisConfig {
     public final ForgeConfigSpec.DoubleValue continentFbmPersistence;
     /** [LEGACY_ONLY] 海陆参考阈值。只被 {@code ContinentField.isLand(c)} 读，
      *  而 {@code isLand} 只有 legacy 路径调用；morph 侧的海岸由 {@code MorphOceanAssembler} 三段剖面包办。 */
-    /** [LEGACY_ONLY] 海陆占比偏置。只在 legacy {@code sampleCore}/{@code landFactorAt} 里从 c 里减掉；
+    /** [LEGACY_ONLY] 海陆占比偏置。只在 legacy {@code sampleCore} 里从 c 里减掉；
      *  morph 侧 {@code MorphOceanAssembler} 用自己的固定控制点，不读本键。 */
 
     // ===== 海洋样条控制点 =====
@@ -106,9 +106,9 @@ public final class GeoGenesisConfig {
 
     // ===== 海床 =====
     /** [LEGACY_ONLY] 海床细节振幅。只被 {@code SeaBedDetail} 读，而 {@code SeaBedDetail}
-     *  只挂在 legacy {@code sampleCore}/{@code terrainEQuickCompute} 上；
+     *  只挂在 legacy {@code sampleCore} 上；
      *  morph 侧深海形态由 {@code MorphOceanAssembler.buildDeepOcean} 的固定 Perlin 决定。 */
-    /** [LEGACY_ONLY] 海洋深度乘数。只在 legacy {@code sampleCore}/{@code terrainEQuickCompute}/
+    /** [LEGACY_ONLY] 海洋深度乘数。只在 legacy {@code sampleCore}/
      *  {@code TypeLandShape} 里乘到 eOcean 上；morph 侧不读。 */
 
     // ===== [2026-11-07 已删除] 省权重 / 旧省系统过程形态 / 起伏振幅 / 省场形态曲线 =====
@@ -241,7 +241,7 @@ public final class GeoGenesisConfig {
 
     // ===== 海岸线多样化（CoastlineField 输入） =====
     /** [LEGACY_ONLY] 海岸线 warp 振幅（c 空间单位）。{@code CoastlineField} 只在 legacy
-     *  {@code sampleCore}/{@code terrainEQuickCompute} 里被调用；morph 侧岸线由
+     *  {@code sampleCore} 里被调用；morph 侧岸线由
      *  {@code MorphOceanAssembler} 的固定三段剖面给出。 */
 
     // ===== [2026-11-07 已删除] 海岸线多样化：coastTerrainInfluence + archipelagoBand/

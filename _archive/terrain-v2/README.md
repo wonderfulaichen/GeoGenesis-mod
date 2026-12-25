@@ -1,11 +1,12 @@
 # terrain-v2 归档说明
 
-这里不是物理移动的源码副本：Mimosa 禁止通过 Bash 移动 `.java` 源文件，因此这些被取代的
-V2 类仍留在 `forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/terrain/v2/`，
-但已被 `build.gradle` 的 `v2ArchivedSources` **从 V2 源集编译中排除**，不再参与任何构建、
-预览或门禁。保留文件只为设计历史追溯。
+2026-12-25 批次 B-3 起，被取代的 V2 类已**物理移出源码树**，统一存放在本目录的
+[`src/`](src/) 下（74 个文件，保留原文件名）。`forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/terrain/v2/`
+仅保留 **8 个生产类**：`V2ArcIslandFields`、`V2ContinentLobe`、`V2ContinentLobeFields`、
+`V2HotspotIslandFields`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2InfiniteUpliftField`、
+`V2ReferencePlanet`。归档文件不参与任何构建、预览或门禁。
 
-> ★ **当前活着的 15 个文件清单、数据流、必知的坑 → 见
+> ★ **当前活着的 8 个生产文件清单、数据流、必知的坑 → 见
 > [`docs/reference/V2-ARCHITECTURE.md`](../../forge-1.20.1-47.4.10-mdk/docs/reference/V2-ARCHITECTURE.md)**（唯一事实来源）。
 > 本文只记录"哪些被归档、被谁取代"。
 
@@ -81,8 +82,24 @@ V2 类仍留在 `forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/te
 
 ---
 
+## 第三批：2026-12-25 批次 B-3 移出源码树
+
+本批把源码树中所有不再参与编译的 V2 文件物理归档到本目录 [`src/`](src/)，共 74 个：
+
+- 上述第一、二批列出的 66 个历史归档文件；
+- 7 个此前仍在 `v2Preview` 源集编译、但无生产/诊断引用的辅助类：
+  `V2PreviewFrame`、`V2PreviewMetadata`、`V2PreviewOutput`、`V2PreviewPainting`、
+  `V2ReferenceCoastal`、`V2ReferenceErosion`、`V2ZeroContour`；
+- 1 个 4 行迁移占位：`V2HotspotChainField`（v2 版；现行 `V2HotspotChainField` 在 `src/main`）。
+
+`build.gradle` 已删除 `v2ArchivedSources` 排除清单与 `v2Preview` 的归档排除；
+`verifyV2ParameterRegistry` / `verifyV2Purity` 直接扫描 `src/v2/java` 剩余的 8 个生产类。
+行为零变化（`verifyV2`、P1 三 SHA 与 V2 `deltaSha` 不变）。
+
+---
+
 ## 整理守则
 
-1. 归档 = 加入 `v2ArchivedSources` + 从 `build.gradle` 删除对应 run 任务
+1. 归档 = 把文件 `git mv` 到 `_archive/terrain-v2/src/`，并同步 `build.gradle` / 本文 / `V2-ARCHITECTURE.md`
 2. **归档前后出图 SHA 必须一致**（只做代码组织，不改地形逻辑）
 3. 新文件先确认是否已有文件能承担 —— 本目录曾堆到 78 个文件只有 15 个在跑

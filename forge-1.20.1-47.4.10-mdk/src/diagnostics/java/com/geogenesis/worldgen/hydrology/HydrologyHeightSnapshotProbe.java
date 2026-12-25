@@ -514,7 +514,6 @@ public final class HydrologyHeightSnapshotProbe {
         sb.append("riverLipY=").append(dhex(c.riverLipY)).append(';');
         sb.append("isSnow=").append(c.isSnow).append(';');
         appendOcean(sb, c);
-        appendLand(sb, c);
         return sb.toString();
     }
 
@@ -526,16 +525,6 @@ public final class HydrologyHeightSnapshotProbe {
                 .append(dhex(c.oceanFeat.seamount)).append(',')
                 .append(dhex(c.oceanFeat.arc)).append(',')
                 .append(dhex(c.oceanFeat.baseE)).append(';');
-    }
-
-    static void appendLand(StringBuilder sb, Cell c) {
-        sb.append("landFeat.present=").append(c.landFeat != null).append(';');
-        if (c.landFeat == null) return;
-        sb.append("landFeat=").append(dhex(c.landFeat.total)).append(',')
-                .append(dhex(c.landFeat.single)).append(',')
-                .append(dhex(c.landFeat.field)).append(',')
-                .append(dhex(c.landFeat.singleEdifice)).append(',')
-                .append(dhex(c.landFeat.fieldEdifice)).append(';');
     }
 
     /** 首个字段差异（cellDump 是唯一字段清单，比较与报告同源，不会漂移）。 */

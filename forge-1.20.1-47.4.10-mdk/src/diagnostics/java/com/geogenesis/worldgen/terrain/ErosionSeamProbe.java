@@ -9,7 +9,7 @@ import java.util.Arrays;
  * <ol>
  *   <li><b>Q1（用户报"偶尔有缝"）</b>：同一个世界坐标的侵蚀增量 {@code delta}，
  *       是否会因为<b>邻居 tile 当时在不在缓存里</b>而取到不同的值？</li>
- *   <li><b>Q2（架构）</b>：水文规划用的场（{@code heightFromE(terrainEQuick)}）与
+ *   <li><b>Q2（架构）</b>：水文规划用的场（{@code heightFromE(terrainE)}）与
  *       最终地形（{@code sampleWu}，含侵蚀）差多少？—— 这是"跨场套用"的量化账单。</li>
  * </ol>
  *
@@ -31,7 +31,7 @@ import java.util.Arrays;
  * ⚠ {@code erosionDeltaE} 只会生成<b>自己</b>的 tile、邻居一律走缓存 ⇒ Arm A 不会污染邻居。</p>
  *
  * <h2>Q2 的意义</h2>
- * <p>湖泊填洼层建在 {@code groundYAt}（{@code terrainEQuick} 派生，无侵蚀无雕刻）上，
+ * <p>湖泊填洼层建在 {@code groundYAt}（{@code terrainE} 派生，无侵蚀无雕刻）上，
  * 而落块用 {@code sampleWu}（含侵蚀）。两者若无"融合"关系，就会产出与最终地形不自洽的水位
  * （已实测到 {@code 最深 85~96 块、spill≈171} 的"湖"）。本节的 Δ 分布即该误差的量级。</p>
  *
@@ -231,23 +231,19 @@ public final class ErosionSeamProbe {
         System.out.printf("[1b] 指定坐标附近：wu=(%.1f, %.1f)，所在 tile=(%d,%d)，最近边界 x=%.0f%n",
                 wuX, wuZ, tileX, tileZ, edge);
         System.out.println("     x(wu)      delta(e)      最终地面Y      |Δdelta|    |ΔY|"
-                + "    singleEdif  fieldEdif   类型");
+                + "    类型");
         for (int i = 0; i < xs.length; i++) {
             double dd = i == 0 ? 0 : Math.abs(ds[i] - ds[i - 1]);
             double dh = i == 0 ? 0 : Math.abs(hh[i] - hh[i - 1]);
             String mark = Math.abs(xs[i] - edge) < 0.5 ? "  ← tile 边界" : "";
-            // ★ 打出类型判定的实际输入（volcanoClass 用 >0.010 判 VOLCANO/VOLCANIC_FIELD），
-            //   以定位"边界到底由哪个量决定"。
             Cell cc = gen.sampleWu(xs[i], wuZ);
-            double se = cc.landFeat == null ? -1 : cc.landFeat.singleEdifice;
-            double fe = cc.landFeat == null ? -1 : cc.landFeat.fieldEdifice;
             // ★ 追加"裸石判定"：仅用 gradient（零 MC 依赖）。
             //   ⚠ 不得调用 BiomeClassifier.surfaceOf —— 它依赖 Biomes 注册表，
             //     探针进程无法引导（实测 "Not bootstrapped" 崩溃）；
             //     项目铁律：不自建 registry 桩（"桩≠真"漂移）⇒ 只报 gradient 与阈值判定。
-            System.out.printf("    %6.1f   %12.8f   %10.3f   %9.7f   %6.3f   %9.5f  %9.5f  %s"
+            System.out.printf("    %6.1f   %12.8f   %10.3f   %9.7f   %6.3f   %s"
                             + "   grad=%6.3f 裸石=%s%s%n",
-                    xs[i], ds[i], hh[i], dd, dh, se, fe, cc.terrainType,
+                    xs[i], ds[i], hh[i], dd, dh, cc.terrainType,
                     cc.gradient, cc.gradient > 0.40 ? "是" : "否", mark);
         }
         System.out.printf("    → max|ΔY| = %.3f 块 @ x=%.0f（均值 %.3f 块）⇒ 显著比 = %.1f×%n",
@@ -790,7 +786,7 @@ public final class ErosionSeamProbe {
     // [3] Q2：规划场（无侵蚀）vs 最终场（含侵蚀）的分歧
     // ==================================================================
 
-    /** 在同一批点上比较 heightFromE(terrainEQuick) 与 sampleWu().height。 */
+    /** 在同一批点上比较 heightFromE(terrainE) 与 sampleWu().height。 */
     private static void sectionPlanVsFinal(CellGenerator gen, int span) {
         int n = 0;
         double sum = 0, maxAbs = 0, maxAt = 0;
@@ -803,7 +799,7 @@ public final class ErosionSeamProbe {
         for (int i = 0; i < span; i++) {
             for (int j = 0; j < span; j++) {
                 double x = -half + i, z = -half + j;
-                plan[j * span + i] = gen.heightCurve().heightFromE(gen.terrainEQuick(x, z));
+                plan[j * span + i] = gen.heightCurve().heightFromE(gen.terrainE(x, z));
                 fin[j * span + i] = gen.sampleWu(x, z).height;
                 diffs[n++] = fin[j * span + i] - plan[j * span + i];
             }

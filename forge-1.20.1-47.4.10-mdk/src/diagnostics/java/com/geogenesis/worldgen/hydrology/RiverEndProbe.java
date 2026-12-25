@@ -148,7 +148,7 @@ public final class RiverEndProbe {
 
     private static List<RiverLineRegion> build(CellGenerator gen, long seed, RiverLineParams p,
                                                int rx0, int rz0, int rn) {
-        RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, null,
+        RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, null,
                 gen.heightCurve(), seed, p);
         for (int dx = 0; dx < rn; dx++) {
             for (int dz = 0; dz < rn; dz++) net.region(rx0 + dx, rz0 + dz);

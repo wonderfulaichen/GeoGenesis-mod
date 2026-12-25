@@ -65,7 +65,7 @@ public final class TwoWaterBudgetProbe {
         com.geogenesis.worldgen.hydrology.flowaccum.FlowField field =
                 new com.geogenesis.worldgen.hydrology.flowaccum.FlowField(
                         c0x, c0z, bx0 / hs + regionWu, bz0 / hs + regionWu,
-                        8.0, (wx, wz) -> gen.terrainEQuick(wx, wz), null, null);
+                        8.0, (wx, wz) -> gen.terrainE(wx, wz), null, null);
 
         // 逐块收集：侵蚀 discharge（cell 字段，生产口径）与河网 D8 accum
         List<double[]> pairs = new ArrayList<>();      // {dis, accum}

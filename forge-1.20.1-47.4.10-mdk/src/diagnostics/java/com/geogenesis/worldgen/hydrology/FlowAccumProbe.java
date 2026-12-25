@@ -178,7 +178,7 @@ public final class FlowAccumProbe {
 
     /** 动线：全部已缓存 region 沿线 e 最大上抬（D8 下坡路径应 ≈0）。 */
     private static double lineERise(HydrologyExperimentEngine engine) {
-        MidpointDisplacement.ElevationSampler e = engine.terrain()::terrainEQuick;
+        MidpointDisplacement.ElevationSampler e = engine.terrain()::terrainE;
         double maxRise = -1;
         for (RiverLineRegion r : engine.network().cachedList()) {
             for (RiverLineRegion.RiverPolyline pl : r.rivers) {
@@ -246,13 +246,13 @@ public final class FlowAccumProbe {
         return out;
     }
 
-    /** 16×16 基础地形高度（heightFromE∘terrainEQuick，纯噪声场，无侵蚀 tile 依赖）。 */
+    /** 16×16 基础地形高度（heightFromE∘terrainE，纯噪声场，无侵蚀 tile 依赖）。 */
     private static double[] baseGround(CellGenerator terrain, HeightCurve curve, int cx, int cz) {
         double[] ground = new double[256];
         for (int lz = 0; lz < 16; lz++)
             for (int lx = 0; lx < 16; lx++) {
                 int bx = cx * 16 + lx, bz = cz * 16 + lz;
-                ground[lx * 16 + lz] = curve.heightFromE(terrain.terrainEQuick(bx, bz));
+                ground[lx * 16 + lz] = curve.heightFromE(terrain.terrainE(bx, bz));
             }
         return ground;
     }
@@ -348,7 +348,7 @@ public final class FlowAccumProbe {
 
     /** 某块的【地面】高度（与水面 s 对照，用于分辨瀑布/陡崖 与 水面断裂）。 */
     private static double groundAt(CellGenerator terrain, int bx, int bz) {
-        return terrain.heightCurve().heightFromE(terrain.terrainEQuick(bx, bz));
+        return terrain.heightCurve().heightFromE(terrain.terrainE(bx, bz));
     }
 
     private static long pack(int x, int z) {

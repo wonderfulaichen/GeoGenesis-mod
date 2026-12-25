@@ -23,7 +23,7 @@ import javax.imageio.ImageIO;
  * <ol>
  *   <li><b>玩家看到的</b> {@code cell.height} —— 侵蚀 + 河道雕刻之后，最终落地地形；</li>
  *   <li><b>含侵蚀</b> {@code gen.sampleWu()} —— 玩家看到扣除河道雕刻的地面（玩家看到的地面 − 河床下切）；</li>
- *   <li><b>无侵蚀</b> {@code gen.sample()} —— <b>河网建网用的就是这个</b>（terrainEQuick 派生）。</li>
+ *   <li><b>无侵蚀</b> {@code gen.sample()} —— <b>河网建网用的就是这个</b>（terrainE 派生）。</li>
  * </ol>
  *
  * <p><b>★ 共用同一色标</b>：三幅的 mn / mx / 分级步长<b>完全相同</b>（取并集范围），

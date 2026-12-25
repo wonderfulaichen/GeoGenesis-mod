@@ -51,25 +51,6 @@ public final class GeoGenesisTerrain {
 
     private final boolean riversEnabled;
 
-    /**
-     * ★ 2026-09-17【M2】湖水位逃逸重算 —— 2026-10-20 随 legacy 链退役【恒关】。
-     *
-     * <p>原机制依赖 legacy {@code RiverLineRegion.LakeNode.escapeWaterLevel}（legacy 链湖节点）。
-     * model 链湖列恒 {@code lakeNode=null} ⇒ 该分支永久短路；model 链湖水位来自
-     * 世界盆路由单平面（WorldLakeSurface / WorldBasinRouting），不再逐列压低。
-     * 常量保留为 false 仅存档语义，勿再启用。</p>
-     */
-    static final boolean LAKE_ESCAPE_LEVEL = false;
-
-    /**
-     * ★ 湖岸 1 块精度精修（lakeFineFlood）—— 2026-10-20【删除】。
-     *
-     * <p>历史使命 = 补 6wu 粗格 inFlood 的误杀（452 干墙格）；P2-2 换 1 块分辨率掩码后
-     * 反而制造"坡地小水斑"（掩码外灌水，B9 簇扫描实锤），2026-09-23 起恒关。
-     * 其 pad 侧种子依赖 legacy {@code RiverLineRegion.LakeNode.inFlood}（legacy 链 API），
-     * legacy 链退役 ⇒ 无存在基础，方法与开关整体移除（git 留档）。</p>
-     */
-
     // ===== ★★★ 2026-09-19（P2 判别测量）湖面不平的【分层归因】埋点 ★★★
     //
     //  【要回答的问题】同一个湖的各列，最终水位为什么不同（J1 实测纯湖 σ>0）？只可能是三层之一：
@@ -268,7 +249,6 @@ public final class GeoGenesisTerrain {
     public Cell sampleCellLight(double wx, double wz) {
         double wux = toWu(wx), wuz = toWu(wz);
         Cell cell = generator.sample(wux, wuz);
-        fillRiverDistance(cell, wux, wuz);
         return cell;
     }
 
@@ -295,14 +275,8 @@ public final class GeoGenesisTerrain {
     /**
      * 【大范围预览专用】最廉价的采样（★ 2026-09-11）。
      *
-     * <p>只跑 {@code generator.sample()}（高度场 + 气候 + 降水），与 {@link #sampleCellLight} 相比
-     * <b>额外省掉两件事</b>：
-     * <ol>
-     *   <li><b>不查河流距离</b>：{@link #fillRiverDistance} 对干旱格会调
-     *       {@code riverNetwork().distanceToWater(...)}，在【大范围】下会触发大量河网 region 构建
-     *       （实测可达 ~117 ms/region），代价不可接受；</li>
-     *   <li><b>不叠加已缓存的侵蚀增量</b>：大范围看的是气候格局与地形骨架，侵蚀量级差异不影响判读。</li>
-     * </ol>
+     * <p>只跑 {@code generator.sample()}（高度场 + 气候 + 降水），不叠加侵蚀增量/河谷雕刻：
+     * 大范围看的是气候格局与地形骨架，侵蚀量级差异不影响判读。
      *
      * <p>因此本方法<b>不保证与最终落块地形一致</b>（相差侵蚀增量 + 河谷雕刻），仅用于
      * {@code LargeAreaSampler} 的大范围视图；需要"预览 = 游戏"请用 {@link #sampleCell}。</p>
@@ -317,25 +291,6 @@ public final class GeoGenesisTerrain {
      */
     public com.geogenesis.worldgen.climate.WindField.Wind windAtBlock(double blockX, double blockZ) {
         return generator.windAt(toWu(blockX), toWu(blockZ));
-    }
-
-    /**
-     * 填充「到最近河线的距离」（wu）—— 河流绿洲判定的输入。
-     *
-     * <p><b>为什么需要</b>：本类有两条采样路径 —— 完整管线（{@link #getChunkCells}，
-     * 含侵蚀与水文雕刻）与快速路径（{@link #sampleCellLight}，群系分类专用）。
-     * 绿洲依赖"离水多远"，此前只有完整管线拿得到，导致规则只在预览生效。
-     * 两条路径在此用<b>同一个方法、同一个条件</b>填充 → 预览 = 游戏。
-     *
-     * <p><b>只在干旱群区计算</b>：快速路径在出生点搜索等场景被高频调用，
-     * 全域查询会无谓地实例化大量河网 region（region 是懒加载的）。
-     */
-    private void fillRiverDistance(Cell cell, double wuX, double wuZ) {
-        if (!riversEnabled || cell == null) return;
-        // ★ 绿洲距离永久旁路（model 链 v1 限制，2026-10-20 随 legacy 链移除转正）：
-        //   legacy RiverLineNetwork 是唯一距离源，其生产接线已退役 ⇒ 河流绿洲群系
-        //   暂拿不到河距（恒 ∞）。恢复属于第二阶段之后的绿洲重接线，不在本次范围。
-        cell.riverDistance = Double.POSITIVE_INFINITY;
     }
 
     /**
@@ -721,16 +676,6 @@ public final class GeoGenesisTerrain {
                 com.geogenesis.diagnostics.WorldGenProfiler.Stage.HYCALC, hy0);
         double seaLevel = generator.seaLevel();
 
-        // 河流绿洲输入：到最近河线的距离（与快速路径 fillRiverDistance 同一条件 → 预览 = 游戏）
-        // ★ 2026-09-19 诊断：水文雕刻子项 ② —— 逐格河距（仅沙漠格；可触发河网 region 构建）
-        long hy1 = com.geogenesis.diagnostics.WorldGenProfiler.begin();
-        for (int lx = 0; lx < 16; lx++) {
-            for (int lz = 0; lz < 16; lz++) {
-                fillRiverDistance(cells[lx * 16 + lz], toWu(cx * 16 + lx), toWu(cz * 16 + lz));
-            }
-        }
-        com.geogenesis.diagnostics.WorldGenProfiler.end(
-                com.geogenesis.diagnostics.WorldGenProfiler.Stage.HYDIST, hy1);
         for (HydrologyBlockCarvedColumn column : columns) {
             int lx = Math.floorMod(column.blockX(), 16);
             int lz = Math.floorMod(column.blockZ(), 16);

@@ -8,6 +8,8 @@
 > 日期：2026-12-03
 > 状态：历史（2026-12-06 标注失效）
 > 适用范围：`forge-1.20.1-47.4.10-mdk/src/v2/java/com/geogenesis/worldgen/terrain/v2/`
+> （2026-12-25 批次 B-3 起该目录仅保留 8 个生产类；本文所述旧 tile 链等 74 个归档文件
+> 已移出源码树，存于 `_archive/terrain-v2/src/`）
 
 ---
 
@@ -18,10 +20,13 @@ V2 是一条**纯 Java 点函数地形链**：地壳值 → 构造抬升 → 基
 
 ---
 
-## 二、真正在跑的 15 个文件
+## 二、现行源码树保留的 8 个生产文件
 
-> 其余 63 个文件已在 `build.gradle` 的 `v2ArchivedSources` 中排除编译，
-> 仅作设计历史保留。清单见该变量，说明见 `_archive/terrain-v2/README.md`。
+> 2026-12-25 批次 B-3 后，`src/v2/java/.../v2/` 仅保留 8 个生产类：
+> `V2ArcIslandFields`、`V2ContinentLobe`、`V2ContinentLobeFields`、`V2HotspotIslandFields`、
+> `V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2InfiniteUpliftField`、`V2ReferencePlanet`。
+> 下文所述旧 tile 后处理链等其余 74 个文件已移出源码树，归档于 `_archive/terrain-v2/src/`，
+> 说明见 `_archive/terrain-v2/README.md`。
 
 ### 2.1 入口与装配（3）
 
@@ -132,6 +137,6 @@ uplift 连续性：活跃区 P50|∇|=4.59，零梯度 0.01%  → PASS
 
 1. **改地形产出 ⇒ 必须重出图并与基线对比**，说明差异原因
 2. **新增文件前先确认**：是不是已有文件能承担？（本目录曾堆到 78 个文件，
-   只有 15 个在跑 —— 别再重复这个错误）
+   只有 15 个在跑 —— 别再重复这个错误；2026-12-25 已收敛为 8 个生产类）
 3. **探针不许留在生产链目录**：一次性诊断用完就删，或放 `src/diagnostics`
 4. **改 `shift()` / `calibrateHeightMap()` 的采样窗口必须两处同步**

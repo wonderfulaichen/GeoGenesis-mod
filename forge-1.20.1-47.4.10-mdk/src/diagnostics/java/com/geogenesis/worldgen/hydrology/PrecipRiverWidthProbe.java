@@ -141,8 +141,8 @@ public final class PrecipRiverWidthProbe {
     /** 构建河网并强制构建全部 region（可选开启降水加权）。 */
     private static RiverLineNetwork build(CellGenerator gen, long seed, boolean precip) {
         RiverLineNetwork net = new RiverLineNetwork(
-            gen::terrainEQuick,
-            (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz)),
+            gen::terrainE,
+            (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz)),
             null, 0.0,
             gen.heightCurve(), seed, gen.params().horizontalScale(),
             RiverLineParams.defaults());

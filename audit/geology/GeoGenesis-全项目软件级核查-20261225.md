@@ -128,8 +128,18 @@
       `extractFromTile` 直接消费、不再查 `completed` LRU；`remember` 不把 `SurfaceTile` 引用存入有界点缓存
       （避免长期运行持有已淘汰 tile）；`ProcessRuntimeCheck` 增 `completedTiles=1` 跨 tile 边界回归
       （旧查询 `surfaceTileIfCached` 为 null，新 `exactP` 仍返回 main surface）。
-11. **死代码 / 残留 / 归档仍留在源码树**
-    - 生产零引用 main 类：`MacroClimateHint`（无任何引用）、`RuneErosionFilter`（仅 `RuneErosionCheck` 验证，且被 `verifyBaseCore` 自检持续跑）、`WorldChannelGeometry`（仅探针）、`SurfaceCellAdapter`（仅探针）；`LandFeatures` 无生产实例化（仅 `CellGenerator` 旧签名/注释）。
+11. ~~**死代码 / 残留 / 归档仍留在源码树**~~ ✅ 2026-12-25 批次 B-2/B-3 已清理
+    - **已处理**：删除 `MacroClimateHint`、`RuneErosionFilter`（连同 `RuneErosionCheck` 与两份 Rune license）、
+      `WorldChannelGeometry`（+Probe）、`SurfaceCellAdapter`（+2 探针）、`LandFeatures`（+2 探针）与 `Cell.landFeat`；
+      `CellGenerator` 删除死字段/方法（`tempFreq/tempWarp/humidityNoise/climateRegion/regionWarp`、
+      `landFactorAt`/`lfEntries`/`clearEqCache`、`terrainEQuick`、`elevationTempDrop/elevationMoistureDrop/continentMoisture`、
+      `volcanoClass`、`cfgDbl/cfgBool`、`clamp/saturate/smoothstep`）并把 `classifyTerrain` 收敛为单一 7 参签名；
+      `GeoGenesisTerrain` 删除恒写无穷大的 `fillRiverDistance` 与死常量 `LAKE_ESCAPE_LEVEL`；
+      `MorphTerrainSampler` 删除未用 `V2HotspotChainField` import；31 个诊断迁移 `terrainEQuick`→`terrainE`；
+      V2 归档 74 文件（66 历史归档 + 7 编译死辅助类 + `V2HotspotChainField` 占位）`git mv` 至 `_archive/terrain-v2/src/`，
+      `src/v2/java` 仅保留 8 个生产类，`build.gradle` 删除 `v2ArchivedSources` 排除清单。验证：`verifyBaseCore` PASS（核心 164 / 白名单 62）、
+      `verifyV2` PASS、`runDocGuard` PASS、`runWorldgenGate` PASS（13m38s，42 tasks）。
+    - 原始发现（保留作证据）：生产零引用 main 类：`MacroClimateHint`（无任何引用）、`RuneErosionFilter`（仅 `RuneErosionCheck` 验证，且被 `verifyBaseCore` 自检持续跑）、`WorldChannelGeometry`（仅探针）、`SurfaceCellAdapter`（仅探针）；`LandFeatures` 无生产实例化（仅 `CellGenerator` 旧签名/注释）。
     - `CellGenerator` 死字段/死方法：`tempFreq/tempWarp/humidityNoise/climateRegion/regionWarp`（`:38-44,82-91,222-225` 只赋值/播种不读）、`landFactorAt`/`lfEntries`/`clearEqCache`、`terrainEQuick`（仅诊断）、`elevationTempDrop/elevationMoistureDrop/continentMoisture`（与 `BaseWorldSampler` 重复且零调用）、`cfgDbl/cfgBool`、`LAKE_ESCAPE_LEVEL`、`fillRiverDistance` 恒写无穷大（oasis 距离永久禁用）。
     - `Cell.landFeat` 全仓无赋值（`MorphCellAdapter` 只拷 `oceanFeat`；`BaseColumn` 注释声称两者都拷是假的）；`CellGenerator.volcanoClass/classifyTerrain` 的 `landFeat` 分支因此是死分支。
     - `src/v2/java` 82 文件中 **66 个归档排除项**（不参与 main/v2Preview 编译），仅 16 个生产文件；其中 `V2PreviewFrame/Metadata/Output/Painting`、`V2ReferenceCoastal/Erosion`、`V2ZeroContour` 等 7 个仍被编译但无生产/诊断引用；`V2HotspotChainField.java`（v2 版）只是 4 行迁移占位注释。
@@ -185,7 +195,11 @@
    `ModelHydrologyProvider.STEP` 改 MC block；`CrustField` `LEGACY_METERS_PER_E` 与 `V2_METERS_PER_E` 分开口径；
    `verifyTerrainScale` 增 2 组跨契约一致性校验。行为零变化（P1 三 SHA、V2 deltaSha 不变）。
 3. 阈值治理：把 `OceanFeatures`、`V2InfiniteCrustField`、`V2InfiniteTerrain`、`V2TypeHeightRange`、`BiomeClassifier`、`LandFeatures`、`CoastalDrivers` 等纳入 `TerrainScale` 或各自显式契约，`verifyTerrainScale` 扩文件范围并增加跨契约一致性检查（如 `MorphScale.E_SOFT_KNEE_E == TerrainScale.E_SOFT_KNEE_E`、`LAND_E_CAP == MAX_LAND_HI_E`）；`verifyV2ParameterRegistry` 扩到 `src/main` 并核对值/单位。
-4. 删除死代码/残留：`MacroClimateHint`、`RuneErosionFilter`（连同自检迁移/删除）、`WorldChannelGeometry`、`SurfaceCellAdapter`、`CellGenerator` 死字段/死方法、`Cell.landFeat` 及死分支、`LandFeatures` 或明确归档、v2 归档 66 文件与 7 个编译死文件移出源码树；`MorphTerrainSampler` 未用 import。
+4. ~~删除死代码/残留：`MacroClimateHint`、`RuneErosionFilter`（连同自检迁移/删除）、`WorldChannelGeometry`、`SurfaceCellAdapter`、`CellGenerator` 死字段/死方法、`Cell.landFeat` 及死分支、`LandFeatures` 或明确归档、v2 归档 66 文件与 7 个编译死文件移出源码树；`MorphTerrainSampler` 未用 import。~~ ✅ 2026-12-25 已完成（B-2 + B-3）：
+   删除 5 个零引用 main 类与 6 个对应诊断/自检 + 2 份 Rune license；`CellGenerator` 清死字段/方法并合并 `classifyTerrain` 为单一 7 参；
+   `GeoGenesisTerrain` 删 `fillRiverDistance`/`LAKE_ESCAPE_LEVEL`；`Cell.landFeat` 移除；31 个诊断 `terrainEQuick`→`terrainE`；
+   V2 74 个非生产文件 `git mv` 至 `_archive/terrain-v2/src/`，`src/v2/java` 仅留 8 个生产类，`build.gradle` 去 `v2ArchivedSources`。
+   验证：`verifyBaseCore` PASS（164 文件/白名单 62）、`verifyV2` PASS、`runDocGuard` PASS、`runWorldgenGate` PASS（13m38s，42 tasks）。
 5. 全局静态状态实例化/快照化：`CaveShape`/`OreVeins` 配置/种子、`ContinuousRiverNetwork` 开关、`GeoGenesisGenerator` 世界参数、`WorldHeightSettings`、`VanillaDecorationFilter` 缓存等，至少保证同进程多世界/预览隔离；`SpawnSelection` 时间戳只留应用层并标注。
 
 ### 批次 C：门禁/文档 P2（约 1 回合）

@@ -559,7 +559,7 @@ public record RiverLineParams(
      * 使河网在"压低后的地形"上追踪——贴谷而非贴峰（PL-RGA firstHeightField）。
      * 低地（e ≤ mid）保持不变，仅压低山脊/高峰，避免河线硬切陡坡。
      *
-     * @param e 原始汇流场高程（terrainEQuick）
+     * @param e 原始汇流场高程（terrainE）
      * @return 选线用高程
      */
     public double routingE(double e) {

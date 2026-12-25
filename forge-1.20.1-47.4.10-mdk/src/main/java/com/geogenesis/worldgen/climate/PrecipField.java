@@ -67,7 +67,7 @@ public final class PrecipField {
             //   故此处直接写"3.0"即代表 3 °C，**不要**再除以 40。
             //
             // ★ cellSize 32→96（2026-09-11 性能修正）：本类被放在最热的
-            //   CellGenerator.sample() 里，而每个【冷】节点要 8 次 terrainEQuick
+            //   CellGenerator.sample() 里，而每个【冷】节点要 8 次 terrainE
             //   （1 自身 + 1 迎风 + 6 上风）。实测 runFlowAccumProbe 的 coldMs
             //   从基线 1849ms 涨到 ~17600ms（9.4×）。节点密度降 9× 后代价回落；
             //   96wu 仍优于地形雨所需的"山脉尺度"（数百 wu），保真度损失可接受。
@@ -79,7 +79,7 @@ public final class PrecipField {
         }
     }
 
-    /** 地形高度取用器（单位：块）。约定 {@code heightFromE(terrainEQuick(x,z))}。 */
+    /** 地形高度取用器（单位：块）。约定 {@code heightFromE(terrainE(x,z))}。 */
     @FunctionalInterface
     public interface HeightFn {
         double at(double wx, double wz);

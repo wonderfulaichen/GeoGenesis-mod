@@ -442,7 +442,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * ★★★ 2026-10-10【分层水文受控实验（`-Dgeogenesis.hierarchicalHydrology=true`）】★★★
      *
      * 契约（详见 {@link HierarchicalHydrology}）：
-     *   粗层 = 只读 `terrainEQuick→heightFromE`（零 sampleWu、零 tile 预热），pass-1 只跑粗层；
+     *   粗层 = 只读 `terrainE→heightFromE`（零 sampleWu、零 tile 预热），pass-1 只跑粗层；
      *   细层 = 本 region + 固定 halo 的 `sampleWu` 重管线，窗外一格外环取【粗层水位接口】
      *          （下游权威），【绝不】求解任何邻区的完整重管线 —— 借邻区只借粗层端口；
      *   盆地形态：粗层只是【候选】，细层真实侵蚀盆地为【最终】⇒ 候选消失/分裂/合并/移动/

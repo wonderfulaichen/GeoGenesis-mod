@@ -47,7 +47,7 @@ public final class ErosionBoundaryScan {
                 for (int i = 0; i < n; i++) {
                     double x = cx - half + i * step, z = cz - half + j * step;
                     d[j][i] = gen.erosionDeltaE(x, z);
-                    eB[j][i] = gen.terrainEQuick(x, z);
+                    eB[j][i] = gen.terrainE(x, z);
                 }
             }
             record Hit(int i, int j, int di, int dj, double jump) { }
@@ -121,7 +121,7 @@ public final class ErosionBoundaryScan {
 
         for (int i = 0; i <= steps; i++) {
             double x = xFrom + i * 0.5;
-            double eB = gen.terrainEQuick(x, wz);
+            double eB = gen.terrainE(x, wz);
             double delta = gen.erosionDeltaE(x, wz);
             if (!Double.isFinite(delta)) delta = Double.NaN;
 

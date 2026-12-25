@@ -69,7 +69,7 @@ public final class ForkFeasibilityProbe {
 
         // ---------- ① 基线：显式关闭分叉（不能直接用 defaults() —— 分叉现已默认启用） ----------
         RiverLineParams.ForkParams off = RiverLineParams.ForkParams.defaults().withEnabled(false);
-        RiverLineNetwork base = new RiverLineNetwork(gen::terrainEQuick, null,
+        RiverLineNetwork base = new RiverLineNetwork(gen::terrainE, null,
                 gen.heightCurve(), seed, RiverLineParams.defaults().withFork(off));
         List<RiverLineRegion> baseRegions = buildAll(base, rx0, rz0, rn);
         int baseRivers = 0;
@@ -80,7 +80,7 @@ public final class ForkFeasibilityProbe {
                 .tune(null, mode, null, frac, minParent, lenMin, lenMax,
                         upCells, troughMode, step, clearance, null);
         RiverLineParams params = RiverLineParams.defaults().withFork(fp);
-        RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, null,
+        RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, null,
                 gen.heightCurve(), seed, params);
         RiverLineNetwork.forkStats.reset();
         RiverLineNetwork.forkDryRun = true;

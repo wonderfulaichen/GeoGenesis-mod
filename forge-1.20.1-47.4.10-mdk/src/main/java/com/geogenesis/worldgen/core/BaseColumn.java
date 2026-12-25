@@ -31,8 +31,8 @@ public final class BaseColumn {
     /**
      * ★ 阶段六（2026-11-17）：构造特征结果——火山/熔岩台地（陆侧）与
      * 海山/洋中脊/弧沟（洋侧）。{@code null} = 该点无特征或功能关闭。
-     * <p>下游 {@code Cell.landFeat}/{@code oceanFeat} 由 {@code MorphCellAdapter} 拷贝，
-     * 供 {@code CellGenerator.classifyTerrain} 的火山/海洋亚型分支使用。</p>
+     * <p>下游 {@code Cell.oceanFeat} 由 {@code MorphCellAdapter} 拷贝，
+     * 供 {@code CellGenerator.classifyTerrain} 的海洋亚型分支使用。</p>
      */
     public OceanFeatures.FeatureResult oceanFeat;
 

@@ -11,7 +11,7 @@ import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
  * {@code sampleCellCoarse} 每点 <b>9.0~13.3 µs</b>，64×64 一屏要 <b>54.5 ms</b>，
  * 直接超过 2 帧预算。根因是 {@code Cell} 是<b>胖对象</b>——
  * 20+ 个字段，还挂着 {@code Climate} / {@code OceanFeatures.FeatureResult} /
- * {@code LandFeatures.FeatureResult} / {@code double[] typeWeights} 四个引用。
+ * {@code double[] typeWeights} 三个引用。
  * 每个格点都 new 一个，等于每个格点付一次分配 + 四个子对象。</p>
  *
  * <p>但绘制只需要<b>几个标量</b>（见 {@code GeoPalette.color}）：

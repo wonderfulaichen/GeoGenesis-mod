@@ -16,7 +16,7 @@ public final class RiverLineMouthProbe {
         TerrainParams tp = TerrainParams.defaults();
         CellGenerator terrain = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         terrain.seed(seed);
-        RiverLineNetwork network = new RiverLineNetwork(terrain::terrainEQuick,
+        RiverLineNetwork network = new RiverLineNetwork(terrain::terrainE,
                 (x, z) -> terrain.sample(x, z).height, terrain.heightCurve(), seed,
                 terrain.params().horizontalScale());
         double seaLevel = terrain.heightCurve().seaLevelY();

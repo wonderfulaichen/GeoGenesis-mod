@@ -82,8 +82,8 @@ public final class WaterDecisionChainProbe {
         // ---- priority-flood（大窗细格）----
         double R = 192;   // wu
         FlowField f = new FlowField(wuX - R, wuZ - R, wuX + R, wuZ + R, 6.0,
-                (wx, wz) -> gen.terrainEQuick(wx, wz));
-        f.computeFill((wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz)), seaLevel);
+                (wx, wz) -> gen.terrainE(wx, wz));
+        f.computeFill((wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz)), seaLevel);
         int idx = f.indexOf(wuX, wuZ);
         System.out.printf("[5] priority-flood（6wu 细格 ±%.0fwu）：地面=%.3f  fillE=%.3f  filledAt=%.3f  accum=%.0f%n",
                 R, f.fillEAt(idx), f.fillEAt(idx), f.filledAt(idx), f.accumAt(idx));

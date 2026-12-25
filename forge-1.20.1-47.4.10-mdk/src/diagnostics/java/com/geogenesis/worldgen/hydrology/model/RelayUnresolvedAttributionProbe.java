@@ -278,7 +278,7 @@ public final class RelayUnresolvedAttributionProbe {
         System.out.printf("  无严格更低邻居的格：%d（其中纯等高 %d）/ %d%n",
                 noLower + tie, tie, cells.size());
 
-        // ★ 关键：后继是否真的"严格下降"。路由跑在 B 的 e 场上（terrainEQuick），
+        // ★ 关键：后继是否真的"严格下降"。路由跑在 B 的 e 场上（terrainE），
         //   而不是最终 erodedHeight；链能上坡/成环的根因只能在这里看出来。
         int up = 0;
         int flat = 0;
@@ -286,14 +286,14 @@ public final class RelayUnresolvedAttributionProbe {
         double eMin = Double.POSITIVE_INFINITY;
         double eMax = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < cells.size(); i++) {
-            double e = gen.terrainEQuick(worldX(cells.get(i), ox, n, step),
+            double e = gen.terrainE(worldX(cells.get(i), ox, n, step),
                     worldZ(cells.get(i), oz, n, step));
             eMin = Math.min(eMin, e);
             eMax = Math.max(eMax, e);
             if (i + 1 >= cells.size()) {
                 continue;
             }
-            double eNext = gen.terrainEQuick(worldX(cells.get(i + 1), ox, n, step),
+            double eNext = gen.terrainE(worldX(cells.get(i + 1), ox, n, step),
                     worldZ(cells.get(i + 1), oz, n, step));
             double d = eNext - e;
             if (d > EPS) {
@@ -350,7 +350,7 @@ public final class RelayUnresolvedAttributionProbe {
                         + "（生产 lake 格=%d sea 格=%d）%n",
                 start, worldX(start, ox, n, step), worldZ(start, oz, n, step),
                 gen.erodedHeight(worldX(start, ox, n, step), worldZ(start, oz, n, step)),
-                gen.terrainEQuick(worldX(start, ox, n, step), worldZ(start, oz, n, step)),
+                gen.terrainE(worldX(start, ox, n, step), worldZ(start, oz, n, step)),
                 lake.size(), sea.size());
 
         java.util.Set<Integer> visited = new java.util.LinkedHashSet<>();
@@ -364,7 +364,7 @@ public final class RelayUnresolvedAttributionProbe {
             }
             int wx = worldX(cur, ox, n, step);
             int wz = worldZ(cur, oz, n, step);
-            double e = gen.terrainEQuick(wx, wz);
+            double e = gen.terrainE(wx, wz);
             if (e <= 0.0) {
                 kind = "SEA（e<=0）";
                 break;
@@ -397,7 +397,7 @@ public final class RelayUnresolvedAttributionProbe {
         System.out.printf("  → 走了 %d 步，终点 cell=%d world=(%d,%d) Y=%.6f eB=%.6f%n",
                 steps, cur, worldX(cur, ox, n, step), worldZ(cur, oz, n, step),
                 gen.erodedHeight(worldX(cur, ox, n, step), worldZ(cur, oz, n, step)),
-                gen.terrainEQuick(worldX(cur, ox, n, step), worldZ(cur, oz, n, step)));
+                gen.terrainE(worldX(cur, ox, n, step), worldZ(cur, oz, n, step)));
         System.out.printf("  → 与审计链重合格数=%d / 审计链 %d 格%n", inAudit, auditCells.size());
         System.out.println("  ZERO_CLIMB_VERDICT=" + kind
                 + (kind.startsWith("PIT") || kind.startsWith("SEA") || kind.startsWith("WATER_LAKE")

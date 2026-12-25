@@ -28,7 +28,7 @@ import com.geogenesis.worldgen.noise.Simplex;
  * （块(-772,515) 那条 11 节点河）。直接照搬 ⇒ 噪声沿整条河近乎常数 ⇒ <b>完全无效果</b>。
  * <b>⇒ 复刻机制，参数按本项目尺度标定</b>（波长取既有 {@code meanderWavelength}）。</p>
  *
- * <h2>实现（刻意使用项目既有噪声组件，与 {@code TypeNoiseProvider} / {@code LandFeatures} 同惯用法）</h2>
+ * <h2>实现（刻意使用项目既有噪声组件，与 {@code TypeNoiseProvider} 同惯用法）</h2>
  * <pre>
  *   offset(x,z) ∝ n₁(x,z) + 0.5·n₂(x,z)       n₁ 波长 = λ，n₂ 波长 = λ/2
  * </pre>

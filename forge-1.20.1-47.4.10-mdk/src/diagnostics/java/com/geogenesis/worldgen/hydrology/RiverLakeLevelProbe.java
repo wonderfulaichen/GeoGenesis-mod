@@ -53,11 +53,11 @@ public final class RiverLakeLevelProbe {
 
         // ⚠ 必须用【廉价地形口径】：terrainY 若传 sampleWu，构建 region 会对整片网格
         //   触发侵蚀 tile 冷生成（实测数分钟）—— 这正是本会话反复踩的性能陷阱。
-        //   廉价口径 = heightFromE(terrainEQuick)，与 groundYAt 同口径；
+        //   廉价口径 = heightFromE(terrainE)，与 groundYAt 同口径；
         //   河成湖段的【结构】（哪段被摊平）不受影响，只影响绝对值。
         RiverLineNetwork net = new RiverLineNetwork(
-                (wx, wz) -> gen.terrainEQuick(wx, wz),
-                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainEQuick(wx, wz)),
+                (wx, wz) -> gen.terrainE(wx, wz),
+                (wx, wz) -> gen.heightCurve().heightFromE(gen.terrainE(wx, wz)),
                 gen.heightCurve(), seed, hs, rp);
 
         // 查询点所在 region 与相邻（河跨 region）
@@ -132,7 +132,7 @@ public final class RiverLakeLevelProbe {
                     hit == null ? "无河线命中" :
                             String.format("命中河线（距中心 %.2f，宽 %.2f，水面 %.3f，isLake=%s）",
                                     hit.distToCenter(), hit.width(), hit.surfaceY(), hit.isLake()));
-            double g = gen.heightCurve().heightFromE(gen.terrainEQuick(qx, qz));
+            double g = gen.heightCurve().heightFromE(gen.terrainE(qx, qz));
             System.out.printf("  该点地形 %.3f ⇒ 若命中，水面−地形 = %.3f 块%n",
                     g, hit == null ? 0.0 : hit.surfaceY() - g);
         }

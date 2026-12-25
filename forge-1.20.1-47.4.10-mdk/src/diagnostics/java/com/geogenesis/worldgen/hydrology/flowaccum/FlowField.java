@@ -15,7 +15,7 @@ import java.util.PriorityQueue;
  * 而是从地形汇流场中"流"出来——每个格点流向 8 邻最低 e（严格更低才连边），
  * 按 e 降序拓扑序累加汇流面积。累积量即真实水文意义上的 drainage area。</p>
  *
- * <p><b>确定性</b>：e 全部来自 {@link ElevationSampler}（terrainEQuick 纯噪声场，
+ * <p><b>确定性</b>：e 全部来自 {@link ElevationSampler}（terrainE 纯噪声场，
  * 无侵蚀 tile 依赖 → 无递归、无 8-14 卡死风险）；同 (范围, cellSize, sampler) 同结果。</p>
  *
  * <p><b>性能</b>：O(n) 三遍（采样 / 流向 / 累积）。region 对角 ~905wu、cellSize=16wu
@@ -153,7 +153,7 @@ public final class FlowField {
      *
      * <p><b>为什么必须粗采</b>（★ 2026-09-11 实测教训）：{@code PrecipSampler} 走
      * {@code CellGenerator.sample()}，实测单次约 <b>0.5 ms</b>（远贵于 flow 自身的
-     * {@code terrainEQuick}）。若逐 flow 格采样（实测 region 内上万格），单 region 涨
+     * {@code terrainE}）。若逐 flow 格采样（实测 region 内上万格），单 region 涨
      * <b>~215 ms</b>，{@code runFlowAccumProbe} 的 coldMs 从基线 1849 ms 飙到 17355 ms（9.4×）。</p>
      *
      * <p><b>为什么间距用固定 wu 且全球对齐</b>：格点取 {@code k·PRECIP_STEP_WU}（世界坐标），

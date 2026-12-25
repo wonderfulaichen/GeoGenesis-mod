@@ -10,7 +10,6 @@ import com.geogenesis.worldgen.terrain.TectonicField;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import com.geogenesis.worldgen.terrain.TerrainScale;
 import com.geogenesis.worldgen.terrain.UnifiedBaseField;
-import com.geogenesis.worldgen.terrain.V2HotspotChainField;
 import com.geogenesis.worldgen.terrain.tectonic.TectonicTrend;
 
 /**
@@ -83,7 +82,7 @@ public final class MorphTerrainSampler {
     static final long OCEAN_SEED_OFFSET = 3L;
 
     private final long seed;
-    /** 地形参数（{@code landFactorAt} 需用 {@code continentBias}）。 */
+    /** 地形参数（morph 侧海岸控制点不读 {@code continentBias}）。 */
     private final TerrainParams params;
     private final MorphCatalog catalog;
     private final MorphAssembly assembly;

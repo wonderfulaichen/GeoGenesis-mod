@@ -250,7 +250,7 @@ public final class RiverLineWidthProbe {
         double sum = 0.0;
         for (double z = lo; z <= hi; z += step) {
             for (double x = lo; x <= hi; x += step) {
-                double e = terrain.terrainEQuick(x, z);
+                double e = terrain.terrainE(x, z);
                 total++;
                 sum += e;
                 if (e > P.sourceMinE()) above++;

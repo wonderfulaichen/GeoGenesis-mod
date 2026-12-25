@@ -317,7 +317,7 @@ public final class TerrainStripePngProbe {
      *
      * <p>用户 gradmag.png 的细线呈<b>笔直长段 + Y 形交汇</b>，这是 Voronoi 边/顶点的
      * 几何签名（折叠/量化产生的是波浪状等值线，不会笔直）。候选携带 Voronoi 的场：
-     * 类型权重（400wu 细胞竞争）、LandFeatures（800/200wu 特征格点）、TectonicField（2000wu）。
+     * 类型权重（400wu 细胞竞争）、TectonicField（2000wu）。
      *
      * <p>判据：对每个分量求梯度幅值 |∇|，统计 {@code P99.9 / P50} 长尾比。
      * 平滑场该比值 ~3~8；带<b>折痕线</b>的场，线上的 |∇| 远高于线外 ⇒ 长尾比极大。
@@ -330,7 +330,6 @@ public final class TerrainStripePngProbe {
         //   typeWeights 改读生产同源的类型权重场；coast_warp 分量（legacy 海岸线位移）不复存在，已删除。
         CellGenerator genForWeights = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         genForWeights.seed(seed);
-        LandFeatures lf = new LandFeatures(); lf.seed(seed);
         TectonicField tf = new TectonicField(seed);
         TectonicDeformation td = new TectonicDeformation(seed);
 
@@ -344,7 +343,6 @@ public final class TerrainStripePngProbe {
                 return (w != null && t.ordinal() < w.length) ? w[t.ordinal()] : 0.0;
             }));
         }
-        comps.add(new Comp("landfeat", (x, z) -> lf.compute(x, z).total));
         comps.add(new Comp("tect_dist", (x, z) -> tf.sample(x, z).dist()));
         comps.add(new Comp("tect_stress", (x, z) -> tf.sample(x, z).stress()));
         comps.add(new Comp("tect_chain", (x, z) -> tf.boundaryStrengthChained(tf.sample(x, z), x, z)));

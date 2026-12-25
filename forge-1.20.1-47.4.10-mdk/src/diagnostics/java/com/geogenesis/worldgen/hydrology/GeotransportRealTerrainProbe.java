@@ -15,7 +15,7 @@ import java.util.Random;
  * <h2>与 M0 的区别（M0 用的是合成地形 + 自造 D8）</h2>
  * <p>本探针改用<b>生产同源</b>的组件：</p>
  * <ul>
- *   <li>真实地形 {@code CellGenerator.terrainEQuick}（纯噪声场、无侵蚀 tile）</li>
+ *   <li>真实地形 {@code CellGenerator.terrainE}（纯噪声场、无侵蚀 tile）</li>
  *   <li>真实 D8 场 {@link FlowField}（含其 {@code PrecipWeights} 加权与填洼层）</li>
  *   <li>真实降水采样 {@code CellGenerator.precipitationAt}</li>
  * </ul>
@@ -91,8 +91,8 @@ public final class GeotransportRealTerrainProbe {
         for (int j = 0; j < gridN; j++) {
             for (int i = 0; i < gridN; i++) {
                 double wx = i * cell, wz = j * cell;
-                eRoute[j * gridN + i] = rp.routingE(gen.terrainEQuick(wx, wz));
-                eGround[j * gridN + i] = gen.terrainEQuick(wx, wz);
+                eRoute[j * gridN + i] = rp.routingE(gen.terrainE(wx, wz));
+                eGround[j * gridN + i] = gen.terrainE(wx, wz);
             }
         }
         int[] dRoute = d8(eRoute, gridN, gridN);
@@ -124,7 +124,7 @@ public final class GeotransportRealTerrainProbe {
                                                    int gridN, double cell, int samples) {
         System.out.println("[2] 真实地形无偏性：图模式求解 vs 真实 FlowField.accumAt()（纯面积）");
         FlowField f = new FlowField(0, 0, (gridN - 1) * cell, (gridN - 1) * cell, cell,
-                gen::terrainEQuick);
+                gen::terrainE);
         return compareAgainstFlowField("真实地形(纯面积)", f, gridN, cell, samples);
     }
 
@@ -135,7 +135,7 @@ public final class GeotransportRealTerrainProbe {
                                                   int gridN, double cell, int samples) {
         System.out.println("[3] ★ 真实降水加权：启用 PrecipWeights（含 floor/exponent 非线性）");
         FlowField f = new FlowField(0, 0, (gridN - 1) * cell, (gridN - 1) * cell, cell,
-                gen::terrainEQuick, gen::precipitationAt, FlowField.PrecipWeights.defaults());
+                gen::terrainE, gen::precipitationAt, FlowField.PrecipWeights.defaults());
         // ★ 复现 FlowField 的每格权重（面积 × PrecipWeights.weight(bilinear 降水)）
         //   —— 必须与生产【同源】，否则又是"口径错位"（本轮已因量纲/权重错两次）。
         double[] w = new double[f.cols() * f.rows()];
@@ -182,7 +182,7 @@ public final class GeotransportRealTerrainProbe {
         //   现取 4× region 尺度，确保整图覆盖窗口 + 充足外围。
         double fullSpan = regionSize * 4;
         int fullN = (int) Math.round(fullSpan / cell) + 1;
-        FlowField fFull = new FlowField(0, 0, fullSpan, fullSpan, cell, gen::terrainEQuick);
+        FlowField fFull = new FlowField(0, 0, fullSpan, fullSpan, cell, gen::terrainE);
         double[] ref = graphSolveFromFlowField(fFull, cell, samples, 31337L, null);
         double[] accFull = accumOf(fFull);
 
@@ -190,7 +190,7 @@ public final class GeotransportRealTerrainProbe {
                 fullN, fullSpan, rN, wN, mN);
 
         double wSpan = (wN - 1) * cell;
-        FlowField fWin = new FlowField(0, 0, wSpan, wSpan, cell, gen::terrainEQuick);
+        FlowField fWin = new FlowField(0, 0, wSpan, wSpan, cell, gen::terrainE);
         double[] fluxW = graphSolveFromFlowField(fWin, cell, samples, 31337L, null);
         double[] accW = accumOf(fWin);
 
@@ -226,9 +226,9 @@ public final class GeotransportRealTerrainProbe {
                                            int gridN, double cell, int samples) {
         System.out.println("[5] 确定性：同 seed 重跑须逐位相同（纯函数铁律）");
         FlowField a = new FlowField(0, 0, (gridN - 1) * cell, (gridN - 1) * cell, cell,
-                gen::terrainEQuick);
+                gen::terrainE);
         FlowField b = new FlowField(0, 0, (gridN - 1) * cell, (gridN - 1) * cell, cell,
-                gen::terrainEQuick);
+                gen::terrainE);
         double[] x = graphSolveFromFlowField(a, cell, samples, 555L, null);
         double[] y = graphSolveFromFlowField(b, cell, samples, 555L, null);
         boolean same = Arrays.equals(x, y);

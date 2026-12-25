@@ -453,7 +453,7 @@ public final class WaterFillGapProbe {
         lines.add("args=" + String.join(" ", args));
         lines.add("cwd=" + Path.of("").toAbsolutePath());
         lines.add("path=GeoGenesisTerrain.getChunkCells(morphBase=true); production config");
-        lines.add("cells=all primitive/enum fields + typeWeights; excludes climate/oceanFeat/landFeat objects");
+        lines.add("cells=all primitive/enum fields + typeWeights; excludes climate/oceanFeat objects");
         lines.add("plans=public calculateHydrologyChunk resampling; NOT intercepted calculateColumns invocation");
         lines.add("jvmArgs=" + String.join(" ", java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments()));
         for (String key : new java.util.TreeSet<>(System.getProperties().stringPropertyNames())) {

@@ -28,7 +28,7 @@ package com.geogenesis.worldgen.terrain;
  *   <li><b>零依赖纯函数</b>：不 import 任何 Minecraft / Forge 类（与 climate 包一致）</li>
  *   <li><b>确定性</b>：同 (seed,x,z) 恒得同结果</li>
  *   <li><b>廉价</b>：每次采样仅 3×3=9 次哈希 + 距离（纳秒级），
- *       远低于 {@code terrainEQuick}（微秒级），<b>不触发侵蚀 tile</b></li>
+ *       远低于 {@code terrainE}（微秒级），<b>不触发侵蚀 tile</b></li>
  * </ul>
  */
 public final class TectonicField {
@@ -1537,7 +1537,7 @@ public final class TectonicField {
      *       取代；直接用本方法的宽高斯 {@code TRENCH_DEPTH/ RIDGE_HEIGHT} 会与 T1 的
      *       宽带趋势叠成"双重加深"。</li>
      * </ul>
-     * <p>保留此方法的唯一用途：<b>符号语义自检</b>（{@code TectonicProbe[2]} 用它断言
+     * <p>保留此方法的唯一用途：<b>符号语义自检</b>（历史符号语义自检用它断言
      * "造山+/海沟−/裂谷−/洋脊+/走滑0" 这一与参考项目一致的<b>参考语义</b>）。
      * 若日后要恢复"显式偏移"路线，须先解决上述地形雨连锁问题。</p>
      *
@@ -1641,7 +1641,7 @@ public final class TectonicField {
      * ★ 2026-09-13 Phase T7(P4)：<b>俯冲带火山活动强度</b> ∈ [0,1]（<b>区域场</b>）。
      *
      * <h3>用途：让陆地火山"沿俯冲带富集"而非随机散布</h3>
-     * <p>{@link LandFeatures} 原先把陆上火山布点做成<b>纯随机哈希</b>（800wu 格 3% / 掩码区 12%），
+     * <p>历史上 {@code LandFeatures} 原先把陆上火山布点做成<b>纯随机哈希</b>（800wu 格 3% / 掩码区 12%），
      * 与任何地质过程无关 —— 而真实地球的陆上火山<b>几乎全部发育在俯冲带</b>
      * （安第斯、喀斯喀特、日本、爪哇），其余（板内火山）稀少。</p>
      *
@@ -1699,7 +1699,7 @@ public final class TectonicField {
      *
      * <h3>★ 为何用 {@code c} 而不是"板块常数壳属性"（实测否决）</h3>
      * <p>曾尝试"壳属性 = 所属板块的常数"（更贴近参考项目的 {@code is_continental[pid]}），
-     * 但 {@code TectonicProbe[8]} <b>实测否决</b>：本项目 {@code PLATE_SPACING=2000wu}
+     * 但 历史实测<b>否决</b>：本项目 {@code PLATE_SPACING=2000wu}
      * 而 {@code c} 基频波长 ≈4000wu ⇒ <b>一个大陆仅约 2 个板块</b>
      * （参考项目是 ~10 个微板块/大陆）⇒ 相邻板块壳属性差
      * {@code P50=0.41 / max=1.0}、<b>48.4% 的相邻板块"一陆一洋"</b>

@@ -38,7 +38,7 @@ public final class AdaptiveRoutingProbe {
         CellGenerator g2 = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         g2.seed(seed);
         RiverLineNetwork on = new RiverLineNetwork(
-                g2::terrainEQuick,
+                g2::terrainE,
                 (wx, wz) -> g2.sample(wx, wz).height,
                 g2::erosionDeltaE, 1.0,
                 g2.heightCurve(), seed, g2.params().horizontalScale(),

@@ -148,7 +148,7 @@ public final class HydrologyPipeline {
      * <h3>两条链的生产口径对照（用户要求"对照清楚"）</h3>
      * <table border="1">
      *   <tr><th>环节</th><th>旧链 legacy</th><th>新链 model</th></tr>
-     *   <tr><td><b>建网/求解地形</b></td><td>{@code terrainEQuick} 派生（无侵蚀、零 tile）</td>
+     *   <tr><td><b>建网/求解地形</b></td><td>{@code terrainE} 派生（无侵蚀、零 tile）</td>
      *       <td><b>本开关：{@code sampleWu}（含侵蚀）</b></td></tr>
      *   <tr><td>落块列地形</td><td>{@code sampleWu}</td><td>{@code sampleWu}（不变）</td></tr>
      *   <tr><td>淹水基线</td><td>{@code sample()}</td><td>{@code sample()}（不变）</td></tr>
@@ -330,7 +330,7 @@ public final class HydrologyPipeline {
      *
      * <p>只做三件事，不改任何既有默认行为（{@code layer == null} ⇒ 与旧路径逐位相同）：</p>
      * <ul>
-     *   <li>{@code terrain} —— 替换床面地形回调（粗层注入 {@code terrainEQuick→heightFromE}，
+     *   <li>{@code terrain} —— 替换床面地形回调（粗层注入 {@code terrainE→heightFromE}，
      *       细层注入 {@code sampleWu}）；</li>
      *   <li>{@code boundary} —— 窗外一格外环的边界条件（细层注入粗层水位接口 =
      *       向下游的权威水位）；返回 NaN ⇒ 退回本层地形；</li>
@@ -478,13 +478,13 @@ public final class HydrologyPipeline {
         // 【动机】方案 A（仅放宽源头判据）实测最多补回 63%（3601 vs 含侵蚀的 5691）——
         //   剩余差距来自【地形本身少了沟壑】：侵蚀在地形上刻出沟槽 ⇒ D8 入度 0 的谷地更多、
         //   汇流更集中。判据放宽补不回"地形上没有的谷"。
-        // 【本方案】用【纯 terrainEQuick（零 tile）】做一个廉价的"沟壑增强"：
+        // 【本方案】用【纯 terrainE（零 tile）】做一个廉价的"沟壑增强"：
         //   下凹度 concave(x,z) = 局部均值 − 点值（>0 = 该点比邻域低 = 谷）
         //   ⇒ bed = base − strength × max(0, concave)
         //   即【把已有的浅谷加深】，让 D8 汇流更集中在谷线上 ⇒ 源头/河网恢复密集。
         // 【为什么等价于侵蚀】侵蚀（液滴/骨架）的净效果正是"谷加深、脊削平"；
         //   本算子只做其中的"谷加深"一半，成本是 4 次额外 EQuick 采样（有缓存 ⇒ 极廉价）。
-        // 【确定性】纯函数（只依赖 terrainEQuick + 固定参数）⇒ 逐位可复现。
+        // 【确定性】纯函数（只依赖 terrainE + 固定参数）⇒ 逐位可复现。
         // 【开关】`-Dgeogenesis.bedConcave=<强度>`（默认 0 = 关闭）；建议 1.5~4.0。
         final double concaveK = Double.parseDouble(
                 System.getProperty("geogenesis.bedConcave", "0"));
@@ -538,7 +538,7 @@ public final class HydrologyPipeline {
         //   ⇒ 352×352 wu 跨约 8×8=64 个 tile），而 getOrGenTile 是【调用线程同步生成】
         //   ⇒ 单线程串行跑 64 次完整侵蚀。ProcessRuntime.prewarmTiles 并行预热 ⇒ 采样全命中。
         //   纯加速（tile 是纯函数）⇒ 产出逐位不变。
-        //   ⚠ 分层粗层显式 prewarm=false ⇒ 走 terrainEQuick（零 tile）⇒ 绝不预热。
+        //   ⚠ 分层粗层显式 prewarm=false ⇒ 走 terrainE（零 tile）⇒ 绝不预热。
         final boolean doPrewarm = layer == null ? PREWARM_TILES : layer.prewarm();
         if (doPrewarm) {
             // 仅在调用预热入口时计时，不包含异步 tile 完成所需的等待时间。

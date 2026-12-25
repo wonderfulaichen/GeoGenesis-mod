@@ -124,100 +124,9 @@ mixin {
 }
 
 // Keep diagnostics in a separate source tree while retaining package names and run tasks.
-// 2026-12-02 骨架统一 + 2026-12-03 源集整理：这些文件不再参与编译。
-// 文件保留在 src/v2 里作为设计历史（Mimosa 禁止直接移动源码）；
+// 2026-12-25 批次 B-3：V2 归档源文件已全部移出源码树（74 个：66 个历史归档 + 7 个编译死辅助类 +
+// 1 个占位 V2HotspotChainField），统一存放于 _archive/terrain-v2/src/；src/v2/java 仅保留 8 个生产类。
 // 说明见 _archive/terrain-v2/README.md 与 docs/reference/V2-ARCHITECTURE.md。
-//
-// ★ 2026-12-03 整理说明：v2 源集原有 78 个文件，其中 46 个参与编译，
-//   但只有 15 个真正在运行时路径上（见 V2-ARCHITECTURE.md）。
-//   本清单收录全部 63 个「不参与编译」的文件：32 个早期归档 + 31 个平行候选/遗留。
-def v2ArchivedSources = [
-        // ---- 早期归档：重复实现的板块骨架（2026-12-02）----
-        'BoundaryKinematics.java',
-        'PlateCandidate.java',
-        'PlateEdge.java',
-        'PlateEdgeSet.java',
-        'PlateJunction.java',
-        'PlatePair.java',
-        'V2BaseHeightContractCheck.java',
-        'V2BaseHeightPreview.java',
-        'V2BoundaryModeAllocator.java',
-        'V2BoundaryPreview.java',
-        'V2CrustContractCheck.java',
-        'V2CrustPreview.java',
-        'V2DivergenceResponseContractCheck.java',
-        'V2DivergenceResponseField.java',
-        'V2DivergenceResponsePreview.java',
-        'V2OrogenicResponseContractCheck.java',
-        'V2OrogenicResponseField.java',
-        'V2OrogenicResponsePreview.java',
-        'V2PlateContractCheck.java',
-        'V2PlateCrustField.java',
-        'V2PlateField.java',
-        'V2PlateKinematicsCheck.java',
-        'V2PlatePalette.java',
-        'V2PlatePreview.java',
-        'V2PlateTopology.java',
-        'V2PreviewDraw.java',
-        'V2SubductionContractCheck.java',
-        'V2SubductionField.java',
-        'V2SubductionPreview.java',
-        'V2TectonicCompositeContractCheck.java',
-        'V2TectonicCompositePreview.java',
-        'V2TectonicHeightField.java',
-
-        // ---- 平行候选 / 遗留（2026-12-03 整理）----
-        // 与 Infinite 链重复或被其取代；保留文件供查阅，不参与编译。
-        // 基底候选（活的是 V2InfiniteTerrain.baseElevation）
-        'V2BandedBaseField.java',
-        'V2BaseHeightField.java',
-        'V2BackgroundReliefField.java',
-        // 大陆核候选（活的是 V2ContinentLobeFields）
-        'V2ContinentCoreField.java',
-        // 地壳候选（活的是 V2InfiniteCrustField）
-        'V2CrustField.java',
-        // 粗糙度 / 侵蚀候选（活的是 V2ReferenceErosion + 内联 ridged）
-        'V2RoughnessField.java',
-        'V2DropletErosion.java',
-        // 参考链候选（tile 版已内联，见 V2InfiniteTileTerrain）
-        'V2ReferenceElevation.java',
-        'V2ReferencePostProcess.java',
-        // 小工具（无运行时引用）
-        'V2FieldSamples.java',
-        'V2ScalarField.java',
-        'V2MetreToE.java',
-        // 陆地高度分位重映射（2026-12-03 审查后零使用：分位表在局部窗口上不具代表性，
-        // 且其原始理由「压 9962 米抬升」已随 uplift→TectonicTrend 消失）。
-        // tile 管线有自己的等价实现，故本类退出编译。
-        'V2LandHeightRemap.java',
-        // reference 全链复刻的 tile 后处理（2026-12-03 归档）：
-        //   侵蚀 / 分位重映射 / 碎屑清理 / 内海填充 / 海岸地貌 / 陆架。
-        //   生产已有对应职责（process/ParticleTile、MorphOceanAssembler），
-        //   而 user 口径是「局部由地形类型决定」—— 该路径既重复又不属整体层。
-        'V2InfiniteTileTerrain.java',
-        'V2ChosenScaleTilePreview.java',
-        // 上述候选对应的探针/预览/校验
-        'V2BandProbe.java',
-        'V2BaseGradientProbe.java',
-        'V2CoreCoverageCheck.java',
-        'V2CoreMarginProbe.java',
-        'V2CrustFieldPreview.java',
-        'V2DiscontinuityProbe.java',
-        'V2DropletErosionProbe.java',
-        'V2FieldContractCheck.java',
-        'V2InfiniteCrustProbe.java',
-        'V2InfiniteTerrainProbe.java',
-        'V2InfiniteTileProbe.java',
-        'V2MetreMappingCheck.java',
-        'V2NoiseParityProbe.java',
-        'V2PlateScalePreview.java',
-        'V2PngPreview.java',
-        'V2ReferenceElevationProbe.java',
-        'V2ReferenceParityProbe.java',
-        'V2ReferenceShapePreview.java',
-        'V2TectonicPairContractCheck.java'
-]
-
 sourceSets {
     // ★ 2026-12-03：V2 整体层接入生产链。
     //   把 src/v2/java 加入 main 源目录，但只含「整体层核心」——
@@ -226,18 +135,9 @@ sourceSets {
     //   ⚠ V2 核心是纯 Java（不依赖 MC/Forge），由 verifyV2Purity 文本守卫保证。
     main {
         java.srcDirs = ['src/main/java', 'src/v2/java']
-        java.exclude v2ArchivedSources.collect {
-            "com/geogenesis/worldgen/terrain/v2/${it}"
-        }
-        java.exclude 'com/geogenesis/worldgen/terrain/v2/**/*Probe.java'
-        java.exclude 'com/geogenesis/worldgen/terrain/v2/**/*Preview.java'
-        java.exclude 'com/geogenesis/worldgen/terrain/v2/**/*Check.java'
     }
     v2Preview {
         java.srcDirs = ['src/v2/java']
-        java.exclude v2ArchivedSources.collect {
-            "com/geogenesis/worldgen/terrain/v2/${it}"
-        }
         // 2026-12-02 骨架统一：V2 消费生产 TectonicField/Sample，不再另造板块算法。
         // 只加 main.output + main.compileClasspath（CrustPropertyField 传递依赖 noise/Codec）；
         // V2 自身仍不得 import MC/Forge，由 verifyV2Purity 文本守卫。
@@ -987,14 +887,8 @@ task verifyV2ParameterRegistry {
                 'RESPONSE_BLOCKS_PER_DEGREE', 'METRES_PER_E'
         ] as Set
         def offenders = []
-        // 只扫「仍在编译的」V2 文件：显式排除 v2ArchivedSources 里列出的归档项。
-        def archivedPaths = v2ArchivedSources.collect {
-            "com/geogenesis/worldgen/terrain/v2/${it}"
-        } as Set
+        // src/v2/java 只保留 8 个生产类；归档文件已移出源码树（_archive/terrain-v2/src/）。
         fileTree('src/v2/java').matching { include '**/*.java' }.each { f ->
-            def rel = f.path.replace('src/v2/java/', '').replace('\\', '/')
-            def simple = f.name
-            if (archivedPaths.contains(rel) || v2ArchivedSources.contains(simple)) return
             f.getText('UTF-8').readLines().each { line ->
                 def m = line =~ /static final (?:double|int|long|float) (\w+)/
                 if (m.find()) {
@@ -2711,15 +2605,6 @@ task runErosionSeamProbe(type: JavaExec) {
 }
 
 // Terrain shape probe (2026-09-12, geology Phase T3): gradlew runTerrainShapeProbe [seed]
-// Tectonic field probe (2026-09-12, geology Phase T1): gradlew runTectonicProbe [seed]
-task runTectonicProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.TectonicProbe'
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
 // Palette consistency probe (2026-09-11): gradlew runPaletteProbe
 task runPaletteProbe(type: JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
@@ -2792,16 +2677,6 @@ task runOceanTypeProbe(type: JavaExec) {
 
 // Ocean stage probe (�?2026-09-13 T6：分阶段海洋管线 + 熔岩/�?�?PNG 目检)
 //   args = [seed] [originX] [originZ]，默�?12345 / 0 / 0
-// Land feature probe (�?2026-09-14：陆地火山分�?PNG 目检 + 竖线指标)
-//   args = [seed] [originX] [originZ]，默认世界种�?/ 1077 / -833
-task runLandFeatProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.terrain.LandFeatProbe'
-    if (project.hasProperty('probeArgs')) {
-        args(project.property('probeArgs').split('\\s+'))
-    }
-}
-
 // Concurrent chunk probe (�?2026-09-14：并�?chunk 生成压测，复�?卡在 0%"真实场景)
 //   args = [seed] [threads] [chunksPerThread]
 task runConcurrentChunkProbe(type: JavaExec) {
@@ -4116,32 +3991,6 @@ tasks.register('runP1RegionRenderProbe', JavaExec) {
 tasks.register('runI2LiteProductionProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.process.I2LiteProductionProbe'
-    maxHeapSize = '4g'
-    systemProperties System.getProperties().findAll {
-        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
-    }
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
-// SurfaceTile core authority <-> Cell projection round-trip (stdout only).
-//   gradlew runSurfaceCellRoundTripProbe -PprobeArgs="cx cz [profile]"
-tasks.register('runSurfaceCellRoundTripProbe', JavaExec) {
-    classpath = sourceSets.diagnostics.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.process.SurfaceCellRoundTripProbe'
-    maxHeapSize = '4g'
-    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
-    if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
-    }
-}
-
-// I2 one-way projection: production getChunkCells (with hydrology) -> SurfaceTile -> Cell.
-//   gradlew runI2OneWayCouplingProbe -PprobeArgs="cx cz [profile]"
-tasks.register('runI2OneWayCouplingProbe', JavaExec) {
-    classpath = sourceSets.diagnostics.runtimeClasspath
-    mainClass = 'com.geogenesis.worldgen.process.I2OneWayCouplingProbe'
     maxHeapSize = '4g'
     systemProperties System.getProperties().findAll {
         it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')

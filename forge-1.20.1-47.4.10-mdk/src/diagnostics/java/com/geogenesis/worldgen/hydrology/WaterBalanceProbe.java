@@ -68,7 +68,7 @@ public final class WaterBalanceProbe {
         double span = (gridN - 1) * cell;
 
         // ★ 不启用降水 ⇒ 初值 = cellSize²，与 FlowField 内部一致（便于逐位比对）
-        FlowField f = new FlowField(0, 0, span, span, cell, gen::terrainEQuick);
+        FlowField f = new FlowField(0, 0, span, span, cell, gen::terrainE);
 
         boolean t1 = testReproduce(f, cell);
         double[] base = accumWithDecay(f, cell, 0.0);
@@ -280,7 +280,7 @@ public final class WaterBalanceProbe {
         double[] decays = {1e-4, 1e-3, 2e-3};
         boolean allSame = true;
         for (double d : decays) {
-            FlowField prod = new FlowField(0, 0, span, span, cell, gen::terrainEQuick,
+            FlowField prod = new FlowField(0, 0, span, span, cell, gen::terrainE,
                     null, FlowField.PrecipWeights.disabled(), d);
             double[] mine = accumWithDecay(prod, cell, d);   // 用同一条 flowTo 复现
             int diff = 0;
@@ -333,9 +333,9 @@ public final class WaterBalanceProbe {
         // ⚠ 口径纪律（§D-1）：基线必须与实验组【除 decay 外完全一致】——
         //   即两者都启用降水加权，仅 decayClimate 不同；否则差异里混入权重因素，
         //   『湿润区零改变』必然失败（我第一版就犯了这个错，特此留痕）。
-        FlowField baseF = new FlowField(0, 0, span, span, cell, gen::terrainEQuick,
+        FlowField baseF = new FlowField(0, 0, span, span, cell, gen::terrainE,
                 gen::precipitationAt, FlowField.PrecipWeights.defaults(), 0.0, null);
-        FlowField climF = new FlowField(0, 0, span, span, cell, gen::terrainEQuick,
+        FlowField climF = new FlowField(0, 0, span, span, cell, gen::terrainE,
                 gen::precipitationAt, FlowField.PrecipWeights.defaults(), 0.0, dc);
 
         int n = baseF.cols() * baseF.rows();

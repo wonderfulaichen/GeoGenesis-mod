@@ -19,11 +19,11 @@ import java.util.stream.IntStream;
  * {@code TerrainUpgradeProbe render} 的实现：<b>侵蚀前基础高度</b>诊断图与统计。
  *
  * <h3>这是诊断，不是最终落块</h3>
- * <p>只走 {@code terrainEQuick} → {@link HeightCurve#heightFromE}（与生产同一函数，但不含侵蚀 tile、
+ * <p>只走 {@code terrainE} → {@link HeightCurve#heightFromE}（与生产同一函数，但不含侵蚀 tile、
  * 水文雕刻、洞穴、装饰、表层）。因此：<b>不得</b>用它证明"河流位置正确"或"落块正确"，
  * 它的用途是 A/B 对照地貌组织、坡度分布与跨网格线跳变。</p>
  *
- * <h3>为什么用 terrainEQuick 而不是 sample()</h3>
+ * <h3>为什么用 terrainE 而不是 sample()</h3>
  * <p>{@code sample()} 每像素还要算气候（含上风向降水回采）与分类；1401² 下这部分是纯浪费。
  * 本模式因此只用最便宜的高度核；类型图是<b>可选</b>的（{@code --types=on}），因为它每像素
  * 要跑 7×7 类型场 Voronoi —— 那正是升级方案里"重复计算"的候选之一，不能默认加进大图。</p>
@@ -124,7 +124,7 @@ final class TerrainUpgradeRender {
     static Map<String, Object> reportMap(TerrainUpgradeProbe.ConfigInput cfg, Path out, Spec s,
                                          Grid grid, double fillSeconds) {
         Map<String, Object> root = TerrainUpgradeProbe.baseReport("render", cfg, out);
-        root.put("note", "pre-erosion base height (terrainEQuick -> HeightCurve). Diagnostic only: "
+        root.put("note", "pre-erosion base height (terrainE -> HeightCurve). Diagnostic only: "
                 + "no erosion tile, no hydrology carving, no caves, no surface, no decoration.");
         root.put("render", map(
                 "coordinate", "blocks for CLI/bounds; converted once to wu via horizontalScale",
@@ -190,7 +190,7 @@ final class TerrainUpgradeRender {
     record Grid(double[][] h, double eMin, double eMax, int nonFinite, int[][] dom, Map<String, Integer> typeCoverage) { }
 
     /**
-     * 逐像素采样高度（按行并行；每像素只调 terrainEQuick + heightFromE）。
+     * 逐像素采样高度（按行并行；每像素只调 terrainE + heightFromE）。
      *
      * <p>类型图是第二遍独立并行：它每像素要走 7×7 Voronoi，默认关闭。</p>
      */
@@ -206,7 +206,7 @@ final class TerrainUpgradeRender {
             double mx = Double.NEGATIVE_INFINITY;
             int bad = 0;
             for (int ix = 0; ix < size; ix++) {
-                double e = gen.terrainEQuick(coordOf(size, cx, step, ix), z);
+                double e = gen.terrainE(coordOf(size, cx, step, ix), z);
                 double y = curve.heightFromE(e);
                 h[iz][ix] = y;
                 if (e < mn) mn = e;

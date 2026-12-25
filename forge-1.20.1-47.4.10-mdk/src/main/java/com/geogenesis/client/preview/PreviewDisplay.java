@@ -453,12 +453,12 @@ public class PreviewDisplay extends AbstractWidget {
     //         ⇒ 实测火山抬升 P50 24.5 → 30.1 格、P90 56.4 → 78.1 格、max 124.9 格
     // 55 = 2026-09-14 ★ 用户反馈"近海火山被海陆过渡斜切、火口被压浅 + 孤立火山太少"：
     //      ① 火山海陆判定由【逐点 × landFactor(x,z)】改为【按火山中心整体缩放】
-    //         （LandFeatures.centerFactorOf / CellGenerator.landFactorAt 注入）
+    //         （历史：LandFeatures.centerFactorOf / CellGenerator.landFactorAt；2026-12-25 已随死代码移除）
     //         → 山体不再被斜切、火口深度完整；中心在深海则整座不生成（不造陆）
     //      ② 孤立火山恢复：基线概率 3% → 8%、弧轴 boost 0.55 → 0.35（互补）
     // 55 = 2026-09-14 ★ 用户反馈"近海火山被海陆过渡斜切、火口被压浅 + 孤立火山太少"：
     //      ① 火山海陆判定由【逐点 × landFactor(x,z)】改为【按火山中心整体缩放】
-    //         （LandFeatures.centerFactorOf / CellGenerator.landFactorAt 注入）
+    //         （历史：LandFeatures.centerFactorOf / CellGenerator.landFactorAt；2026-12-25 已随死代码移除）
     //         → 山体不再被斜切、火口深度完整；中心在深海则整座不生成（不造陆）
     //      ② 孤立火山恢复：基线概率 3% → 8%、弧轴 boost 0.55 → 0.35（互补）
     // 56 = 2026-09-14 ★ 用户反馈"火山地形出现被切掉一些的不自然情况"：

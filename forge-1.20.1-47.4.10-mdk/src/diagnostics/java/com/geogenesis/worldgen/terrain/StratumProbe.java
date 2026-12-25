@@ -144,8 +144,8 @@ public final class StratumProbe {
         for (int i = 0; i < iters; i++) acc += sf.layerAt(i * 3.7, i * 2.3);
         long t3 = System.nanoTime();
         double us = (t3 - t2) / 1000.0 / iters;
-        boolean pass5 = acc >= 0 && us < 1.0;   // 应远低于 terrainEQuick（约 6µs）
-        System.out.printf("[5] 性能: StratumField.layerAt %.3f µs/次 (阈值 1µs；terrainEQuick 约 6µs) %s%n",
+        boolean pass5 = acc >= 0 && us < 1.0;   // 应远低于 terrainE（约 6µs）
+        System.out.printf("[5] 性能: StratumField.layerAt %.3f µs/次 (阈值 1µs；terrainE 约 6µs) %s%n",
             us, pass5 ? "PASS" : "FAIL");
         System.out.printf("    （参考）完整 sample() 含地层 %d 次耗时 %.1f ms (%.1f µs/次，含气候/群区等）%n",
             total, (t1 - t0) / 1e6, (t1 - t0) / 1e3 / total);

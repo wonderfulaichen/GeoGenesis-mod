@@ -140,7 +140,7 @@ public final class RiverLineNetwork {
     private final Map<Long, RiverLineRegion> regions = new ConcurrentHashMap<>();
     /** pass-1 region 缓存（无交接、含出口种子）。双-pass 交接：pass-2 只读邻 region 的 pass-1 种子。 */
     private final Map<Long, RiverLineRegion> regionsP1 = new ConcurrentHashMap<>();
-    /** 选线/贴谷用轻量 e 场（terrainEQuick，纯噪声基础场，无侵蚀 tile 依赖 → 无递归风险）。 */
+    /** 选线/贴谷用轻量 e 场（terrainE，纯噪声基础场，无侵蚀 tile 依赖 → 无递归风险）。 */
     private final MidpointDisplacement.ElevationSampler eSampler;
     /** 剖面锚定用地形 Y 采样（sampleWu，含侵蚀 tile delta —— 河流必须贴真实地表走）。 */
     private final TerrainYSampler terrainY;
@@ -301,7 +301,7 @@ public final class RiverLineNetwork {
     // ★★★ 2026-09-14 性能修复（用户："刚创建加载有一段无动静的空闲期"）★★★
     //   【根因】region() 建 1 个 region 要先建 8 个邻居的 pass-1（3×3 循环）⇒ 9 次 build。
     //   每次 build 都 new FlowField，而对 region 覆盖范围（regionSize 640 + margin 320×2
-    //   = 1280wu）按 gridCell=24 逐格调 routingE → eSampler.eAt（terrainEQuick）。
+    //   = 1280wu）按 gridCell=24 逐格调 routingE → eSampler.eAt（terrainE）。
     //   ⇒ 单 region ~2,916 格、9 个 region ≈ 2.6 万次采样，且【9 个 region 的采样区域
     //     高度重叠】（相邻 region 只差 640wu，而各自覆盖 1280wu）⇒ 大量重复计算。
     //   实测：冷 region 837ms、热 region 3ms ⇒ 代价几乎全在首次的重复采样上。
@@ -4087,7 +4087,7 @@ public final class RiverLineNetwork {
     /**
      * ★★★ 2026-09-22【侵蚀增量提供者】—— 修"河不贴谷"（用户实测）★★★
      *
-     * <p><b>根因</b>：骨架路由场用的是 {@code heightFromE(terrainEQuick)} = <b>侵蚀前</b>地形；
+     * <p><b>根因</b>：骨架路由场用的是 {@code heightFromE(terrainE)} = <b>侵蚀前</b>地形；
      * 而玩家看到的谷地是<b>侵蚀后</b>刻出来的沟壑 ⇒ 两套地形谷位不同 ⇒ 河看起来
      * "无视地形、走山脊"。</p>
      *
@@ -4328,7 +4328,7 @@ public final class RiverLineNetwork {
      * 河面世界 Y（= 当地地表谷底）。<b>public：探针需按同一口径采样真实地形</b>
      * （湖泊填洼层必须用真实高程，不能用选线用的 routingE）。
      *
-     * <p>用 terrainEQuick 派生（与 D8 汇流场同源、确定、零侵蚀 tile）→ 保证 region 冷构建亚毫秒级。
+     * <p>用 terrainE 派生（与 D8 汇流场同源、确定、零侵蚀 tile）→ 保证 region 冷构建亚毫秒级。
      * 与最终地形（sampleWu）的差异仅剩侵蚀 delta（通常很小），不影响视觉嵌入感。</p>
      */
     public double groundYAt(double wx, double wz) {
@@ -4336,7 +4336,7 @@ public final class RiverLineNetwork {
         //   groundYAt 在 build() 内对【整片网格】被调用一次（computeFill 填洼层，
         //   region 覆盖 1280wu ÷ gridCell 24 ⇒ ~2,916 格），且 9 个 region 高度重叠
         //   ⇒ 与 routingE 叠加共 ~5.2 万次采样。经此缓存后，同一坐标只算一次。
-        //   纯函数（terrainY 在游戏接线中是 heightFromE(terrainEQuick) —— 只依赖坐标）
+        //   纯函数（terrainY 在游戏接线中是 heightFromE(terrainE) —— 只依赖坐标）
         //   ⇒ 命中与未命中等价，输出逐位一致。
         long key = ((long) Math.floor(wx) << 32) ^ ((long) Math.floor(wz) & 0xFFFFFFFFL);
         Double hit = gyCache.get(key);

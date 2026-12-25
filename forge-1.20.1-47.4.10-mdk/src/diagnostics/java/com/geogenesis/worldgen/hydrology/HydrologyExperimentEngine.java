@@ -34,7 +34,7 @@ public final class HydrologyExperimentEngine {
         //   抬升同一 delta）→ 侵蚀在游戏里生效且床面-水面关系严格不变。
         //
         // ★ 河网微自适应（2026-09-08，用户："让河流局部路线与河道生成匹配侵蚀后的
-        //   地形"）：选线场（terrainEQuick 的 routingE）注入 tile delta（e 单位同量纲）
+        //   地形"）：选线场（terrainE 的 routingE）注入 tile delta（e 单位同量纲）
         //   → D8 汇流场变为"侵蚀后 e 场"，河线偏向侵蚀刻出的沟槽。
         //
         //   ★★ 性能红线（2026-09-08 实测教训，用户："半天没加载进游戏"）：
@@ -53,7 +53,7 @@ public final class HydrologyExperimentEngine {
         double gain = 0.0;
         // ⚠【2026-10 试验：河网基准对齐侵蚀后地形 —— 已撤销，理由见下】
         //
-        //   试验内容：把选线场与地形基准都改为 terrainEQuick + peekErosionDeltaE
+        //   试验内容：把选线场与地形基准都改为 terrainE + peekErosionDeltaE
         //   （只读已缓存 tile，理论上零冷生成），期望让河流走在落地地形上。
         //
         //   实测（RiverBasisProbe，seed 9139912035078620160, centre (-140,137), r=200）：
@@ -68,15 +68,15 @@ public final class HydrologyExperimentEngine {
         //
         //   结论：河网建在无侵蚀地形上，是【有代价的性能取舍】，不是简单的 bug。
         //   要真正对齐必须另立方案（例如把侵蚀纳入建网自身的地形场，且接受成本）。
-        this.network = new RiverLineNetwork(terrain::terrainEQuick,
+        this.network = new RiverLineNetwork(terrain::terrainE,
                 // ★ 2026-09-11 D13 修复（性能，零行为变化）：
-                //   RiverLineNetwork.groundYAt 的文档契约本就是"terrainEQuick 派生 →
+                //   RiverLineNetwork.groundYAt 的文档契约本就是"terrainE 派生 →
                 //   保证 region 冷构建亚毫秒级"，但此处接线传了 terrain.sample(...).height
                 //   （含气候/分类/群区，实测 ~0.5ms/次并被河网逐节点调用）
                 //   → runFlowAccumProbe 的 coldMs 从基线 1849ms 涨到 ~13.6s。
-                //   两者【逐位等价】：sampleCore 的 e 与 terrainEQuick 同源（同一连续场），
+                //   两者【逐位等价】：sampleCore 的 e 与 terrainE 同源（同一连续场），
                 //   且 sample() 不含侵蚀（侵蚀由 applyTileDelta 单独施加）。
-                (wx, wz) -> terrain.heightCurve().heightFromE(terrain.terrainEQuick(wx, wz)),
+                (wx, wz) -> terrain.heightCurve().heightFromE(terrain.terrainE(wx, wz)),
                 deltaSampler, gain,
                 terrain.heightCurve(), seed, terrain.params().horizontalScale(),
                 com.geogenesis.worldgen.hydrology.riverline.RiverLineParams.defaults());

@@ -64,7 +64,7 @@ public final class HydroWindowProbe {
         printWaterAscii(gt, bx, bz, radius, step);
 
         // ---- 河线（用 RiverLineNetwork 取几何；与生产同源） ----
-        RiverLineNetwork net = new RiverLineNetwork(gen::terrainEQuick, null,
+        RiverLineNetwork net = new RiverLineNetwork(gen::terrainE, null,
                 gen.heightCurve(), seed, RiverLineParams.defaults());
         int pad = 2;
         int rx0 = Math.floorDiv(bx - radius, 640) - pad, rx1 = Math.floorDiv(bx + radius, 640) + pad;

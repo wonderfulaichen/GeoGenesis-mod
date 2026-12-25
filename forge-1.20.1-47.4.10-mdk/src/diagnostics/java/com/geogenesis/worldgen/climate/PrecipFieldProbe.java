@@ -81,7 +81,7 @@ public final class PrecipFieldProbe {
         CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(seed);
         PrecipField real = new PrecipField(seed,
-            (x, z) -> gen.heightCurve().heightFromE(gen.terrainEQuick(x, z)),
+            (x, z) -> gen.heightCurve().heightFromE(gen.terrainE(x, z)),
             tp.latitudeScale(), PrecipField.Params.defaults(), WindField.Params.defaults());
 
         int n = 0, oroHit = 0, shadowHit = 0, foehnHit = 0;
@@ -301,7 +301,7 @@ public final class PrecipFieldProbe {
         // [11d] 真实地形：上界与命中占比
         //   注意：上一实例 real 未注入 seaY（Phase E 关闭），此处需另建带海平面的实例。
         PrecipField realSea = new PrecipField(seed,
-            (x, z) -> gen.heightCurve().heightFromE(gen.terrainEQuick(x, z)),
+            (x, z) -> gen.heightCurve().heightFromE(gen.terrainE(x, z)),
             tp.latitudeScale(), PrecipField.Params.defaults(), WindField.Params.defaults(),
             gen.heightCurve().seaLevelY());
         double maxMoist = 0;

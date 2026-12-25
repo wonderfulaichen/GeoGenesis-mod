@@ -36,16 +36,16 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <h3>为什么存在</h3>
  * <p>{@code .openbitfun/plans/base-terrain-upgrade-research.plan.md} 的 P0/P1 要求先冻结观测口径：
- * 基础高度、quick 高度、完整 Cell、类型权重、侵蚀后高度、最终 chunk 必须<b>分别</b>可测且逐位可比。
+ * 基础高度、完整 Cell、类型权重、侵蚀后高度、最终 chunk 必须<b>分别</b>可测且逐位可比。
  * 既有探针要么只画图（{@code TerrainStripePngProbe}），要么只测水文（{@code HydrologyPerfProbe}），
  * 没有一个能在<b>baseline 与 candidate 两套编译产物上跑同一份口径</b>。本探针即该口径。
  *
  * <h3>三种模式</h3>
  * <ul>
  *   <li><b>snapshot</b>：多 seed（含负/远/小数坐标）逐位比较
- *       {@link CellGenerator#terrainE}、{@link CellGenerator#terrainEQuick}、{@link CellGenerator#sample()}.e，
+ *       {@link CellGenerator#terrainE}、{@link CellGenerator#sample()}.e，
  *       输出基础 e 哈希 / 类型权重哈希 / 高度哈希供 A/B 直接对比；并做冷/暖/乱序/并发确定性检查。</li>
- *   <li><b>bench</b>：quick / heightOnly / typeField / fullCell 各自冷热两相，
+ *   <li><b>bench</b>：heightOnly / typeField / fullCell 各自冷热两相，
  *       记录墙钟、本线程 CPU、线程分配（支持时）与 P50/P95/max/median。</li>
  *   <li><b>render</b>：同产线基础高度（侵蚀前）诊断图，见 {@link TerrainUpgradeRender}。</li>
  * </ul>
@@ -53,14 +53,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * <h3>口径铁律（写死在代码里，别靠记忆）</h3>
  * <ol>
  *   <li>坐标语义 = <b>wu</b>（{@code CellGenerator} 的公开 API 全是 wu）；本探针不做块→wu 换算。</li>
- *   <li>不另造高度算式：e 一律取 {@code terrainE/terrainEQuick/sample().e}，Y 一律走
+ *   <li>不另造高度算式：e 一律取 {@code terrainE/sample().e}，Y 一律走
  *       {@code generator.heightCurve().heightFromE(e)}。</li>
  *   <li>配置只从<b>输出目录副本</b>加载（{@code --toml=} → baseline 冻结件 → run/config），
  *       绝不回写用户配置文件。</li>
- *   <li>quick/full 不等时<b>如实报坐标与位模式</b>。{@code terrainEQuick} 是 131072 槽直接映射缓存，
- *       哈希槽碰撞会返回<b>别的坐标</b>的值（源码头注释记过这个风险）。本探针用
- *       「重新 seed 后单点重查」区分 <i>cache-collision</i>（既有缓存属性）与
- *       <i>compute-divergence</i>（真缺陷），不靠调阈值掩盖。</li>
+ *   <li>terrainE 与 sample().e 不等时<b>如实报坐标与位模式</b>，不靠调阈值掩盖。</li>
  * </ol>
  *
  * <h3>退出码</h3>
@@ -104,13 +101,13 @@ public final class TerrainUpgradeProbe {
                           copy inside the output dir; the user config file is never rewritten.
                           Missing TOML => exit 2.
 
-            snapshot : bitwise compare terrainE vs terrainEQuick vs sample().e on multi-seed points
+            snapshot : bitwise compare terrainE vs sample().e on multi-seed points
                        (negative / far / fractional / 400-wu grid lines), plus base-e hash, type-weight
                        hash and height hash; determinism passes = cold, warm, shuffled, cross-instance,
                        concurrent (barrier-started). Optional chunk stage via getChunkCells.
                        COST: --chunks>0 runs one production hydrology region solve per seed (~35 s on
                        the dev box). Use --chunks=0 for the fast determinism-only path.
-            bench    : quick / heightOnly / typeField / fullCell, each with a cold (cache-hostile) and a
+            bench    : heightOnly / typeField / fullCell, each with a cold (cache-hostile) and a
                        warm (repeat) phase; wall time, current-thread CPU, thread allocation (if the JVM
                        supports it), P50/P95/max/median. Erosion and chunk stages are opt-in (0 = skip).
             render   : pre-erosion base height diagnostic images + raw float/double + stats.
@@ -377,14 +374,13 @@ public final class TerrainUpgradeProbe {
         List<Map<String, Object>> reports = new ArrayList<>();
         int nonCollisionDiff = 0;
         MessageDigest combE = sha();
-        MessageDigest combQ = sha();
         MessageDigest combS = sha();
         MessageDigest combW = sha();
         MessageDigest combH = sha();
         try (BufferedWriter tsv = Files.newBufferedWriter(out.resolve("snapshot-samples.tsv"), StandardCharsets.UTF_8);
              BufferedWriter bad = Files.newBufferedWriter(out.resolve("snapshot-mismatches.tsv"), StandardCharsets.UTF_8)) {
-            tsv.write("seed\tidx\tkind\tx\tz\tterrainE\tterrainE_hex\tterrainEQuick\tterrainEQuick_hex"
-                    + "\tsampleE\tsampleE_hex\theight\tquick_eq_terrain\tsample_eq_terrain\n");
+            tsv.write("seed\tidx\tkind\tx\tz\tterrainE\tterrainE_hex"
+                    + "\tsampleE\tsampleE_hex\theight\tsample_eq_terrain\n");
             bad.write("seed\tidx\tkind\tx\tz\tfield\tbase_hex\tother_hex\tulp\tabscode\tverdict\n");
             for (long seed : seeds) {
                 Map<String, Object> report = snapshotSeed(genA, genB, terrain, cfg, seed, samples, threads,
@@ -393,17 +389,14 @@ public final class TerrainUpgradeProbe {
                 nonCollisionDiff += ((Number) report.get("nonCollisionDifferences")).intValue();
                 Map<String, Object> hashes = asMap(report.get("hashes"));
                 appendHash(combE, hashes.get("terrainE"));
-                appendHash(combQ, hashes.get("terrainEQuick"));
                 appendHash(combS, hashes.get("sampleE"));
                 appendHash(combW, hashes.get("typeWeights"));
                 appendHash(combH, hashes.get("sampleHeight"));
                 System.out.println("snapshot seed=" + seed + " " + report.get("verdict")
                         + " nonCollisionDifferences=" + report.get("nonCollisionDifferences")
-                        + " terrainVsQuick=" + asMap(report.get("terrainVsQuick")).get("mismatches")
                         + " terrainVsSample=" + asMap(report.get("terrainVsSample")).get("mismatches"));
                 System.out.println("HASH seed=" + seed
                         + " terrainE=" + hashes.get("terrainE")
-                        + " terrainEQuick=" + hashes.get("terrainEQuick")
                         + " sampleE=" + hashes.get("sampleE")
                         + " sampleHeight=" + hashes.get("sampleHeight")
                         + " typeWeights=" + hashes.get("typeWeights"));
@@ -426,15 +419,11 @@ public final class TerrainUpgradeProbe {
                 "hashEncoding", "SHA-256 over IEEE-754 double bits (big-endian, index order)",
                 "combinedHashes", map(
                         "terrainE", hex(combE.digest()),
-                        "terrainEQuick", hex(combQ.digest()),
                         "sampleE", hex(combS.digest()),
                         "typeWeights", hex(combW.digest()),
                         "sampleHeight", hex(combH.digest()),
                         "rule", "SHA-256 over the per-seed hash strings in seed order "
                                 + "(compare this line between arms first)"),
-                "turboNote", "terrainEQuick is a 131072-slot direct-mapped cache; a hash-slot collision "
-                        + "returns another coordinate's value. Mismatches are reported with coordinates and "
-                        + "classified as cache-collision vs compute-divergence by a re-seeded single-point recall.",
                 "reports", reports,
                 "nonCollisionDifferences", nonCollisionDiff));
         root.put("status", nonCollisionDiff == 0 ? "ok" : "differences");
@@ -477,16 +466,10 @@ public final class TerrainUpgradeProbe {
         int nonCollision = 0;
         for (int i = 0; i < pts.size(); i++) {
             boolean eqSample = bits(base.e[i]) == bits(base.sampleE[i]);
-            boolean eqQuick = bits(base.e[i]) == bits(base.quick[i]);
             if (!eqSample) {
                 nonCollision++;
                 if (detail.size() < MAX_DETAIL) detail.add(mismatch(seed, i, pts.get(i), "terrainE", "sampleE",
                         base.e[i], base.sampleE[i], "sample-divergence"));
-            }
-            if (!eqQuick) {
-                Map<String, Object> d = diagnoseQuick(genB, seed, pts.get(i), base.e[i], base.quick[i], i);
-                detail.add(d);
-                if (!"cache-collision".equals(d.get("verdict"))) nonCollision++;
             }
         }
         for (Map<String, Object> d : detail) writeMismatchRow(bad, seed, d);
@@ -503,23 +486,14 @@ public final class TerrainUpgradeProbe {
         report.put("pointsByKind", countKinds(pts));
         report.put("hashes", map(
                 "terrainE", hashDoubles(base.e),
-                "terrainEQuick", hashDoubles(base.quick),
                 "sampleE", hashDoubles(base.sampleE),
                 "sampleHeight", hashDoubles(base.height),
                 "typeWeights", hashWeights(base.weights)));
-        report.put("eqCache", map("hitsDelta", 0L, "missesDelta", 0L,
-                "note", "counter removed 2026-11-12: terrainEQuick delegates to BaseWorldSampler.sampleE, "
-                        + "the CellGenerator eqCache had no reader/writer and always reported 0"));
-        report.put("terrainVsQuick", map(
-                "mismatches", countBits(base.e, base.quick),
-                "maxUlp", maxUlp(base.e, base.quick),
-                "maxAbsDiff", maxAbsDiff(base.e, base.quick)));
         report.put("terrainVsSample", map(
                 "mismatches", countBits(base.e, base.sampleE),
                 "maxUlp", maxUlp(base.e, base.sampleE),
                 "maxAbsDiff", maxAbsDiff(base.e, base.sampleE)));
         report.put("passes", passes);
-        report.put("quickVsTerrainDetail", detail);
         report.put("nonCollisionDifferences", nonCollision);
         report.put("verdict", nonCollision == 0 ? "ok" : "DIFF");
         if (chunks > 0) {
@@ -529,23 +503,6 @@ public final class TerrainUpgradeProbe {
             report.put("chunks", map("skipped", true, "reason", "--chunks=0"));
         }
         return report;
-    }
-
-    /**
-     * 单点 quick≠full 的归因：重新 seed 后只查这一个坐标。
-     *
-     * <p>无碰撞时 direct-mapped 缓存必然给出与 full 相同的位；若此时仍不同，
-     * 说明两条计算链真的分叉（必须报告，不能当成"缓存特性"放掉）。</p>
-     */
-    static Map<String, Object> diagnoseQuick(CellGenerator genB, long seed, Point p,
-                                             double fullE, double quickE, int idx) {
-        genB.seed(seed);
-        double recall = genB.terrainEQuick(p.x(), p.z());
-        String verdict = bits(recall) == bits(fullE) ? "cache-collision" : "compute-divergence";
-        Map<String, Object> d = mismatch(seed, idx, p, "terrainE", "terrainEQuick", fullE, quickE, verdict);
-        d.put("quickAfterReseed", recall);
-        d.put("quickAfterReseedHex", Long.toHexString(bits(recall)));
-        return d;
     }
 
     // ----- 采样点 -----
@@ -632,14 +589,12 @@ public final class TerrainUpgradeProbe {
     /** 一次完整采样（按 point 索引存放 → 与遍历顺序无关）。 */
     static final class Capture {
         final double[] e;
-        final double[] quick;
         final double[] sampleE;
         final double[] height;
         final double[][] weights;
 
         Capture(int n, int types) {
             e = new double[n];
-            quick = new double[n];
             sampleE = new double[n];
             height = new double[n];
             weights = new double[n][types];
@@ -651,10 +606,8 @@ public final class TerrainUpgradeProbe {
         for (int idx : order) {
             Point p = pts.get(idx);
             double e = gen.terrainE(p.x(), p.z());
-            double quick = gen.terrainEQuick(p.x(), p.z());
             Cell cell = gen.sample(p.x(), p.z());
             c.e[idx] = e;
-            c.quick[idx] = quick;
             c.sampleE[idx] = cell.e;
             c.height[idx] = cell.height;
             if (cell.typeWeights != null) {
@@ -682,10 +635,8 @@ public final class TerrainUpgradeProbe {
                         int idx = (k + offset) % pts.size();
                         Point p = pts.get(idx);
                         double e = gen.terrainE(p.x(), p.z());
-                        double quick = gen.terrainEQuick(p.x(), p.z());
                         Cell cell = gen.sample(p.x(), p.z());
                         c.e[idx] = e;
-                        c.quick[idx] = quick;
                         c.sampleE[idx] = cell.e;
                         c.height[idx] = cell.height;
                         if (cell.typeWeights != null) {
@@ -714,7 +665,6 @@ public final class TerrainUpgradeProbe {
         List<Map<String, Object>> detail = new ArrayList<>();
         int diffs = 0;
         diffs += diffField(label, "e", base.e, other.e, pts, detail);
-        diffs += diffField(label, "quick", base.quick, other.quick, pts, detail);
         diffs += diffField(label, "sampleE", base.sampleE, other.sampleE, pts, detail);
         diffs += diffField(label, "height", base.height, other.height, pts, detail);
         if (!hashWeights(base.weights).equals(hashWeights(other.weights))) {
@@ -926,7 +876,6 @@ public final class TerrainUpgradeProbe {
         List<Point> warmPts = makePoints(seed ^ 0xA5A5A5A5L, Math.max(1, Math.min(warmup, 400)));
 
         List<Map<String, Object>> stages = new ArrayList<>();
-        stages.add(benchStage("quick", gen, seed, gen::terrainEQuick, pts, warmPts, "call"));
         stages.add(benchStage("heightOnly", gen, seed, gen::terrainE, pts, warmPts, "call"));
         stages.add(benchStage("typeField", gen, seed,
                 (x, z) -> sum(gen.typeWeightsAt(x, z)), pts, warmPts, "call"));
@@ -1263,10 +1212,8 @@ public final class TerrainUpgradeProbe {
             Point p = pts.get(i);
             tsv.write(seed + "\t" + i + "\t" + p.kind() + "\t" + fmt(p.x()) + "\t" + fmt(p.z())
                     + "\t" + fmt(c.e[i]) + "\t" + Long.toHexString(bits(c.e[i]))
-                    + "\t" + fmt(c.quick[i]) + "\t" + Long.toHexString(bits(c.quick[i]))
                     + "\t" + fmt(c.sampleE[i]) + "\t" + Long.toHexString(bits(c.sampleE[i]))
                     + "\t" + fmt(c.height[i])
-                    + "\t" + (bits(c.quick[i]) == bits(c.e[i]))
                     + "\t" + (bits(c.sampleE[i]) == bits(c.e[i])) + "\n");
         }
     }
@@ -1353,13 +1300,8 @@ public final class TerrainUpgradeProbe {
         int compared = 0;
         for (Point p : makePoints(CANONICAL_SEED, 12)) {
             double e = gen.terrainE(p.x(), p.z());
-            double q = gen.terrainEQuick(p.x(), p.z());
             double sE = gen.sample(p.x(), p.z()).e;
             if (bits(e) != bits(sE)) fails.add("terrainE != sample().e at (" + p.x() + "," + p.z() + ")");
-            if (bits(q) != bits(e)) {
-                checks.add("quick!=terrainE at (" + p.x() + "," + p.z() + ") ulp=" + ulp(q, e)
-                        + " (direct-mapped cache collision expected once other points were sampled)");
-            }
             compared++;
         }
         checks.add("production-chain points=" + compared);

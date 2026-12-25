@@ -45,11 +45,11 @@ public final class FlowDirectionHistogramProbe {
 
         // ---- 基线：纯 D8 ----
         FlowField.MOMENTUM_WEIGHT = 0.0;
-        FlowField base = new FlowField(minX, minZ, maxX, maxZ, cell, gen::terrainEQuick);
+        FlowField base = new FlowField(minX, minZ, maxX, maxZ, cell, gen::terrainE);
 
         // ---- 实验：带动量 ----
         FlowField.MOMENTUM_WEIGHT = w1;
-        FlowField mom = new FlowField(minX, minZ, maxX, maxZ, cell, gen::terrainEQuick);
+        FlowField mom = new FlowField(minX, minZ, maxX, maxZ, cell, gen::terrainE);
         FlowField.MOMENTUM_WEIGHT = 0.0;      // 复位
 
         int n = base.cols() * base.rows();

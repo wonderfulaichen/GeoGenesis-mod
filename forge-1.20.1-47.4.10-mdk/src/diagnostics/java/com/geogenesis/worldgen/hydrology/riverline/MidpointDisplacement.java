@@ -23,7 +23,7 @@ public final class MidpointDisplacement {
     /** 折线节点。 */
     public record Node(double x, double z) { }
 
-    /** 地形 e 采样抽象（{@code CellGenerator::terrainEQuick} 注入）。 */
+    /** 地形 e 采样抽象（{@code CellGenerator::terrainE} 注入）。 */
     public interface ElevationSampler {
         double eAt(double wx, double wz);
     }

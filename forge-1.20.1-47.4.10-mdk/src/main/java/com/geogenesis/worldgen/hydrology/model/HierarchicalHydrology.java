@@ -16,7 +16,7 @@ import java.util.function.BiFunction;
  * <pre>
  *                  粗层（廉价、跨区骨架）            细层（重、局部细化）
  *   域             tract + 固定 coarseHalo             tract + 固定 halo（= 生产窗口）
- *   地形           terrainEQuick → heightFromE         sampleWu（含侵蚀）
+ *   地形           terrainE → heightFromE         sampleWu（含侵蚀）
  *   采样/预热       零 sampleWu、零 tile 预热           生产同源预热
  *   邻区           不取（本 tract 自洽）                禁求解邻区细层
  *   跨区           主干端口 + 盆地出口权威              窗外水位 = owner 粗层接口
@@ -336,7 +336,7 @@ public final class HierarchicalHydrology {
     // ======================================================================
 
     /**
-     * 粗层地形：{@code terrainEQuick → heightFromE}（与 {@code sample()} 同源的无侵蚀地形）。
+     * 粗层地形：{@code terrainE → heightFromE}（与 {@code sample()} 同源的无侵蚀地形）。
      * <b>零 sampleWu、零侵蚀 tile、零预热</b>。
      */
     public static WindowOutlets.Terrain coarseTerrain(CellGenerator gen) {
@@ -723,7 +723,7 @@ public final class HierarchicalHydrology {
     public static final class Diag {
         /** 粗层求解次数。 */
         public static final AtomicLong COARSE_SOLVES = new AtomicLong();
-        /** 粗层地形采样次数（terrainEQuick 路径；证明未走 sampleWu/tile）。 */
+        /** 粗层地形采样次数（terrainE 路径；证明未走 sampleWu/tile）。 */
         public static final AtomicLong COARSE_SAMPLES = new AtomicLong();
         /** 细层求解次数。 */
         public static final AtomicLong FINE_SOLVES = new AtomicLong();

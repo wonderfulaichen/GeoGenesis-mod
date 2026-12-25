@@ -59,7 +59,7 @@ public final class LakeEdgeProbe {
         RiverLineParams params = RiverLineParams.defaults();
         HeightCurve curve = gen.heightCurve();
 
-        MidpointDisplacement.ElevationSampler eSampler = gen::terrainEQuick;
+        MidpointDisplacement.ElevationSampler eSampler = gen::terrainE;
         // terrainY 传 null ⇒ groundYAt 走 curve.heightFromE(eSampler) 分支（与生产等价）
         RiverLineNetwork net = new RiverLineNetwork(eSampler, curve, seed);
 
