@@ -516,8 +516,49 @@ public final class MorphTerrainSampler {
                                     double morphGate, double mappedE, double mappedWithTrendE,
                                     double budget) { }
 
+    /** 统一高度采样基底阶段：base/override/tectonic/物性/权重/海洋局部增量。 */
+    private record BaseStage(UnifiedBaseField.Sample base, BaseTerrainProvider.Sample overridden,
+                             TectonicField.Sample ts, CrustPropertyField.Sample properties,
+                             double landWeight, double oceanWeight, double crustDelta) { }
+
+    /** 陆侧高度阶段：morphGate + 类型上下限映射后的局部高度与预算。 */
+    private record LandStage(double landLocal, double volcanoEdifice, double mappedE,
+                             double mappedWithTrendE, double budget, double morphGate) { }
+
     /** All unified-height components are sampled once and reused by type classification. */
     private TerrainSample terrainSample(double x, double z) {
+        BaseStage bs = sampleBaseStage(x, z);
+        double featureBaseE = bs.base().eBase() + bs.crustDelta();
+        OceanFeatures.FeatureResult features = oceanFeatures == null ? null
+                : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, bs.ts(),
+                        Math.max(0.0, tectonic.oceanProfile(bs.ts())));
+        MorphLandField.Sample landSample = land.sample(x, z);
+        // ★ 2026-12-07（V2）：门控窗放宽到 1.05；生产（非 V2）保持 0.85 原式 ⇒ P1 逐位不变。
+        double morphGate = smoothstep(TerrainScale.MORPH_GATE_LO,
+                v2Mode ? TerrainScale.MORPH_GATE_HI_V2 : TerrainScale.MORPH_GATE_HI_LEGACY,
+                bs.landWeight());
+        LandStage ls = computeLandStage(bs, landSample, morphGate);
+        double oceanFeature = features == null ? 0.0 : features.total;
+        double emergeAllow = features == null ? 0.0 : features.emerge;
+        double oceanLocal = bs.crustDelta() + oceanFeature;
+        oceanLocal = guardSeaBed(bs.base().eBase(), bs.landWeight(), ls.landLocal(),
+                oceanLocal, emergeAllow);
+        double oceanFeatureForType = Math.min(oceanFeature,
+                Math.max(0.0, oceanLocal - bs.crustDelta()));
+        double e = MorphOceanAssembler.composeUnifiedE(bs.base().eBase(), bs.landWeight(),
+                ls.landLocal(), oceanLocal) + ls.volcanoEdifice();
+        OceanFeatures.FeatureResult weightedFeatures = scaleFeatures(features, bs.oceanWeight());
+        return new TerrainSample(bs.base(), bs.landWeight(), ls.landLocal(),
+                bs.crustDelta() * bs.oceanWeight(),
+                oceanFeatureForType * bs.oceanWeight(), weightedFeatures, e,
+                v2Mode ? ls.morphGate() : 0.0,
+                v2Mode ? ls.mappedE() : 0.0,
+                v2Mode ? ls.mappedWithTrendE() : 0.0,
+                v2Mode ? ls.budget() : 0.0);
+    }
+
+    /** 采样共享基底、构造场、地壳物性、陆海权重与海洋局部侵蚀增量。 */
+    private BaseStage sampleBaseStage(double x, double z) {
         // ★ 2026-12-25 统一高度节点：V2 生产只需要 properties（age/物性）；
         //   V2BaseProvider 完全忽略生产 eBase，旧 BackgroundRelief + CrustField.base
         //   在 V2 路径里是纯丢弃计算 ⇒ 不再采样。诊断 terrainComponents 仍可补齐全量 base。
@@ -528,24 +569,13 @@ public final class MorphTerrainSampler {
             base = unifiedBase.sample(x, z);
         }
         // ★ 2026-12-03：整体层替换点（<b>单次采样</b>）。
-        //
         //   接口已收敛为一个 sample()：一次拿到「高度」与「陆壳占比」。
-        //   此前是两个方法各调一次 ⇒ 同一个点被完整算两遍
-        //   （V2 每个点要跑 3 次连续地壳场；生产则白跑一遍 UnifiedBaseField）。
-        //
-        //   默认 ProductionBaseProvider 直接返回传进去的生产样本（零额外开销），
-        //   因此生产路径逐位不变。换成 V2 时，eBase 被替换，而 base 的其余分量
-        //   （properties / crustProperties）默认由 V2 派生（V2_CRUST_PROPERTIES，SCHEMA 233），
-        //   仅参与海洋局部层 age 等物性，不参与陆壳类型高度（Morph 局部仍由类型决定）。
-        //
-        //   ★ 2026-12-23（P2）：V2 的海陆局部权重改由<b>高度域（base.eBase 相对海平面）</b>
-        //   派生（smoothstep −0.06..+0.12e），不再读地壳值 c —— c 等值线不再是海岸带；
-        //   非 V2（P1/CD）仍用 provider 的 continental01，冻结资产逐位不变。
-        BaseTerrainProvider.Sample overridden =
-                baseProvider.sample(x, z, base);
+        BaseTerrainProvider.Sample overridden = baseProvider.sample(x, z, base);
         if (overridden.baseE() != base.eBase()) {
             base = base.withEBase(overridden.baseE());
         }
+        // ★ 2026-12-23（P2）：V2 的海陆局部权重改由高度域（base.eBase 相对海平面）派生；
+        //   非 V2（P1/CD）仍用 provider 的 continental01，冻结资产逐位不变。
         double landWeight = v2Mode
                 ? smoothstep(TerrainScale.LAND_WEIGHT_LO_E, TerrainScale.LAND_WEIGHT_HI_E, base.eBase())
                 : overridden.continental01();
@@ -562,41 +592,28 @@ public final class MorphTerrainSampler {
             properties = base.properties();
         }
         // ★ 2026-12-08（第二轮纠偏）：v2 模式改用 V2 专用海洋局部层 + 同源扭曲采样。
-        //
-        //   第一轮（同日早些）只是把生产链重新打开；归因探针（V2OceanComponentProbe）
-        //   实测 555/555 个海底平顶点都由 CrustField 的 250wu 岛链宽带造成
-        //   （增量 0.36~0.48e，被海床守护钉在 −0.02e），而 V2_REFERENCE 关闭了
-        //   生产那层域扭曲 ⇒ 板界是纯 Voronoi 直线，海洋特征沿直线走、顶点成 Y 形。
-        //   现在：① ts 取 V2 地壳同源扭曲采样；② V2 用 oceanLocalDeltaV2
-        //   （只保留深海丘陵 + 窄海沟；岛链/海山/洋中脊/弧交给 OceanFeatures
-        //   的有限支撑剖面）；③ 生产路径仍走原方法 ⇒ P1 逐位不变。
         double crustDelta = v2Base != null
                 ? CrustField.oceanLocalDeltaV2(ts, properties.age01(), landWeight,
                         base.eBase(), x, z, seed, v2OceanFloorE)
                 : CrustField.oceanLocalDelta(ts, properties.age01(), landWeight, x, z, seed);
-        double crustDeltaRelativeBase = crustDelta;
-        double featureBaseE = base.eBase() + crustDeltaRelativeBase;
-        OceanFeatures.FeatureResult features = oceanFeatures == null ? null
-                : oceanFeatures.compute(x, z, Math.min(featureBaseE, 0.0), featureBaseE, ts,
-                        Math.max(0.0, tectonic.oceanProfile(ts)));
-        MorphLandField.Sample landSample = land.sample(x, z);
+        return new BaseStage(base, overridden, ts, properties, landWeight, oceanWeight,
+                crustDelta);
+    }
+
+    /**
+     * 陆侧局部高度：类型高度按共享基准做差转增量，再叠加构造趋势与类型上下限映射。
+     *
+     * <p>v2 模式用 {@link V2TypeHeightRange} 做保序映射（各类型自己的 [min,max]），
+     * 生产分支保持旧口径逐位不变。</p>
+     */
+    private LandStage computeLandStage(BaseStage bs, MorphLandField.Sample landSample,
+                                       double morphGate) {
         // ★ 陆地类型高度是「基准之上的局部形态」，按与共享地面基准的差转成增量；
-        //   不按 continental01 缩放幅度（那会把连续壳物性变成第二套高度来源，
-        //   违反“分布只管分布、高度由类型决定”）。趋势/火山沿用 MorphLandField
-        //   自己的 headroom 公式，避免峰顶超 LAND_E_CAP。
+        //   不按 continental01 缩放幅度（那会把连续壳物性变成第二套高度来源）。
         double landAbsE = Math.max(MorphScale.GROUND_E
                 + landSample.coveredHeight() * MorphScale.E_SPAN, 0.0);
         double landHeadroom = Math.max(0.0, 1.0 - landAbsE / MorphScale.LAND_E_CAP);
         double landWithTrendE = Math.max(landAbsE + landSample.trend() * landHeadroom, 0.0);
-        // ★ 局部形态门控：类型场是覆盖全平面的 Voronoi 几何，在大陆壳很薄或不存在处
-        //   （浅海/洋中）仍会给出“山地高度”。用比海陆混合更强的连续门控把它压掉，
-        //   否则恢复幅度后会在浅海长出刀片状窄山脊。仍只由连续场决定，不设 c 阈值。
-        // ★ 2026-12-07（V2）：门控窗放宽到 1.05 —— 原 (0.45,0.85) 在 landW>0.85
-        //   处被钳死在 1，而平原 landW≈0.85，正压在钳制边界上（两条 0.85 等值线
-        //   就是用户圈出的平行接缝）。landW<1 ⇒ 新窗不会触顶，边界消失。
-        //   生产（非 V2）保持 0.85 原式 ⇒ P1 逐位不变。
-        double morphGate = smoothstep(TerrainScale.MORPH_GATE_LO,
-                v2Mode ? TerrainScale.MORPH_GATE_HI_V2 : TerrainScale.MORPH_GATE_HI_LEGACY, landWeight);
         double budget;
         double landLocal;
         double volcanoEdifice;
@@ -604,83 +621,62 @@ public final class MorphTerrainSampler {
         double mappedWithTrendE = 0.0;
         if (v2Mode) {
             // ★★ 2026-12-06 第五次纠正：各类型高度上下限（见 V2TypeHeightRange）。
-            //
-            //   旧版是「全局增益 1.6/0.5」：整条带统一乘 ⇒ 类型场被压成一条均匀的
-            //   钳制带（用户圈图：像被钳制）。现在只按 18 条目权重映射各类型自己的
-            //   [min,max]：造山抬高山地/丘陵上限、碰撞抬高高原上限、裂谷压低山地/高原
-            //   上限；映射保序、端点 C¹ 软收。基底不再加构造带高度（beltMetres 已归零）。
             double hMapped = V2TypeHeightRange.map(landSample.coveredHeight(),
-                    landSample.weight(), overridden.layout());
-            // ★ 2026-12-07（V2）：这三个 max(0,·) 是硬钳制（钳制边界是一条等值线，
-            //   阴影上就是折痕直边）。换成 C∞ 软正部（膝 0.02e）；运行区间远离 0 时
-            //   与原式差 < 1e-4，只在钳制处把边界摊开。
+                    landSample.weight(), bs.overridden().layout());
+            // ★ 2026-12-07（V2）：三个 max(0,·) 改 C∞ 软正部（膝 0.02e），消除钳制折痕。
             mappedE = softPos(MorphScale.GROUND_E
                     + hMapped * MorphScale.E_SPAN, E_SOFT_KNEE);
-            double mappedHeadroom = Math.max(0.0,
-                    1.0 - mappedE / MorphScale.LAND_E_CAP);
+            double mappedHeadroom = Math.max(0.0, 1.0 - mappedE / MorphScale.LAND_E_CAP);
             mappedWithTrendE = softPos(
                     mappedE + landSample.trend() * mappedHeadroom, E_SOFT_KNEE);
             budget = softPos(MorphScale.LAND_E_CAP
-                    - softPos(overridden.reliefBaseE(), E_SOFT_KNEE), E_SOFT_KNEE);
+                    - softPos(bs.overridden().reliefBaseE(), E_SOFT_KNEE), E_SOFT_KNEE);
             landLocal = morphGate
                     * ((mappedWithTrendE - MORPH_LOCAL_CENTER_E)
                             * MORPH_LOCAL_SCALE * budget
                     + landSample.volcanoEdifice());
             volcanoEdifice = 0.0;
             // 旧高度曲线在 e=1 处硬钳：v2 叠在旧预设（诊断用 -D 组合）时仍守住「峰顶不触钳」。
-            // v2-512 预设的曲线自带渐近收束，不需要这一层。
             if (!profile.naturalSurfaceBounds()) {
                 double ceiling = Math.max(0.0,
-                        MorphScale.LAND_E_CAP - Math.max(overridden.baseE(), 0.0));
+                        MorphScale.LAND_E_CAP - Math.max(bs.overridden().baseE(), 0.0));
                 landLocal = TectonicField.smoothMin(landLocal, ceiling, SEABED_SOFT_SAT);
             }
         } else {
-            // ★ 高度预算：基底已经占了 eBase，Morph 只能吃剩余余量，否则峰顶超
-            //   LAND_E_CAP 会被 HeightCurve 钳成高原平台（实测 P90 直接顶到 236 格）。
-            budget = Math.max(0.0, MorphScale.LAND_E_CAP - Math.max(base.eBase(), 0.0));
+            // ★ 高度预算：基底已经占了 eBase，Morph 只能吃剩余余量。
+            budget = Math.max(0.0, MorphScale.LAND_E_CAP - Math.max(bs.base().eBase(), 0.0));
             landLocal = (landWithTrendE - MORPH_LOCAL_CENTER_E) * MORPH_LOCAL_SCALE
                     * morphGate * budget;
             volcanoEdifice = landSample.volcanoEdifice();
         }
-        double oceanFeature = features == null ? 0.0 : features.total;
-        // 热点岛/弧岛已改由陆块尺寸类（Lobe）产生，不再有海洋特征侧的出水许可。
-        double emergeAllow = features == null ? 0.0 : features.emerge;
-        double oceanLocal = crustDeltaRelativeBase + oceanFeature;
-        // ★ 海床守护（2026-12-23 改为按最终 e 余量）：
-        //   旧式用 base.eBase() 与固定 SEABED_MARGIN，忽略 landWeight/landLocal 与
-        //   混合权重，海岸附近等价于一条固定 baseE 等值线；现先算「不含海洋局部层」
-        //   的最终高度 preOceanE = base + landMix*landLocal，再按海洋权重换算允许的
-        //   oceanLocal 正部上限，使最终 e 不超过 -SEABED_MARGIN（+ emergeAllow）。
-        //   只限制正部，负部（海沟/深盆）原样保留。
+        return new LandStage(landLocal, volcanoEdifice, mappedE, mappedWithTrendE, budget, morphGate);
+    }
+
+    /**
+     * 海床守护：限制海洋局部层正部，使最终 e 不超过 {@code -SEABED_MARGIN}（+ emergeAllow）。
+     *
+     * <p>先算不含海洋局部层的 preOceanE = base + landMix·landLocal，再按海洋权重换算允许的
+     * oceanLocal 正部上限；负部（海沟/深盆）原样保留。</p>
+     */
+    private double guardSeaBed(double baseE, double landWeight, double landLocal,
+                               double oceanLocal, double emergeAllow) {
         double headroomToSea;
         if (v2Mode) {
             double landMix = Math.max(0.0, Math.min(1.0, landWeight));
             double seaWeight = 1.0 - landMix;
-            double preOceanE = base.eBase() + landMix * landLocal;
+            double preOceanE = baseE + landMix * landLocal;
             double allowedFinal = Math.max(0.0, -preOceanE - SEABED_MARGIN) + emergeAllow;
             headroomToSea = seaWeight > 1.0e-9 ? allowedFinal / seaWeight : 0.0;
         } else {
             // 非 V2（P1 冻结资产生成等）保持旧口径逐位不变。
-            headroomToSea = Math.max(0.0, -base.eBase() - SEABED_MARGIN) + emergeAllow;
+            headroomToSea = Math.max(0.0, -baseE - SEABED_MARGIN) + emergeAllow;
         }
         double positive = Math.max(oceanLocal, 0.0);
         if (positive > headroomToSea) {
             positive = headroomToSea + TectonicField.smoothMin(
                     positive - headroomToSea, 0.0, SEABED_SOFT_SAT);
         }
-        oceanLocal = Math.min(oceanLocal, 0.0) + positive;
-        double oceanFeatureForType = Math.min(oceanFeature,
-                Math.max(0.0, oceanLocal - crustDeltaRelativeBase));
-        double e = MorphOceanAssembler.composeUnifiedE(base.eBase(), landWeight,
-                landLocal, oceanLocal) + volcanoEdifice;
-        OceanFeatures.FeatureResult weightedFeatures = scaleFeatures(features, oceanWeight);
-        return new TerrainSample(base, landWeight, landLocal,
-                crustDeltaRelativeBase * oceanWeight,
-                oceanFeatureForType * oceanWeight, weightedFeatures, e,
-                v2Mode ? morphGate : 0.0,
-                v2Mode ? mappedE : 0.0,
-                v2Mode ? mappedWithTrendE : 0.0,
-                v2Mode ? budget : 0.0);
+        return Math.min(oceanLocal, 0.0) + positive;
     }
 
     private static OceanFeatures.FeatureResult scaleFeatures(OceanFeatures.FeatureResult f,

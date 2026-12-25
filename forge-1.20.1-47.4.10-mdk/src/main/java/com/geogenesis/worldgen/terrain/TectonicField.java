@@ -1075,38 +1075,217 @@ public final class TectonicField {
      *   <li>{@code |dot| > cross ? 汇聚/离散 : 走滑}</li>
      * </ul>
      */
+    /** 成对投票累加结果（连续构造场的全部派生量，供 sample 组装 Sample）。 */
+    private record VoteSummary(double convRaw, double convPos, double convNeg,
+                               double plateVelX, double plateVelZ, double conv,
+                               double stressCont, double distConv, double strengthConv,
+                               double distDiv, double strengthDiv,
+                               double distCollision, double strengthCollision,
+                               double distConvDirect, double distDivDirect) { }
+
+    /**
+     * 成对边界投票：窗口内全部种子对按中垂线贴近度幂次加权，输出连续 conv/速度/类型化强度与距离。
+     *
+     * <p>必须使用窗口内全部种子对（固定对集合），权重是位置的 C¹ 光滑函数 ⇒ 三联点无硬分界。
+     * 详细连续性论证与历史修正见 {@link Sample} 字段注释与本方法内联注释。</p>
+     */
+    /** 成对投票的累加器（仅本类内部使用；字段直接对应 VoteSummary 计算所需的和）。 */
+    private static final class PairVoteAcc {
+        double convSum, convW;
+        double velSumX, velSumZ;
+        double sumC, numC, distC;
+        double sumCollision, numCollision, distCollisionSum;
+        double sumD, numD, distD;
+        double convPosSum, convNegSum;
+        double distConvMin = TYPE_DIST_INF, distDivMin = TYPE_DIST_INF;
+    }
+
+    /**
+     * 成对边界投票：窗口内全部种子对按中垂线贴近度幂次加权，输出连续 conv/速度/类型化强度与距离。
+     *
+     * <p>必须使用窗口内全部种子对（固定对集合），权重是位置的 C¹ 光滑函数 ⇒ 三联点无硬分界。
+     * 连续性论证与历史修正见 {@link Sample} 字段注释与 {@link #accumulatePair}。</p>
+     */
+    private VoteSummary samplePairVotes(SampleScratch scratch, double[] wnD, int[] wnCx, int[] wnCz,
+                                        int wnCount, int baseX, int baseZ, double wxw, double wzw,
+                                        double d1, double dist,
+                                        java.util.function.DoubleBinaryOperator continentalAt) {
+        PairVoteAcc acc = new PairVoteAcc();
+        ensurePairCache(scratch, baseX, baseZ, continentalAt, wnCount);
+        int pi = 0;
+        for (int a = 0; a < wnCount; a++) {
+            for (int b = a + 1; b < wnCount; b++, pi++) {
+                if (!scratch.pValid[pi]) continue;
+                double sn = scratch.pSn[pi];
+                double gC = scratch.pGC[pi];
+                double gD = scratch.pGD[pi];
+                // ① 中垂线贴近度（圆化 |d_a − d_b|）——"离这条边所在的直线多近"
+                double dd = wnD[a] - wnD[b];
+                double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
+                        - CONV_MIDLINE_R;
+                // ★ 2026-12-09：类型化距离的逐对最小值必须在权重剪枝（w<1e-6）之前累加。
+                double dGeo = prox * PROX_TO_DISTRAW
+                        + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
+                if (gC > 0.0) acc.distConvMin = Math.min(acc.distConvMin, dGeo);
+                if (gD > 0.0) acc.distDivMin = Math.min(acc.distDivMin, dGeo);
+                double w = pairWeight(wnD[a], wnD[b], prox, d1, continentalAt);
+                if (w == 0.0) continue;
+                accumulatePair(acc, scratch, pi, a, b, wnCx, wnCz, sn, gC, gD, prox, w,
+                        continentalAt);
+            }
+        }
+        return summarizeVotes(acc, dist);
+    }
+
+    /**
+     * 单对边界权重：中垂线贴近度 × 边归属（min−d1 指数）× 远场压制（maxd）；V2 型化距离额外平滑剪枝。
+     *
+     * <p>★ 历史教训（勿回退）：① 第一版 K=4 成员制在成员切换处跳变；② max−d1 归属判据让 order-2
+     * 泄漏；③ 只用 min−d1 时远场 2k wu 配对在张裂区冒充本地汇聚边界。现版三因子与 {@link #Sample}
+     * 字段注释一致。</p>
+     */
+    private static double pairWeight(double da, double db, double prox, double d1,
+                                     java.util.function.DoubleBinaryOperator continentalAt) {
+        double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
+        if (w < 1e-6) return 0.0;
+        // ② 这对边是否真的在这里：min−d1 直接编码"最近两块"；真实边界满权，order-2 沉底。
+        double mind = Math.min(da, db);
+        double excess = Math.max(0.0, mind - d1);
+        w *= Math.exp(-excess * excess / (2.0 * CONV_EDGE_SIGMA * CONV_EDGE_SIGMA));
+        if (w < 1e-6) return 0.0;
+        // ③ 远场压制：max(d_a,d_b) 相对 CONV_FIELD_SIGMA 指数衰减，压掉 2 千 wu 外幽灵边界。
+        double maxd = Math.max(da, db);
+        w *= Math.exp(-(maxd * maxd) / (2.0 * CONV_FIELD_SIGMA * CONV_FIELD_SIGMA));
+        if (continentalAt == null) {
+            if (w < 1e-6) return 0.0;
+        } else {
+            // V2 的类型化距离会放大弱票。让剪枝边缘的票平滑消失。
+            w *= sstep(1e-6, 4e-6, w);
+            if (w == 0.0) return 0.0;
+        }
+        return w;
+    }
+
+    /**
+     * 把单对的加权贡献累加进 {@link PairVoteAcc}（conv/速度/类型化强度与距离；按 gate 分箱）。
+     *
+     * <p>gate 分箱使汇聚/离散两箱互不掺水（三联点一汇一散时各自保持满幅）。碰撞门用两种子
+     * 处连续陆性乘积，与类型化距离同源。</p>
+     */
+    private void accumulatePair(PairVoteAcc acc, SampleScratch scratch, int pi, int a, int b,
+                                int[] wnCx, int[] wnCz, double sn, double gC, double gD,
+                                double prox, double w,
+                                java.util.function.DoubleBinaryOperator continentalAt) {
+        acc.convSum += w * sn;
+        acc.convW += w;
+        if (sn > 0.0) acc.convPosSum += w * sn;
+        else acc.convNegSum += w * -sn;
+        // ★ 2026-12-03：同一权重下累加两板速度均值（连续速度场）。
+        acc.velSumX += w * 0.5 * scratch.pVelX[pi];
+        acc.velSumZ += w * 0.5 * scratch.pVelZ[pi];
+        // ★★ ③ 类型化聚合：同一骨架、按 gate 分箱，soft = exp(−prox/λ) 主导最近同类边界。
+        double soft = Math.exp(-prox / TYPE_SOFT_LAMBDA);
+        if (gC > 0.0) {
+            double aC = w * gC * soft;
+            acc.sumC += aC;
+            acc.numC += aC * Math.max(0.0, sn);
+            acc.distC += aC * prox * PROX_TO_DISTRAW;
+            // Continuously sample crust character at both seeds; cell IDs carry no material.
+            CellConst ca2 = cellConst(wnCx[a], wnCz[a]);
+            CellConst cb2 = cellConst(wnCx[b], wnCz[b]);
+            double contA = continentalAt == null
+                    ? crustProperties.sample(ca2.sx(), ca2.sz()).continental01()
+                    : continentalAt.applyAsDouble(ca2.sx(), ca2.sz());
+            double contB = continentalAt == null
+                    ? crustProperties.sample(cb2.sx(), cb2.sz()).continental01()
+                    : continentalAt.applyAsDouble(cb2.sx(), cb2.sz());
+            double aCollision = aC * (contA * contB);
+            if (aCollision > 0.0) {
+                acc.sumCollision += aCollision;
+                acc.numCollision += aCollision * Math.max(0.0, sn);
+                acc.distCollisionSum += aCollision * prox * PROX_TO_DISTRAW;
+            }
+        }
+        if (gD > 0.0) {
+            double aD = w * gD * soft;
+            acc.sumD += aD;
+            acc.numD += aD * Math.max(0.0, -sn);
+            acc.distD += aD * prox * PROX_TO_DISTRAW;
+        }
+    }
+
+    /**
+     * 投票累加结果汇总：conv/convPos/convNeg、连续速度场、平滑饱和强度与有界距离。
+     *
+     * <p>★ 2026-11-20 修「类型化距离/强度硬二分」：用 sat = sum/(sum+SAT_EPS) 与有界上界混合，
+     * 消除 1e6 阶跃；SAT_EPS 仅防 0/0，不参与真假边界判定（真假由远场压制负责）。</p>
+     */
+    private static VoteSummary summarizeVotes(PairVoteAcc acc, double dist) {
+        double convRaw = acc.convW > 1e-12 ? acc.convSum / acc.convW : 0.0;
+        // ★ 2026-12-09：正/负部分（非负），供布局带使用 —— 净平均会在转换边界处穿 0。
+        double convPos = acc.convW > 1e-12 ? acc.convPosSum / acc.convW : 0.0;
+        double convNeg = acc.convW > 1e-12 ? acc.convNegSum / acc.convW : 0.0;
+        // ★★ 2026-12-03：连续板块速度场：只用投票累加器 + 恒定分母下界（任何"最近板"都会跳）。
+        double plateVelX = acc.velSumX / Math.max(acc.convW, VEL_MIN_WEIGHT);
+        double plateVelZ = acc.velSumZ / Math.max(acc.convW, VEL_MIN_WEIGHT);
+        double conv = convRaw * Math.exp(-(dist * dist)
+                / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
+        double stressCont = conv;
+        final double SAT_EPS = 1e-9;
+        /** 无该类边界时距离平滑趋近的有界大值（wu）。≥ 任何消费者的 reach，等价于不可达。 */
+        final double SAT_DIST_CAP = 2000.0;
+        double satC = acc.sumC / (acc.sumC + SAT_EPS);
+        double satD = acc.sumD / (acc.sumD + SAT_EPS);
+        double satCol = acc.sumCollision / (acc.sumCollision + SAT_EPS);
+        double strengthConv = (acc.sumC > 0.0 ? acc.numC / acc.sumC : 0.0) * satC;
+        double strengthDiv = (acc.sumD > 0.0 ? acc.numD / acc.sumD : 0.0) * satD;
+        double strengthCollision = (acc.sumC > 0.0 ? acc.numCollision / acc.sumC : 0.0) * satC;
+        double distConv = satC * (acc.sumC > 0.0 ? acc.distC / acc.sumC : SAT_DIST_CAP)
+                + (1.0 - satC) * SAT_DIST_CAP;
+        double distDiv = satD * (acc.sumD > 0.0 ? acc.distD / acc.sumD : SAT_DIST_CAP)
+                + (1.0 - satD) * SAT_DIST_CAP;
+        double distCollision = satCol * (acc.sumCollision > 0.0
+                ? acc.distCollisionSum / acc.sumCollision : SAT_DIST_CAP)
+                + (1.0 - satCol) * SAT_DIST_CAP;
+        return new VoteSummary(convRaw, convPos, convNeg, plateVelX, plateVelZ, conv,
+                stressCont, distConv, strengthConv, distDiv, strengthDiv,
+                distCollision, strengthCollision, acc.distConvMin, acc.distDivMin);
+    }
+
+
     public Sample sample(double wx, double wz) {
         return sample(wx, wz, null);
     }
 
     /** 注入板块种子处的陆性（wu），供构造投票区分陆陆碰撞与俯冲。 */
-    public Sample sample(double wx, double wz, java.util.function.DoubleBinaryOperator continentalAt) {
-        // ★ 2026-09-12 修复（用户反馈"岩石类型出现明显平直边界"）：
-        //   Voronoi 边界本是【中垂线 = 直线】，2000wu 的板块格子被直接暴露
-        //   → 岩性/构造单元的边界呈笔直多边形（方案 §3.6 早已注明"后续可加域扭曲让边界变有机"，
-        //   本次补上）。对<b>查询点</b>做域扭曲（连续映射）→ 边界变有机曲线，
-        //   且 dist/alongCoord 的连续性不受影响（扭曲是连续变换）。
-        double wxw = wx, wzw = wz;
-        if (warpAmplitude > 0.0) {
-            wxw = warpX(wx, wz);
-            wzw = warpZ(wx, wz);
-        }
-        int baseX = (int) Math.floor(wxw / plateSpacing);
-        int baseZ = (int) Math.floor(wzw / plateSpacing);
+    /** 最近/次近种子与窗口全部种子的距离信息（9 种子窗口）。 */
+    private record SeedNeighbours(double d1, double d2, int c1x, int c1z, int c2x, int c2z,
+                                  double s1x, double s1z, double s2x, double s2z, int wnCount) { }
 
-        // 找最近(d1)与次近(d2)种子
-        double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
-        int c1x = 0, c1z = 0, c2x = 0, c2z = 0;
-        double s1x = 0, s1z = 0, s2x = 0, s2z = 0;
+    /** 边界几何：Voronoi 距离（模糊后/原始）与法向/切向基。 */
+    private record BoundaryGeometry(double dist, double distRaw, double ux, double uz,
+                                    double tx, double tz) { }
 
+    /** 最近两板的离散边界分类（仅诊断标签）。 */
+    private record BoundaryLabel(int btype, double rate) { }
+
+    /**
+     * 找最近(d1)与次近(d2)种子，并把窗口内全部种子距离/格号写入 scratch（供成对投票）。
+     *
+     * <p>★ 2026-09-12 修复（用户反馈"岩石类型出现明显平直边界"）：Voronoi 边界本是中垂线直线，
+     * 对<b>查询点</b>做连续域扭曲 → 边界变有机曲线，且 dist/alongCoord 连续性不受影响。</p>
+     */
+    private SeedNeighbours findSeedNeighbours(SampleScratch scratch, double wxw, double wzw,
+                                              int baseX, int baseZ) {
         // ★ 2026-11-19（选项二）：conv 成对混合需要窗口内全部种子的距离与格号。
         //   9 种子 → C(9,2)=36 对全参与（无成员制——见 conv 块的连续性注释）；
         //   与下方 d1/d2 链并存（dist 路径逐位不动）。
-        SampleScratch scratch = sampleScratch.get();
         double[] wnD = scratch.wnD;
         int[] wnCx = scratch.wnCx, wnCz = scratch.wnCz;
         int wnCount = 0;
-
+        double d1 = Double.MAX_VALUE, d2 = Double.MAX_VALUE;
+        int c1x = 0, c1z = 0, c2x = 0, c2z = 0;
+        double s1x = 0, s1z = 0, s2x = 0, s2z = 0;
         for (int dx = -searchRadius; dx <= searchRadius; dx++) {
             for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int cx = baseX + dx, cz = baseZ + dz;
@@ -1123,54 +1302,33 @@ public final class TectonicField {
                 wnD[wnCount] = d; wnCx[wnCount] = cx; wnCz[wnCount] = cz; wnCount++;
             }
         }
-        if (d2 == Double.MAX_VALUE) {
-            // 防御性分支（9 种子窗口下不可达）：类型化字段取名义值
-            return new Sample(Double.MAX_VALUE, INTERIOR, 0.0, 1.0, 0.0, 0.0,
-                    Double.MAX_VALUE, Double.MAX_VALUE, 0.0, 0.0, 0.0,
-                    TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0);
-        }
+        return new SeedNeighbours(d1, d2, c1x, c1z, c2x, c2z, s1x, s1z, s2x, s2z, wnCount);
+    }
 
-        // 到 Voronoi 边界的距离 = (d2 - d1) / 2
-        //
-        // ★ 2026-09-12 修复（用户反馈"明显不自然的线性疤痕"）：
-        //   原式 dist = |d2²−d1²| / (2·|s1−s2|) 依赖【最近邻配对 (c1,c2)】——
-        //   当配对在 Voronoi 边界的延长线上切换时，分母 |s1−s2| 骤变
-        //   → dist 跳变（探针实测最大 668wu ≈ 7000 块！62% 的点受影响）。
-        //   跳变轨迹是线状的 → 表现为【笔直线性疤痕】+ T5 的 floor(dist) 伪断层崖。
-        //
-        //   改用 (d2−d1)/2：这是"到 Voronoi 边界距离"的标准定义，且
-        //   d1=min 与 d2=second-min 都是【连续函数】（min 连续；second-min
-        //   在两函数交叉处取值相等故亦连续）→ 距离场处处连续。
-        //   实测最大跳变 668.72wu → 1.00wu（小 600 倍，≈ 0.6 块，不可见）。
-        double nx = s2x - s1x, nz = s2z - s1z;
+    /**
+     * 到 Voronoi 边界距离与法向/切向基：{@code dist = blur((d2−d1)/2)}。
+     *
+     * <p>★ 2026-09-12 修复（用户反馈"明显不自然的线性疤痕"）：原式依赖最近邻配对 (c1,c2)，
+     * 配对切换处 dist 跳变（实测最大 668wu）；改用 (d2−d1)/2（连续）并做局部环形平均模糊，
+     * 消除 Voronoi 顶点折痕。传入<b>未扭曲</b>坐标给 blurDist（内部自行做同一域扭曲）。</p>
+     */
+    private BoundaryGeometry boundaryGeometry(double wx, double wz, SeedNeighbours nb) {
+        double nx = nb.s2x() - nb.s1x(), nz = nb.s2z() - nb.s1z();
         double len = Math.sqrt(nx * nx + nz * nz);
         double dist;
         double distRaw;
         double ux, uz, tx, tz;
-        if (d2 == Double.MAX_VALUE) {
+        if (nb.d2() == Double.MAX_VALUE) {
             dist = Double.MAX_VALUE;
             distRaw = Double.MAX_VALUE;
             ux = 1.0; uz = 0.0; tx = 0.0; tz = 1.0;
         } else {
             // ★★★ 2026-09-12 第六次伪影修复（Voronoi 顶点折痕/扇形射线）★★★
-            //   对齐参考项目 worldgen src/elevation.rs 的 Phase 2：
-            //     // Smooth profiles to eliminate Voronoi ridge discontinuities.
-            //     blur_grid(&mut profile_off, blur_sigma);  blur_grid(&mut mt_amp, blur_sigma);
-            //   它同样使用 dist，但**对推导出的边界量做高斯模糊**以消除折痕。
-            //
-            //   本项目按需采样（无全图网格），故等价实现为【局部环形平均】。
-            //   仅对 dist 做模糊即可：所有地形消费者（boundaryStrength 高斯 /
-            //   T5 的 decay）都是 dist 的函数 ⇒ dist 平滑则全链路平滑。
-            //   ★ 2026-09-13：该环形平均的 reach 处硬切换已修（改 smoothstep 渐隐，
-            //     否则在 dist=420 等值线产生阶跃 → 又一条直线网）。
-            //
-            //   为何必要：dist = (d2−d1)/2 在 Voronoi 顶点处是"到三条边取最小"，
-            //   沿三条角平分线有折痕（C¹ 断裂）⇒ 被 T1/T5 原样印成"扇形射线/竖带"。
-            //   注意：传入【未扭曲】坐标 —— distAt 内部会自行做同一域扭曲
-            //   （若传扭曲后坐标会二次扭曲，导致邻居采样点偏移、模糊失效）。
-            distRaw = Math.max(0.0, (d2 - d1) * 0.5);
+            //   dist = (d2−d1)/2 在 Voronoi 顶点处是"到三条边取最小"，沿角平分线有折痕
+            //   （C¹ 断裂）⇒ 被 T1/T5 印成"扇形射线/竖带"。此处做局部环形平均模糊，
+            //   等价参考项目 blur_grid。reach 处硬切换已改 smoothstep 渐隐。
+            distRaw = Math.max(0.0, (nb.d2() - nb.d1()) * 0.5);
             dist = blurDist(wx, wz, distRaw);
-
             // 最近/次近板块法向只供 btype/rate 离散诊断分类使用。
             // 连续 stress/conv 则由后续完整种子对集合的平滑加权投票构造。
             if (len > 1e-9) {
@@ -1180,329 +1338,19 @@ public final class TectonicField {
             }
             tx = -uz; tz = ux;                       // ★ 切向 = 法线旋转 90°（沿走向）
         }
+        return new BoundaryGeometry(dist, distRaw, ux, uz, tx, tz);
+    }
 
-        // btype/rate 仅为边界带内的离散诊断标签；连续构造场在下方由成对边界投票产生。
-        // ===== ★ 2026-11-19（选项二）：边界汇聚度 conv —— 修「种子偶极子伪大陆」 =====
-        //
-        //   阶段二前 stress 用种子→点径向投影，产生种子偶极子瓣；当前 stress
-        //   复用下方的边界投票结果，保留 conv 的距离衰减，避免把偶极子带回区域场。
-        //
-        //   conv 语义 =「这点附近的边界是汇聚还是离散」，由<b>成对相对速度</b>构造：
-        //     s_ij  = (v_i−v_j)·n̂_ij / (mag_i+mag_j) ∈[−1,1]
-        //           （n̂_ij = 种子 i→j 方向；汇聚>0 / 离散<0 / 走滑≈0，与 dot 同号约定）
-        //     prox_ij = 圆化(|d_i−d_j|) = sqrt((d_i−d_j)²+r²)−r
-        //           （到 i-j 中垂线的平滑距离；铁律 2 合规——不用裸 |·| 折痕）
-        //     w_ij  = exp(−prox_ij²/2σ_edge²) · exp(−max(d_i,d_j)²/2σ_reach²)
-        //           （贴边权重 × 远种子对压制——防中垂线延长线上的远端污染）
-        //     conv  = (Σ w_ij·s_ij / Σ w_ij) · exp(−(dist/σ_amp)²)
-        //
-        //   ★★ 连续性论证（第一版 K=4 成员制在这里翻过车——务必保留教训）：
-        //   初版只取 K=4 近邻构成 6 对，设想「成员切换处两种子等距 ⇒ 权重相等
-        //   ⇒ 无阶跃」——错：权重相等但两对的 s 值不同，比值 Σw·s/Σw 仍跳变
-        //   （实测 conv 2wu 内 −0.067→+0.514，κ 0→0.98）。这也说明连续场必须
-        //   固定使用窗口内全部种子对，不能只取最近板块对。
-        //   现改为<b>窗口内全部 9 种子 × 全 36 对固定参与</b>：对集合永不切换，
-        //   每对权重是 p 的光滑函数 ⇒ conv 处处连续。窗口滑动时进/出的角落
-        //   种子满足 maxd ≥ ~3000wu ⇒ reach 因子 exp(−28)≈0 ⇒ 贡献双侧皆为零，
-        //   无阶跃。远端中垂线污染由 σ_reach 压制；中板块幅度由 σ_amp 衰减归零
-        //   （κ/divProx/海沟/脊资格/陆缘门全部静默——伪大陆根源消失）。
-        //   dist 只作幅度衰减（铁律 1 合规，非噪声坐标）。
-        //   值域 [−1,1]：convRaw 是 [−1,1] 值的权重平均，构造有界（比值在
-        //   权重极小处数值稳定——double 相对误差保留，且结果仍被 clamp 保险）。
-        // ★★ 2026-11-19 重写（用户裁定「红蓝与板块碰撞没一点对得上」+ ConvCheckProbe 实证）：
-        //
-        //   旧实现 = 窗口内 25 个种子的 <b>300 对加权平均</b>。实测三个硬伤：
-        //     ① 边界两侧符号翻转（+0.37 → −0.44，同一对板块不可能）；
-        //     ② 板块内部不归零（dist=585wu 仍 −0.32，而 btype=INTERIOR）；
-        //     ③ 走滑边界（rate=1.367 切向占优）却有 conv=+0.40。
-        //   根因：conv 平均 300 对，而 btype 只用最近 2 块 ⇒ 两套口径必然打架。
-        //
-        //   现改为<b>最近两块（c1/c2）的单一配对</b>——与 btype 严格同源：
-        //     s = (v_c1 − v_c2)·n̂ / (mag_c1 + mag_c2)      ← 这对板的法向相对速度
-        //     conv = s × exp(−(dist/CONV_SIGMA_AMP)²)       ← 只在边界带内有效
-        //   ⇒ 边界上 conv 与 btype 一致（走滑就是 0）、板块内部严格归零。
-        //
-        //   ⚠ 配对切换（在 Voronoi 顶点处 c1/c2 换人）会带来阶跃——这正是
-        //   schema156 当初改 300 对混合的原因。缓解：配对切换只发生在<b>顶点</b>
-        //   （三条边交汇），而 conv 又被 dist 衰减限死在边界带内；顶点处两条
-        //   边界的 s 差异通常小于远离顶点的差异。若仍见伪影，可引入
-        //   次近对的平滑过渡（权重按 |d1−d2| 渐变）。
-        //
-        //   ★ 2026-11-19 新增 {@code convRaw}（未衰减版）：语义=「这对板块的法向
-        //   相对速度」本身，<b>不含任何距离包络</b>。消费者可据此自管衰减宽度
-        //   （如 TectonicTrend 用自己的 TREND_WU），避免"双重距离衰减"导致
-        //   参数互相耦合。{@link #conv} 保留衰减版供已有消费者（κ/脊/沟）。
-        // ★★ 2026-11-20 重写（用户实指三板块交汇处的硬分界）：
-        //   <b>多对加权混合</b>——顶点处两对自动融合，不再是"最近两块"的硬切换。
-        //
-        //   旧实现只取最近两块 (c1,c2) ⇒ 三板块交汇（Voronoi 顶点）处，
-        //   查询点跨过顶点时配对<b>换人</b>：一侧是 (A,B)、另一侧是 (A,C)，
-        //   于是 convRaw 从 +0.4 跳到 −0.5 —— 图上是红/蓝硬分界、中间无过渡
-        //   （用户截图圈出）。
-        //
-        //   新实现：窗口内所有种子对按<b>它们的中垂线贴近程度</b>加权平均：
-        //     w_ij = exp(−prox_ij² / 2σ²)      prox_ij = 圆化(|d_i − d_j|)
-        //   顶点处（A-B 与 A-C 两条边的 prox 都接近 0）⇒ 两对权重都大
-        //   ⇒ convRaw 是两者的<b>平滑混合</b>，红蓝之间出现过渡带。
-        //
-        //   σ 取 90wu：比边界半宽小得多（避开"整块板都参与"——那是
-        //   schema156 第一版的错），但足以让两条边界在顶点附近重叠 ~180wu。
-        //
-        //   ⚠ 连续性：prox 用圆化绝对值（sqrt(x²+r²)−r，铁律 2 合规），
-        //     对集合固定（窗口内全部种子对），权重是 p 的光滑函数 ⇒ C¹。
-        double convSum = 0.0, convW = 0.0;
-        // ★ 2026-12-03：连续板块速度场累加器。与 convSum/convW 共用同一组权重，
-        //   因此同样连续（配对切换处不会分片跳变）。
-        double velSumX = 0.0, velSumZ = 0.0;
-        // ★ 2026-11-20 类型化聚合累加器（三联点修复）：C=汇聚侧 / D=离散侧。
-        //   sumX = Σ 权重；numX = Σ 权重·s⁺（强度分子）；distX = Σ 权重·prox（距离分子）。
-        double sumC = 0.0, numC = 0.0, distC = 0.0;
-        double sumCollision = 0.0, numCollision = 0.0, distCollisionSum = 0.0;
-        double sumD = 0.0, numD = 0.0, distD = 0.0;
-        double convPosSum = 0.0, convNegSum = 0.0;
-        // ★ 2026-12-09：类型化距离改用「逐对几何最小值」，不再用加权平均（见 Sample#distConvDirect）。
-        double distConvMin = TYPE_DIST_INF, distDivMin = TYPE_DIST_INF;
-        ensurePairCache(scratch, baseX, baseZ, continentalAt, wnCount);
-        int pi = 0;
-        for (int a = 0; a < wnCount; a++) {
-            for (int b = a + 1; b < wnCount; b++, pi++) {
-                if (!scratch.pValid[pi]) continue;
-                double sn = scratch.pSn[pi];
-                double gC = scratch.pGC[pi];
-                double gD = scratch.pGD[pi];
-                // ① 中垂线贴近度（圆化 |d_a − d_b|）——"离这条边所在的直线多近"
-                double dd = wnD[a] - wnD[b];
-                double prox = Math.sqrt(dd * dd + CONV_MIDLINE_R * CONV_MIDLINE_R)
-                        - CONV_MIDLINE_R;
-                // ★ 2026-12-09：类型化距离的逐对最小值必须在下面的权重剪枝（w<1e-6）**之前**
-                //   累加。权重剪枝是速度优化，不能改变几何距离场：仅有的汇聚边界对会在
-                //   excess 越过阈值时被整条丢掉 ⇒ 距离 268 → INF 硬跳变（用户圈图）。
-                //   这里只读几何量与逐对 sn，不写任何生产累加器，产出逐位不变。
-                double dGeo = prox * PROX_TO_DISTRAW
-                        + Math.max(0.0, Math.min(wnD[a], wnD[b]) - d1);
-                if (gC > 0.0) {
-                    distConvMin = Math.min(distConvMin, dGeo);
-                }
-                if (gD > 0.0) {
-                    distDivMin = Math.min(distDivMin, dGeo);
-                }
-                double w = Math.exp(-prox * prox / (2.0 * CONV_VERTEX_SIGMA * CONV_VERTEX_SIGMA));
-                if (w < 1e-6) continue;
-                // ★★ ② 2026-11-20：<b>这对边是否真的在这里</b>（归属判据，两次迭代）。
-                //
-                //   只判 ① 是错的（用户圈出"沿圆圈突然截断"）：中垂线是全直线，
-                //   边界的<b>延长线上</b>权重仍然很大。
-                //
-                //   第一版（max−d1）：excess = max(d_a,d_b) − d1。能修截断，但实测
-                //   （TypedFieldDiagProbe scan）仍有 1.43% 的点满足"dist>300 而
-                //   distConv<27"的矛盾签名——<b>order-2 边泄漏</b>：次近+第三近种子
-                //   的中垂线上 d3≈d2 ⇒ max−d1 = d2−d1 只有 300~500 ⇒ w≈0.03~0.04
-                //   没被剪，而那里最近的真实边界常是走滑（gateC=0 不贡献）⇒ 泄漏对
-                //   <b>独占加权平均</b> ⇒ 板块内部凭空长出红/蓝带（图上的"红刺"）。
-                //
-                //   现版（min−d1）：excess = min(d_a,d_b) − d1 —— "这对种子是否
-                //   恰好是<b>最近的两个</b>"的直接编码：
-                //     · 真实边界 (c1,c2)：min = d1 ⇒ excess=0，<b>法向任意远都满权</b>
-                //       （带宽由 prox Gaussian 与消费侧 shape 决定，σ_edge 不挤压它）；
-                //     · order-2 对 (c2,c3)：min = d2 > d1 ⇒ excess = d2−d1，
-                //       σ_edge=57 下 300wu 就压到 e^−27 ⇒ 彻底沉底；
-                //     · 顶点三对 (A,B)/(B,C)/(C,A)：三块等距 ⇒ min=d1 ⇒ 都满权
-                //       ——三联点交汇场景完好；
-                //     · 真实边界的延长线：若第三种子恰在延长线正后方，延长线本身就是
-                //       真实 Voronoi 边（d_A=d_B<d_C）⇒ min=d1 满权 —— 特征沿它延伸
-                //       是<b>正确的</b>，不是泄漏。
-                //   连续性：d1/d2 连续、min/max 连续、exp 光滑 ⇒ w 处处 C¹；
-                //   "最近两块"交接处（如法向远端 d2 与 d3 交叉）两对的权重此消彼长，
-                //   都是 min−d1 的连续函数 ⇒ 无阶跃。
-                double mind = Math.min(wnD[a], wnD[b]);
-                double excess = Math.max(0.0, mind - d1);
-                w *= Math.exp(-excess * excess
-                        / (2.0 * CONV_EDGE_SIGMA * CONV_EDGE_SIGMA));
-                if (w < 1e-6) continue;
-                // ★★★ 2026-11-20 修「远场配对冒充本地边界」（红三角根因）★★★
-                //
-                //   【症状】地图上出现一块亮红色三角：生产 strengthConv = 0.151，
-                //   但 BoundaryPhysics 在同一位置判 DIVERGENT、convergence = 0，
-                //   原地 distDiv = 4.3wu（正踩在张裂边界上）⇒ 两边结论相反。
-                //   TrendSeamProbe 逐对枚举抓出唯一贡献者：
-                //     对(2,3)  d_i=1936wu  d_j=2232wu  prox=258.6  excess=53.2
-                //     w=0.3245  sn=+0.151  gate=0.108  aC=0.000054
-                //   ⇒ ΣaC = 5.4e-5，而 strengthConv = numC/sumC 是**比值**，
-                //     分子分母同时缩小 ⇒ 比值原样保留 0.151。
-                //
-                //   【根因】上面的 excess 判据只检查 min(d_a,d_b) ≈ d1，
-                //   即"这对里至少有一颗是最近的那颗"。但**两颗都极远**时
-                //   （1936 / 2232wu）该判据依然满足，于是 2 千 wu 外的另一条
-                //   汇聚边界被当成"本地的汇聚边界"，在张裂区里凭空造出正趋势。
-                //   这违反铁律「禁止用最近邻配对定义参与地形合成的场」的精神：
-                //   归一化让**远场配对的比值**获得了与近场相同的地位。
-                //
-                //   【修复】再乘一个"远场压制"因子：用 max(d_a,d_b) 相对 TYPE_SOFT 尺度的
-                //   衰减。真边界（c1,c2）的 max ≈ d1 ≈ prox/2，通常几十~几百 wu；
-                //   而 2 千 wu 外的配对会被压到 e^(−数十) ⇒ 沉底。
-                //   σ 取 600wu（≈ 板块间距 2400 的 1/4）：本地边界（≤600）几乎不衰减，
-                //   而 1900+ 的远场配对压到 e^−5 ≈ 0.0067 以下。
-                double maxd = Math.max(wnD[a], wnD[b]);
-                w *= Math.exp(-(maxd * maxd) / (2.0 * CONV_FIELD_SIGMA * CONV_FIELD_SIGMA));
-                if (continentalAt == null) {
-                    if (w < 1e-6) continue;
-                } else {
-                    // V2 的类型化距离会放大弱票。让剪枝边缘的票平滑消失。
-                    w *= sstep(1e-6, 4e-6, w);
-                    if (w == 0.0) continue;
-                }
-                convSum += w * sn;
-                convW += w;
-                // ★ 2026-12-09：同权重下累加正/负部分（布局带宽用，见 Sample#convPos）。
-                if (sn > 0.0) {
-                    convPosSum += w * sn;
-                } else {
-                    convNegSum += w * -sn;
-                }
-                // ★ 2026-12-03：同一权重下累加两板速度的均值（连续速度场）。
-                //   取两板平均而非某一侧：与 convRaw 的"成对"语义一致。
-                velSumX += w * 0.5 * scratch.pVelX[pi];
-                velSumZ += w * 0.5 * scratch.pVelZ[pi];
-                // ★★ ③ 2026-11-20 类型化聚合（三联点修复的核心）：同骨架、按 gate 分箱。
-                //
-                //   gate = smoothstep(TYPE_GATE_LO, TYPE_GATE_HI, s⁺/s⁻)：把这对
-                //   边界归入"汇聚箱"或"离散箱"（走滑 s≈0 两箱都不进）。两箱
-                //   <b>互不掺水</b> ⇒ 顶点处一汇一散时，各自的特征强度都保持满幅，
-                //   不再像 conv 平均那样互相稀释（+0.5 与 −0.5 平均成 0 的旧病）。
-                //
-                //   soft = exp(−prox/λ)：让"最近的那条同类边界"在距离加权平均里
-                //   占绝对主导（λ=40 ⇒ prox 差 200wu 时次近权重 0.7%）。
-                //   加权平均距离（而非 log-sum-exp soft-min）保证无 ln(n) 低估：
-                //   顶点处两条同类边界 prox 都≈0 ⇒ 平均仍≈0，特征带不虚假加宽。
-                double soft = Math.exp(-prox / TYPE_SOFT_LAMBDA);
-                if (gC > 0.0) {
-                    double aC = w * gC * soft;
-                    sumC += aC;
-                    numC += aC * Math.max(0.0, sn);
-                    distC += aC * prox * PROX_TO_DISTRAW;
-
-                    // Continuously sample crust character at both seeds; cell IDs carry no material.
-                    CellConst ca2 = cellConst(wnCx[a], wnCz[a]);
-                    CellConst cb2 = cellConst(wnCx[b], wnCz[b]);
-                    double contA = continentalAt == null
-                            ? crustProperties.sample(ca2.sx(), ca2.sz()).continental01()
-                            : continentalAt.applyAsDouble(ca2.sx(), ca2.sz());
-                    double contB = continentalAt == null
-                            ? crustProperties.sample(cb2.sx(), cb2.sz()).continental01()
-                            : continentalAt.applyAsDouble(cb2.sx(), cb2.sz());
-                    double collisionGate = contA * contB;
-                    double aCollision = aC * collisionGate;
-                    if (aCollision > 0.0) {
-                        sumCollision += aCollision;
-                        numCollision += aCollision * Math.max(0.0, sn);
-                        distCollisionSum += aCollision * prox * PROX_TO_DISTRAW;
-                    }
-                }
-                if (gD > 0.0) {
-                    double aD = w * gD * soft;
-                    sumD += aD;
-                    numD += aD * Math.max(0.0, -sn);
-                    distD += aD * prox * PROX_TO_DISTRAW;
-                }
-            }
-        }
-        double convRaw = convW > 1e-12 ? convSum / convW : 0.0;
-        // ★ 2026-12-09：正/负部分（非负），供布局带使用 —— 净平均会在转换边界处穿 0。
-        double convPos = convW > 1e-12 ? convPosSum / convW : 0.0;
-        double convNeg = convW > 1e-12 ? convNegSum / convW : 0.0;
-        // ★★ 2026-12-03：连续板块速度场（第四版，最终）。
-        //
-        //   【前几版为什么都失败】
-        //   ① 用 `samplePair` 的最近两板速度：配对换人处阶跃。
-        //   ② 用 `1−exp(−convW/λ)` 在投票值/最近板之间插值：兜底值本身是最近板的
-        //      （离散），换人那一刻仍跳 1110 格（V2VelJumpProbe 实测 @(-5840,5380)）。
-        //   ③ 用 `(velSum + ε·pairVel)/(convW + ε)`：pairVel 仍在分母小时主导 ⇒ 同样跳。
-        //
-        //   ⇒ **任何"最近板"量都不可用作兜底**——最近板编号是分片的。
-        //
-        //   【正解】只用投票累加器，并给它一个**恒定、连续**的分母下界：
-        //     plateVel = velSum / max(convW, VEL_MIN_WEIGHT)
-        //   · convW 大（板界）：正常投票平均，连续；
-        //   · convW 小（板内）：分母被钳到常数，分子 velSum→0 ⇒ 速度平滑趋近 0。
-        //     速度→0 意味着"板内不漂移"，这是可接受的物理近似（板内参考系静止），
-        //     且 <b>完全连续</b>——没有分片边界。
-        double plateVelX = velSumX / Math.max(convW, VEL_MIN_WEIGHT);
-        double plateVelZ = velSumZ / Math.max(convW, VEL_MIN_WEIGHT);
-        double conv = convRaw * Math.exp(-(dist * dist)
-                / (2.0 * CONV_SIGMA_AMP * CONV_SIGMA_AMP));
-        double stressCont = conv;
-        // ★★★ 2026-11-20 修「类型化距离/强度的硬二分」★★★
-        //
-        //   【旧实现】`sumC > 1e-12 ? distC/sumC : TYPE_DIST_INF` —— 三分支硬判据：
-        //   当某点的汇聚权重总和跨过 1e-12 时，distConv 从 1e6 **瞬间**变成有限值，
-        //   同时 strengthConv 从 0 跳到 numC/sumC（实测 0.15，因为它是**比值**，
-        //   权重整体缩小时比值不变）。
-        //   ⇒ TectonicTrend 的包络在 d=1e6 取 0、在 d=84 取 ≈1 ⇒ 趋势单格跳 0.023e
-        //     （相对趋势自身量程 0.034e 是 66%）。实测在 (-34436,-30302) 一线成串出现，
-        //     渲染图上就是一条斜向硬边界（TrendSeamProbe / PipelineStageRender 实证）。
-        //   这违反 AGENTS.md 铁律 4「任何在阈值处硬切换必须 smoothstep 渐隐」。
-        //
-        //   【为什么不用「插值到 INF」】如果让 dist = sat·avg + (1−sat)·1e6，
-        //   sat 的斜坡区间正好压在真实边界带上 ⇒ 真实边界的距离会被推高到几千上万，
-        //   特征带整体失真（数学验证：sat=0.99 时 dist 仍有 9985wu）。
-        //   ⇒ **距离不做插值**，改为「平滑上界」：
-        //     · 真实边界带（sumC 可观）：距离 = 加权平均，与旧行为一致；
-        //     · 无边界（sumC→0）：距离平滑趋向一个**有界大值**（SAT_DIST_CAP）。
-        //   由于所有消费者的 reach 都 ≤ 500wu，任何 ≥ 2000wu 的距离都等价于"不可达"
-        //   ⇒ 用 2000 做上界不会改变任何消费侧的判据结果，但消除了 1e6 的阶跃。
-        //
-        //   【强度】用平滑饱和因子：strength = (num/sum)·sat，sat = sum/(sum+SAT_EPS)
-        //
-        //   ★★ 2026-11-20 教训（勿再犯）：SAT_EPS 曾试 1e-4 想压掉"幽灵远场配对"
-        //     （红三角：ΣaC=5e-8 却给出 strength=0.151）。结果**全世界汇聚被灭**：
-        //     实测正典窗与另一窗 strengthConv 全部 → 0（真边界带 sumC 也只有 1e-5 量级，
-        //     被 1e-4 一并压掉）。⇒ **不能靠"权重总量"区分真假边界**，它们的
-        //     sumC 量级相同。
-        //   ⇒ SAT_EPS 回退到 1e-9：只在数值意义上避免 0/0，不参与真假判定；
-        //     真假由【远场压制】w *= exp(−maxd²/2σ²) 负责（见上方 CONV_FIELD_SIGMA）。
-        final double SAT_EPS = 1e-9;
-        /** 无该类边界时距离平滑趋近的有界大值（wu）。≥ 任何消费者的 reach，等价于不可达。 */
-        final double SAT_DIST_CAP = 2000.0;
-        double satC = sumC / (sumC + SAT_EPS);
-        double satD = sumD / (sumD + SAT_EPS);
-        double satCol = sumCollision / (sumCollision + SAT_EPS);
-        // 权重平滑：无边界时贡献自然归零（strength 不再保持 num/sum 的残余比值）
-        double strengthConv = (sumC > 0.0 ? numC / sumC : 0.0) * satC;
-        double strengthDiv = (sumD > 0.0 ? numD / sumD : 0.0) * satD;
-        double strengthCollision = (sumC > 0.0 ? numCollision / sumC : 0.0) * satC;
-        // 距离：有边界时用加权平均；无边界时平滑趋向上界。
-        // 用 sat 把"平均距离"与"上界"混合，但混合的是**有界**的两个值 ⇒ 最大跳变 ≤ CAP。
-        double distConv = satC * (sumC > 0.0 ? distC / sumC : SAT_DIST_CAP)
-                + (1.0 - satC) * SAT_DIST_CAP;
-        double distDiv = satD * (sumD > 0.0 ? distD / sumD : SAT_DIST_CAP)
-                + (1.0 - satD) * SAT_DIST_CAP;
-        double distCollision = satCol * (sumCollision > 0.0 ? distCollisionSum / sumCollision : SAT_DIST_CAP)
-                + (1.0 - satCol) * SAT_DIST_CAP;
-        // ★ 2026-12-06：同一组权重的「直算平均距离」，不向 SAT_DIST_CAP 混合。
-        //   给 V2 构造带/布局的 760 格包络用（见 Sample#distConvDirect 的 javadoc）。
-        //   无票时取 TYPE_DIST_INF；该处任何 ≤760 格的包络都已为 0，跳变不可见。
-        // ★ 2026-12-09：类型化距离取「逐对几何最小值」。
-        //   旧 distC/sumC 是权重平均：当本地没有任何同类边界时，sumC 可低到 1e-13，
-        //   一个 w<1e-5 的远场幽灵对就能主导平均 ⇒ 距离在 1wu 内从 137 跳到 341
-        //   （用户圈图：layout 颜色突变）。min 与权重尺度无关，幽灵由 excess 惩罚。
-        double distConvDirect = distConvMin;
-        double distDivDirect = distDivMin;
-        if (dist >= BOUNDARY_REACH) {
-            return new Sample(dist, INTERIOR, 0.0, tx, tz, stressCont, d1, distRaw, conv,
-                    convRaw, plateContAt(c1x, c1z), distConv, strengthConv, distDiv, strengthDiv,
-                    distCollision, strengthCollision, plateVelX, plateVelZ,
-                    distConvDirect, distDivDirect, convPos, convNeg);
-        }
-
-        // 分类：dot/cross 分解（用最近两板的速度差，仅定 btype/rate 离散诊断标签）
+    /** 离散诊断标签：dot/cross 分解最近两板相对速度（不参与连续构造场数值）。 */
+    private BoundaryLabel classifyBoundary(int c1x, int c1z, int c2x, int c2z,
+                                           double wxw, double wzw, double ux, double uz,
+                                           SampleScratch scratch) {
         double[] v1 = scratch.v1, v2 = scratch.v2;
         plateVelocityAt(c1x, c1z, wxw, wzw, v1);
         plateVelocityAt(c2x, c2z, wxw, wzw, v2);
         double vrx = v1[0] - v2[0], vrz = v1[1] - v2[1];
-
         double dot = vrx * ux + vrz * uz;
         double cross = Math.abs(vrx * uz - vrz * ux);
-
         int btype;
         double rate;
         if (Math.abs(dot) > cross) {
@@ -1512,11 +1360,62 @@ public final class TectonicField {
             btype = TRANSFORM;
             rate = cross;
         }
+        return new BoundaryLabel(btype, Math.min(rate, 2.0));
+    }
+
+    /**
+     * 采样构造骨架：确定所属板块、次近板块、到边界距离、边界类型与强度。
+     *
+     * <p><b>dot/cross 分解</b>（移植自 worldgen boundary.rs）：
+     * 设两板块速度 {@code v1,v2}，相对速度 {@code vrel = v1-v2}，
+     * 边界法线 {@code n = normalize(s2-s1)}（由板块1指向板块2），则
+     * <ul>
+     *   <li>{@code dot = vrel·n} —— 汇聚(dot>0) / 离散(dot<0)</li>
+     *   <li>{@code cross = |vrel×n|} —— 走滑</li>
+     *   <li>{@code |dot| > cross ? 汇聚/离散 : 走滑}</li>
+     * </ul></p>
+     */
+    public Sample sample(double wx, double wz, java.util.function.DoubleBinaryOperator continentalAt) {
+        double wxw = wx, wzw = wz;
+        if (warpAmplitude > 0.0) {
+            wxw = warpX(wx, wz);
+            wzw = warpZ(wx, wz);
+        }
+        int baseX = (int) Math.floor(wxw / plateSpacing);
+        int baseZ = (int) Math.floor(wzw / plateSpacing);
+        SampleScratch scratch = sampleScratch.get();
+        SeedNeighbours nb = findSeedNeighbours(scratch, wxw, wzw, baseX, baseZ);
+        if (nb.d2() == Double.MAX_VALUE) {
+            // 防御性分支（9 种子窗口下不可达）：类型化字段取名义值
+            return new Sample(Double.MAX_VALUE, INTERIOR, 0.0, 1.0, 0.0, 0.0,
+                    Double.MAX_VALUE, Double.MAX_VALUE, 0.0, 0.0, 0.0,
+                    TYPE_DIST_INF, 0.0, TYPE_DIST_INF, 0.0);
+        }
+        BoundaryGeometry bg = boundaryGeometry(wx, wz, nb);
+        double dist = bg.dist();
+        double distRaw = bg.distRaw();
+
+        VoteSummary votes = samplePairVotes(scratch, scratch.wnD, scratch.wnCx, scratch.wnCz,
+                nb.wnCount(), baseX, baseZ, wxw, wzw, nb.d1(), dist, continentalAt);
+        if (dist >= BOUNDARY_REACH) {
+            return buildSample(bg, nb, INTERIOR, 0.0, nb.d1(), votes, continentalAt);
+        }
+        BoundaryLabel label = classifyBoundary(nb.c1x(), nb.c1z(), nb.c2x(), nb.c2z(),
+                wxw, wzw, bg.ux(), bg.uz(), scratch);
         // 连续 stress 复用已计算的成对边界投票场；dot/cross 仍只用于 btype/rate 离散诊断标签。
-        return new Sample(dist, btype, Math.min(rate, 2.0), tx, tz, stressCont, (d1 + d2) * 0.5,
-                distRaw, conv, convRaw, plateContAt(c1x, c1z),
-                distConv, strengthConv, distDiv, strengthDiv, distCollision, strengthCollision,
-                plateVelX, plateVelZ, distConvDirect, distDivDirect, convPos, convNeg);
+        return buildSample(bg, nb, label.btype(), label.rate(), (nb.d1() + nb.d2()) * 0.5,
+                votes, continentalAt);
+    }
+
+    /** 组装 Sample（内域与边界带共用；boundaryDist 在内域为 (d1+d2)/2）。 */
+    private Sample buildSample(BoundaryGeometry bg, SeedNeighbours nb, int btype, double rate,
+                               double boundaryDist, VoteSummary v,
+                               java.util.function.DoubleBinaryOperator continentalAt) {
+        return new Sample(bg.dist(), btype, rate, bg.tx(), bg.tz(), v.stressCont(), boundaryDist,
+                bg.distRaw(), v.conv(), v.convRaw(), plateContAt(nb.c1x(), nb.c1z()),
+                v.distConv(), v.strengthConv(), v.distDiv(), v.strengthDiv(),
+                v.distCollision(), v.strengthCollision(), v.plateVelX(), v.plateVelZ(),
+                v.distConvDirect(), v.distDivDirect(), v.convPos(), v.convNeg());
     }
 
     /**

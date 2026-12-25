@@ -15,6 +15,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -665,13 +666,7 @@ public final class GeoGenesisTerrain {
     private void applyHydrologyValley(Cell[] cells, int cx, int cz, double[] originalHeights) {
         // ★ 2026-09-19 诊断：水文雕刻子项 ① —— 计算（河网 region 懒建 / FlowField / 雕刻计划）
         long hy0 = com.geogenesis.diagnostics.WorldGenProfiler.begin();
-        var columns = hydrologyColumnCache != null ? hydrologyColumnCache.load(cx, cz) : null;
-        if (columns == null) {
-            columns = originalHeights != null
-                    ? hydrologyExperiment.calculateColumns(cx, cz, originalHeights)
-                    : hydrologyExperiment.calculate(cx, cz).carvedColumns();
-            if (hydrologyColumnCache != null) hydrologyColumnCache.save(cx, cz, columns);
-        }
+        List<HydrologyBlockCarvedColumn> columns = loadHydrologyColumns(cx, cz, originalHeights);
         com.geogenesis.diagnostics.WorldGenProfiler.end(
                 com.geogenesis.diagnostics.WorldGenProfiler.Stage.HYCALC, hy0);
         double seaLevel = generator.seaLevel();
@@ -680,95 +675,11 @@ public final class GeoGenesisTerrain {
             int lx = Math.floorMod(column.blockX(), 16);
             int lz = Math.floorMod(column.blockZ(), 16);
             Cell cell = cells[lx * 16 + lz];
-            // 普通湖列不雕刻；authority-only候选的lake-owned mouth保留原臂河槽下切量。
-            // 本 cell.height 已是侵蚀后地面，先施加该量，再共用权威湖面的放水保护。
-            // ★ 普通湖列（2026-09-09 B1）：只判水：
-            //   cell.height < spill − 0.5 → 出水。湖岸 = 侵蚀后地形与 spill 的等高线。
-            //   侵蚀切深盆底 → 淹更多；侵蚀淤积垫高 → 湖岸内缩/该格变滩（物理正确）。
-            //   这是湖"吃侵蚀后地形"的真正落点（carver 的 original 是无侵蚀基线，判不得）。
-            // ★ 2026-10-20：model 链湖列恒 lakeNode=null ⇒ 逃逸重算永久短路，
-            //   湖水位 = model 链发布的盆单平面（WorldLakeSurface / WorldBasinRouting）。
             if (column.lakePlan()) {
-                cell.height -= Math.max(0.0, column.erosion());
-                double spill = column.waterSurfaceY();
-                // ★ 湖岸出水判据与【方块放置】对齐（2026-10-25）
-                //
-                // 【缺陷】原判据 `height < spill - 0.5` 要求水柱≥半格，而 MC 放水只要
-                //   (floor(height), floor(spill)] 非空。两者之间的岸格被判为干 ⇒
-                //   provider 认定的湖格在图上不出水，湖岸留下 1~21 块宽的干圈；
-                //   河流的湿线止于圈外 ⇒ 表现为「河没接到湖」与「孤立河」。
-                //
-                // 【修法】湖域判据放宽为「水面 >= 地面」；能否放下水块交给下方
-                //   既有「水柱保护」保证（它把地面压到 floor(spill)−1e-9 以下）。
-                //
-                // ★★ 2026-10-25 二次修正【湖缘缺一块】★★
-                //   【缺陷】上一版写 `height < spill - 1e-9`（严格小于）。但 provider 发布的
-                //     湖面水常【恰好等于】该列侵蚀后地面（实测 (-344,-472) cellH=surf=170.2109，
-                //     (-340,-468) cellH=surf=174.6871，(-342,-470) 亦相等）⇒ 严格小于不成立
-                //     ⇒ flooded=false ⇒ 水柱保护不触发、地面不压低 ⇒ fill 判据 `surface > height`
-                //     亦不成立 ⇒ 该列被 provider 标为 lakePlan 却不出水 ⇒ 图上湖缘平白缺一块。
-                //   【修法】把「恰好等于水面」也算进湖域（`<= spill + 1e-9`）。这不新增湖域：
-                //     lakePlan 已由 provider 按盆身份裁定，这里只决定「是否压低地面以放下水块」。
-                //   【安全】仍受下方保护约束：只有 floor 相同才压低，且压到 spill−0.75，
-                //     不会把岸抬高、也不会漫过 sill（level 本身已 < sill）。
-                boolean flooded = cell.height <= spill + 1e-9;
-                // 湖不挖地；水柱保护：落块水放 (floor(height), floor(spill)]，若
-                // floor 相同则无水块 → 只在必需时把地面压到 floor(spill)-1 以下（<1 格）
-                if (flooded && cell.height >= Math.floor(spill) - 1e-9) {
-                    cell.height = Math.min(spill - 0.75, Math.floor(spill) - 1e-9);
-                }
-                cell.riverType = (byte) (flooded ? 1 : 0);
-                cell.riverSurfaceY = spill;
-                cell.riverLipY = spill;
-                cell.isLake = flooded && spill >= seaLevel;
-                cell.lakeMask = cell.isLake;
-                continue;
+                applyLakeColumn(cell, column, seaLevel);
+            } else {
+                applyRiverColumn(cell, column, seaLevel);
             }
-            double rawDelta = cell.height - column.originalGroundY(); // 本列侵蚀增量（全量）
-            // ★ 方案 A：河心 mask→0（河床不吃侵蚀，回归计划 carved），谷外→1（全量侵蚀）
-            // ★ 2026-12-16：开关 erosionYieldToRiver 已删除（假旋钮）。model 链恒发布
-            //   mask=1.0，两支原本恒等；保留直接读列值，语义与"开关=true"逐位相同。
-            double mask = column.erosionMask();
-            // ★ 2026-09-09 终修：去掉 0.5 沉积钳幅（历史残留，用户实测截图"岸坡过渡
-            //   结束边缘的垂直断面"）：min(rawDelta·mask, 0.5) 会在谷外缘（mask→1）把
-            //   本应全额补回的侵蚀截成 +0.5，而隔壁未命中列吃全额 rawDelta →
-            //   两者差 (rawDelta−0.5)，山地沉积 rawDelta 可达 +5 格 = 一堵贯穿山体的墙。
-            //   河心 mask→0 已天然保护水面（不存在"顶破计划水面"），钳幅纯属副作用。
-            //   去掉后：谷外缘 delta=rawDelta ⇒ 高度 = carved + rawDelta = original + rawDelta
-            //   （carved→original）⇒ 数学恒等于隔壁"原侵蚀地形"，墙在构造上不可能出现。
-            double delta = rawDelta * mask;
-            // ★★★ 2026-10【铁律：只下挖，placed ≤ eroded】—— 修"河道比原地形高" ★★★
-            //
-            //   【用户铁律】placed = eroded − cut 且 cut ≥ 0 ⇒ placed 恒 ≤ eroded。
-            //   即：河流只能【切】在原地形上，任何情况下都不得高于它。
-            //
-            //   【被修的缺陷（RiverReliefProbe 实测，用户坐标）】
-            //   展开上式：placed = original − erosion + rawDelta × mask
-            //     · mask=1（河外）：placed = eroded − erosion ⟹ 合法 ✓
-            //     · mask=0（河心）：placed = original − erosion
-            //       ← 这是【无侵蚀基准】的高度，与 eroded 无关！
-            //   实测侵蚀增量 rawDelta 达 −26 ~ −34 块 ⇒
-            //     original − erosion 常常【高于】eroded ⇒ cut < 0（负下切）
-            //   ⇒ 河床被【抬高】到侵蚀后地形之上 ⇒ 实机"高架水渠 + 两侧砂土岸"。
-            //   实测（seed 9139912035078620160 @ (-313,-165)±48）：
-            //     河床高于两岸 >0.5 块 = 35 列（7.9%），最大凸起 14.26 块。
-            //
-            //   【修法】下切量钳制为非负 ⇒ 数学上保证 placed ≤ eroded（铁律恒成立）。
-            //   语义：河心处若「计划 carved 已高于侵蚀后地形」，就不再抬（保持原地形），
-            //         宁可该列不出水，也不造凸起河道（用户明确判此为 bug）。
-            //   回退：RIVER_CUT_NONNEGATIVE = false。
-            double cut = column.erosion() + (rawDelta - delta);
-            if (RIVER_CUT_NONNEGATIVE && cut < 0.0) cut = 0.0;
-            cell.height -= cut;                                       // = eroded − cut ≤ eroded
-            cell.riverType = (byte) (column.fillWater() ? 1 : 0);
-            cell.riverSurfaceY = column.waterSurfaceY();               // 计划水位（不跟 delta）
-            cell.riverLipY = column.lipSurfaceY();
-            // ★ 2026-10【isLake 必须用"是否湖域"，不是"水位是否高于海平面"】——
-            //   旧判据只问水位 ≥ 海平面 ⇒ 每条河都被误判为湖（WaterViewProbe 实测）。
-            //   2026-10-20：lakeNode 随 legacy 链退役 ⇒ 判据化简为 lakePlan。
-            cell.isLake = column.fillWater() && column.waterSurfaceY() >= seaLevel
-                    && column.lakePlan();
-            cell.lakeMask = cell.isLake;
         }
         // S2.5e 盆地沉积（实验臂）：湖底/河床加积 —— 沉积物同时改床高与材料。
         if (ProcessContext.basinSedimentDefault()) {
@@ -779,17 +690,77 @@ public final class GeoGenesisTerrain {
         // 湖岸 1 块精度精修（lakeFineFlood / LAKE_FINE_FLOOD）已删除（2026-10-20）：
         // 依赖 legacy RiverLineRegion.LakeNode，且 P2-2 实锤"掩码外灌水"后恒关。
         if (curve.profile().naturalSurfaceBounds()) {
-            for (Cell cell : cells) {
-                cell.height = curve.clampNaturalSurface(cell.height);
-                cell.riverSurfaceY = curve.clampNaturalSurface(cell.riverSurfaceY);
-                cell.riverLipY = curve.clampNaturalSurface(cell.riverLipY);
-            }
+            clampNaturalSurfaceCells(cells);
         }
         applyWetlandWater(cells);
         writeWetlandSurface(cells, cx, cz);
         // ★ 2026-12-17：把水文雕刻+沉积后的最终地面回写 SurfaceTile，
         //   否则地表视觉分类器读到的仍是雕刻前 groundY/groundE（河谷两岸坡度/雪线错判）。
         writeSurfaceGround(cells, cx, cz);
+    }
+
+    /** 加载/计算 chunk 的水文雕刻列（带可选磁盘缓存）。 */
+    private List<HydrologyBlockCarvedColumn> loadHydrologyColumns(int cx, int cz, double[] originalHeights) {
+        var columns = hydrologyColumnCache != null ? hydrologyColumnCache.load(cx, cz) : null;
+        if (columns == null) {
+            columns = originalHeights != null
+                    ? hydrologyExperiment.calculateColumns(cx, cz, originalHeights)
+                    : hydrologyExperiment.calculate(cx, cz).carvedColumns();
+            if (hydrologyColumnCache != null) hydrologyColumnCache.save(cx, cz, columns);
+        }
+        return columns;
+    }
+
+    /**
+     * 湖泊列：不挖地，按权威湖面做水柱保护与灌水标记。
+     *
+     * <p>湖岸出水判据与【方块放置】对齐（2026-10-25）：湖域判据 = {@code height <= spill + 1e-9}；
+     * 只有 floor 相同才压低地面（压到 {@code spill - 0.75}），不会把岸抬高、也不会漫过 sill。</p>
+     */
+    private static void applyLakeColumn(Cell cell, HydrologyBlockCarvedColumn column, double seaLevel) {
+        cell.height -= Math.max(0.0, column.erosion());
+        double spill = column.waterSurfaceY();
+        boolean flooded = cell.height <= spill + 1e-9;
+        // 湖不挖地；水柱保护：落块水放 (floor(height), floor(spill)]，若
+        // floor 相同则无水块 → 只在必需时把地面压到 floor(spill)-1 以下（<1 格）
+        if (flooded && cell.height >= Math.floor(spill) - 1e-9) {
+            cell.height = Math.min(spill - 0.75, Math.floor(spill) - 1e-9);
+        }
+        cell.riverType = (byte) (flooded ? 1 : 0);
+        cell.riverSurfaceY = spill;
+        cell.riverLipY = spill;
+        cell.isLake = flooded && spill >= seaLevel;
+        cell.lakeMask = cell.isLake;
+    }
+
+    /**
+     * 河流列：按侵蚀增量与侵蚀掩码下切，且保证 placed ≤ eroded（只下挖，不下抬）。
+     *
+     * <p>placed = eroded − cut，cut = erosion + (rawDelta − rawDelta·mask) 钳为非负；
+     * mask=1（谷外）时 cut=erosion ⇒ 与未命中列数学恒等；mask=0（河心）时只切不抬。</p>
+     */
+    private static void applyRiverColumn(Cell cell, HydrologyBlockCarvedColumn column, double seaLevel) {
+        double rawDelta = cell.height - column.originalGroundY(); // 本列侵蚀增量（全量）
+        double mask = column.erosionMask();
+        double delta = rawDelta * mask;
+        double cut = column.erosion() + (rawDelta - delta);
+        if (RIVER_CUT_NONNEGATIVE && cut < 0.0) cut = 0.0;
+        cell.height -= cut;                                       // = eroded − cut ≤ eroded
+        cell.riverType = (byte) (column.fillWater() ? 1 : 0);
+        cell.riverSurfaceY = column.waterSurfaceY();               // 计划水位（不跟 delta）
+        cell.riverLipY = column.lipSurfaceY();
+        cell.isLake = column.fillWater() && column.waterSurfaceY() >= seaLevel
+                && column.lakePlan();
+        cell.lakeMask = cell.isLake;
+    }
+
+    /** 自然地表边界裁切：统一把地面与两个水位夹回世界自然范围。 */
+    private void clampNaturalSurfaceCells(Cell[] cells) {
+        for (Cell cell : cells) {
+            cell.height = curve.clampNaturalSurface(cell.height);
+            cell.riverSurfaceY = curve.clampNaturalSurface(cell.riverSurfaceY);
+            cell.riverLipY = curve.clampNaturalSurface(cell.riverLipY);
+        }
     }
 
     /** 湿地浅水面同步到共享 {@link SurfaceTile}（与 writeSurfaceGround 同一首方块/owner 规则）。 */

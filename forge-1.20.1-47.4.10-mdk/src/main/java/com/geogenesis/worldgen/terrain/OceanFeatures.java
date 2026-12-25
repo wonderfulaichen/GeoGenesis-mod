@@ -203,164 +203,24 @@ public final class OceanFeatures {
         double fade = eOcean < 0 ? 1.0 - smoothstep(TerrainScale.OCEAN_FADE_LO_E, TerrainScale.OCEAN_FADE_HI_E, eOcean) : 0.0;
         if (fade <= 0.0) return new FeatureResult(0, 0, 0, 0, eOcean);
 
-        double ridgeDelta = 0.0;
-        double seamountDelta = 0.0;
-        double arcDelta = 0.0;
-        double ridgeEnvelope = 0.0;
-
         // 1. 洋中脊：smoothstep 平滑淡入（eOcean ≥ -0.08 无脊，≤ -0.25 全幅）
-        // 2026-08-06 修复：ridgeFade 语义 = "深海 1 / 浅海 0" → 1-smoothstep(-0.25,-0.08,eOcean)。
-        // 原实现（区间反转 / 无 1-）ridgeFade 恒 0，洋中脊从未生效。
-        double ridgeFade = eOcean < TerrainScale.RIDGE_FADE_HI_E ? 1.0 - smoothstep(TerrainScale.RIDGE_FADE_LO_E, TerrainScale.RIDGE_FADE_HI_E, eOcean) : 0.0;
+        double ridgeFade = eOcean < TerrainScale.RIDGE_FADE_HI_E
+                ? 1.0 - smoothstep(TerrainScale.RIDGE_FADE_LO_E, TerrainScale.RIDGE_FADE_HI_E, eOcean)
+                : 0.0;
+        double ridgeDelta = 0.0;
+        double ridgeEnvelope = 0.0;
         if (ridgeFade > 0) {
-            double ridgeOut = 0.0;
-            if (tect != null) {
-                // ★★ 2026-11-20：洋中脊门控改用类型化离散场。
-            //   strengthDiv 是最近离散边界的连续拉张强度，distDiv 是到该类
-            //   边界的连续距离；二者分工明确：前者决定构造资格，后者决定
-            //   脊带横剖面。汇聚/走滑边界不会再通过 conv 混合污染脊资格。
-            //
-            //   ★ 门槛按【实测分布】标定，不照抄旧 conv 的 0.18/0.42：
-            //     StrengthDistributionProbe 在正典种子 ±7000wu 上统计
-            //     「distDiv<50wu 的离散边界带内」strengthDiv 分位：
-            //       P50=0.295  P75=0.556  P90=0.651  mean=0.363
-            //     旧门槛（0.10, 0.35）要 0.35 才满权 ⇒ 中位边界只拿 0.45 资格
-            //     （RidgeViewProbe 剖面实测 constitution=0.45，脊肩只有 0.028e
-            //     而设计 SHOULDER_H=0.085e）⇒ 脊"位置对但几乎看不见"。
-            //     现门槛 (0.05, 0.30)：P50 处 ≈满权、P25 附近仍明显衰减，
-            //     既恢复设计幅度，又保留「弱拉张脊更低」的区分度。
-            // ★ 2026-12-09（v2）：ridge 资格改用 {@code max(0,−convRaw)}（全对加权平均，
-            //   连续），不再用 {@code strengthDiv}（"最近离散边界"的强度——候选
-            //   切换时 1~2 格内可从 0.3 跳到 0，脊带随之被切断）。与 2026-12-06
-            //   地壳"拉薄"改用 convRaw 是同一类修复。生产保留 strengthDiv。
-            double constitution = v2Landmarks
-                    ? smoothstep(0.05, 0.30, Math.max(0.0, -tect.convRaw()))
-                    : smoothstep(0.05, 0.30, tect.strengthDiv());
-            // ★ 2026-11-20：判据由「distDiv < TYPE_DIST_INF」改为「constitution > 0」。
-            //   原因：类型化距离不再用 1e6 表示"无边界"，而是平滑趋向有界上界 2000wu
-            //   （消除硬二分，见 TectonicField 收尾段）。`distDiv < 1e6` 在新口径下恒真，
-            //   会退化成「任何地方都长洋中脊」。而 constitution 已由 strengthDiv 平滑门控
-            //   （strengthDiv 本身在无离散边界时平滑趋 0）⇒ 只靠它就够，且语义更直接：
-            //   "这条边界是不是离散型"由**强度**回答，不该由距离的哨兵值回答。
-            if (constitution > 0.0) {
-                double along = tect.alongCoord();
-                // distDiv 只作为到最近离散边界的单调距离包络，不作为噪声坐标。
-                // 无离散边界时为 TYPE_DIST_INF，RidgeProfile 与包络自然归零。
-                //
-                // ★★ 2026-12-09（v2）：脊带断面距离改用 {@code distRaw}
-                //   （未平滑的原始距离 = max(0,(d2−d1)/2)）。dist/distDiv 在
-                //   「边界影响带边缘」会从有限值直接跳到内部大值，20wu 内可跳
-                //   ~65wu ⇒ 脊带被切断（用户圈图，ridge 0.062→0）。
-                //   distRaw 处处连续，只在配对切换处有 ≤2.2wu 的合法跳变。
-                //   资格仍由 constitution（strengthDiv）门控 ⇒ 汇聚边界处不会长脊。
-                //   生产（非 v2）保持原字段。
-                double d = v2Landmarks ? tect.distRaw() : tect.distDiv();
-                    // ★★ 第 4 条（2026-11-19 用户裁定「这个可以修正」）：
-                    //   <b>洋中脊改回隆起</b>——schema159 按博客原文
-                    //   "divergent boundaries lower terrain" 翻成了"裂谷槽（向下）"，
-                    //   那是<b>游戏化简化</b>，与地质事实相反：
-                    //   NOAA《What is a mid-ocean ridge?》原文实测：脊顶平均水深
-                    //   2500m，深海平原 4000~6000m ⇒ <b>洋中脊比周围高 2~3km</b>。
-                    //   机制 = 拉张时地幔物质上涌、新洋壳生成把地形顶起来。
-                    //   ⇒ 用回 RidgeProfile.height()：脊肩隆起 + 轴部 U 形谷
-                    //   （SHOULDER_H=0.085e 脊肩、RIFT_DEPTH=0.090e 轴谷——
-                    //   对应 NOAA 说的"慢速扩张脊有深裂谷"；我们不分速率，
-                    //   统一取慢速脊形态）。
-                    //   沿轴 segment/串珠/谷深分段机制全部保留（调制起伏）。
-                    // ★ 地堑深度沿轴分段（2026-11-18）：部分段谷深趋零（无谷段）
-                    //   ——真实 MOR 的轴谷深度沿轴强烈变化，有的段几乎无谷。
-                    //   没有它，中央暗线就是一条贯通的直线（用户圈出的「平滑曲线」）。
-                    double valleyScale = 0.55 + 0.45 * smoothstep(-0.6, 0.6,
-                            axSegment.compute(along * 1.4 + 21.4, 0.0));
-                    double profile = RidgeProfile.height(d, valleyScale);   // ★ 第 4 条：隆起剖面
-                    if (d < RidgeProfile.FOOT) {
-                        // 轴向高度分段：段间 ±35%（真实 MOR segment 尺度 800~1500wu）
-                        double segment = 0.78 + 0.45 * axSegment.compute(along, 0.0);
-                        // ★ 轴向串珠（2026-11-18 v2）：500wu 波长肩高调制 ±15%——
-                        //   沿轴<b>连续</b>缓起伏（不断成碎段）。
-                        double beads = 0.925 + 0.15 * axSegment.compute(along * 2.2 + 9.7, 0.0);
-                        // ★★ 2026-11-18 统一纹理（用户："山脊与其他地形的衔接"仍见分界线）：
-                        //   fabric/breakUp/rough 与 blockTex <b>全部删除</b>。它们是
-                        //   「脊带专属纹理」——只带内有值、带外恒 0，与 CrustField
-                        //   丘陵场在 FOOT=200 处质感突变 ⇒ 俯视图上脊带边缘是
-                        //   一条人工分界线（海拔 C¹ 也救不了质感跳变）。
-                        //   现在脊增量 = 纯光滑海拔剖面（profile×segment×beads），
-                        //   纹理全部由 CrustField 丘陵场统一提供（全洋底同一套）。
-                        // ★★ 2026-11-17 修「点状虚线折痕」（用户截图圈出）：
-                        //   旧实现 scale = min(1, maxAdd/add) 是<b>硬钳制</b>——
-                        //   add == maxAdd 的等值线是一条绕脊肩的曲线，线上下
-                        //   坡度突变（一侧削平台地、一侧正常斜坡）⇒ hillshade
-                        //   放大后成一圈圈<b>点状虚线</b>，且被噪声调制碎成点链。
-                        //   这违反项目铁律（本类弧光项注释原话：「用 smoothMin
-                        //   而非 Math.min：后者一阶不连续会留折痕」——同一段代码
-                        //   里海沟项早就用了 smoothMin，我却给脊项用了 Math.min）。
-                        //   现改为 C¹ 软钳制 smoothMin（宽 0.04e ≈ 5 格）。
-                        double add = profile * segment * beads;
-                        double maxAdd = Math.max(0.0, -eOcean - RIDGE_SEA_MARGIN_E);
-                        double capped = add > 0
-                                ? TectonicField.smoothMin(add, maxAdd, TerrainScale.RIDGE_SOFT_CAP_E) : add;
-                        ridgeOut = capped * constitution;
-                        // 类型包络：脊带成员资格（谷底也算——地堑是洋中脊的一部分）。
-                        //   用 distRaw 判定：d < FOOT 全带。
-                        ridgeEnvelope = constitution * (1.0 - smoothstep(
-                                RidgeProfile.FOOT * 0.75, RidgeProfile.FOOT, d));
-                    }
-                }
-            }
-            ridgeDelta = ridgeOut * ridgeFade;
+            double[] ridge = ridgeContribution(eOcean, tect);
+            ridgeDelta = ridge[0] * ridgeFade;
+            ridgeEnvelope = ridge[1];
         }
 
         // 2. 海山/海底火山（域扭曲去圆化 + 共享 VolcanicShape 形状）
-        seamountDelta = seamountCompute(wx, wz);
+        double seamountDelta = seamountCompute(wx, wz);
 
         // 3. ★ Phase T6：俯冲带剖面（火山弧 + 海沟窄槽）
-        //   剖面值 arcProf 由 TectonicField.oceanProfile 给出：
-            //   正部 = 离轴火山弧（dist≈210），负部由 CrustField 的窄海沟负责。
-            //   OceanFeatures 只保留正部，避免同一 deep 锚重复开挖。
-        //
-        //   ★ 为何用【独立的 arcFade】而非上面那个 fade：
-        //     fade = 1−smoothstep(−0.05, 0, eOcean) 的语义是"只要 eOcean<0 就几乎满值"
-        //     —— 浅海（eOcean≈−0.05）也拿 ~0.6。这对**海山**是设计意图（浅海也有海底丘），
-        //     但把 +0.10 e 的弧放在浅海上会**抬出水面造岛**（本项目的海陆边界由类型权重
-        //     竞争决定，一旦弧把某个 OCEAN 权重点的 e 推过 0，就会长出一块**非预期小岛**）。
-        //     故弧/槽用"深海才满值"的 arcFade。
-        //
-        //   ★ 门槛取值有实测依据（初版设 −0.30~−0.12 是错的）：
-        //     剖线实测（OceanTypeProbe 的 [PROFILE]）显示【汇聚边界处的 eOcean 典型值 ≈ −0.20】，
-        //     而初版渐变带中心恰是 −0.21 ⇒ 典型汇聚点被压到 **0.39 倍**
-        //     （实测弧峰仅 0.0075 e ≈ 1.4 块、海沟仅 −0.0058 e）—— 门控把该服务的位置压死了。
-        //     现值 −0.16~−0.10：−0.20 处 arcFade=1（满值），−0.15 处 ≈0.93，−0.10 以上为 0。
-        //
-        //   ★ 安全性证明（为何仍绝不露头）：满值区 eOcean ≤ −0.16，弧峰 0.10
-        //     ⇒ 最高 −0.06 < 0；渐变区 arcFade=k 时 eOcean ∈[−0.16,−0.10]，
-        //     叠加 ≤ k×0.10 ⇒ 最高 ≤ −0.16+k×0.16−… 恒 < 0。故**数学上不可能抬出海平面**。
+        double arcDelta = arcContribution(eOcean, arcProf);
         double arcEmerge = 0.0;
-        double arcFade = eOcean < TerrainScale.ARC_FADE_HI_E ? 1.0 - smoothstep(TerrainScale.ARC_FADE_LO_E, TerrainScale.ARC_FADE_HI_E, eOcean) : 0.0;
-        if (arcFade > 0.0) {
-            {
-            double v = Math.max(0.0, arcProf) * arcFade;
-            // ★ 软天花板：限制弧相对【基面 eOcean】的抬升量（防浅海露头）
-            //     arc ≤ cap = (−eOcean) − MARGIN
-            //   深海（|eOcean|≈0.35）cap ≫ 弧幅(0.10) ⇒ **完全不生效**，弧形态不变；
-            //   浅海/近岸（cap 小）才压缩 —— 那里 arcFade 本就≈0，此限是**双保险**。
-            //   用 smoothMin 而非 Math.min：后者一阶不连续会留折痕（项目铁律）。
-            //
-            //   ★ 诚实记录（实测，勿误信为"已杜绝造岛"）：本限**只约束弧相对基面的量**，
-            //     无法约束 eLand。探针差分归因实测仍有 **1 例**（602 弧作用点中）出现
-            //     "无弧为海、有弧为陆" —— 该点 eOcean=−0.250（深海，门控通过）但
-            //     **eLand=−0.0033**（类型场与 c 场不一致，陆形场几乎恰在海平面），
-            //     此时任何正值海床特征（含既有的**洋中脊**，同类 21 例）都会把它抬出水面。
-            //     ⇒ 这是**本架构的既有特性**（正值特征 × oceanW 软加权于 eLand≈0 处），
-            //       **非 T6 引入**；弧（1 例）实际比洋中脊（21 例）还轻。
-            //     彻底消除需改"海陆判定由类型场与 c 场双场决定"这一用户既定架构，超出本次范围。
-            if (v > 0.0) {
-                double cap = -eOcean - ARC_SEA_MARGIN_E;
-                arcDelta = cap <= 0.0 ? 0.0 : TectonicField.smoothMin(v, cap, ARC_SOFT_SAT_E);
-            } else {
-                arcDelta = 0.0;       // 负部海沟由 CrustField 单独负责
-            }
-            }
-        }
 
         double total = (ridgeDelta + seamountDelta) * fade + arcDelta;
         // ★ 2026-11-19（裂谷范式）：of.ridge 语义 = 脊带强度（≥0 的带成员度量），
@@ -368,6 +228,73 @@ public final class OceanFeatures {
         //   ridgeEnvelope）；探针门禁以 of.ridge>0.02 统计脊带活跃格。
         return new FeatureResult(total, Math.abs(ridgeDelta) * fade, seamountDelta * fade,
                                  arcDelta, eOcean, ridgeEnvelope * fade, arcEmerge);
+    }
+
+    /**
+     * 洋中脊带增量与类型包络（未乘 ridgeFade）：{@code {ridgeOut, ridgeEnvelope}}。
+     *
+     * <p>资格由 constitution（v2 用 {@code max(0,−convRaw)}，生产用 strengthDiv）平滑门控；
+     * 断面距离 d 生产用 distDiv、v2 用 distRaw；脊形态走 {@link RidgeProfile#height}，
+     * 幅度受浅水余量 smoothMin 软钳制（宽 {@code RIDGE_SOFT_CAP_E}）。</p>
+     */
+    private double[] ridgeContribution(double eOcean, TectonicField.Sample tect) {
+        double ridgeOut = 0.0;
+        double ridgeEnvelope = 0.0;
+        if (tect != null) {
+            // ★★ 2026-11-20：洋中脊门控改用类型化离散场。
+            //   strengthDiv 是最近离散边界的连续拉张强度，distDiv 是到该类边界的连续距离；
+            //   门槛 (0.05, 0.30) 按 StrengthDistributionProbe 实测分布标定。
+            // ★ 2026-12-09（v2）：ridge 资格改用 max(0,−convRaw)（全对加权平均，连续）。
+            double constitution = v2Landmarks
+                    ? smoothstep(0.05, 0.30, Math.max(0.0, -tect.convRaw()))
+                    : smoothstep(0.05, 0.30, tect.strengthDiv());
+            if (constitution > 0.0) {
+                double along = tect.alongCoord();
+                // distDiv 只作为到最近离散边界的单调距离包络，不作为噪声坐标。
+                // ★★ 2026-12-09（v2）：脊带断面距离改用 distRaw（处处连续）。
+                double d = v2Landmarks ? tect.distRaw() : tect.distDiv();
+                // ★ 地堑深度沿轴分段（2026-11-18）：部分段谷深趋零（无谷段）。
+                double valleyScale = 0.55 + 0.45 * smoothstep(-0.6, 0.6,
+                        axSegment.compute(along * 1.4 + 21.4, 0.0));
+                double profile = RidgeProfile.height(d, valleyScale);   // ★ 第 4 条：隆起剖面
+                if (d < RidgeProfile.FOOT) {
+                    // 轴向高度分段：段间 ±35% + 轴向串珠（500wu 波长肩高调制 ±15%，连续缓起伏）。
+                    // ★★ 2026-11-18 统一纹理：fabric/breakUp/rough 全删除，纹理由 CrustField 统一提供。
+                    double segment = 0.78 + 0.45 * axSegment.compute(along, 0.0);
+                    double beads = 0.925 + 0.15 * axSegment.compute(along * 2.2 + 9.7, 0.0);
+                    // ★★ 2026-11-17：软钳制 smoothMin（宽 RIDGE_SOFT_CAP_E），消除点状虚线折痕。
+                    double add = profile * segment * beads;
+                    double maxAdd = Math.max(0.0, -eOcean - RIDGE_SEA_MARGIN_E);
+                    double capped = add > 0
+                            ? TectonicField.smoothMin(add, maxAdd, TerrainScale.RIDGE_SOFT_CAP_E) : add;
+                    ridgeOut = capped * constitution;
+                    // 类型包络：脊带成员资格（谷底也算——地堑是洋中脊的一部分）。
+                    ridgeEnvelope = constitution * (1.0 - smoothstep(
+                            RidgeProfile.FOOT * 0.75, RidgeProfile.FOOT, d));
+                }
+            }
+        }
+        return new double[]{ridgeOut, ridgeEnvelope};
+    }
+
+    /**
+     * 俯冲带剖面正部（离轴火山弧）增量（已乘 arcFade）。
+     *
+     * <p>独立 arcFade 保证浅海不被火山弧抬出水面；软天花板 cap = −eOcean − ARC_SEA_MARGIN_E
+     * 用 smoothMin 软饱和。负部海沟由 CrustField 单独负责。</p>
+     */
+    private static double arcContribution(double eOcean, double arcProf) {
+        // ★ 为何用独立的 arcFade：fade 对浅海≈0.6，会把 +0.10e 的弧抬出水面造岛；
+        //   弧用"深海才满值"门控（−0.16~−0.10 实测标定），数学上保证不露头。
+        double arcFade = eOcean < TerrainScale.ARC_FADE_HI_E
+                ? 1.0 - smoothstep(TerrainScale.ARC_FADE_LO_E, TerrainScale.ARC_FADE_HI_E, eOcean)
+                : 0.0;
+        if (!(arcFade > 0.0)) return 0.0;
+        double v = Math.max(0.0, arcProf) * arcFade;
+        if (!(v > 0.0)) return 0.0;
+        // ★ 软天花板：限制弧相对基面 eOcean 的抬升量（防浅海露头）；深海 cap ≫ 弧幅时不生效。
+        double cap = -eOcean - ARC_SEA_MARGIN_E;
+        return cap <= 0.0 ? 0.0 : TectonicField.smoothMin(v, cap, ARC_SOFT_SAT_E);
     }
 
     /**

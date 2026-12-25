@@ -468,41 +468,12 @@ public final class CrustField {
      * @param seed 世界种子（丘陵噪声键控，随世界变化）
      */
     public static Sample of(TectonicField.Sample ts, double wx, double wz, long seed) {
-
         // ---- 1) 年龄 = "到任意边界距离的老化" × "离散邻近度掩码" ----
-        //   base：dist（既有连续场，含 blur）的单调饱和映射——在【所有】边界处清零。
-        //   divProx：conv 负侧（离散边界邻近度）。
-        //   ★ 2026-11-19（选项二）：整形量由 stress 换 conv（边界汇聚度）——
-        //     stressField 的「种子→点」径向投影在种子周围产生偶极子瓣，板块内部
-        //     被染色 ⇒ κ 无贴边门控时长出伪大陆（L1 分层图光斑/尖锥，用户实指）。
-        //     conv 语义 =「附近的边界是汇聚还是离散」，边界上与旧值同号、中板块
-        //     随 dist 衰减归零 ⇒ κ/divProx 只在真实边界带内生效。
-        //   age = 1 − (1−base)·divProx：
-        //     · 洋脊轴（base→0, divProx→1）→ age→0（新薄壳，浅）✓
-        //     · 转换边界（base→0, divProx→0）→ age→1 ✓ 两侧 crust 各保留年龄——
-        //       若无此掩码，dist 在走滑边界清零会印出年轻浅水的线状疤痕
-        //       （★ distDiv 路线彻底废弃的根因之一，见下方否决记录）
-        //     · 汇聚边界（base→0, divProx→0）→ age→1 ✓ 碰撞处是老 crust；
-        //       且 κ→1 主导 buoyancy，age 在此无关紧要
-        //     · 板块内部（base→1）→ age→1（divProx 任意值都不影响）✓
-        //   ⚠ 否决记录（2026-11-13，勿重走）：
-        //   ① distDiv（到最近离散边界的几何距离）——穿过汇聚/走滑边界时 c1 配对
-        //     集合整体切换 ⇒ min 值跳变；±1 窗口漏检再加格网线轴对齐直边
-        //     （用户圈出 4 处）；±2 加宽无效（跳变根源是配对切换不是窗口）。
-        //   ② stress 负叶瓣直接整形 age——实测中位 stress ≤ −0.45，大半图二值化。
-        //   两者共同教训：连续性必须来自【连续输入的组合】，而不是新造的
-        //   min/切换型几何量。conv 的构造（成对混合）正是这一教训的落地。
+        //   age = 1 − (1−base)·divProx：洋脊轴→0、走滑/汇聚/板内→1。
+        //   ⚠ 否决记录：distDiv（配对切换跳变）、stress 负叶瓣（二值化）均已废弃。
         double age = ageProxy01(ts);
 
-        // ---- 2) 碰撞/陆化：conv 正侧整形（两端导数为 0，无硬截断折痕）----
-        //   语义：conv>0 = 附近的边界在汇聚——造山带沿真实汇聚边界分布（不再
-        //   是种子下游的偶极子瓣）。
-        //   ★ 2026-11-19（用户裁定 L1 仍不像板块 + ProcGen 博客范式）：κ 加
-        //   distRaw 贴边窗 exp(−(distRaw/κ_WU)²)。旧 κ 无窗 ⇒ conv 的 σ_amp
-        //   (700wu) 衰减让每条汇聚边界拖着 700~1000wu 宽的平顶浅台——整个
-        //   洋底被涂成马赛克。博客范式 = 边界之间的洋底保持均匀深色，构造
-        //   只以窄特征带出现（脊线/海沟/岛弧链）。κ_WU=250 与海沟/弧的量级
-        //   一致 ⇒ 汇聚边界 = 窄弧台 + 细海沟线。
+        // ---- 2) 碰撞/陆化：conv 正侧整形 + distRaw 贴边窗（窄特征带，非平顶浅台）----
         double kappaGate = Math.exp(-(ts.distRaw() * ts.distRaw())
                 / (KAPPA_ARC_WU * KAPPA_ARC_WU));
         double kappa = smoothstep(KAPPA_CONV_MIN, KAPPA_CONV_MAX, ts.conv()) * kappaGate;
@@ -511,7 +482,7 @@ public final class CrustField {
         double thickness = THICKNESS_OCEANIC + THICKNESS_AGE_GAIN * age
                 + THICKNESS_COLLISION * kappa;
 
-        // ---- 4) 密度：随龄冷却增密（越老越沉，S1 方向）—— 碰撞陆化降密（又厚又轻才是陆）----
+        // ---- 4) 密度：随龄冷却增密（越老越沉）—— 碰撞陆化降密（又厚又轻才是陆）----
         double density = DENSITY_OCEANIC + DENSITY_AGE_GAIN * age
                 - DENSITY_COLLISION_DROP * kappa;
         if (density < DENSITY_CONTINENTAL) {
@@ -523,75 +494,48 @@ public final class CrustField {
         double buoyE = (buoyancy - BUOYANCY_SEA_LEVEL) * E_PER_BUOYANCY_SEA;
 
         // ---- 6) eBase 导出：平台模型（默认）/ 旧均衡式（A/B 回退）----
-        double eBase;
-        if (OCEAN_PLATEAU_MODEL) {
-            // ★★ 2026-11-19（ProcGen 博客范式，用户裁定"先做出来看看"）：洋底基准
-            //   = <b>均匀深色平板</b> + 边界窄特征（岛链/海沟；裂谷在 OceanFeatures
-            //   的 riftHeight）。旧"平台年龄律"按 age 把整个洋底涂成 dome/条带
-            //   —— 分层图实证的「细胞镶嵌」观感根源（用户两轮圈出）。
-            //   博客范式：高度图在边界处【局部】更新，边界之间保持均匀底色。
-            //   age 物理量照常计算（sediment/岩性层仍消费），eBase 不再随 age 变化。
-            //   深度取平台模型 age=1 的成熟值（与旧场老壳平原同深，连续性）。
-            double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
-                    * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
-            double e = -(matureM / LEGACY_METERS_PER_E);
-            // ---- 岛链（博客原文："Islands can be created this way when
-            //      convergent boundaries occur below sea level"）----
-            //   κ 抬升目标从陆架锚（-160m 永在水下）改为海面以上；链噪声
-            //   （420wu 值噪声）沿边界把连续山墙打断成离散岛——峰（出露）/
-            //   谷（水下浅滩）交替，即博客高度图洋中的岛链串。
-            double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
-                    seed ^ SALT_ISLANDS);                       // [−1,1]
-            double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
-            e = e + (islandTargetM / LEGACY_METERS_PER_E - e) * kappa;
-
-            // 深海丘陵：10~100 km 尺度的实有洋底地形（世界种子键控）
-            double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
-                    seed ^ SALT_HILLS)
-                    + 0.5 * valueNoise(wx / (ABYSS_HILL_SCALE * 2.1),
-                            wz / (ABYSS_HILL_SCALE * 2.1), seed ^ (SALT_HILLS + 7919L))
-                    + 0.25 * valueNoise(wx / (ABYSS_HILL_SCALE * 4.4),
-                            wz / (ABYSS_HILL_SCALE * 4.4), seed ^ (SALT_HILLS + 15811L));
-            // ★ 统一纹理（2026-11-18，用户："山脊与其他地形的衔接"仍见分界线）：
-            //   150/75wu 细倍频（零均值）并入同一丘陵场——<b>全洋底同一套纹理</b>
-            //   （含洋中脊带内部）。此前脊带纹理由 OceanFeatures 的 blockTex/fabric
-            //   提供（只带内有值）⇒ 与带外质感在 FOOT=200 处突变 = 人工分界线。
-            //   振幅 ±26m（0.35×100m×±0.75）：与脊带旧 blockTex ±38m 同量级略柔。
-            //   真实洋底中尺度（1.5~7.5km）崎岖本就遍布全洋底，不只是脊带。
-            double fine = (valueNoise(wx / 150.0, wz / 150.0, seed ^ (SALT_HILLS + 21401L)) - 0.5)
-                    + 0.5 * (valueNoise(wx / 75.0, wz / 75.0, seed ^ (SALT_HILLS + 25219L)) - 0.5);
-            // ★ 阶段七 C1（2026-11-17，用户："没有被冲刷过的样子"）：
-            //   沉积平滑——粗糙度随洋壳年龄衰减。真实洋底：脊轴附近（新洋壳）
-            //   崎岖（火山/断裂），深海平原（老洋壳）被沉积物抹平；旧实现
-            //   全洋底同振幅 ⇒ 哪里都一样糙的「塑料感」。
-            //   age→0（脊轴）：全幅；age→1（深海平原）：30%。
-            double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
-            e += (ABYSS_HILLS_M / LEGACY_METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
-
-            // ★ 阶段七 B（2026-11-17）：<b>轴部裂谷已从本类删除</b>。
-            //
-            //   为什么删：地堑现在是 {@link RidgeProfile} 横剖面的<b>一部分</b>
-            //   （中央 U 形谷，深 0.090e×valleyScale、半宽 25wu——尺寸以
-            //   RidgeProfile 常量为准）。两处各挖一次是「双重开挖」，
-            //   且旧实现用 {@code distRaw}（未平滑）配 {@code max(0,·)} 折点，
-            //   被无符号距离偏移推成负值后截平 ⇒ 谷底出现平台、左右不对称
-            //   （分解探针实测 ±60wu 镜像差 0.038e，超限近 2 倍）。
-            //   现在单一来源：脊剖面（OceanFeatures）负责全部地形起伏，
-            //   本类只负责年龄律热沉降 + 丘陵 + 海沟。
-
-            // 海沟：汇聚边界上的深槽（双侧共用，无需俯冲极性；conv 门控成形度——
-            //   ★ 2026-11-19 换 conv：门控语义 =「这条边界足够汇聚吗」，
-            //   偶极子瓣不再凭空在海里挖沟）
-            e -= (TRENCH_M / LEGACY_METERS_PER_E)
-                    * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
-                    * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
-
-            eBase = e;
-        } else {
-            eBase = buoyE;
-        }
-
+        double eBase = OCEAN_PLATEAU_MODEL
+                ? plateauEBase(age, kappa, ts, wx, wz, seed)
+                : buoyE;
         return new Sample(age, kappa, thickness, density, buoyancy, eBase);
+    }
+
+    /**
+     * 平台模型 eBase：成熟洋底平台 + 岛链（κ 窗）+ 深海丘陵（年龄沉积平滑）+ 海沟。
+     *
+     * <p>★ 2026-11-19（ProcGen 博客范式）：洋底基准=均匀深色平板+边界窄特征；旧"平台年龄律"
+     * 按 age 涂成 dome 的观感被用户两轮否决。age 仍供丘陵沉积平滑（阶段七 C1）。
+     * 轴部裂谷已删除（归 {@link RidgeProfile}，避免双重开挖）。</p>
+     */
+    private static double plateauEBase(double age, double kappa, TectonicField.Sample ts,
+                                       double wx, double wz, long seed) {
+        double matureM = AGE_D0_M + (AGE_DINF_M - AGE_D0_M)
+                * (1.0 - Math.exp(-AGE_TMAX_MA / AGE_TAU_MA));
+        double e = -(matureM / LEGACY_METERS_PER_E);
+        // ---- 岛链：κ 抬升目标为海面以上，链噪声沿边界打断成离散岛 ----
+        double chain = valueNoise(wx / ISLAND_CHAIN_WU, wz / ISLAND_CHAIN_WU,
+                seed ^ SALT_ISLANDS);                       // [−1,1]
+        double islandTargetM = ISLAND_TOP_M * (0.5 + 0.5 * chain) - ISLAND_GAP_M;
+        e = e + (islandTargetM / LEGACY_METERS_PER_E - e) * kappa;
+
+        // 深海丘陵（世界种子键控；统一纹理含 150/75wu 细倍频）
+        double hs = valueNoise(wx / ABYSS_HILL_SCALE, wz / ABYSS_HILL_SCALE,
+                seed ^ SALT_HILLS)
+                + 0.5 * valueNoise(wx / (ABYSS_HILL_SCALE * 2.1),
+                        wz / (ABYSS_HILL_SCALE * 2.1), seed ^ (SALT_HILLS + 7919L))
+                + 0.25 * valueNoise(wx / (ABYSS_HILL_SCALE * 4.4),
+                        wz / (ABYSS_HILL_SCALE * 4.4), seed ^ (SALT_HILLS + 15811L));
+        double fine = (valueNoise(wx / 150.0, wz / 150.0, seed ^ (SALT_HILLS + 21401L)) - 0.5)
+                + 0.5 * (valueNoise(wx / 75.0, wz / 75.0, seed ^ (SALT_HILLS + 25219L)) - 0.5);
+        // ★ 阶段七 C1：沉积平滑——粗糙度随洋壳年龄衰减（脊轴全幅、深海平原 30%）。
+        double sediment = 1.0 - 0.7 * smoothstep(0.15, 0.75, age);
+        e += (ABYSS_HILLS_M / LEGACY_METERS_PER_E) * ((hs / 1.75) + 0.35 * fine) * sediment;
+
+        // 海沟：汇聚边界上的深槽（双侧共用，无俯冲极性；conv 门控成形度）。
+        e -= (TRENCH_M / LEGACY_METERS_PER_E)
+                * smoothstep(TRENCH_CONV_LO, TRENCH_CONV_HI, ts.conv())
+                * Math.exp(-(ts.distRaw() * ts.distRaw()) / (TRENCH_WU * TRENCH_WU));
+        return e;
     }
 
     /**

@@ -1284,126 +1284,11 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         boolean beach = cell.terrainType == TerrainClass.BEACH;
 
         // 表层与填充块选择（R9：墙顶草皮、墙壁土、河心砾石——DW top/filler/base 语义）
-        // ★ T11：坡度加抖动 —— 直接用 gradient 比阈值会让边界沿"等坡度线"形成
-        //   光滑曲线（本项目反复强调的等值线问题）。
-        //
-        // ★★ 2026-09-15 修复（用户反馈"群系之间过渡不自然，特别是地表方块"）：
-        //   原用【逐格 hash】抖动 —— hash 的空间相关性为零 ⇒ 阈值附近【逐块翻转】
-        //   ⇒ 边界呈"盐和胡椒"碎屑（实测敏感区孤立单格率 5.75%）。
-        //   现改用【噪声】抖动（空间相关 ⇒ 有机斑块），实测降到 0.20%（降 29 倍），
-        //   且裸岩占比几乎不变（无系统性偏移）。完整数据与三段 A/B 见
-        //   {@link #steepJitter} 的 javadoc。
-        float steepened = cell.gradient
-                + (float) (steepJitter(wx, wz) * GRADIENT_JITTER);
-        SurfaceBlockClassifier.Decision visualDecision = null;
-        boolean visualSnowTop = false;
-        BlockState top, fill;
-        if (visualSampler != null && (visualDecision = visualSampler.decision(wx, wz)) != null) {
-            // ★ 2026-12-17 R004 地表视觉分类落地（与 3D 预览 BlockTerrainSceneFactory 同源）：
-            //   生产 SurfaceTile → SurfaceVisualAdapter → SurfaceBlockClassifier。
-            //   分类器现在接管全部地表列（含水域/河流/海滩/陡坡/积雪）。
-            //   若生成侧判为水而分类器仍视为陆地（如补洞列或 tile 掩膜未及时写回），
-            //   用下方旧水床规则兜底，避免水下出现草/土。
-            top = visualTopBlock(visualDecision);
-            fill = visualSubsoilBlock(visualDecision, top);
-            visualSnowTop = visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.SNOW;
-            boolean visualWaterBed =
-                    visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.WATER_BED;
-            if ((riverWall || riverWater || water) && !visualWaterBed) {
-                visualSnowTop = false;
-                if (riverWall) {
-                    top = GRASS;
-                    fill = DIRT;
-                } else if (riverWater) {
-                    if (cell.wetland >= 0.45) {
-                        top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
-                        fill = top;
-                    } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }
-                    else if (groundY < waterTop) { top = SAND; fill = SAND; }
-                    else { top = DIRT; fill = DIRT; }
-                } else {
-                    top = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;
-                    fill = top;
-                }
-            }
-        } else if (riverWall) {
-            top  = GRASS;  // 墙顶 = 岸顶草皮（DW：y==repairTopY && originalY<=top+2 → 草）
-            fill = DIRT;
-        } else if (riverWater) {
-            if (cell.wetland >= 0.45) {
-                top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
-                fill = top;
-            } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }   // 河床
-            else if (groundY < waterTop) { top = SAND; fill = SAND; }      // 浅岸
-            else { top = DIRT; fill = DIRT; }                              // 露出河岸裸土
-        } else if (water) {
-            top  = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;  // 深水砾石 / 浅水沙
-            fill = top;
-        } else if (beach) {
-            top  = SAND;
-            fill = SAND;
-        } else if (steepened > ROCK_GRADIENT) {
-            // 陡坡裸岩（RTF Steepness + ErodeFeature 范式）：陡崖不长植被、积不住沙。
-            // ★ 2026-09-14 T9c：按该列【最浅层岩性】出露（原硬编码 STONE 已修）。
-            // ★ 2026-09-14 T11：干旱/沙漠群系的陡崖改用【恶地色带】陶瓦
-            //   （参考 RTF erodeDesert）—— MC 恶地本身即用陶瓦表现地层，
-            //   且崖壁按坡度分色 ⇒ 天然形成"地层被切割露出"的彩条观感。
-            //   非干旱区仍按岩性出露（保留地质信息）。
-            if (BiomeClassifier.surfaceOf(cell) == BiomeClassifier.SurfaceType.SAND) {
-                top  = badlandsBlock(cell.gradient);
-                fill = top;
-            } else {
-                int surfOrd = surfaceRockOrd(cell, surfaceY, seaLevel);
-                top  = surfOrd >= 0 ? ROCK_BLOCKS[surfOrd] : STONE;
-                fill = top;
-            }
-        } else if (steepened > SCREE_GRADIENT
-                && cell.riverNetDischarge >= SCREE_DISCHARGE_MIN * erosionDropsMul()) {
-            // ★ 2026-09-14 T11b：碎石坡（scree / talus，参考 RTF placeScree）
-            //   中等坡度段：基岩风化碎屑堆积、植被稀疏。
-            //   用【安山岩/凝灰岩/砾石/粗泥】加权混合 ⇒ 与周围草地自然过渡，
-            //   不会形成突兀的大片"石海"（此前该坡段直接是草/土，山地过渡生硬）。
-            //
-            //   ★ 2026-09-14 修复（用户反馈"碎石堆好像都在山脊上"）：
-            //     原判据【只有坡度】⇒ √(dhx²+dhz²) 恒为正，山脊坡面与沟谷侧壁
-            //     数值相同 ⇒ 脊上也出碎石（物理错误：碎屑会从凸脊滚落）。
-            //     现加【汇流门控】riverNetDischarge ≥ 阈值：
-            //       discharge = 液滴汇流累积 ⇒ 沟壑/坡脚高、脊线低，即"凹凸"代理。
-            //     实测 AUC=0.845，D=2.31 时脊保留 24.9%、沟保留 77.9%
-            //     （见 SCREE_DISCHARGE_MIN 的完整依据）。
-            //     未达汇流阈值的陡坡（脊线）落入下方 else 分支 ⇒ 走群系/岩性常规材质。
-            top  = screeBlock(wx, wz);
-            fill = top;
-        } else {
-            // 地表方块由【群系】决定（BiomeClassifier.surfaceOf）——此前只看地形类型，
-            // 导致沙漠群系也铺草方块。BEACH 已在上面单独处理。
-            BiomeClassifier.SurfaceType base = BiomeClassifier.surfaceOf(cell);
-            // S2.5d：露土群系（沙/岩/恶地）再按【材料粒度】细化 —— 风化/风蚀/沉积由此落到方块。
-            // 植被群系（草/灰化土/砾石丘陵）不动：土壤成分被植被盖住，不硬套材料。
-            boolean exposed = SURFACE_COVER
-                    && (base == BiomeClassifier.SurfaceType.SAND
-                            || base == BiomeClassifier.SurfaceType.STONE);
-            SurfaceCover.Cover cover = SurfaceCover.classify(cell.material, exposed,
-                    SurfaceCover.cellKey(wx, wz));
-            if (cover != SurfaceCover.Cover.VEGETATED) {
-                top = coverBlock(cover, cell, surfaceY, seaLevel);
-                fill = top;                       // 沉积盖层：顶块与下 3 格同材质
-            } else {
-                switch (base) {
-                    case SAND   -> { top = SAND;   fill = SAND; }
-                    // ★ 2026-09-14 T9c：群系判定为"裸岩"（山地/石质群系）同样按【岩性】
-                    //   出露 —— 与陡坡裸岩、地下岩层同源（此前一律 STONE，与地层脱节）。
-                    case STONE  -> {
-                        int o = surfaceRockOrd(cell, surfaceY, seaLevel);
-                        top = o >= 0 ? ROCK_BLOCKS[o] : STONE;
-                        fill = top;
-                    }
-                    case GRAVEL -> { top = GRAVEL; fill = GRAVEL; }
-                    case PODZOL -> { top = PODZOL; fill = DIRT; }
-                    default     -> { top = GRASS;  fill = DIRT; }
-                }
-            }
-        }
+        SurfaceChoice choice = chooseSurface(cell, wx, wz, groundY, waterTop,
+                riverWall, riverWater, water, beach, surfaceY, seaLevel, visualSampler);
+        BlockState top = choice.top();
+        BlockState fill = choice.fill();
+        boolean visualSnowTop = choice.visualSnowTop();
 
         // R9 落块（DW 语义）：地表按 groundY 铺、水柱灌到 waterTop；墙区地面已被
         // carve 抬到水面 → 落块自然形成堤岸（groundY=水面 → 水柱 1 块 + 墙顶草皮）。
@@ -1421,110 +1306,17 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     ? (int) Math.floor(cell.riverLipY) : waterTopBlock;
             fillTopBlock = Math.max(waterTopBlock, lipBlock);
         }
-        // ★ 2026-09-14 Phase T10：预解析本列的【水平地层】查找表（LUT）。
-        //
-        //   【Δ 为何改为水平层】T9b 是"披盖式"：地层从地表往下累加层厚
-        //   ⇒ 层界随地形起伏（像洋葱一层层裹住山体）。但<b>真实地层是水平沉积</b>的，
-        //   后经构造倾斜/褶皱、再被侵蚀切割露出 —— 参考 RTG 的恶地彩带（绝对 Y 取模）
-        //   与探索结论「区域层序 + 绝对 Y 基准 + 倾斜」最接近真实地质。
-        //
-        //   【实现】层序在垂直方向<b>循环</b>（RTG 式 y % 周期），配合：
-        //     · 可变层厚（T9b，5~42 块噪声）
-        //     · 区域倾斜 tilt（T10，模拟褶皱使层界面起伏，而非绝对平面）
-        //   ⇒ 水平层 + 界面起伏 + 层厚变化，且山顶/深谷都有层（循环保证）。
-        //
-        //   【LUT】把"周期内的每一格 Y → 岩性"展开成数组 ⇒ 逐 y 查表 O(1)，
-        //   避免每格重复累加（周期总厚 ≤ 16层×42 = 672 格，数组极小）。
-        //   只在陆地列构建（cell.isWater() 为假）：海洋列保持 STONE/DEEPSLATE
-        //   （修改海洋侧风险更高，且海底被水覆盖 ⇒ 暂不动）。
-        // ★★★ 2026-09-14 性能回归修复（用户："卡在 0% 要等很久"）★★★
-        //   【原实现】把"周期内每格 Y → 岩性"展开成 LUT（int[total]），
-        //   total 可达 16层×42 = 672 ⇒ <b>每列分配 2.7KB，每 chunk 256 列 = 705KB 垃圾</b>
-        //   ⇒ 世界生成数百 MB/s 分配 ⇒ GC 频繁停顿（进度卡 0%）。
-        //   【另有一处错误】nLay 写成 LAYER_COUNT*4=16，但 packSequence 本就按
-        //   LAYER_COUNT=4 循环填充、seqAt 也按 4 取模 ⇒ 16 只是重复 4 遍相同序列（浪费 4 倍）。
-        //   【正解】不建 LUT：只保留 nLay=4 的【层厚 + 层岩性】两个小数组，
-        //   逐 y 用累减查找（4 次比较）。nLay 仅 4 ⇒ 比 O(1) 查表稍慢但<b>零大分配</b>，
-        //   整体远快于"分配 2.7KB/列 + GC"（无 GC 才是关键）。
-        int[] rockTh = null;      // 各层厚度（块）
-        int[] rockOrd = null;     // 各层岩性 ordinal（-1 = 回退 STONE）
-        int rockPeriod = 0;
-        int rockBase = 0;
-        // ★ 2026-09-15：矿脉列级门控（成矿带）。
-        //   每列只求一次 2D 噪声 —— 不在成矿带内的列【整列跳过】矿脉判定，
-        //   这是性能主控（实测带内列约 27%，即约 73% 的列零成本）。
-        //   与地层同为"陆地列"前提：海洋列岩性恒为 STONE 且被水覆盖，不成矿。
+        // 水平地层（周期 4 层）：只保留层厚 + 层岩性小数组，零大分配（详见 ColumnRock 注释）。
+        ColumnRock rock = prepareColumnRock(cell, seaLevel);
         boolean oreZone = !cell.isWater() && OreVeins.isSeeded()
                 && OreVeins.beginColumn(wx, wz);
-        // ★★ 2026-09-15 洞穴联动开关：矿脉在【洞壁露头】。
-        //   为何需要：矿脉与洞穴此前独立判定 ⇒ 洞穴穿过矿脉处把矿脉挖断
-        //   （视觉上"矿在洞里断掉"）。开启后，紧邻洞穴的矿脉阈值被放大
-        //   （{@code OreVeins.VEIN_EXPOSURE_MUL}）⇒ 洞壁上的矿脉更粗、看得见。
-        //   两个前提都满足才启用：矿脉已播种 + 洞穴已播种（否则 CaveShape.isCave 恒 false）。
         boolean caveLinked = oreZone && CaveShape.isSeeded();
-        if (!cell.isWater() && cell.rockSeqPacked != 0) {
-            final int nLay = StratumField.LAYER_COUNT;         // = 4（层序循环长度）
-            rockTh = new int[nLay];
-            rockOrd = new int[nLay];
-            int period = 0;
-            for (int i = 0; i < nLay; i++) {
-                rockTh[i] = StratumField.thicknessOf(
-                        StratumField.thickLevelAt(cell.rockSeqPacked, cell.rockLayer + i));
-                int id = StratumField.seqAt(cell.rockSeqPacked, cell.rockLayer + i);
-                rockOrd[i] = (id >= 0 && id < ROCK_BLOCKS.length) ? id : -1;   // 越界守卫
-                period += rockTh[i];
-            }
-            rockPeriod = period;
-            // 基准：海平面 + 区域倾斜（tilt 使层界面在区域尺度起伏 = 褶皱）
-            rockBase = (int) Math.round(seaLevel + cell.rockTilt);
-        }
         for (int y = getMinY(); y < getMinY() + getGenDepth(); y++) {
+            BlockState state = columnStateAt(y, cell, wx, wz, surfaceY, seaLevel,
+                    top, fill, water, fillTopBlock, waterTopBlock, stableWaterSurface,
+                    rock, oreZone, caveLinked);
+            if (state == null) break;
             mPos.set(wx, y, wz);
-            BlockState state;
-            if (y == getMinY()) {
-                state = BEDROCK;
-            } else if (y < surfaceY - 3) {
-                if (rockTh != null && rockPeriod > 0) {
-                    // 水平层：按【绝对 Y】取模周期内位置（floorMod 保证负 y 正确）
-                    int local = Math.floorMod(y - rockBase, rockPeriod);
-                    // 累减查找（nLay=4 ⇒ 最多 4 次比较，零分配）
-                    int ord = -1, acc = 0;
-                    for (int i = 0; i < rockTh.length; i++) {
-                        if (local < acc + rockTh[i]) { ord = rockOrd[i]; break; }
-                        acc += rockTh[i];
-                    }
-                    state = ord >= 0 ? ROCK_BLOCKS[ord] : ((y < 0) ? DEEPSLATE : STONE);
-                    // ★ 2026-09-15：矿脉覆盖（在【岩层之上】判定 —— 矿脉嵌在岩层里）。
-                    //   复用上面已算出的 ord（该体素所在【层】的岩性）⇒ 零额外采样。
-                    //   成矿带门控在 OreVeins 内部缓存（每列仅一次 2D 噪声），
-                    //   故只需在 oreZone 为真时才调用（省掉 200+ 次无谓的深度/岩性比较）。
-                    //   深度窗口剪枝：只有地表下 6~220 格才可能成矿，其余 Y 整段跳过
-                    //   （否则每列会多出上百次必然失败的 veinAt 调用）。
-                    if (oreZone && ord >= 0 && OreVeins.depthInRange(y, surfaceY)) {
-                        //   ★★ 洞穴联动：矿脉在【洞壁露头】。
-                        //      ⚠ 必须"预测"而非"查询已生成方块"：矿脉铺在 fillFromNoise，
-                        //        洞穴雕在之后的 applyCarvers ⇒ 此刻洞穴还不存在。
-                        //      ⚠ 用参数传递（非静态注入）⇒ 多 chunk 并行生成安全。
-                        //      ⚠ 走【两阶段】版本：只有"擦肩而过"的体素才做 6 邻洞穴预测
-                        //        （实测该优化把联动增量从 +2.32 降到 +0.37 ms/chunk）。
-                        int ore = caveLinked
-                                ? OreVeins.veinAtLinked(wx, y, wz, surfaceY, ord, getMinY(),
-                                        CaveShape.lithoFactor(cell.rockTypeId))
-                                : OreVeins.veinAt(wx, y, wz, surfaceY, ord, getMinY());
-                        if (ore >= 0 && ore < ORE_BLOCKS.length) state = ORE_BLOCKS[ore];
-                    }
-                } else {
-                    state = (y < 0) ? DEEPSLATE : STONE;       // 无岩性数据 / 海洋列
-                }
-            } else if (y < surfaceY) {
-                state = fill;                                     // 表层下 3 格（土/沙）
-            } else if (y == surfaceY) {
-                state = top;                                      // 地表最顶块
-            } else if (water && y <= fillTopBlock) {
-                state = waterState(stableWaterSurface,y,waterTopBlock);
-            } else {
-                break;                                            // 地表/水面以上：默认 AIR，跳过
-            }
             chunk.setBlockState(mPos, state, false);
         }
 
@@ -1537,6 +1329,206 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 chunk.setBlockState(mPos, SNOW, false);
             }
         }
+    }
+
+    /** 水平地层周期（层序循环长度 4）：各层厚度/岩性 + 周期总厚 + 基准 Y（海平面+倾斜）。 */
+    private record ColumnRock(int[] th, int[] ord, int period, int base) {
+        static final ColumnRock NONE = new ColumnRock(null, null, 0, 0);
+
+        boolean active() {
+            return th != null && period > 0;
+        }
+    }
+
+    /**
+     * 预解析本列的【水平地层】周期（T10）：层序垂直循环（y % 周期）+ 区域倾斜 tilt。
+     *
+     * <p>不建 LUT（曾每列分配 2.7KB 导致 GC 停顿）：只保留 nLay=4 的层厚/岩性小数组，
+     * 逐 y 用累减查找（≤4 次比较，零大分配）。仅陆地列构建；海洋列保持元数据为 null。</p>
+     */
+    private static ColumnRock prepareColumnRock(Cell cell, double seaLevel) {
+        if (cell.isWater() || cell.rockSeqPacked == 0) return ColumnRock.NONE;
+        final int nLay = StratumField.LAYER_COUNT;
+        int[] th = new int[nLay];
+        int[] ord = new int[nLay];
+        int period = 0;
+        for (int i = 0; i < nLay; i++) {
+            th[i] = StratumField.thicknessOf(
+                    StratumField.thickLevelAt(cell.rockSeqPacked, cell.rockLayer + i));
+            int id = StratumField.seqAt(cell.rockSeqPacked, cell.rockLayer + i);
+            ord[i] = (id >= 0 && id < ROCK_BLOCKS.length) ? id : -1;   // 越界守卫
+            period += th[i];
+        }
+        // 基准：海平面 + 区域倾斜（tilt 使层界面在区域尺度起伏 = 褶皱）
+        int base = (int) Math.round(seaLevel + cell.rockTilt);
+        return new ColumnRock(th, ord, period, base);
+    }
+
+    /** 取某 Y 的方块状态；返回 null 表示地表/水面以上，列填充可结束。 */
+    private BlockState columnStateAt(int y, Cell cell, int wx, int wz, int surfaceY,
+                                     double seaLevel, BlockState top, BlockState fill,
+                                     boolean water, int fillTopBlock, int waterTopBlock,
+                                     boolean stableWaterSurface, ColumnRock rock,
+                                     boolean oreZone, boolean caveLinked) {
+        if (y == getMinY()) return BEDROCK;
+        if (y < surfaceY - 3) return subSurfaceState(y, cell, wx, wz, surfaceY, rock,
+                oreZone, caveLinked);
+        if (y < surfaceY) return fill;
+        if (y == surfaceY) return top;
+        if (water && y <= fillTopBlock) return waterState(stableWaterSurface, y, waterTopBlock);
+        return null;
+    }
+
+    /**
+     * 地表下 3 格以下：按水平岩层取岩性，再叠矿脉（成矿带门控 + 可选洞穴联动）。
+     *
+     * <p>层序周期内用 floorMod 绝对 Y 定位，累减查找层号；矿脉复用同层岩性 ord 零额外采样；
+     * 只在 {@code oreZone} 为真且深度窗口内才调用 veinAt。</p>
+     */
+    private BlockState subSurfaceState(int y, Cell cell, int wx, int wz, int surfaceY,
+                                       ColumnRock rock, boolean oreZone, boolean caveLinked) {
+        if (!rock.active()) {
+            return (y < 0) ? DEEPSLATE : STONE;       // 无岩性数据 / 海洋列
+        }
+        int local = Math.floorMod(y - rock.base(), rock.period());
+        int ord = -1, acc = 0;
+        for (int i = 0; i < rock.th().length; i++) {
+            if (local < acc + rock.th()[i]) { ord = rock.ord()[i]; break; }
+            acc += rock.th()[i];
+        }
+        BlockState state = ord >= 0 ? ROCK_BLOCKS[ord] : ((y < 0) ? DEEPSLATE : STONE);
+        if (oreZone && ord >= 0 && OreVeins.depthInRange(y, surfaceY)) {
+            int ore = caveLinked
+                    ? OreVeins.veinAtLinked(wx, y, wz, surfaceY, ord, getMinY(),
+                            CaveShape.lithoFactor(cell.rockTypeId))
+                    : OreVeins.veinAt(wx, y, wz, surfaceY, ord, getMinY());
+            if (ore >= 0 && ore < ORE_BLOCKS.length) state = ORE_BLOCKS[ore];
+        }
+        return state;
+    }
+
+    /** 单列表层/填充块选择结果（top = 地表最顶块，fill = 地表下 3 格，visualSnowTop = 分类器雪面标记）。 */
+    private record SurfaceChoice(BlockState top, BlockState fill, boolean visualSnowTop) { }
+
+    /**
+     * 选择单列的 top / fill 方块（表层与填充块选择 R9：墙顶草皮、墙壁土、河心砾石）。
+     *
+     * <p>优先使用地表视觉分类器（R004，SurfaceTile 同源）；分类器缺失或判为水而生成侧判陆时
+     * 走旧的水床/陡坡/群系/材料覆盖规则兜底。只读状态，不落块。</p>
+     */
+    private SurfaceChoice chooseSurface(Cell cell, int wx, int wz, double groundY, double waterTop,
+                                        boolean riverWall, boolean riverWater, boolean water,
+                                        boolean beach, int surfaceY, double seaLevel,
+                                        SurfaceVisualSampler visualSampler) {
+        // ★ T11：坡度加噪声抖动（空间相关 ⇒ 有机斑块），阈值不沿等坡度线形成光滑曲线。
+        float steepened = cell.gradient
+                + (float) (steepJitter(wx, wz) * GRADIENT_JITTER);
+        if (visualSampler != null) {
+            SurfaceBlockClassifier.Decision vd = visualSampler.decision(wx, wz);
+            if (vd != null) {
+                return visualChoice(cell, vd, groundY, waterTop, riverWall, riverWater, water);
+            }
+        }
+        return naturalChoice(cell, wx, wz, groundY, waterTop, riverWall, riverWater, water,
+                beach, surfaceY, seaLevel, steepened);
+    }
+
+    /**
+     * R004 地表视觉分类（SurfaceTile 同源）：分类器接管全部地表列（含水域/河流/海滩/陡坡/积雪）。
+     * 若生成侧判为水而分类器仍视为陆地（补洞列或 tile 掩膜未及时写回），用旧水床规则兜底。
+     */
+    private SurfaceChoice visualChoice(Cell cell, SurfaceBlockClassifier.Decision visualDecision,
+                                       double groundY, double waterTop, boolean riverWall,
+                                       boolean riverWater, boolean water) {
+        BlockState top = visualTopBlock(visualDecision);
+        BlockState fill = visualSubsoilBlock(visualDecision, top);
+        boolean visualSnowTop =
+                visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.SNOW;
+        boolean visualWaterBed =
+                visualDecision.surfaceClass() == SurfaceBlockClassifier.SurfaceClass.WATER_BED;
+        if ((riverWall || riverWater || water) && !visualWaterBed) {
+            visualSnowTop = false;
+            if (riverWall) {
+                top = GRASS;
+                fill = DIRT;
+            } else if (riverWater) {
+                if (cell.wetland >= 0.45) {
+                    top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
+                    fill = top;
+                } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }
+                else if (groundY < waterTop) { top = SAND; fill = SAND; }
+                else { top = DIRT; fill = DIRT; }
+            } else {
+                top = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;
+                fill = top;
+            }
+        }
+        return new SurfaceChoice(top, fill, visualSnowTop);
+    }
+
+    /** 无视觉分类器时的地表规则：河流/海洋/海滩 → 陡坡裸岩 → 碎石坡 → 群系+材料覆盖。 */
+    private SurfaceChoice naturalChoice(Cell cell, int wx, int wz, double groundY, double waterTop,
+                                        boolean riverWall, boolean riverWater, boolean water,
+                                        boolean beach, int surfaceY, double seaLevel,
+                                        float steepened) {
+        BlockState top, fill;
+        if (riverWall) {
+            top  = GRASS;  // 墙顶 = 岸顶草皮（DW：y==repairTopY && originalY<=top+2 → 草）
+            fill = DIRT;
+        } else if (riverWater) {
+            if (cell.wetland >= 0.45) {
+                top = cell.wetland >= 0.75 ? CLAY_BLK : DIRT;
+                fill = top;
+            } else if (groundY < waterTop - 3) { top = GRAVEL; fill = GRAVEL; }   // 河床
+            else if (groundY < waterTop) { top = SAND; fill = SAND; }      // 浅岸
+            else { top = DIRT; fill = DIRT; }                              // 露出河岸裸土
+        } else if (water) {
+            top  = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;  // 深水砾石 / 浅水沙
+            fill = top;
+        } else if (beach) {
+            top  = SAND;
+            fill = SAND;
+        } else if (steepened > ROCK_GRADIENT) {
+            // 陡坡裸岩：干旱群系按恶地陶瓦色带，非干旱按最浅层岩性出露（T9c/T11）。
+            if (BiomeClassifier.surfaceOf(cell) == BiomeClassifier.SurfaceType.SAND) {
+                top  = badlandsBlock(cell.gradient);
+                fill = top;
+            } else {
+                int surfOrd = surfaceRockOrd(cell, surfaceY, seaLevel);
+                top  = surfOrd >= 0 ? ROCK_BLOCKS[surfOrd] : STONE;
+                fill = top;
+            }
+        } else if (steepened > SCREE_GRADIENT
+                && cell.riverNetDischarge >= SCREE_DISCHARGE_MIN * erosionDropsMul()) {
+            // T11b 碎石坡：中等坡度 + 汇流门控（沟壑/坡脚高、脊线低），避免石海与山脊碎石。
+            top  = screeBlock(wx, wz);
+            fill = top;
+        } else {
+            // 地表方块由群系决定（BiomeClassifier.surfaceOf）；露土群系再按材料粒度细化。
+            BiomeClassifier.SurfaceType base = BiomeClassifier.surfaceOf(cell);
+            boolean exposed = SURFACE_COVER
+                    && (base == BiomeClassifier.SurfaceType.SAND
+                            || base == BiomeClassifier.SurfaceType.STONE);
+            SurfaceCover.Cover cover = SurfaceCover.classify(cell.material, exposed,
+                    SurfaceCover.cellKey(wx, wz));
+            if (cover != SurfaceCover.Cover.VEGETATED) {
+                top = coverBlock(cover, cell, surfaceY, seaLevel);
+                fill = top;                       // 沉积盖层：顶块与下 3 格同材质
+            } else {
+                switch (base) {
+                    case SAND   -> { top = SAND;   fill = SAND; }
+                    case STONE  -> {
+                        int o = surfaceRockOrd(cell, surfaceY, seaLevel);
+                        top = o >= 0 ? ROCK_BLOCKS[o] : STONE;
+                        fill = top;
+                    }
+                    case GRAVEL -> { top = GRAVEL; fill = GRAVEL; }
+                    case PODZOL -> { top = PODZOL; fill = DIRT; }
+                    default     -> { top = GRASS;  fill = DIRT; }
+                }
+            }
+        }
+        return new SurfaceChoice(top, fill, false);
     }
 
     /** R004 地表分类器：blockId（命名空间字符串）→ 原版方块状态。只映射原版完整方块。 */

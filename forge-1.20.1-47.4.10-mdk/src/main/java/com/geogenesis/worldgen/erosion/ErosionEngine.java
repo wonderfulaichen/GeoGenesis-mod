@@ -423,19 +423,14 @@ public class ErosionEngine {
         runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, 1f, null, null, null);
     }
 
-    /** ★ 2026-08-13：hs 从 TerrainParams 显式传入（治本）——引擎不再读 GeoGenesisConfig 全局配置。
-     *  此前引擎内部读 INSTANCE.horizontalScale，独立探针进程无 Forge 环境 → 恒 1.0，
-     *  与游戏 HS=2 不一致 → 探针永远复现不了游戏内断裂（坡度换算/概率闸门全错位）。 */
+    /** ★ 2026-08-13：hs 从 TerrainParams 显式传入（治本）——引擎不再读 GeoGenesisConfig 全局配置。 */
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs) {
         runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, null, dischargeOut, hs, null, null, null);
     }
 
-    /**
-     * W0 过程账本入口：账本只旁路累加，不参与计算；生产调用传 {@code null}。
-     * 开账本与不开必须逐位相同（由 {@code ErosionLedgerProbe} 验证）。
-     */
+    /** W0 过程账本入口：账本只旁路累加，不参与计算；生产调用传 {@code null}。 */
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                   int sz, int ox, int oz,
                                   float seaNorm, float str, float[] dischargeOut, float hs,
@@ -465,10 +460,6 @@ public class ErosionEngine {
         runErosionOnFlat(flat, flatPre, bufSize, sz, ox, oz, seaNorm, str, locked, null, 1f, null, null, null);
     }
 
-    /**
-     * 主实现。{@code trace} 只做逐滴只读统计（Phase 0），生产与常规探针传 {@code null}；
-     * 开/关 trace 必须逐位相同（进度见 R005）。
-     */
     public void runErosionOnFlat(float[] flat, float[] flatPre, int bufSize,
                                    int sz, int ox, int oz,
                                    float seaNorm, float str, boolean[][] locked,
@@ -477,68 +468,30 @@ public class ErosionEngine {
         if (sz < 16 || str <= 0) return;
         if (ledger != null) ledger.sumPre = sum(flatPre);
         long diagStart = DIAG ? System.nanoTime() : 0;
-        diagGridNs = diagSpawnNs = diagSmoothNs = diagBrushNs = diagCascadeNs = 0;
-        diagZeroDeltaLoops = diagBrushCells = diagCascadeCalls = diagCascadeSteps = 0;
-        diagBrushLoops = 0;
-        java.util.Arrays.fill(diagBrushNsByScale, 0);
-        java.util.Arrays.fill(diagBrushCellsByScale, 0);
+        resetDiagCounters();
 
         ParticleErosionParams snapshot = runParams.get();
-        double dropsMul  = snapshot.dropsMul();
-        double erodeMul  = snapshot.erodeMul();
-        double casStr    = snapshot.cascadeStrength();
-        // 2026-08-10 wu 化修正：坡度/距离阈值按"物理块"标定，wu 空间必须 ×hs 还原
-        // （与 RidgeValleyErosion.gradX/gradZ 同型 bug，见 SLOPE_MIN_SKIP / CASCADE_MAXDIFF）。
-        // 2026-08-13：hs 由 TerrainParams 传入（上方重载），不再读全局配置。
+        double dropsMul = snapshot.dropsMul();
+        double erodeMul = snapshot.erodeMul();
+        double casStr = snapshot.cascadeStrength();
+        // hs 由 TerrainParams 传入（wu 化修正：坡度/距离阈值按物理块标定，wu 空间需 ×hs 还原）。
         if (!(hs > 0.01f && hs != 1.0f)) hs = 1f;
-        float strE       = (float) Math.max(0.1, str) * (float) erodeMul;
-        // 2026-08-01 两套粒子系统：河流粒子（StreamTracer）与液滴侵蚀彻底分离，
-        // 液滴回归纯 SH 微刻（erosionRiver* / erosionLocalChargeWeight 配置保留但引擎不再读取）
-        // ★ 2026-11-07：`erosionLocalChargeWeight` 键已随之删除（它自 2026-08-01 起就没被读过）。
-        // SH 三件套（2026-08-01）：动量场正反馈 + 多轮迭代 + lrate 场平滑
+        float strE = (float) Math.max(0.1, str) * (float) erodeMul;
         float momTransfer = (float) snapshot.momentumTransfer();
-        int iterations = snapshot.iterations(); // 2026-08-09: 3→2（与 config 默认一致）
+        int iterations = snapshot.iterations();
         float lrate = (float) snapshot.lrate();
 
-        // ★ 2026-09-14 P3：构建岩性硬度网格（粗采 + 双线性，避免逐点查地质链）。
-        //   网格覆盖整个 bufSize 缓冲（含 pad）——液滴可能跑到 pad 区取料，
-        //   故必须与 flat 同域；世界原点 = (ox − pad, oz − pad)。
-        //   用实例字段传给 spawnAt（避免改动其 12 处调用签名，且每 tile 生成独占本实例的本次调用）。
         int hGridN = bufSize / HARDNESS_SPACING + 2;
-        // ★★★ 必须为局部 final（禁止实例字段）：ErosionEngine 实例被多线程共享
-        //   （Worker-Main-N 与 TileSampler 并发生成多个 tile），实例字段会被
-        //   并发写覆盖 ⇒ 网格与查询坐标不匹配 ⇒ 负索引崩溃（实测 Index -2）。
+        // ★★★ 必须为局部 final（禁止实例字段）：ErosionEngine 实例被多线程共享。
         final HardGrid hard = hardnessProvider == null ? null
                 : new HardGrid(buildHardnessGrid(hardnessProvider, hGridN, ox - R_MAX - 2, oz - R_MAX - 2),
                                hGridN, ox - R_MAX - 2, oz - R_MAX - 2);
-
         int pad = R_MAX + 2;
 
         // S2.2：regolith 粗采网格（16wu，与硬度同域）+ 逐格厚度数组（e 单位）。
-        // 逐格数组供笔刷取料时扣减；中心格耗尽后自动退回基岩硬度。
-        final RegolithGrid reg;
-        final float[] regolith;
-        if (regolithProvider == null) {
-            reg = null;
-            regolith = null;
-        } else {
-            int rx0 = ox - R_MAX - 2, rz0 = oz - R_MAX - 2;
-            float[][] rThick = new float[hGridN][hGridN];
-            float[][] rRes = new float[hGridN][hGridN];
-            float[] out2 = new float[2];
-            for (int gz = 0; gz < hGridN; gz++) for (int gx = 0; gx < hGridN; gx++) {
-                regolithProvider.sample(rx0 + gx * HARDNESS_SPACING,
-                        rz0 + gz * HARDNESS_SPACING, out2);
-                rThick[gz][gx] = out2[0];
-                rRes[gz][gx] = out2[1];
-            }
-            reg = new RegolithGrid(rThick, rRes, hGridN, rx0, rz0);
-            regolith = new float[bufSize * bufSize];
-            for (int z = 0; z < bufSize; z++) for (int x = 0; x < bufSize; x++) {
-                regolith[z * bufSize + x] = sampleHardness(rThick, hGridN, rx0, rz0,
-                        ox + x - pad, oz + z - pad);
-            }
-        }
+        RegolithSetup rs = prepareRegolith(ox, oz, pad, bufSize, hGridN);
+        final RegolithGrid reg = rs.grid();
+        final float[] regolith = rs.regolith();
         // W1-B：粒度账本以同一份逐格厚度起步（乘上每格的粒度份额）。
         if (grain != null) {
             if (regolith == null) throw new IllegalStateException("grain tracking requires regolith erosion");
@@ -555,104 +508,35 @@ public class ErosionEngine {
         float[] momXT = new float[bufSize * bufSize]; // 本轮 track：动量 X
         float[] momYT = new float[bufSize * bufSize]; // 本轮 track：动量 Y
 
-        // ===== 构建三层笔刷 =====
-        int r2C = R_C * R_C;
-        int maxBC = (2 * R_C + 1) * (2 * R_C + 1);
-        int[] bOffC = new int[maxBC]; float[] bWgtC = new float[maxBC];
-        int bnC = buildBrush(bOffC, bWgtC, R_C, r2C, bufSize);
-
-        int r2M = R_M * R_M;
-        int maxBM = (2 * R_M + 1) * (2 * R_M + 1);
-        int[] bOffM = new int[maxBM]; float[] bWgtM = new float[maxBM];
-        int bnM = buildBrush(bOffM, bWgtM, R_M, r2M, bufSize);
-
-        int r2F = R_F * R_F;
-        int maxBF = (2 * R_F + 1) * (2 * R_F + 1);
-        int[] bOffF = new int[maxBF]; float[] bWgtF = new float[maxBF];
-        int bnF = buildBrush(bOffF, bWgtF, R_F, r2F, bufSize);
-
-        float[][] savedLocked = null;
-        if (locked != null) {
-            savedLocked = new float[sz][sz];
-            for (int z = 0; z < sz; z++)
-                for (int x = 0; x < sz; x++)
-                    if (locked[z][x]) savedLocked[z][x] = flat[(z + pad) * bufSize + (x + pad)];
-        }
+        Brushes brushes = buildAllBrushes(bufSize);
+        float[][] savedLocked = saveLocked(flat, bufSize, sz, pad, locked);
 
         // ===== 确定性播种（2026-08-13 重写：世界坐标连续化，治本消除边界墙）=====
-        // 旧方案按 chunk 分组播种（每 chunk 独立 hash + offX/offZ∈[0,16) 整数离散）：
-        // 液滴出生集合依赖 chunk 对齐 → delta 场在 chunk 边界突变（lx=39→40 实测 3 块墙，
-        // 用户截图 x=-288 即 tile∩chunk 边界）。
-        // 新方案：1wu 出生单元网格（全局整数坐标对齐，不依赖任何 tile/chunk 原点），
-        // 每单元按世界坐标 hash 判定出生 + 单元内连续偏移 → 任何 tile 看到同一区域 =
-        // 同一出生集合 → delta 场全局连续，无缝。密度对齐旧值：每 chunk 256wu² 撒
-        // DROPS 个 → 每 wu² 密度 = DROPS/256。
-        // 三个尺度用不同 hash 盐错开（C/M/F 独立出生集合）。
-        final float densC = DROPS_C / 256f * (float) dropsMul;
-        final float densM = DROPS_M / 256f * (float) dropsMul;
-        final float densF = DROPS_F / 256f * (float) dropsMul;
-
-        // 避免每次级联分配两个小数组；只在本次调用内复用，不改变液滴和级联顺序。
-        final CascadeScratch cas = new CascadeScratch();
+        // 1wu 出生单元网格 + 世界坐标 hash 判定出生与连续偏移 ⇒ 任何 tile 看到同一区域 =
+        // 同一出生集合 ⇒ delta 场全局连续。密度 = DROPS/256（每 wu²）。三尺度不同盐。
+        ErosionPass pass = new ErosionPass();
+        pass.flat = flat; pass.bufSize = bufSize; pass.sz = sz; pass.ox = ox; pass.oz = oz;
+        pass.locked = locked; pass.pad = pad; pass.hard = hard; pass.reg = reg;
+        pass.regolith = regolith; pass.dis = dis; pass.disT = disT; pass.momX = momX;
+        pass.momY = momY; pass.momXT = momXT; pass.momYT = momYT;
+        pass.momTransfer = momTransfer; pass.strE = strE; pass.casStr = (float) casStr;
+        pass.seaNorm = seaNorm; pass.hs = hs; pass.lrate = lrate; pass.brushes = brushes;
+        pass.cas = new CascadeScratch();
+        pass.densC = DROPS_C / 256f * (float) dropsMul;
+        pass.densM = DROPS_M / 256f * (float) dropsMul;
+        pass.densF = DROPS_F / 256f * (float) dropsMul;
+        pass.ledger = ledger; pass.supplyOut = supplyOut; pass.trace = trace;
 
         // ===== SH 多轮迭代：每轮清 track → 重撒全部液滴 → 轮末 lrate 平滑进稳态场 =====
         long diagSpawnStart = DIAG ? System.nanoTime() : 0;
         for (int it = 0; it < iterations; it++) {
-            Arrays.fill(disT, 0f);
-            Arrays.fill(momXT, 0f);
-            Arrays.fill(momYT, 0f);
-
-            for (int gz = oz; gz < oz + sz; gz++) {
-                for (int gx = ox; gx < ox + sz; gx++) {
-                    long hC = hash(gx * 131 + 7, gz * 131 + 11);
-                    if (((hC >>> 16) & 0xFFFF) / 65536f < densC) {
-                        spawnAt(flat, bufSize,
-                                pad + (gx - ox) + ((hC >>> 32) & 0xFFFF) / 65536f,
-                                pad + (gz - oz) + ((hC >>> 48) & 0xFFFF) / 65536f,
-                                pad, gx, gz, bOffC, bWgtC, bnC, locked, sz, dis, disT,
-                                momX, momY, momXT, momYT, momTransfer,
-                                ERODE_C * strE, DEPOSIT_C, LIFE_C, SEG_LEN_C, DIS_EXTRA_C, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 0, reg, regolith, supplyOut, it, trace);
-                    }
-                    long hM = hash(gx * 131 + 7, gz * 131 + 11) * 31L + 17L;
-                    if (((hM >>> 16) & 0xFFFF) / 65536f < densM) {
-                        spawnAt(flat, bufSize,
-                                pad + (gx - ox) + ((hM >>> 32) & 0xFFFF) / 65536f,
-                                pad + (gz - oz) + ((hM >>> 48) & 0xFFFF) / 65536f,
-                                pad, gx, gz, bOffM, bWgtM, bnM, locked, sz, dis, disT,
-                                momX, momY, momXT, momYT, momTransfer,
-                                ERODE_M * strE, DEPOSIT_M, LIFE_M, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 1, reg, regolith, supplyOut, it, trace);
-                    }
-                    long hF = hash(gx * 131 + 7, gz * 131 + 11) * 97L + 23L;
-                    if (((hF >>> 16) & 0xFFFF) / 65536f < densF) {
-                        spawnAt(flat, bufSize,
-                                pad + (gx - ox) + ((hF >>> 32) & 0xFFFF) / 65536f,
-                                pad + (gz - oz) + ((hF >>> 48) & 0xFFFF) / 65536f,
-                                pad, gx, gz, bOffF, bWgtF, bnF, locked, sz, dis, disT,
-                                momX, momY, momXT, momYT, momTransfer,
-                                ERODE_F * strE, DEPOSIT_F, LIFE_F, 0, 0, ox, oz, hard, cas,
-                                (float) casStr, seaNorm, hs, 1.0f, STALL_SPEED, STALL_DELTA, ledger, 2, reg, regolith, supplyOut, it, trace);
-                    }
-                }
-            }
-
-            // ===== SH 场平滑（world.h:80-86）：(1-lrate)·old + lrate·track =====
-            for (int i = 0; i < bufSize * bufSize; i++) {
-                dis[i] = (1f - lrate) * dis[i] + lrate * disT[i];
-                momX[i] = (1f - lrate) * momX[i] + lrate * momXT[i];
-                momY[i] = (1f - lrate) * momY[i] + lrate * momYT[i];
-            }
-            if (water != null) {
-                seepWater(bufSize, regolith);
-                cascadeWater(flat, bufSize, seaNorm, 6);
-            }
+            runDropsForIteration(pass, it);
         }
 
         if (ledger != null) ledger.sumPostDrops = sum(flat);
         if (DIAG) diagSpawnNs = System.nanoTime() - diagSpawnStart;
 
-        // ===== 双平滑（仅全部迭代完成后做一次） =====
+        // ===== 双平滑（仅全部迭代完成后做一次） + 恢复 locked + 导出放电量场 =====
         long diagSmoothStart = DIAG ? System.nanoTime() : 0;
         smoothErosionResult(flat, bufSize, pad, sz, seaNorm);
         if (ledger != null) ledger.sumPostSmoothErosion = sum(flat);
@@ -660,17 +544,142 @@ public class ErosionEngine {
         if (ledger != null) ledger.sumPostSmoothDeposit = sum(flat);
         if (DIAG) diagSmoothNs = System.nanoTime() - diagSmoothStart;
 
-        // ===== 恢复 locked 格点 =====
-        if (savedLocked != null) {
-            for (int z = 0; z < sz; z++)
-                for (int x = 0; x < sz; x++)
-                    if (locked[z][x])
-                        flat[(z + pad) * bufSize + (x + pad)] = savedLocked[z][x];
-        }
+        restoreLocked(flat, bufSize, sz, pad, locked, savedLocked);
+        if (dischargeOut != null) System.arraycopy(dis, 0, dischargeOut, 0, dis.length);
+    }
 
-        // ===== 导出稳态放电量场（河网层 riverMask 用） =====
-        if (dischargeOut != null)
-            System.arraycopy(dis, 0, dischargeOut, 0, dis.length);
+    private void resetDiagCounters() {
+        diagGridNs = diagSpawnNs = diagSmoothNs = diagBrushNs = diagCascadeNs = 0;
+        diagZeroDeltaLoops = diagBrushCells = diagCascadeCalls = diagCascadeSteps = 0;
+        diagBrushLoops = 0;
+        java.util.Arrays.fill(diagBrushNsByScale, 0);
+        java.util.Arrays.fill(diagBrushCellsByScale, 0);
+    }
+
+    /** Regolith 粗采网格 + 逐格厚度数组（生产入口包装）。 */
+    private record RegolithSetup(RegolithGrid grid, float[] regolith) { }
+
+    private RegolithSetup prepareRegolith(int ox, int oz, int pad, int bufSize, int hGridN) {
+        if (regolithProvider == null) return new RegolithSetup(null, null);
+        int rx0 = ox - R_MAX - 2, rz0 = oz - R_MAX - 2;
+        float[][] rThick = new float[hGridN][hGridN];
+        float[][] rRes = new float[hGridN][hGridN];
+        float[] out2 = new float[2];
+        for (int gz = 0; gz < hGridN; gz++) for (int gx = 0; gx < hGridN; gx++) {
+            regolithProvider.sample(rx0 + gx * HARDNESS_SPACING,
+                    rz0 + gz * HARDNESS_SPACING, out2);
+            rThick[gz][gx] = out2[0];
+            rRes[gz][gx] = out2[1];
+        }
+        RegolithGrid reg = new RegolithGrid(rThick, rRes, hGridN, rx0, rz0);
+        float[] regolith = new float[bufSize * bufSize];
+        for (int z = 0; z < bufSize; z++) for (int x = 0; x < bufSize; x++) {
+            regolith[z * bufSize + x] = sampleHardness(rThick, hGridN, rx0, rz0,
+                    ox + x - pad, oz + z - pad);
+        }
+        return new RegolithSetup(reg, regolith);
+    }
+
+    /** 三层笔刷偏移/权重/格点数（C/M/F）。 */
+    private record Brushes(int[] bOffC, float[] bWgtC, int bnC,
+                           int[] bOffM, float[] bWgtM, int bnM,
+                           int[] bOffF, float[] bWgtF, int bnF) { }
+
+    private static Brushes buildAllBrushes(int bufSize) {
+        int maxBC = (2 * R_C + 1) * (2 * R_C + 1);
+        int[] bOffC = new int[maxBC]; float[] bWgtC = new float[maxBC];
+        int bnC = buildBrush(bOffC, bWgtC, R_C, R_C * R_C, bufSize);
+        int maxBM = (2 * R_M + 1) * (2 * R_M + 1);
+        int[] bOffM = new int[maxBM]; float[] bWgtM = new float[maxBM];
+        int bnM = buildBrush(bOffM, bWgtM, R_M, R_M * R_M, bufSize);
+        int maxBF = (2 * R_F + 1) * (2 * R_F + 1);
+        int[] bOffF = new int[maxBF]; float[] bWgtF = new float[maxBF];
+        int bnF = buildBrush(bOffF, bWgtF, R_F, R_F * R_F, bufSize);
+        return new Brushes(bOffC, bWgtC, bnC, bOffM, bWgtM, bnM, bOffF, bWgtF, bnF);
+    }
+
+    private static float[][] saveLocked(float[] flat, int bufSize, int sz, int pad, boolean[][] locked) {
+        if (locked == null) return null;
+        float[][] saved = new float[sz][sz];
+        for (int z = 0; z < sz; z++)
+            for (int x = 0; x < sz; x++)
+                if (locked[z][x]) saved[z][x] = flat[(z + pad) * bufSize + (x + pad)];
+        return saved;
+    }
+
+    private static void restoreLocked(float[] flat, int bufSize, int sz, int pad,
+                                      boolean[][] locked, float[][] saved) {
+        if (saved == null) return;
+        for (int z = 0; z < sz; z++)
+            for (int x = 0; x < sz; x++)
+                if (locked[z][x]) flat[(z + pad) * bufSize + (x + pad)] = saved[z][x];
+    }
+
+    /** 单轮迭代所需的全部只读/共享数组与参数（避免长参数表）。 */
+    private static final class ErosionPass {
+        float[] flat; int bufSize; int sz; int ox; int oz;
+        boolean[][] locked; int pad; HardGrid hard; RegolithGrid reg; float[] regolith;
+        float[] dis, disT, momX, momY, momXT, momYT;
+        float momTransfer, strE, casStr, seaNorm, hs, lrate;
+        Brushes brushes; CascadeScratch cas;
+        float densC, densM, densF;
+        ErosionLedger ledger; float[] supplyOut; DropTrace trace;
+    }
+
+    /** 一轮 SH 迭代：清 track → 三尺度确定性播种 → 场平滑 → 渗水/级联。 */
+    private void runDropsForIteration(ErosionPass p, int it) {
+        Arrays.fill(p.disT, 0f);
+        Arrays.fill(p.momXT, 0f);
+        Arrays.fill(p.momYT, 0f);
+        Brushes br = p.brushes;
+        for (int gz = p.oz; gz < p.oz + p.sz; gz++) {
+            for (int gx = p.ox; gx < p.ox + p.sz; gx++) {
+                long hC = hash(gx * 131 + 7, gz * 131 + 11);
+                if (((hC >>> 16) & 0xFFFF) / 65536f < p.densC) {
+                    spawnAt(p.flat, p.bufSize,
+                            p.pad + (gx - p.ox) + ((hC >>> 32) & 0xFFFF) / 65536f,
+                            p.pad + (gz - p.oz) + ((hC >>> 48) & 0xFFFF) / 65536f,
+                            p.pad, gx, gz, br.bOffC(), br.bWgtC(), br.bnC(), p.locked, p.sz,
+                            p.dis, p.disT, p.momX, p.momY, p.momXT, p.momYT, p.momTransfer,
+                            ERODE_C * p.strE, DEPOSIT_C, LIFE_C, SEG_LEN_C, DIS_EXTRA_C,
+                            p.ox, p.oz, p.hard, p.cas, p.casStr, p.seaNorm, p.hs, 1.0f,
+                            STALL_SPEED, STALL_DELTA, p.ledger, 0, p.reg, p.regolith,
+                            p.supplyOut, it, p.trace);
+                }
+                long hM = hash(gx * 131 + 7, gz * 131 + 11) * 31L + 17L;
+                if (((hM >>> 16) & 0xFFFF) / 65536f < p.densM) {
+                    spawnAt(p.flat, p.bufSize,
+                            p.pad + (gx - p.ox) + ((hM >>> 32) & 0xFFFF) / 65536f,
+                            p.pad + (gz - p.oz) + ((hM >>> 48) & 0xFFFF) / 65536f,
+                            p.pad, gx, gz, br.bOffM(), br.bWgtM(), br.bnM(), p.locked, p.sz,
+                            p.dis, p.disT, p.momX, p.momY, p.momXT, p.momYT, p.momTransfer,
+                            ERODE_M * p.strE, DEPOSIT_M, LIFE_M, 0, 0, p.ox, p.oz, p.hard, p.cas,
+                            p.casStr, p.seaNorm, p.hs, 1.0f, STALL_SPEED, STALL_DELTA,
+                            p.ledger, 1, p.reg, p.regolith, p.supplyOut, it, p.trace);
+                }
+                long hF = hash(gx * 131 + 7, gz * 131 + 11) * 97L + 23L;
+                if (((hF >>> 16) & 0xFFFF) / 65536f < p.densF) {
+                    spawnAt(p.flat, p.bufSize,
+                            p.pad + (gx - p.ox) + ((hF >>> 32) & 0xFFFF) / 65536f,
+                            p.pad + (gz - p.oz) + ((hF >>> 48) & 0xFFFF) / 65536f,
+                            p.pad, gx, gz, br.bOffF(), br.bWgtF(), br.bnF(), p.locked, p.sz,
+                            p.dis, p.disT, p.momX, p.momY, p.momXT, p.momYT, p.momTransfer,
+                            ERODE_F * p.strE, DEPOSIT_F, LIFE_F, 0, 0, p.ox, p.oz, p.hard, p.cas,
+                            p.casStr, p.seaNorm, p.hs, 1.0f, STALL_SPEED, STALL_DELTA,
+                            p.ledger, 2, p.reg, p.regolith, p.supplyOut, it, p.trace);
+                }
+            }
+        }
+        // ===== SH 场平滑（world.h:80-86）：(1-lrate)·old + lrate·track =====
+        for (int i = 0; i < p.bufSize * p.bufSize; i++) {
+            p.dis[i] = (1f - p.lrate) * p.dis[i] + p.lrate * p.disT[i];
+            p.momX[i] = (1f - p.lrate) * p.momX[i] + p.lrate * p.momXT[i];
+            p.momY[i] = (1f - p.lrate) * p.momY[i] + p.lrate * p.momYT[i];
+        }
+        if (water != null) {
+            seepWater(p.bufSize, p.regolith);
+            cascadeWater(p.flat, p.bufSize, p.seaNorm, 6);
+        }
     }
 
     // ===== 笔刷构建工具 =====
@@ -876,6 +885,25 @@ public class ErosionEngine {
         }
     }
 
+    /** 单滴不可变上下文（一次 simulateDrop 的共享参数与数组，避免长参数表）。 */
+    private static final class DropCtx {
+        float[] flat; int bufSize; int pad; int baseSize; int ox, oz;
+        int[] bOff; float[] bWgt; int bn;
+        boolean[][] locked;
+        float[] dis, disT, momX, momY, momXT, momYT;
+        float momTransfer, erodeSpeed, depositSpeed, cascadeStrength, hs, seaNorm;
+        float spdCap, stallSpeed, stallDelta;
+        HardGrid hard; CascadeScratch cas; RegolithGrid reg; float[] regolith;
+        int scale; ErosionLedger ledger; float[] supplyOut; DropStats stats;
+    }
+
+    /** 单滴可变状态（位置/方向/载荷/速度等，跨段续流保持）。 */
+    private static final class DropState {
+        float posX, posY, dirX, dirY, sed, spd, wat, seaFade;
+        int lastIdx, stall; boolean tracking;
+        int idx, ix, iy, nix, niy; float h0, ld, dh;
+    }
+
     /** SH 对齐液滴下落。关键改进：动量场正反馈 + erf 放电反馈 + 局部 cascade + 片流 + 水下 */
     private void simulateDrop(float[] flat, int bufSize, float posX, float posY,
                               int[] bOff, float[] bWgt, int bn,
@@ -890,307 +918,298 @@ public class ErosionEngine {
                              RegolithGrid reg, float[] regolith, int scale,
                              ErosionLedger ledger, float[] supplyOut, DropStats stats) {
         if (grain != null) grain.beginDrop();
-        float dirX = 0, dirY = 0, sed = 0, spd = 1f, wat = 1f;
-        float seaFade = 1f; // 入海后逐步衰减（随水下步数）
+        DropCtx c = new DropCtx();
+        c.flat = flat; c.bufSize = bufSize; c.pad = pad; c.baseSize = baseSize;
+        c.ox = ox; c.oz = oz; c.bOff = bOff; c.bWgt = bWgt; c.bn = bn; c.locked = locked;
+        c.dis = dis; c.disT = disT; c.momX = momX; c.momY = momY;
+        c.momXT = momXT; c.momYT = momYT; c.momTransfer = momTransfer;
+        c.erodeSpeed = erodeSpeed; c.depositSpeed = depositSpeed;
+        c.cascadeStrength = cascadeStrength; c.hs = hs; c.seaNorm = seaNorm;
+        c.spdCap = spdCap; c.stallSpeed = stallSpeed; c.stallDelta = stallDelta;
+        c.hard = hard; c.cas = cas; c.reg = reg; c.regolith = regolith; c.scale = scale;
+        c.ledger = ledger; c.supplyOut = supplyOut; c.stats = stats;
 
+        DropState d = new DropState();
+        d.posX = posX; d.posY = posY; d.dirX = 0; d.dirY = 0; d.sed = 0;
+        d.spd = 1f; d.wat = 1f; d.seaFade = 1f;
         int spawnIx = (int) posX, spawnIy = (int) posY;
-        int lastIdx = spawnIy * bufSize + spawnIx;
-        float startH = flat[spawnIy * bufSize + spawnIx];
+        d.lastIdx = spawnIy * bufSize + spawnIx;
 
-        // ★ 2026-08-09 优化：平衡态 early-exit（Russian roulette 剪枝）——平坦/平衡区液滴
-        //   速度与笔刷增量双双趋于 0（对地形无贡献），连续 STALL_MAX 步后提前终止。
-        //   确定性：判定条件是确定性函数的单调收敛 → 同一世界坐标液滴终止点固定 → 无缝保持。
-        // ★ 2026-08-14 湖泊溢出续流（断流修复）：STALL 达阈值不再 return，转 tracking 模式——
-        //   液滴流到局部最低点（洼地）后停止侵蚀笔刷/cascade（不挖坑），但照常走 + 写 disT
-        //   （流线续流），片流/惯性带它爬向盆周溢出口，梯度恢复（brushDelta 回升）→ 自动恢复侵蚀。
-        //   侵蚀液滴自身 = 河道（用户定案），dis 场 = 流量图，不另设硬编码河道。
-        int stall = 0;
-        boolean tracking = false;
-        // ★ 历史方案“20 步接力”：当前 SEG_LEN_C/M/F=0 ⇒ segCount=1，段间接力分支不执行。
-        //   段末转世的位置/方向语义保留在代码里，但默认产出不走它；不要把它当成现状。
+        // ★ 2026-08-09 平衡态 early-exit（STALL_MAX 步）；★ 2026-08-14 湖泊溢出续流（tracking）。
+        // ★ 历史“20 步接力”：默认 SEG_LEN_C/M/F=0 ⇒ segCount=1，段间接力分支不执行。
         int segCount = (segLen > 0) ? Math.max(1, lifetime / segLen) : 1;
         int stepLen = (segLen > 0) ? segLen : lifetime;
         for (int seg = 0; seg < segCount; seg++) {
-            // 段末转世（首段跳过）：位置 + 方向 dir 延续（轨迹连续、防转世首步片流门控误死），
-            //   只重置侵蚀物理量（新"水量"：泥沙清零、速度复位、蒸发重新开始）。
-            //   段界是确定性位置 → 任何 tile 算出同一接力点 → 无缝保持。
+            // 段末转世（首段跳过）：位置/方向延续，只重置侵蚀物理量；段界是确定性位置。
             if (seg > 0) {
-                if (ledger != null) ledger.segmentReset(sed);
-                spd = 1f; sed = 0f; wat = 1f; seaFade = 1f;
-                stall = 0; tracking = false;
+                if (ledger != null) ledger.segmentReset(d.sed);
+                d.spd = 1f; d.sed = 0f; d.wat = 1f; d.seaFade = 1f;
+                d.stall = 0; d.tracking = false;
             }
             // ★ 2026-08-14 蚀刻/dis 解耦：st ≥ stepLen 进入 disOnly 段（只累积 dis、不蚀刻）。
-            //   disOnly 段可安全走出缓冲（dis 各 tile 提取区独立读、无双写断裂）。
             for (int st = 0; st < stepLen + disExtra; st++) {
-            if (stats != null) stats.steps++;
-            boolean disOnly = st >= stepLen;
-            int ix = (int) posX, iy = (int) posY;
-            // P2：到达提取区边界即交给下游 tile，不在本地丢沙。
-            // ★ 2026-08-14 出界 return（蚀刻段≤20 < 缓冲余量 47 → 覆盖提取区的液滴不出界 → 无缝；
-            //   disOnly 段出界对提取区 dis 无影响——出界前的足迹已累积，直接 return）。
-            if (ix < 1 || ix >= bufSize - 2 || iy < 1 || iy >= bufSize - 2) {
-                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
-                if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
-                addWater(lastIdx, wat);
-                return;
-            }
-            int idx = iy * bufSize + ix;
-            if (grain != null) grain.tick();     // W1-B：计步 + 沿程磨损
-
-            float fx = posX - ix, fy = posY - iy;
-            float hNW = flat[idx], hNE = flat[idx + 1];
-            float hSW = flat[idx + bufSize];
-            float hSE = flat[idx + bufSize + 1];
-            float h0 = hNW * (1 - fx) * (1 - fy) + hNE * fx * (1 - fy)
-                     + hSW * (1 - fx) * fy + hSE * fx * fy;
-            // ---- 方向（3D 法线，3×3 Sobel 邻域，对齐 SH 抗噪法线语义） ----
-            // 原 2×2 双线性梯度对单格尖峰敏感（粒子被噪声点弹开、轨迹抖动）；
-            // 3×3 Sobel（对角+边加权）平滑噪声 → 侵蚀方向更自然稳定。
-            float hN = flat[idx - bufSize];
-            float hS = flat[idx + bufSize];
-            float hW = flat[idx - 1], hE = flat[idx + 1];
-            float hNW2 = flat[idx - bufSize - 1];
-            float hNE2 = flat[idx - bufSize + 1];
-            float hSW2 = flat[idx + bufSize - 1];
-            float hSE2 = flat[idx + bufSize + 1];
-            float gx = (hSE2 + 2 * hE + hNE2 - hSW2 - 2 * hW - hNW2) / 8f;
-            float gy = (hSW2 + 2 * hS + hSE2 - hNW2 - 2 * hN - hNE2) / 8f;
-            float glen = (float) Math.sqrt(gx * gx + gy * gy);
-
-            if (glen < 1e-12f) {
-                // P1 诊断：平坦区不随机漫步，直接终止落回（避免历史 chunk 边界墙）。
-                if (flatDeposit && dirX == 0 && dirY == 0) {
-                    finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
-                    if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
-                    addWater(idx, wat);
-                    return;
-                }
-                // 片流模式：梯度≈0 → 噪声驱动方向（确定性、无缝）
-                if (dirX == 0 && dirY == 0 && st > 2) {
-                    // 2026-08-02：片流 hash 用世界坐标（ox+ix-pad）——旧局部坐标导致
-                    // 相邻 tile 重叠区同一世界坐标的液滴方向不同 → postErosion 重叠区
-                    // 逐格不一致 → StreamTracer 两侧追踪场不同 → 提取区 seam 断流。
-                    long nh = hash((ox + ix - pad) * 31 + 7, (oz + iy - pad) * 73 + 13);
-                    dirX = ((float)(nh & 0xFFFF) / 65536f) * 0.6f - 0.3f;
-                    dirY = ((float)((nh >>> 16) & 0xFFFF) / 65536f) * 0.6f - 0.3f;
-                } else if (dirX == 0 && dirY == 0) {
-                    finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
-                    if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
-                    addWater(idx, wat);
-                    return;
-                }
-                // 有前次惯性方向则使用
-            } else {
-                dirX = dirX * INERTIA - gx * (1 - INERTIA);
-                dirY = dirY * INERTIA - gy * (1 - INERTIA);
-            }
-
-            // ---- 动量偏置（放电量场） ----
-            float ld = dis[idx];
-            if (ld > 1f) {
-                float a = MOMENTUM * ld / (ld + 10f);
-                dirX += a * gx; dirY += a * gy;
-            }
-
-            // ---- 动量场正反馈（SH water.h:97-99） ----
-            // speed += lodsize·momentumTransfer·dot(normalize(fspeed),normalize(speed))/(volume+discharge)·fspeed
-            // 本地近似：当前移动方向 ≈ normalize(speed)，叠加后统一重新归一化。
-            float fmx = momX[idx], fmy = momY[idx];
-            float flen = (float) Math.sqrt(fmx * fmx + fmy * fmy);
-            if (flen > 1e-12f && momTransfer > 0f) {
-                float k = momTransfer * (fmx * dirX + fmy * dirY) / flen / (wat + ld);
-                dirX += k * fmx;
-                dirY += k * fmy;
-            }
-
-            float dlen = (float) Math.sqrt(dirX * dirX + dirY * dirY);
-            if (dlen < 1e-12f) {
-                finishDrop(flat, bufSize, idx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
-                if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.DIRECTION);
-                addWater(idx, wat);
-                return;
-            }
-            dirX /= dlen; dirY /= dlen;
-
-            spd = (float) Math.sqrt(spd
-                    + Math.abs(flat[idx] - h0) * GRAVITY);
-            posX += dirX * Math.min(spd, spdCap);
-            posY += dirY * Math.min(spd, spdCap);
-            // 出界 return（同循环顶部，见上）
-            if (posX < 1 || posX >= bufSize - 2 || posY < 1 || posY >= bufSize - 2) {
-                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, true, ledger);
-                if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.BOUNDARY);
-                addWater(lastIdx, wat);
-                return;
-            }
-
-            // ---- 新位置 ---- 
-            int nix = (int) posX, niy = (int) posY;
-            float nfx = posX - nix, nfy = posY - niy;
-            int nidx = niy * bufSize + nix;
-            lastIdx = nidx;
-            float nH0 = flat[nidx] * (1 - nfx) * (1 - nfy)
-                      + flat[nidx + 1] * nfx * (1 - nfy)
-                      + flat[nidx + bufSize] * (1 - nfx) * nfy
-                      + flat[nidx + bufSize + 1] * nfx * nfy;
-            // ==== SimpleHydrology 型统一平衡浓度公式（入海逐步衰减） ====
-            // 原版：c_eq = (1 + e·discharge) · heightDrop
-            // ★ 2026-12-23（用户口径：入海会逐步衰减）：
-            //   旧实现用 depthBoost=max(0,-h0)·0.03 反而让深水容量更高（全强度继续侵蚀）；
-            //   现在改为海平面以下按水深连续指数衰减：
-            //     seaAtten = exp(-max(0, seaNorm - h0) / SEA_ATTEN_DEPTH_E)
-            //   岸线处 =1（无硬边），越深越小，深水趋近 0；容量下降后 sed > c_eq，
-            //   泥沙按原 delta 公式逐步沉积（不改沉积公式、不新建模块）。
-            float dh = nH0 - h0;          // 保留供 NaN 守卫（line 340）使用
-            // 2026-08-09 汇聚门控（最终形态）：纯 flowGate = ld/(ld+4)，线性无饱和。
-            //   源头弱化（ld<2 弱、汇聚 ld≥8 全强）；水下坑洞由 spawn 陆地门控解决
-            //   （spawnAndSim startH<seaNorm return），不再需要公式侧混合。
-            float flowGate = shGate ? erfApprox(0.4f * ld) : ld / (ld + FLOW_SCALE);
-            if (nH0 < seaNorm) seaFade *= SEA_ATTEN_PER_STEP;
-            float seaDepth = Math.max(0f, seaNorm - h0);
-            float seaAtten = seaFade * (float) Math.exp(-seaDepth / SEA_ATTEN_DEPTH_E);
-            float heightDrop = Math.max(0f, -dh);
-            // 2026-08-01 两套粒子系统：液滴回归纯 SH 平衡浓度公式（河流职责移交 StreamTracer）
-            float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop * seaAtten;  // 平衡浓度
-            float effD = 0.1f;                       // 松弛率 = depositionRate(=0.1)
-            // 泥沙按"单位面积浓度"比较。
-            float delta = effD * (c_eq - sed);       // >0=侵蚀, <0=沉积
-            // ★ 2026-09-14 P3：岩性抗蚀性调制（软岩成谷、硬岩成脊）。
-            //   只作用于【侵蚀】（delta>0），不作用于沉积（delta<0）：
-            //   沉积是"搬运物落地"，与基底岩性无关（且硬岩区沉积后成盖层本就正常）。
-            //   倍率 ∈ [0.46, 1]（页岩 0.30 → 0.82 / 花岗岩 0.90 → 0.46），上限 1
-            //   ⇒ 不会比耦合前蚀得更多（不破坏既有侵蚀强度标定）。
-            //   采样点 = 液滴当前位置（idx）的世界坐标：与笔刷邻点共用同一因子，
-            //   避免"笔刷内每点各取硬度"导致高差被抹平（那会反过来抑制成谷）。
-            if (delta > 0f) {
-                int hwx = ox + (idx % bufSize) - pad;
-                int hwz = oz + (idx / bufSize) - pad;
-                float resistance = -1f;
-                if (regolith != null && regolith[idx] > 1e-6f && reg != null) {
-                    // 风化层优先：中心格仍有 regolith → 按松散层抗蚀性调制。
-                    resistance = sampleHardness(reg.resistance, reg.n, reg.originX, reg.originZ,
-                            hwx, hwz);
-                } else if (hard != null) {
-                    resistance = sampleHardness(hard.grid, hard.n, hard.originX, hard.originZ,
-                            hwx, hwz);
-                }
-                if (resistance >= 0f) delta *= hardnessFactor(resistance);
-                // W4b：海岸只读驱动调制【同一侵蚀 delta】——只作用于侵蚀侧，不改沉积，
-                // 物质仍走同一笔刷/粒度账本/级联（不另写海岸塑形公式）。
-                if (marineEnergy != null) {
-                    float marine = marineEnergy[idx];
-                    if (marine > 0f) delta *= 1f + MARINE_GAIN * marine;
-                }
-            }
-            float brushDelta = delta;                // 笔刷前增量快照（early-exit 判定用）
-
-            // 笔刷邻域分布：权重须对正负通用
-            // delta>0: 从邻域取材料（侵蚀）→ flat[bi] 减小, sed 增大
-            // delta<0: 向邻域加材料（沉积）→ flat[bi] 增大, sed 减小
-            // ★ 2026-08-14 tracking（洼地溢出追踪）或 disOnly（dis 延长段）跳过侵蚀笔刷
-            float sedBefore = sed;
-            long diagBrushStart = DIAG ? System.nanoTime() : 0;
-            if (!tracking && !disOnly) {
-                if (DIAG) {
-                    diagBrushCells += bn;
-                    diagBrushCellsByScale[scale] += bn;
-                    diagBrushLoops++;
-                    if (brushDelta == 0f) diagZeroDeltaLoops++;
-                }
-                for (int b = 0; b < bn; b++) {
-                    int bi = idx + bOff[b];
-                    if (bi < 0 || bi >= flat.length) continue;
-                    if (locked != null) {
-                        int bz = bi / bufSize, bx = bi % bufSize;
-                        int bzL = bz - pad, bxL = bx - pad;
-                        if (bzL >= 0 && bzL < baseSize && bxL >= 0 && bxL < baseSize && locked[bzL][bxL]) continue;
-                    }
-                    float weigh = delta * bWgt[b];
-                    if (weigh == 0f) continue;
-                    flat[bi] -= weigh;
-                    sed += weigh;
-                    // W1-B：同一笔进出记到粒度账本（正 = 取料，负 = 落淤）。不改高度。
-                    if (grain != null) grain.exchange(bi, weigh);
-                    if (supplyOut != null && weigh > 0f) supplyOut[bi] += weigh;
-                    // S2.2：把取料优先记到 regolith；耗尽后剩余才算基岩。
-                    if (regolith != null && weigh > 0f) {
-                        float fromRegolith = Math.min(weigh, regolith[bi]);
-                        if (fromRegolith > 0f) {
-                            regolith[bi] -= fromRegolith;
-                            if (ledger != null) ledger.regolithEroded(fromRegolith, scale);
-                        }
-                    }
-                }
-                if (stats != null) {
-                    // 一步内 delta 的符号固定、bWgt 非负 ⇒ 步净量即 Σ|weigh|，无需逐格取绝对值。
-                    float stepWeigh = sed - sedBefore;
-                    stats.abs += Math.abs(stepWeigh);
-                    stats.net += stepWeigh;
-                    stats.cells += bn;
-                    // 用"本步中心格是否在 owner 输出区内"近似归属：边缘跨区只影响粗筛，不当精度口径。
-                    if (ix >= stats.owLo && ix < stats.owHi && iy >= stats.owLo && iy < stats.owHi) {
-                        stats.inCells += bn;
-                        stats.inAbs += Math.abs(stepWeigh);
-                        stats.inSteps++;
-                    }
-                    int disp = Math.max(Math.abs(ix - stats.spawnX), Math.abs(iy - stats.spawnY));
-                    if (disp > stats.maxDisplacement) stats.maxDisplacement = disp;
-                }
-            }
-            if (DIAG) {
-                long brushNs = System.nanoTime() - diagBrushStart;
-                diagBrushNs += brushNs;
-                diagBrushNsByScale[scale] += brushNs;
-            }
-            // W0：笔刷实际施加量 = sed 的变化（锁定/越界/零权重已被排除）。
-            if (ledger != null) ledger.brush(sed - sedBefore);
-
-            // ---- track 累积（SH water.h:113-117：本轮 discharge + 动量 volume·speed） ----
-            // ★ 2026-08-14 disOnly 段只写 disT（不写 mom——动量场影响蚀刻轨迹，保持蚀刻行为零变化）
-            if (disOnly) {
-                disT[idx] += wat;
-            } else {
-                disT[idx] += wat;
-                momXT[idx] += wat * dirX * Math.min(spd, spdCap);
-                momYT[idx] += wat * dirY * Math.min(spd, spdCap);
-            }
-
-            // ---- 局部 cascade（每 CASCADE_INTERVAL 步执行，对齐 SH 每步语义） ----
-            // ★ 2026-08-14 tracking / disOnly 跳过 cascade（不扰动地形）
-            if (!tracking && !disOnly && cascadeStrength > 0 && st % CASCADE_INTERVAL == 0) {
-                if (DIAG) diagCascadeCalls++;
-                long diagCascadeStart = DIAG ? System.nanoTime() : 0;
-                cascadeLocal(flat, bufSize, nix, niy, cascadeStrength, hs, cas, ledger);
-                if (DIAG) diagCascadeNs += System.nanoTime() - diagCascadeStart;
-            }
-
-            // NaN/Inf 守卫：陡峭下坡（dh 很负）可能导致 spd² + dh*GRAVITY < 0 → sqrt(NaN)
-            // 若溢出则降速为 0.1（允许液滴继续存活的极小速度，非致命）
-            float speedSq = spd * spd + dh * GRAVITY;
-            spd = speedSq > 1e-12f ? (float) Math.sqrt(speedSq) : 0.1f;
-            if (spd <= 0) {
-                finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
-                if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.SPEED);
-                addWater(lastIdx, wat);
-                return;
-            }
-            // ★ 2026-08-14 湖泊溢出续流：STALL 达阈值 → 转 tracking（不 return，液滴不死在洼地）；
-            //   走出洼地梯度恢复（brushDelta 回升）→ else 分支 tracking=false 恢复侵蚀。
-            //   disOnly 段跳过 STALL（保证 dis 走满 60 步覆盖）。
-            if (!disOnly) {
-                if (spd < stallSpeed && Math.abs(brushDelta) < stallDelta) {
-                    if (++stall >= STALL_MAX) tracking = true;
-                } else {
-                    stall = 0;
-                    tracking = false;   // 正常流动 / 找到溢出口 → 恢复侵蚀
-                }
-            }
-            wat *= (1 - EVAP_RATE);
+                if (stats != null) stats.steps++;
+                boolean disOnly = st >= stepLen;
+                if (stepDrop(c, d, st, disOnly)) return;
             }
         }
-        finishDrop(flat, bufSize, lastIdx, sed, locked, pad, baseSize, bOff, bn, false, ledger);
-        if (ledger != null) ledger.terminal(sed, ErosionLedger.Exit.END);
-        addWater(lastIdx, wat);
+        terminate(c, d, d.lastIdx, false, ErosionLedger.Exit.END);
+    }
+
+    /** 完成终止清理（落回余沙 → 记终止原因 → 出水账），返回 true 供 step 直接 return。 */
+    private boolean terminate(DropCtx c, DropState d, int idx, boolean boundary,
+                              ErosionLedger.Exit exit) {
+        finishDrop(c.flat, c.bufSize, idx, d.sed, c.locked, c.pad, c.baseSize,
+                c.bOff, c.bn, boundary, c.ledger);
+        if (c.ledger != null) c.ledger.terminal(d.sed, exit);
+        addWater(idx, d.wat);
+        return true;
+    }
+
+    /** 单步：推进方向/移动（失败即终止）→ 平衡浓度与笔刷 → track/cascade/速度/蒸发。 */
+    private boolean stepDrop(DropCtx c, DropState d, int st, boolean disOnly) {
+        if (advanceDrop(c, d, st)) return true;
+        postMoveDrop(c, d, st, disOnly);
+        return false;
+    }
+
+    /**
+     * 方向与移动阶段：边界检查 → 3×3 Sobel 梯度 → 惯性/动量/动量场修正 → 归一化 → 跨格移动 → 出界检查。
+     *
+     * @return true 表示液滴已终止（terminate 已执行），调用方直接 return
+     */
+    private boolean advanceDrop(DropCtx c, DropState d, int st) {
+        float[] flat = c.flat;
+        int bufSize = c.bufSize;
+        int ix = (int) d.posX, iy = (int) d.posY;
+        // P2：到达提取区边界即交给下游 tile，不在本地丢沙。
+        if (ix < 1 || ix >= bufSize - 2 || iy < 1 || iy >= bufSize - 2) {
+            return terminate(c, d, d.lastIdx, true, ErosionLedger.Exit.BOUNDARY);
+        }
+        int idx = iy * bufSize + ix;
+        d.idx = idx; d.ix = ix; d.iy = iy;
+        if (grain != null) grain.tick();     // W1-B：计步 + 沿程磨损
+
+        // 双线性高度 + 3×3 Sobel 方向（对齐 SH 抗噪法线语义；2×2 梯度对尖峰敏感）。
+        float fx = d.posX - ix, fy = d.posY - iy;
+        float hNW = flat[idx], hNE = flat[idx + 1];
+        float hSW = flat[idx + bufSize];
+        float hSE = flat[idx + bufSize + 1];
+        float h0 = hNW * (1 - fx) * (1 - fy) + hNE * fx * (1 - fy)
+                 + hSW * (1 - fx) * fy + hSE * fx * fy;
+        d.h0 = h0;
+        float hN = flat[idx - bufSize];
+        float hS = flat[idx + bufSize];
+        float hW = flat[idx - 1], hE = flat[idx + 1];
+        float hNW2 = flat[idx - bufSize - 1];
+        float hNE2 = flat[idx - bufSize + 1];
+        float hSW2 = flat[idx + bufSize - 1];
+        float hSE2 = flat[idx + bufSize + 1];
+        float gx = (hSE2 + 2 * hE + hNE2 - hSW2 - 2 * hW - hNW2) / 8f;
+        float gy = (hSW2 + 2 * hS + hSE2 - hNW2 - 2 * hN - hNE2) / 8f;
+        float glen = (float) Math.sqrt(gx * gx + gy * gy);
+
+        if (glen < 1e-12f) {
+            // P1 诊断：平坦区不随机漫步，直接终止落回（避免历史 chunk 边界墙）。
+            if (flatDeposit && d.dirX == 0 && d.dirY == 0) {
+                return terminate(c, d, idx, false, ErosionLedger.Exit.DIRECTION);
+            }
+            // 片流模式：梯度≈0 → 噪声驱动方向（世界坐标 hash，确定性无缝）。
+            if (d.dirX == 0 && d.dirY == 0 && st > 2) {
+                long nh = hash((c.ox + ix - c.pad) * 31 + 7, (c.oz + iy - c.pad) * 73 + 13);
+                d.dirX = ((float)(nh & 0xFFFF) / 65536f) * 0.6f - 0.3f;
+                d.dirY = ((float)((nh >>> 16) & 0xFFFF) / 65536f) * 0.6f - 0.3f;
+            } else if (d.dirX == 0 && d.dirY == 0) {
+                return terminate(c, d, idx, false, ErosionLedger.Exit.DIRECTION);
+            }
+            // 有前次惯性方向则使用
+        } else {
+            d.dirX = d.dirX * INERTIA - gx * (1 - INERTIA);
+            d.dirY = d.dirY * INERTIA - gy * (1 - INERTIA);
+        }
+
+        // ---- 动量偏置（放电量场） ----
+        float ld = c.dis[idx];
+        d.ld = ld;
+        if (ld > 1f) {
+            float a = MOMENTUM * ld / (ld + 10f);
+            d.dirX += a * gx; d.dirY += a * gy;
+        }
+        // ---- 动量场正反馈（SH water.h:97-99；本地近似 + 统一重新归一化） ----
+        float fmx = c.momX[idx], fmy = c.momY[idx];
+        float flen = (float) Math.sqrt(fmx * fmx + fmy * fmy);
+        if (flen > 1e-12f && c.momTransfer > 0f) {
+            float k = c.momTransfer * (fmx * d.dirX + fmy * d.dirY) / flen / (d.wat + ld);
+            d.dirX += k * fmx;
+            d.dirY += k * fmy;
+        }
+        float dlen = (float) Math.sqrt(d.dirX * d.dirX + d.dirY * d.dirY);
+        if (dlen < 1e-12f) {
+            return terminate(c, d, idx, false, ErosionLedger.Exit.DIRECTION);
+        }
+        d.dirX /= dlen; d.dirY /= dlen;
+
+        d.spd = (float) Math.sqrt(d.spd
+                + Math.abs(flat[idx] - h0) * GRAVITY);
+        d.posX += d.dirX * Math.min(d.spd, c.spdCap);
+        d.posY += d.dirY * Math.min(d.spd, c.spdCap);
+        // 出界 return（同循环顶部）
+        if (d.posX < 1 || d.posX >= bufSize - 2 || d.posY < 1 || d.posY >= bufSize - 2) {
+            return terminate(c, d, d.lastIdx, true, ErosionLedger.Exit.BOUNDARY);
+        }
+        return false;
+    }
+
+    /**
+     * 平衡浓度 / 岩性硬度 / 海岸驱动调制 → 邻域笔刷 → track 累积 → 局部 cascade → 速度与蒸发。
+     *
+     * <p>SH 统一平衡浓度：{@code c_eq=(1+ENTRAINMENT·flowGate)·max(0,−dh)·seaAtten}，
+     * 入海按 {@code seaFade·exp(−depth/SEA_ATTEN_DEPTH_E)} 逐步衰减（2026-12-23 用户口径）。</p>
+     */
+    private void postMoveDrop(DropCtx c, DropState d, int st, boolean disOnly) {
+        float[] flat = c.flat;
+        int bufSize = c.bufSize;
+        int nix = (int) d.posX, niy = (int) d.posY;
+        float nfx = d.posX - nix, nfy = d.posY - niy;
+        int nidx = niy * bufSize + nix;
+        d.lastIdx = nidx; d.nix = nix; d.niy = niy;
+        float nH0 = flat[nidx] * (1 - nfx) * (1 - nfy)
+                  + flat[nidx + 1] * nfx * (1 - nfy)
+                  + flat[nidx + bufSize] * (1 - nfx) * nfy
+                  + flat[nidx + bufSize + 1] * nfx * nfy;
+        float dh = nH0 - d.h0;
+        d.dh = dh;
+        float flowGate = shGate ? erfApprox(0.4f * d.ld) : d.ld / (d.ld + FLOW_SCALE);
+        if (nH0 < c.seaNorm) d.seaFade *= SEA_ATTEN_PER_STEP;
+        float seaDepth = Math.max(0f, c.seaNorm - d.h0);
+        float seaAtten = d.seaFade * (float) Math.exp(-seaDepth / SEA_ATTEN_DEPTH_E);
+        float heightDrop = Math.max(0f, -dh);
+        float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop * seaAtten;
+        float effD = 0.1f;
+        float delta = effD * (c_eq - d.sed);
+        if (delta > 0f) {
+            delta = modulateErosion(c, d, delta);
+        }
+        float brushDelta = delta;
+        float sedBefore = d.sed;
+        long diagBrushStart = DIAG ? System.nanoTime() : 0;
+        if (!d.tracking && !disOnly) {
+            if (DIAG) {
+                diagBrushCells += c.bn;
+                diagBrushCellsByScale[c.scale] += c.bn;
+                diagBrushLoops++;
+                if (brushDelta == 0f) diagZeroDeltaLoops++;
+            }
+            applyBrush(c, d, d.idx, delta, sedBefore);
+        }
+        if (DIAG) {
+            long brushNs = System.nanoTime() - diagBrushStart;
+            diagBrushNs += brushNs;
+            diagBrushNsByScale[c.scale] += brushNs;
+        }
+        if (c.ledger != null) c.ledger.brush(d.sed - sedBefore);
+
+        // ---- track 累积（SH water.h:113-117；disOnly 只写 disT 不写 mom） ----
+        if (disOnly) {
+            c.disT[d.idx] += d.wat;
+        } else {
+            c.disT[d.idx] += d.wat;
+            c.momXT[d.idx] += d.wat * d.dirX * Math.min(d.spd, c.spdCap);
+            c.momYT[d.idx] += d.wat * d.dirY * Math.min(d.spd, c.spdCap);
+        }
+        // ---- 局部 cascade（每 CASCADE_INTERVAL 步；tracking/disOnly 跳过） ----
+        if (!d.tracking && !disOnly && c.cascadeStrength > 0 && st % CASCADE_INTERVAL == 0) {
+            if (DIAG) diagCascadeCalls++;
+            long diagCascadeStart = DIAG ? System.nanoTime() : 0;
+            cascadeLocal(flat, bufSize, nix, niy, c.cascadeStrength, c.hs, c.cas, c.ledger);
+            if (DIAG) diagCascadeNs += System.nanoTime() - diagCascadeStart;
+        }
+        // NaN/Inf 守卫（陡峭下坡 spd² + dh·GRAVITY < 0 → sqrt(NaN) 时降为 0.1）
+        float speedSq = d.spd * d.spd + dh * GRAVITY;
+        d.spd = speedSq > 1e-12f ? (float) Math.sqrt(speedSq) : 0.1f;
+        if (d.spd <= 0) {
+            terminate(c, d, d.lastIdx, false, ErosionLedger.Exit.SPEED);
+            return;
+        }
+        // ★ 2026-08-14 湖泊溢出续流：STALL 达阈值转 tracking；梯度恢复则恢复侵蚀。
+        if (!disOnly) {
+            if (d.spd < c.stallSpeed && Math.abs(brushDelta) < c.stallDelta) {
+                if (++d.stall >= STALL_MAX) d.tracking = true;
+            } else {
+                d.stall = 0;
+                d.tracking = false;
+            }
+        }
+        d.wat *= (1 - EVAP_RATE);
+    }
+
+    /** 侵蚀侧调制：岩性抗蚀性（风化层优先）与海岸只读驱动（只作用于 delta>0）。 */
+    private float modulateErosion(DropCtx c, DropState d, float delta) {
+        int hwx = c.ox + (d.idx % c.bufSize) - c.pad;
+        int hwz = c.oz + (d.idx / c.bufSize) - c.pad;
+        float resistance = -1f;
+        if (c.regolith != null && c.regolith[d.idx] > 1e-6f && c.reg != null) {
+            // 风化层优先：中心格仍有 regolith → 按松散层抗蚀性调制。
+            resistance = sampleHardness(c.reg.resistance, c.reg.n, c.reg.originX, c.reg.originZ,
+                    hwx, hwz);
+        } else if (c.hard != null) {
+            resistance = sampleHardness(c.hard.grid, c.hard.n, c.hard.originX, c.hard.originZ,
+                    hwx, hwz);
+        }
+        if (resistance >= 0f) delta *= hardnessFactor(resistance);
+        // W4b：海岸只读驱动调制同一侵蚀 delta（只作用于侵蚀侧，不改沉积）。
+        if (marineEnergy != null) {
+            float marine = marineEnergy[d.idx];
+            if (marine > 0f) delta *= 1f + MARINE_GAIN * marine;
+        }
+        return delta;
+    }
+
+    /** 笔刷邻域分布 + 粒度/供给/风化层记账 + Phase 0 逐滴统计（仅 !tracking 且 !disOnly 调用）。 */
+    private void applyBrush(DropCtx c, DropState d, int idx, float delta, float sedBefore) {
+        float[] flat = c.flat;
+        int bufSize = c.bufSize;
+        int pad = c.pad;
+        for (int b = 0; b < c.bn; b++) {
+            int bi = idx + c.bOff[b];
+            if (bi < 0 || bi >= flat.length) continue;
+            if (c.locked != null) {
+                int bz = bi / bufSize, bx = bi % bufSize;
+                int bzL = bz - pad, bxL = bx - pad;
+                if (bzL >= 0 && bzL < c.baseSize && bxL >= 0 && bxL < c.baseSize
+                        && c.locked[bzL][bxL]) continue;
+            }
+            float weigh = delta * c.bWgt[b];
+            if (weigh == 0f) continue;
+            flat[bi] -= weigh;
+            d.sed += weigh;
+            // W1-B：同一笔进出记到粒度账本（正 = 取料，负 = 落淤）。不改高度。
+            if (grain != null) grain.exchange(bi, weigh);
+            if (c.supplyOut != null && weigh > 0f) c.supplyOut[bi] += weigh;
+            // S2.2：把取料优先记到 regolith；耗尽后剩余才算基岩。
+            if (c.regolith != null && weigh > 0f) {
+                float fromRegolith = Math.min(weigh, c.regolith[bi]);
+                if (fromRegolith > 0f) {
+                    c.regolith[bi] -= fromRegolith;
+                    if (c.ledger != null) c.ledger.regolithEroded(fromRegolith, c.scale);
+                }
+            }
+        }
+        if (c.stats != null) {
+            // 一步内 delta 的符号固定、bWgt 非负 ⇒ 步净量即 Σ|weigh|。
+            float stepWeigh = d.sed - sedBefore;
+            c.stats.abs += Math.abs(stepWeigh);
+            c.stats.net += stepWeigh;
+            c.stats.cells += c.bn;
+            if (d.ix >= c.stats.owLo && d.ix < c.stats.owHi
+                    && d.iy >= c.stats.owLo && d.iy < c.stats.owHi) {
+                c.stats.inCells += c.bn;
+                c.stats.inAbs += Math.abs(stepWeigh);
+                c.stats.inSteps++;
+            }
+            int disp = Math.max(Math.abs(d.ix - c.stats.spawnX), Math.abs(d.iy - c.stats.spawnY));
+            if (disp > c.stats.maxDisplacement) c.stats.maxDisplacement = disp;
+        }
     }
 
     /** SoilMachine seep 简化：表层水先蒸发一部分，再渗入土壤孔隙容量。 */

@@ -408,14 +408,9 @@ public final class MorphLandField {
      * <p>同点连续调用命中 last-(x,z) 缓存，返回<b>同一个</b> {@link Sample} 实例。</p>
      */
     public Sample sample(double x, double z) {
-        // ★ 2026-11-06【去掉整方法 synchronized】原先 {@code synchronized sample()} 把
-        //   "缓存命中判断 + tile 几何构建 + 全部采样运算" 一起锁住 ⇒ 全局串行化。
-        //   实机 jstack 实测 19 个 worker 阻塞在同一把锁上、唯一持锁者在建边界几何。
-        //
-        //   现在：① last-(x,z) 缓存与 tiles 各用窄锁；② 几何构建在锁外；
-        //        ③ 采样算术（mergeToEntries/*ForMerged/maskValue/overlay）依赖的对象都是
-        //           构造后只读的（catalog、tile.entryOfSite()、maskNode），本身无共享可写状态。
-        //   产出与原先逐位一致（同样的输入走同样的纯计算），变化只在并发时序。
+        // ★ 2026-11-06【去掉整方法 synchronized】原先把"缓存命中 + 几何构建 + 采样运算"
+        //   一起锁住 ⇒ 全局串行化（实机 jstack 19 worker 阻塞同一把锁）。
+        //   现在：① last-(x,z) 缓存与 tiles 各用窄锁；② 几何构建在锁外；③ 采样算术无共享可写。
         synchronized (tileLock) {
             if (cached != null && x == lastX && z == lastZ) {
                 cachedPoints++;
@@ -425,21 +420,13 @@ public final class MorphLandField {
         Tile tile = tileFor(x, z);          // 慢路径已在内部移出锁
         double[] merged = mergeToEntries(tile.entryWeightsOfSite(), tile.weights(x, z));
         // ★ 类型布局（可选）：按构造带重分配 recipe 权重，不叠加高度。
-        //   null ⇒ 不进入该分支 ⇒ 与旧口径逐位相同（P1 契约）。
         if (distributionFn != null) {
             distributionFn.distribute(x, z, merged);
         }
         double region = heightForMerged(x, z, merged);
         double select = maskValue(x, z);
         double covered = overlay(region, select, select < blendLow ? Double.NaN : oldCoverageHeight(x, z));
-        // ★ 阶段六修正（2026-11-17）：火山覆盖——类型层的独立几何覆盖，
-        //   与台地 overlay 同机制（用户裁定：火山属于「地形类型 = 局部具体化」）。
-        //
-        //   · 增盈式：`covered + edifice`（火山是建在既有地形上的山体，加法物理正确；
-        //     幅度 0.24e 只影响局部 240 wu 半径，不触发 trend 那样的预算问题）
-        //   · 陆上门控：edifice 内部按<b>火山中心</b>用 `volcanoLandProbe` 判定
-        //     （基线 `centerFactorOf` 的教训——逐点门控会让火山跨海岸线被斜切）
-        //   · trend=0 且无火山 ⇒ 逐位不变（原式分支）
+        // ★ 阶段六：火山覆盖（类型层独立几何覆盖，与台地 overlay 同机制）。
         double volcanoGate = 0.0;
         double volcanoEdifice = 0.0;
         if (volcanoRecipe != null) {
@@ -449,61 +436,16 @@ public final class MorphLandField {
                 volcanoGate = Math.min(1.0, volcanoEdifice / VolcanoRecipe.VOLCANO_TYPE_GATE);
             }
         }
-        // ★ 阶段五（2026-11-16）：构造趋势与地形类型<b>共用同一份高度预算</b>。
-        //
-        //   为什么不是朴素加法：现有类型系统已把 e 用到 MAX_LAND_HI_E=0.95，
-        //   而 heightFromE 硬钳在 e·verticalScale ≤ 1.0 ⇒ 纯加法会把山峰截平。
-        //   所以趋势「重新分配」预算，总量锁死：
-        //     e = GROUND_E + covered·E_SPAN·(1 − trend/MAX_LAND_HI_E) + trend
-        //   · trend = 0 ⇒ 与无趋势逐位相同（乘数 1、加数 0）
-        //   · trend > 0 ⇒ 类型起伏被压缩 (1−trend/0.95)，让出空间给趋势 → 峰顶仍 0.95
-        //   · trend 是 e 单位 ⇒ 随 maxY 自动等比（用户「自定义高度上限」设定）
+        // ★ 阶段五：构造趋势与地形类型共用同一份高度预算（见 #composeE 注释）。
         double trend = 0.0;
         if (trendFn != null) {
-            // crust01 由回调自行求（MorphTerrainSampler 注入的实现会读 ContinentField）。
-            // 传 NaN 表示「请回调自负其责」——本类不持有大陆场，无法给出权威值。
+            // crust01 由回调自行求；传 NaN 表示「请回调自负其责」——本类不持有大陆场。
             trend = trendFn.trend(x, z, Double.NaN);
-            if (!Double.isFinite(trend)) {
-                trend = 0.0;
-            }
+            if (!Double.isFinite(trend)) trend = 0.0;
             // 票槽同源偏置：趋势高处更倾向山地/高原（Σw 仍=1，由 normalize 保证）
-            if (trend != 0.0) {
-                biasByTrend(merged, trend);
-            }
+            if (trend != 0.0) biasByTrend(merged, trend);
         }
-        // ★★ 关趋势必须<b>逐位</b>复现旧产出（P1 双 SHA 契约）。
-        //   注意：即便 trend=0，若仍走新表达式，浮点乘/加顺序已与原式不同 ⇒
-        //   必须走独立分支，完全绕开新式。
-        double e;
-        if (trend == 0.0 && volcanoEdifice == 0.0) {
-            // ★ 2026-12-07（V2）：max(·,0) 是硬钳制；V2 用 C∞ 软正部（膝 0.02e）。
-            //   生产走原式 ⇒ P1 逐位不变。
-            double raw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
-            e = smoothOverlay ? softPos(raw, E_SOFT_KNEE_E) : Math.max(raw, 0.0);
-        } else {
-            // ★ 2026-11-16 修正（用户验收：初版把山脊压平了 + 灌水成湖）。
-            //
-            //   初版用 `covered·E_SPAN·(1 − trend/0.95) + trend`（压缩类型起伏腾预算）
-            //   ⇒ 山脊纹理被压糊、谷底相对抬升形成封闭洼地灌水。**错**：
-            //   类型起伏是「局部具体化」，不该被趋势压扁。
-            //
-            //   正解：<b>从余量里挤，不压扁整体</b>——
-            //     e = base + trend · (1 − base/LAND_E_CAP)
-            //   · 低地（base≈0.1）→ 趋势几乎全量（×0.9）
-            //   · 高山（base≈0.9）→ 趋势几乎为零（×0.1）
-            //   · 峰顶不超 LAND_E_CAP ⇒ 不触发 heightFromE 的钳制
-            //   · 类型起伏完全保留（山脊纹理不受影响）
-            //
-            //   ★ 火山（阶段六）同理用<b>余量注入</b>：`volcanoEdifice` 加在
-            //     trend 之前，与 trend 共用同一个 headroom 缩放（高山处火山
-            //     增量也被压缩，避免峰顶超 LAND_E_CAP）。
-            double baseRaw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
-            double base = smoothOverlay ? softPos(baseRaw, E_SOFT_KNEE_E)
-                    : Math.max(baseRaw, 0.0);
-            double headroom = Math.max(0.0, 1.0 - base / MorphScale.LAND_E_CAP);
-            double eRaw = base + (trend + volcanoEdifice) * headroom;
-            e = smoothOverlay ? softPos(eRaw, E_SOFT_KNEE_E) : Math.max(eRaw, 0.0);
-        }
+        double e = composeE(covered, trend, volcanoEdifice);
         Sample s = new Sample(region, covered, e, select, alphaOf(select), dominant(merged),
                 merged, activeCount(merged), trend, volcanoGate, volcanoEdifice);
         synchronized (tileLock) {
@@ -513,6 +455,25 @@ public final class MorphLandField {
             points++;
         }
         return s;
+    }
+
+    /**
+     * 最终 e = GROUND_E + covered·E_SPAN，再由趋势/火山做<b>余量注入</b>（不压扁类型起伏）。
+     *
+     * <p>★ 2026-11-16 修正：初版压缩类型起伏腾预算 ⇒ 山脊压糊、谷底灌水；正解是从余量挤：
+     * {@code e = base + (trend + volcanoEdifice)·(1 − base/LAND_E_CAP)}。
+     * trend=0 且无火山 ⇒ 走独立分支逐位复现旧式（P1 双 SHA 契约）；
+     * V2 用 C∞ 软正部 smoothOverlay（膝 0.02e），生产走 Math.max 原式。</p>
+     */
+    private double composeE(double covered, double trend, double volcanoEdifice) {
+        double raw = MorphScale.GROUND_E + covered * MorphScale.E_SPAN;
+        double base = smoothOverlay ? softPos(raw, E_SOFT_KNEE_E) : Math.max(raw, 0.0);
+        if (trend == 0.0 && volcanoEdifice == 0.0) {
+            return base;
+        }
+        double headroom = Math.max(0.0, 1.0 - base / MorphScale.LAND_E_CAP);
+        double eRaw = base + (trend + volcanoEdifice) * headroom;
+        return smoothOverlay ? softPos(eRaw, E_SOFT_KNEE_E) : Math.max(eRaw, 0.0);
     }
 
     /**

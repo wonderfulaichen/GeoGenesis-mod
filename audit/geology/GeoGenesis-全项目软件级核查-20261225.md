@@ -188,7 +188,14 @@
    `ProcessRuntimeCheck` + `CoreCacheConsistencyProbe` 入 `runWorldgenGate`。
 
 ### 批次 B：模块化/单位 P1（约 2–3 回合）
-1. 拆巨型类/长函数：优先 `TectonicField.sample`、`MorphTerrainSampler.terrainSample`、`ErosionEngine.simulateDrop`、`GeoGenesisTerrain.applyHydrologyValley`、`GeoGenesisGenerator` 单函数、`ModelHydrologyProvider.decideColumn`/`HydrologyPipeline`（后两者可并入水文升级）；目标公共方法 ≤80 行、每类单一职责。
+1. ~~拆巨型类/长函数：优先 `TectonicField.sample`、`MorphTerrainSampler.terrainSample`、`ErosionEngine.simulateDrop`、`GeoGenesisTerrain.applyHydrologyValley`、`GeoGenesisGenerator` 单函数、`ModelHydrologyProvider.decideColumn`/`HydrologyPipeline`（后两者可并入水文升级）；目标公共方法 ≤80 行、每类单一职责。~~ ◐ 2026-12-25 核心层已完成（B-5）：
+   `TectonicField.sample` 拆为 `findSeedNeighbours`/`boundaryGeometry`/`classifyBoundary`/`samplePairVotes`（`pairWeight`/`accumulatePair`/`summarizeVotes`）/`buildSample`；
+   `MorphTerrainSampler.terrainSample` 拆为 `sampleBaseStage`/`computeLandStage`/`guardSeaBed`；
+   `ErosionEngine.runErosionOnFlat` 拆为 `prepareRegolith`/`buildAllBrushes`/`runDropsForIteration`，`simulateDrop` 拆为 `DropCtx`/`DropState`/`advanceDrop`/`postMoveDrop`/`modulateErosion`/`applyBrush`；
+   `GeoGenesisTerrain.applyHydrologyValley` 拆为 `loadHydrologyColumns`/`applyLakeColumn`/`applyRiverColumn`/`clampNaturalSurfaceCells`；
+   `GeoGenesisGenerator.fillTerrainColumn`/`chooseSurface` 拆出 `prepareColumnRock`/`columnStateAt`/`subSurfaceState`/`visualChoice`/`naturalChoice`；
+   `OceanFeatures.compute` 拆出 `ridgeContribution`/`arcContribution`；`CrustField.of` 拆出 `plateauEBase`；`MorphLandField.sample` 拆出 `composeE`。
+   剩余超 80 行公共方法仅 `GeoGenesisConfig`/`ConfigKeyCatalog`/`ParticleTile.buildInternal`/`spawnAt`/`placeCustomTrees`/`MorphTerrainSampler` 构造器；`hydrology/**` 与 `client/**` 长函数留待水文升级/后续。行为零变化（`deltaSha=e6ee1b9f…`、`P1CellRenderProbe`/`ProcessRuntimeCheck` 不变）；`runWorldgenGate` PASS（13m02s，42 tasks）。
 2. ~~单位收口：Morph 的 `_BLOCKS` 常量改名 `_WU` 或按 `hs` 换算；`TerrainParams` 噪声尺度注释改 wu；`ModelHydrologyProvider.STEP` 注释改 blocks；统一 legacy/V2 米↔e 说明；把 `TerrainParams` 默认与新世界 `HeightProfile` 解耦~~ ✅ 2026-12-25 已完成：
    Morph `_BLOCKS`→`_WU`（MorphBoundaryGeometry/MorphLandField）+ 坐标注释统一；MorphOceanAssembler legacy 常量改名并标注；
    删除死常量 `ACTIVE_SHELF_DROP_BLOCKS`；`TerrainParams` 噪声尺度注释改 wu 且 `defaults()` 标注 legacy-320 兼容；
