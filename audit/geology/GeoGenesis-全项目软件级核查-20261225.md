@@ -277,3 +277,46 @@
 验证：`compileJava`/`compileDiagnosticsJava` PASS；`verifyBaseCore`/`verifyTerrainScale`/
 `verifyV2`/`runHeightProfileProbe`/`runErosionDeltaHashProbe`（`deltaSha=e6ee1b9f…` 不变）/
 `runP1CellRenderProbe`（新基准）PASS；`runWorldgenGate` PASS（16m10s，50 tasks）。
+
+---
+
+## 八、2026-12-26 追加：Batch D 运行时整链与全键配置门禁
+
+### D-1 headless MC 运行时整链门禁（`runMcRuntimeGate`）
+
+- 新增 `src/acceptance/java/com/geogenesis/acceptance/RuntimeChainAcceptance.java` + Gradle
+  run config `mcRuntimeGate`（headless dedicated server，`build/runtime-gate` 生成目录；
+  `level-type=geogenesis:geogenesis`、`level-seed=42`、`view-distance=3`）。
+- 流程：server ready → 在 server tick 中逐个强制 3x3 chunk（中心 (-522,-668)）到 `ChunkStatus.FULL`
+  → 读回真实方块与 `GeoGenesisTerrain.getChunkCells` 校验：
+  2304 列地形顶面非空气、装饰/原木/树叶/植物计数、地表下 8 格以下洞穴空气、计划水位/含水植物匹配、
+  `getAllStarts()` 有效非空结构 start。
+- 实测 PASS（2m03s，启动时冻结 `randomTickSpeed`/生物/昼夜/天气）：chunks=9 failed=0，
+  columns=2304 surfaceAir=0，above=2828 logs=233 leaves=2246 plants=232，caveAir=1772，
+  water=42/42，structureStarts=1 validNonEmptyStarts=1；报告
+  `build/runtime-gate/runtime-gate-report.txt`。失败路径已验证：任一条件不满足退出码 1，
+  Gradle `runMcRuntimeGate` FAILED。
+- 局限：当前只测 seed 42 / 3x3 / 默认 `v2-512`（未在运行时 gate 内再建自定义 profile 世界）；
+  装饰/结构检查为读回统计与 start 校验，不等价于完整结构底座/树冠跨 chunk 的长程验收；
+  `runWorldgenGate` 仍保持纯 Java；`runFullGate` 聚合三门禁。
+
+### D-2 全键配置有效性（`runConfigEffectProbeAll`）
+
+- `ConfigEffectProbe` 支持 `--batch=i/n` 切片；新增 `ConfigEffectBatchRunner`，默认
+  `min(8, max(2, cores/2))` 个独立 JVM 子批并行运行 `--all --batch=i/N`，任一子批非零即失败。
+- 92 个键 / 8 批实测 PASS（6m50s）：75 个改值改变产出、4 个 MC 运行时静态证据、
+  1 个枚举、6 个 PREVIEW_ONLY/DIAGNOSTIC、6 个专门验证。
+  验证：`runConfigEffectProbeAll` PASS；`runWorldgenGate` PASS（15m22s，50 tasks）；
+  `runMcRuntimeGate` PASS（2m03s）；`runErosionDeltaHashProbe` 仍 `e6ee1b9f…`；
+  `runP1CellRenderProbe` 新基准不变；`runDocGuard` PASS。
+- 本轮暴露并修复：
+  1. `minY/maxY/seaLevel`：生产由 `PerformanceSettings.sync() → WorldHeightSettings` 派生 profile，
+     原探针只测 TerrainParams/Sampler 指纹；补专门验证（改值后 `WorldHeightSettings.current()` 必须变化）。
+  2. `structurePlacementGateEnabled/structureSlopeTolerance/structureOceanMinDepth`：消费点在
+     `GeoGenesisGenerator.refreshStructureGate()` 的 MC 适配器；补专门验证（模拟同一注入并校验
+     `StructurePlacementAdapter.enabled()` / `StructureGateTuning.snapshot()` 变化）。
+  3. `erosionErodeMul`（以及同路径 `erosionStrength` 的速率部分）是**真实假开关**：
+     `ParticleTile` 传入的 `erodeSpeed` 在 `ErosionEngine.simulateDrop/postMoveDrop` 中从未读取，
+     `ParticleErosionConfigAdapter.snapshot()` 虽然已变化但输出逐位相同。修法：
+     `postMoveDrop` 用 `effD = RELAX_RATE * (erodeSpeed / ERODE_scale)`；默认
+     `strength=1, erodeMul=1` 时比值恒 1.0，`effD=0.1f` 逐位不变（`deltaSha=e6ee1b9f…` 验证）。

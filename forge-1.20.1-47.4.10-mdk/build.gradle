@@ -2700,6 +2700,14 @@ task runWorldgenGate {
     dependsOn 'runPreviewSameSourceProbe'
 }
 
+// 完整发布门禁：纯 Java 核心门禁 + headless MC 运行时整链 + 全键 ConfigEffect。
+//   gradlew runFullGate
+tasks.register('runFullGate') {
+    group = 'verification'
+    description = '完整门禁：runWorldgenGate + runMcRuntimeGate + runConfigEffectProbeAll'
+    dependsOn 'runWorldgenGate', 'runMcRuntimeGate', 'runConfigEffectProbeAll'
+}
+
 // 矿物过滤【行为】门禁（2026-09-18）：两模式各剔什�?+ 多模组零误删 + 开关真生效:
 //   gradlew runOreFilterBehaviorProbe
 task runOreFilterBehaviorProbe(type: JavaExec) {
@@ -3577,6 +3585,16 @@ minecraft {
                 geogenesis { source sourceSets.acceptance }
             }
         }
+        mcRuntimeGate {
+            main 'cpw.mods.bootstraplauncher.BootstrapLauncher'
+            client false
+            workingDirectory project.file('build/runtime-gate')
+            property 'forge.logging.console.level', 'info'
+            jvmArgs '-Xmx4G', '-Dgeogenesis.runtimeGate=true', '-Dgeogenesis.runtimeGate.seed=42'
+            mods {
+                geogenesis { source sourceSets.acceptance }
+            }
+        }
         structureInspect {
             main 'cpw.mods.bootstraplauncher.BootstrapLauncher'
             client true
@@ -3623,10 +3641,44 @@ tasks.register('runWorldBasinRoutingProbe', JavaExec) {
     maxHeapSize = '6g'
 }
 
+// Runtime gate uses an isolated generated server working directory.
+tasks.register('prepareRuntimeGateDir') {
+    doLast {
+        def dir = project.file('build/runtime-gate')
+        delete dir
+        dir.mkdirs()
+        new File(dir, 'eula.txt').setText('eula=true', 'UTF-8')
+        new File(dir, 'server.properties').setText("""online-mode=false
+level-name=world
+level-type=geogenesis:geogenesis
+level-seed=42
+gamemode=creative
+difficulty=peaceful
+allow-nether=false
+enable-command-block=false
+spawn-animals=false
+spawn-monsters=false
+spawn-npcs=false
+generate-structures=true
+view-distance=3
+simulation-distance=3
+max-tick-time=-1
+sync-chunk-writes=false
+enable-rcon=false
+motd=geogenesis-runtime-gate
+""", 'UTF-8')
+    }
+}
+tasks.matching { it.name == 'runMcRuntimeGate' }.configureEach {
+    dependsOn tasks.named('classes'), tasks.named('acceptanceClasses'),
+            tasks.named('prepareRuntimeGateDir')
+}
+
 // Client userdev metadata is populated after project evaluation.
 gradle.projectsEvaluated {
     minecraft.runs.acceptance.merge(minecraft.runs.client, false)
     minecraft.runs.structureInspect.merge(minecraft.runs.client, false)
+    minecraft.runs.mcRuntimeGate.merge(minecraft.runs.server, false)
 }
 
 // Pure Java lifecycle regression; does not start Minecraft or access saves.
@@ -3999,6 +4051,18 @@ tasks.register('runConfigEffectProbe', JavaExec) {
     classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.config.ConfigEffectProbe'
     maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 全键 ConfigEffect 分批并行入口（默认 4 个独立 JVM 子批；任一子批失败即非零退出）。
+//   gradlew runConfigEffectProbeAll [-PprobeArgs="--workers=4"]
+tasks.register('runConfigEffectProbeAll', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.config.ConfigEffectBatchRunner'
+    maxHeapSize = '512m'
     systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)

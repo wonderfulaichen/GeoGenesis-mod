@@ -92,8 +92,10 @@ public class ErosionEngine {
      */
     private static final int R_C = 7, DROPS_C = 120, LIFE_C = 20, SEG_LEN_C = 0, DIS_EXTRA_C = 0;
     /**
-     * 历史分尺度速率常量。当前只作为参数传入 {@code simulateDrop}，方法体未读取；
-     * 实际侵蚀/沉积统一用 {@code effD=RELAX_RATE=0.1}。不要把这些常量当成活参数。
+     * 分尺度基准速率。{@code erodeSpeed = ERODE_scale * strength * erodeMul}；
+     * {@code postMoveDrop} 以 {@code RELAX_RATE * erodeSpeed / ERODE_scale} 还原，
+     * 默认（strength=1, erodeMul=1）等价 {@code effD=RELAX_RATE=0.1}，
+     * 同时让 erosionStrength / erosionErodeMul 真正调制速率。
      */
     private static final float ERODE_C = 0.100f, DEPOSIT_C = 0.010f;
 
@@ -1085,7 +1087,8 @@ public class ErosionEngine {
         float seaAtten = d.seaFade * (float) Math.exp(-seaDepth / SEA_ATTEN_DEPTH_E);
         float heightDrop = Math.max(0f, -dh);
         float c_eq = (1f + ENTRAINMENT * flowGate) * heightDrop * seaAtten;
-        float effD = 0.1f;
+        float baseRate = c.scale == 0 ? ERODE_C : (c.scale == 1 ? ERODE_M : ERODE_F);
+        float effD = RELAX_RATE * (c.erodeSpeed / baseRate);
         float delta = effD * (c_eq - d.sed);
         if (delta > 0f) {
             delta = modulateErosion(c, d, delta);

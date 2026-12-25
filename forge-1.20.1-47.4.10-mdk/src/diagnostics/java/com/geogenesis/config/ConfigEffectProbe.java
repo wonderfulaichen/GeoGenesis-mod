@@ -92,10 +92,19 @@ public final class ConfigEffectProbe {
                     "src/main/java/com/geogenesis/worldgen/generator/GeoGenesisGenerator.java",
                     "if (!customTreesEnabled || terrain == null) return;"});
 
+    /** 新建世界纵向范围键：经 PerformanceSettings.sync() → WorldHeightSettings 派生 HeightProfile。 */
+    private static final java.util.Set<String> WORLD_HEIGHT_KEYS = java.util.Set.of(
+            "minY", "maxY", "seaLevel");
+
+    /** 结构门控键：经 StructureGateTuning / StructurePlacementAdapter 生效（MC 运行时消费）。 */
+    private static final java.util.Set<String> STRUCTURE_KEYS = java.util.Set.of(
+            "structurePlacementGateEnabled", "structureSlopeTolerance", "structureOceanMinDepth");
+
     public static void main(String[] args) throws Exception {
         boolean verbose = false;
         boolean all = false;
         java.util.Set<String> only = null;
+        int batchIndex = 0, batchCount = 1;
         for (String a : args) {
             if ("--verbose".equals(a) || "-v".equals(a)) verbose = true;
             else if ("--all".equals(a)) all = true;
@@ -104,9 +113,18 @@ public final class ConfigEffectProbe {
                 for (String k : a.substring("--only=".length()).split(",")) {
                     if (!k.isBlank()) only.add(k.trim());
                 }
+            } else if (a.startsWith("--batch=")) {
+                String[] p = a.substring("--batch=".length()).split("/");
+                if (p.length != 2) throw new IllegalArgumentException("--batch needs i/n: " + a);
+                batchIndex = Integer.parseInt(p[0]);
+                batchCount = Integer.parseInt(p[1]);
+                if (batchCount < 1 || batchIndex < 1 || batchIndex > batchCount) {
+                    throw new IllegalArgumentException("invalid --batch: " + a);
+                }
             }
         }
         if (only != null) verbose = true;
+        if (batchCount > 1 && !verbose) System.out.println("（配置键分批 " + batchIndex + "/" + batchCount + "）");
 
         try (var cfg = TerrainProbeConfigHolder.open()) {
             List<String> failures = new ArrayList<>();
@@ -114,6 +132,7 @@ public final class ConfigEffectProbe {
             List<String> noEffectPreview = new ArrayList<>();
             List<String> mcRuntimeVerified = new ArrayList<>();
             List<String> enumVerified = new ArrayList<>();
+            List<String> specialVerified = new ArrayList<>();
             int changed = 0, checked = 0;
 
             java.util.Set<String> keys;
@@ -130,11 +149,39 @@ public final class ConfigEffectProbe {
                 }
                 System.out.println("（默认只跑轻量键；生成器档键需 --all 或 --only=...）");
             }
+            if (batchCount > 1) {
+                java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+                int ordinal = 0;
+                for (String key : keys) {
+                    if (ordinal++ % batchCount == batchIndex - 1) selected.add(key);
+                }
+                keys = selected;
+            }
             for (String key : keys) {
                 ConfigKeyCatalog.Entry entry = ConfigKeyCatalog.of(key);
                 ConfigSpecRanges.Meta meta = ConfigSpecRanges.metaOf(key);
                 if (meta == null) {
                     skipped.add(key + "（spec 无此键）");
+                    continue;
+                }
+                if (WORLD_HEIGHT_KEYS.contains(key)) {
+                    checked++;
+                    if (verifyWorldHeightKey(key, meta)) {
+                        specialVerified.add(key);
+                    } else {
+                        failures.add(key + "：改值后 WorldHeightSettings 派生 profile 未变化");
+                    }
+                    if (verbose) System.out.printf(Locale.ROOT, "  %-32s WORLD_HEIGHT verified%n", key);
+                    continue;
+                }
+                if (STRUCTURE_KEYS.contains(key)) {
+                    checked++;
+                    if (verifyStructureKey(key, meta)) {
+                        specialVerified.add(key);
+                    } else {
+                        failures.add(key + "：改值后结构门控生效状态未变化");
+                    }
+                    if (verbose) System.out.printf(Locale.ROOT, "  %-32s STRUCTURE verified%n", key);
                     continue;
                 }
                 if (!meta.numeric() && meta.kind() != ConfigSpecRanges.Kind.BOOL) {
@@ -221,6 +268,8 @@ public final class ConfigEffectProbe {
                     + (mcRuntimeVerified.isEmpty() ? "" : " -> " + mcRuntimeVerified));
             System.out.println("  枚举键（档位切换已核）    : " + enumVerified.size()
                     + (enumVerified.isEmpty() ? "" : " -> " + enumVerified));
+            System.out.println("  世界高度/结构专门验证    : " + specialVerified.size()
+                    + (specialVerified.isEmpty() ? "" : " -> " + specialVerified));
             System.out.println("  跳过            : " + skipped.size());
             for (String s : skipped) System.out.println("    - " + s);
             if (!failures.isEmpty()) {
@@ -352,6 +401,63 @@ public final class ConfigEffectProbe {
         var terrain = new com.geogenesis.worldgen.terrain.GeoGenesisTerrain(gen);
         sb.append("river=").append(terrain.riversEnabled()).append('\n');
         return sb.toString();
+    }
+
+    /** 验证新建世界高度键：配置 → PerformanceSettings.sync → WorldHeightSettings.current(). */
+    private static boolean verifyWorldHeightKey(String key, ConfigSpecRanges.Meta meta) {
+        var snap = com.geogenesis.worldgen.generator.WorldHeightSettings.snapshot();
+        double original = readNumeric(key, meta);
+        try {
+            var base = com.geogenesis.worldgen.generator.WorldHeightSettings.current();
+            for (double probe : candidateValues(meta, original)) {
+                writeNumeric(key, meta, probe);
+                com.geogenesis.config.PerformanceSettings.sync();
+                var after = com.geogenesis.worldgen.generator.WorldHeightSettings.current();
+                if (!base.equals(after)) return true;
+            }
+            return false;
+        } finally {
+            writeNumeric(key, meta, original);
+            com.geogenesis.config.PerformanceSettings.sync();
+            com.geogenesis.worldgen.generator.WorldHeightSettings.restore(snap);
+        }
+    }
+
+    /** 验证结构门控键：配置 → 与 refreshStructureGate 同构的纯 Java 注入 → 生效状态变化。 */
+    private static boolean verifyStructureKey(String key, ConfigSpecRanges.Meta meta) {
+        var snap = com.geogenesis.worldgen.structure.StructureGateTuning.snapshot();
+        double original = readNumeric(key, meta);
+        try {
+            syncStructureFromConfig();
+            boolean baseEnabled = com.geogenesis.worldgen.generator.StructurePlacementAdapter.enabled();
+            var baseTuning = com.geogenesis.worldgen.structure.StructureGateTuning.snapshot();
+            for (double probe : candidateValues(meta, original)) {
+                writeNumeric(key, meta, probe);
+                syncStructureFromConfig();
+                if ("structurePlacementGateEnabled".equals(key)) {
+                    if (com.geogenesis.worldgen.generator.StructurePlacementAdapter.enabled() != baseEnabled) {
+                        return true;
+                    }
+                } else if (!baseTuning.equals(
+                        com.geogenesis.worldgen.structure.StructureGateTuning.snapshot())) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            writeNumeric(key, meta, original);
+            syncStructureFromConfig();
+            com.geogenesis.worldgen.structure.StructureGateTuning.restore(snap);
+        }
+    }
+
+    private static void syncStructureFromConfig() {
+        var c = GeoGenesisConfig.INSTANCE;
+        com.geogenesis.worldgen.generator.StructurePlacementAdapter.configure(
+                ConfigSafe.bool(c.structurePlacementGateEnabled, true));
+        com.geogenesis.worldgen.structure.StructureGateTuning.configure(
+                ConfigSafe.dbl(c.structureSlopeTolerance, 1.0),
+                ConfigSafe.dbl(c.structureOceanMinDepth, 1.5));
     }
 
     /**

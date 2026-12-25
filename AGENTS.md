@@ -23,7 +23,10 @@ gradlew.bat runClient          # 启动 Minecraft 客户端
 gradlew.bat runServer          # 启动服务器
 gradlew.bat runData            # 数据生成（输出到 src/generated/resources/）
 gradlew.bat runPreview --args=12345   # 独立预览窗口（纯 Java，不启动 MC）
-gradlew.bat runWorldgenGate    # 世界生成门禁（纳入的探针任一 FAIL 即构建失败）
+gradlew.bat runWorldgenGate    # 纯 Java 世界生成门禁（纳入的探针任一 FAIL 即构建失败）
+gradlew.bat runMcRuntimeGate   # MC 运行时整链门禁（headless dedicated server，seed 42，3x3 FULL）
+gradlew.bat runConfigEffectProbeAll # 全部配置键有效性（默认 8 子批并行；~7min）
+gradlew.bat runFullGate        # 三门禁合集：runWorldgenGate + runMcRuntimeGate + runConfigEffectProbeAll
 gradlew.bat verifyBaseCore     # 纯 Java 核心纯度检查（核心不得依赖 MC/Forge；已入门禁）
 ```
 
@@ -126,7 +129,7 @@ Forge 配置（白名单 ⚠ 项），待后续迁到适配端；`hydrology/**` 
 | `worldgen/terrain/HeightCurve.java` | `e ↔ Y` 的唯一生产换算（`heightFromE`）。⚠ 陆侧吃 `verticalScale`（默认 v2 约 413 格/e），海侧不吃（127 格/e），两者不对称；预览已委托同一 `HeightCurve`（`PlanePainter`/`PreviewDisplay`/`TerrainPreview`） |
 | `worldgen/terrain/TerrainScale.java` | ★ **高度路径阈值统一契约（纯 Java）**：`COAST_SLOPE_BAND_E`、`SEA_ATTEN_DEPTH_E/PER_STEP`、`SHORE_BAND_BLOCKS`、`SEABED_MARGIN_E`、`MORPH_GATE_*`、`LAND_WEIGHT_*_E`、`INLAND_SEA_FLOOR_OFFSET_RAW` 等集中登记；名字带 `_E`/`_BLOCKS`/`_RAW` 单位。新增高度/水文/侵蚀阈值先登记于此，禁止在业务类里写裸数字；`verifyTerrainScale`（已入 `runWorldgenGate`）静态守卫受管文件的 `*_E`/e 阈值常量必须引用 `TerrainScale`/`MorphScale`（纯 morph 内核对保持零父包依赖，用 `MorphScale`），带自测负控 |
 | `worldgen/terrain/HeightProfile.java` + `worldgen/generator/WorldHeightSettings.java` | 世界纵向范围（世界底/顶、海平面、自然地表边界）。2026-12-17 起 `seaLevel/minY/maxY` 是 `MORPH_ONLY` 真实新建世界设置（0=自动对齐），应用层 `PerformanceSettings`/`WorldProfileDatapack` 写入 `dimension_type` + world preset 数据包；已有世界只读存档中的 profile。★ 2026-12-25 起 legacy-320 分支已删除，所有 profile 统一 V2 高度映射（大陆 `worldMaxY` 预算 + 海岸斜率积分 + 地表包络收束） |
-| `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落 |
+| `worldgen/erosion/ErosionEngine.java` | 液滴水力侵蚀（SimpleHydrology 型，物质守恒）+ `cascadeLocal` 塌落。★ 2026-12-26：`erodeSpeed` 参数量化还原为 `effD = RELAX_RATE * (erodeSpeed / 基准尺度速率)`，让 `erosionStrength`/`erosionErodeMul` 真正生效；默认（1.0/1.0）逐位不变 |
 | `worldgen/hydrology/**` | **水文：见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md)**（生产唯一链 / 正典规格 / 铁律）|
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
@@ -310,14 +313,14 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
   ⚠ **不要写死探针数量** —— 增删频繁（2026-11-06 一天内就归档了 60 个 Java 探针
   + 42 个 `.py` 驱动）。要现数用：
   `git ls-files 'forge-1.20.1-47.4.10-mdk/src/diagnostics/**/*.java' | wc -l`
-  （2026-12-25 实测：645 个 tracked `.java`，其中 510 个是 `*Probe`/`*Check`）。
+  （2026-12-26 实测：646 个 tracked `.java`，其中 510 个是 `*Probe`/`*Check`）。
 - **探针进程无 Forge 环境，配置恒为默认值**；用户调过参数时，探针须解析
   `run/config/geogenesis-common.toml` 才能复现游戏行为。
 - **邻居 tile 连带生成极慢**：用单 tile 直取的探针专用方法，勿走会 fire-and-forget
   生成 8 邻居的常规入口。
 - ⚠ **带判据的探针必须使进程以非零状态退出**（`System.exit(非零)` 或未捕获异常让 `JavaExec` 失败），
-  否则 Gradle 报 `BUILD SUCCESSFUL`、门禁名存实亡。2026-12-25 实测：645 个诊断 `.java` 里
-  **163 个文件**出现 `System.exit`（其余多以抛异常承载失败，如 `P1CellRenderProbe`/`ProcessRuntimeCheck`）。现数：
+  否则 Gradle 报 `BUILD SUCCESSFUL`、门禁名存实亡。2026-12-26 实测：646 个诊断 `.java` 里
+  **164 个文件**出现 `System.exit`（其余多以抛异常承载失败，如 `P1CellRenderProbe`/`ProcessRuntimeCheck`）。现数：
   `git grep -l 'System\.exit' -- 'forge-1.20.1-47.4.10-mdk/src/diagnostics/**/*.java' | wc -l`
 - ⚠ **不要用受 `.gitignore` 过滤的搜索工具判断"文件是否存在"** ——
   权威做法是 `git status --ignored` 或显式路径列目录。
@@ -383,7 +386,16 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 ## 测试
 
 - 无单元测试文件（`src/test/` 为空）。`gameTestServer` run config 存在但未使用。
-- 验证靠：探针 + `runWorldgenGate` 门禁 + `runClient` 目检 + `runPreview` 看地形分布。
+- 验证靠：探针 + 三道门禁 + `runClient` 目检 + `runPreview` 看地形分布：
+  - `runWorldgenGate`：纯 Java 核心/流式层门禁（~16min，50 tasks）；
+  - `runMcRuntimeGate`：headless dedicated server 运行时整链门禁（`level-type=geogenesis:geogenesis`，
+    seed 42，9 个 chunk 强制 FULL，检查 `fillTerrainColumn` / decoration / carvers / structures /
+    最终水位与沉积后的 Cell 高度对齐；报告 `build/runtime-gate/runtime-gate-report.txt`；~2m03s（冻结 randomTick/生物/昼夜/天气）；
+    任一子项失败进程即非零退出）；
+  - `runConfigEffectProbeAll`：全部 92 个配置键 A/B 有效性（默认 8 个独立 JVM 子批；
+    世界高度 3 键经 `WorldHeightSettings`、结构 3 键经 `StructureGateTuning/Adapter` 专门验证；
+    ~6m50s）；
+  - `runFullGate`：以上三者合集。
   （探针数量不写死，现数命令见「调试开关与探针铁律」第一条。）
 
 ## 用户规则
