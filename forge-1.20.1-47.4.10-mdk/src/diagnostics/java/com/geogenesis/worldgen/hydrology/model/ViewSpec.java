@@ -15,7 +15,7 @@ package com.geogenesis.worldgen.hydrology.model;
  * <ul>
  *   <li>{@code STEP = 1} —— <b>1 像素 = 1 方块</b>；</li>
  *   <li>{@code RADIUS = 700} —— 半径 700 块 ⇒ 图像 <b>1401×1401</b>；</li>
- *   <li>默认中心 {@code (-140, 137)}、seed {@code 9139912035078620160}。</li>
+ *   <li>默认中心 {@code (-540, 1137)}（2026-12-26 用户选定 A）、seed {@code 9139912035078620160}。</li>
  * </ul>
  *
  * <h2>山体阴影口径</h2>
@@ -39,8 +39,14 @@ public final class ViewSpec {
      */
     public static final int RADIUS = 700;
     public static final long SEED = 9139912035078620160L;
-    public static final int CENTER_X = -140;
-    public static final int CENTER_Z = 137;
+    /**
+     * 正典中心（块）。2026-12-26 由 {@code (-140, 137)} 改为 {@code (-540, 1137)}（用户从 4 个候选中选定 A）：
+     * V2 地形重做后旧中心约 54.5% 是海，旧标准图（schema 119）已不可复现；A 为 99.9% 陆地、
+     * 河道 47408 像素 / 最大河网 6224 / 湖 184316。口径见
+     * {@code handoff/attachments/baseline-schema238-metadata-20261226.txt}。
+     */
+    public static final int CENTER_X = -540;
+    public static final int CENTER_Z = 1137;
 
     public static final int SEA_COLOR = 0x1F4E79;
     public static final int LAKE_COLOR = 0x4A90E2;

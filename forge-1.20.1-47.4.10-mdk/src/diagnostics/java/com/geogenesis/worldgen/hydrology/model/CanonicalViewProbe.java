@@ -550,7 +550,8 @@ public final class CanonicalViewProbe {
      *
      * <p>The file is read into a copy first; the user's TOML bytes are verified unchanged afterwards by the caller.</p>
      */
-    private static void loadUserConfig() {
+    /** 装入用户的 run/config/geogenesis-common.toml（包内共享给 StandardViewSurveyProbe）。 */
+    static void loadUserConfig() {
         Path src = Path.of("run", "config", "geogenesis-common.toml");
         if (!Files.exists(src)) {
             System.out.println("[canonical] WARNING: " + src.toAbsolutePath()

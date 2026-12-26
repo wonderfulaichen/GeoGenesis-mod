@@ -1,0 +1,62 @@
+GeoGenesis 现行标准图（V2 地形）— schema 238
+=====================================================
+记录时间：2026-12-26
+状态：**用户已认可，作为现行「标准图」**。
+用户裁定（原话，2026-12-26）：在 4 个候选中「我选A。」（= 中心 (-540, 1137)）
+取代：2026-10-29 的 schema 119 标准图（PNG 2309e45f…）—— V2 地形重做后旧中心约 54.5% 是海，
+      旧图不可用现行代码复现，旧「左带河道 23064 / 跌破 ~11000 即端口半接线」判据随之失效。
+
+-----------------------------------------------------
+1. 产出这张图的完整口径（缺一项都不可复现）
+-----------------------------------------------------
+命令：    gradlew runCanonicalViewProbe -Dhydro.viaProvider=true          （不带 probeArgs = 默认中心 = 本图）
+          （或直接 java -cp <sourceSets.diagnostics.runtimeClasspath> …CanonicalViewProbe 9139912035078620160 -540 1137 700，
+            工作目录 = forge-1.20.1-47.4.10-mdk；2026-12-26 核对过直调 java 与 Gradle 出图 SHA 相同）
+JVM 属性：仅 -Dhydro.viaProvider=true；其余 -D 一个都不带。
+配置：    run/config/geogenesis-common.toml
+          SHA256 = e04136b9f0dd8962e7ab16aa452d83a91cff50a8fd9f88bdc458acf7a13d706e
+          （由探针 CanonicalViewProbe.loadUserConfig 装入，与游戏同源）
+视图：    seed   = 9139912035078620160
+          center = (-540, 1137) blocks
+          radius = 700   step = 1  ⇒ 1401×1401 像素
+规格来源：diagnostics/.../model/ViewSpec.java（2026-12-26 起 CENTER_X/Z = -540 / 1137）
+路径：    生产 provider（ModelHydrologyProvider.columnsFor，region 512 + halo 96），
+          判据与 GeoGenesisGenerator 落水同式：湖 = lakePlan；河 = fillWater && waterSurfaceY > carvedGroundY。
+耗时：    chunks=8190，本机 247.9 s。
+
+-----------------------------------------------------
+2. 像素计数与哈希
+-----------------------------------------------------
+PNG 文件：build/standard-view/cand--540_1137/canonical.png（build/ 下未入库；重跑后位于
+           build/hydro-reassessment/canonical-<millis>/canonical.png）
+PNG SHA256 = 275f2b4f7fb965527d9c565bd830199ab59ca1ebd26631f6e8bfac8ded1a978c
+总像素 1962801 = sea 1822 + lake 184316 + river 47408 + dry 1729255      （陆地 99.9%）
+辅助量：河道连通分量(≥8px) 155 / 最大河网 6224 / 湖(≥8px) 52 / 海岸 216
+对照（出图时同批次的结果）：
+  旧中心 (-140,137)：sea 1069766（54.5%）/ lake 44325 / river 19588 —— 作废，仅留历史
+  候选 B (160,1837)：lake 298202 / river 41882（纯内陆）
+  候选 C (860,1837)：lake 325059 / river 41373 / sea 11870
+  候选 D (860,3237)：lake 307683 / river 48729 / sea 7503（河网分量 188 / 湖 84 / 海岸 731，备选保留）
+
+-----------------------------------------------------
+3. 实机查看
+-----------------------------------------------------
+世界种子 = 9139912035078620160（与出图同种子），中心附近 (-540, 1137)；
+文本记录为「用户看图选定 A」；未另附实机启动日志。
+
+-----------------------------------------------------
+4. 认可后已做的改动（2026-12-26）
+-----------------------------------------------------
+- ViewSpec.CENTER_X / CENTER_Z 由 -140 / 137 改为 -540 / 1137（javadoc 记明缘由）；
+- AGENTS.md「出图对照的正确口径」、docs/reference/HYDROLOGY.md §二·补2 与 §四 正典规格改以本图为准，
+  旧 schema 119 标准图标「已被取代」；
+- 选址工具 runStandardViewSurveyProbe 保留（CENTER/SEED 取 ViewSpec 默认值）。
+
+-----------------------------------------------------
+5. 本基准何时失效（失效即须重测，不可继续引用本文件的数字）
+-----------------------------------------------------
+- PreviewDisplay.CACHE_SCHEMA_VERSION != 238（或此后任何升版）
+- 改任何影响水文产出的代码（湖/河/岸/宽度/深度/骨架/端口）
+- run/config/geogenesis-common.toml 或其 SHA 变化
+- 换 seed / 中心 / 半径 / 步长
+- 上列任一默认值 / 开关变化

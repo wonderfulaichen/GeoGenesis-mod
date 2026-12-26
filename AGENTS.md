@@ -294,21 +294,24 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 4. **默认值一变 ⇒ 必须升 `CACHE_SCHEMA_VERSION` 并重出 1401² 生产图对拍。**
    对拍必须与"用户认可的标准图"比，不能拿自己上一次的产出当基准。
 
-### ★ 出图对照的正确口径（2026-10-29 补；当日晚更新为抽稀后基准）
-- **现行标准图**（用户实机认可）：`PNG 2309e45f…`、river=**52286**、lake=104341、
-  左带河道 **23064**；`sourceKeepFrac=0.7`（schema 119），**不带任何 `-D`**。
-  完整口径与实机佐证见 `handoff/attachments/baseline-schema119-metadata-20261029.txt`。
-  > ⚠ **2026-12-26 实测：该标准图已无法用现行代码复现。** `redesign/terrain-v2` 重做地形后，同 seed / 中心 / 半径
-  > 的正典图变为 湖 44110 / 河道格 19588 / 海占 54.5%，左带约 74% 是海（河道 3033）⇒ 下面"左带河道 23064 /
-  > 跌破 ~11000"的判据**不能套在 V2 地形上**。用户重立标准图之前，水文改动的对拍一律用**同代码关闭臂**
-  > （两臂只差被测项）。读数与口径见 `docs/reference/HYDROLOGY.md` §二·补2「对拍基准说明」。
-- 旧标准图 `PNG 20bde1c8…`（river=59250、左带 24824）是**抽稀前**口径，产出它必须
-  显式带 `-Dgeogenesis.boundaryPorts=true`；**已不是基准**，只能用于历史对拍。
+### ★ 出图对照的正确口径（2026-12-26 重立：用户选定 A）
+- **现行标准图**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
+  seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
+  dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。
+  口径：`gradlew runCanonicalViewProbe -Dhydro.viaProvider=true`（**只有这一个 `-D`**，不带 probeArgs = 默认中心），
+  配置 `run/config/geogenesis-common.toml`（SHA `e04136b9…`）。
+  元数据与完整口径见 `handoff/attachments/baseline-schema238-metadata-20261226.txt`。
+- 判"水文坏了"的**首选量化**：与上文件数字比（river 47408 / 河道分量 155 / 最大 6224 / lake 184316 / sea 1822），
+  并配合对照图看；对拍两臂必须口径完全相同（只差被测项）。
+- **已被取代**：schema 119 标准图 `2309e45f…`（river 52286 / lake 104341 / 左带河道 23064，中心 `(-140,137)`）
+  在 V2 地形下旧中心 54.5% 是海（左带约 74% 是海），**不可用现行代码复现**；其"左带河道跌破 ~11000 ⇒
+  端口半接线"判据只适用于旧视图，已失效，只能作历史参照。
+  更早的 `20bde1c8…`（抽稀前口径，产出须显式 `-Dgeogenesis.boundaryPorts=true`）与 `ab404ad7…`（旧默认
+  半接线几何，从来不是标准图，旧文档多处误当基准，已在 `docs/reference/HYDROLOGY.md` §〇bt/§〇bu 标注）
+  同样只是历史。
 - 任何"正典大图"记录**必须写明该臂的完整 JVM 属性**（"一个都不带"也要写明），否则无法复现。
-- **`ab404ad7…`（river=41928）是旧默认半接线几何，从来不是标准图。** 历史文档多处误当基准，
-  已在 `docs/reference/HYDROLOGY.md` §〇bt/§〇bu 标注；引用旧 SHA 前先确认其属性口径。
-- 判"水文坏了"的**首选量化**（schema 119 地形口径；V2 地形不适用，见上方警告）：1401² 图里
-  **左带（x<430, y 500..1390）河道像素**。schema 119 标准 23064（抽稀前为 24507~24824）；跌破 ~11000 ⇒ 端口半接线。
+- 选址工具：`gradlew runStandardViewSurveyProbe -PprobeArgs="seed,cx,cz,half,step,tag"`（只看侵蚀前基底高度 B，
+  仅用于选址、不作效果证据；不带参数时用 ViewSpec 当前中心）。
 
 ## 调试开关与探针铁律
 

@@ -854,18 +854,34 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   读回实测：默认臂两个窗口共 1962 个计划水块、外露 **0**（整条 runtime gate 2m28s PASS）；关闭臂外露 4
   （邻列干、实心顶 y152 对水面 y153），跨缝窗湖列 401 → 405——多出的 4 列正好是补掉这 4 个水墙的列。
   `runWorldgenGate` 全量 18m19s / 51 tasks PASS；`deltaSha = e6ee1b9f…` 不变；P1 高度 SHA 不变（无需重锚）。
-- **边界（如实）**：本规则**不改湖水位**，只把低于本湖水面的岸块并入本湖。`runWaterPhysicsProbe`
-  的"水位高于逃逸高度"读数仍在（seed 12345 湖 0：水位 125.536 vs 逃逸 101.447，±48~±192 wu 内稳定），
-  是尚未解决的独立议题。该探针的"干墙"是连续高度经验阈值（邻格高度 < 水位 − 0.5），贴岸扩张后剩的
+- **边界（如实）**：本规则**不改湖水位**，只把低于本湖水面的岸块并入本湖。
+  该探针的"干墙"是连续高度经验阈值（邻格高度 < 水位 − 0.5），贴岸扩张后剩的
   5 个高差全是 0.50~0.52、落块后同层被实心块挡住 ⇒ 亚块级误报；判水墙以 `runLakeShoreWallProbe` 为准。
+- **湖水位没有问题（2026-12-26 取证，曾疑"水位高于出口"已排除）**：`runWaterPhysicsProbe` 原先报
+  "水位比出口高 +7~+30 块"，原因是它的出口按**床面口径**算（障碍一律取雕刻后地面）——把最优路径还原出来，
+  它**全程待在湖里**（湖顶到窗口边）或沿出水河底走，读数是湖底鞍部而不是岸口。改为**水面口径**
+  （干格取地面、湿格取 max(地面, 水面)）后：seed 12345 与 seed 42 各两种窗口（±48 wu / ±96 wu）里，
+  所有水体的"水位 − 出口"都在 **−0.17 ~ +0.49 块**之间 ⇒ 湖正好蓄到各自盆地的最低岸口，符合短板设计，
+  不需要改生产代码。
+  ⚠ 用这个探针要注意：① **窗口要装得下整个湖**——湖顶到窗口边时检验是空的（读数恒等于水位），探针会把这类
+  水体列在 `[收敛]` 行，须把 `halfWu` 加倍重跑；② 它旧的"逐格点态收敛测试"已删除：`HydrologyBlockCarver.carveColumnAt`
+  是实验路径不是生产路径（同一格床/水面读 99.72/104.32，生产 `getChunkCells` 为 124.79/125.54，差 21 块）。
 - **对拍基准说明**：现行代码（关闭臂 = 改动前）的正典图读数是湖 44110 / 河道格 19588 / 海 1069766（54.5%），
   PNG `fac0625c…`；左带（x < 430, y 500..1390）现为 海 135254 / 干地 242217 / 河道 3033 / 湖 2196
   ⇒ §〇bu 的"现行标准图"（2026-10-29，schema 119：左带河道 23064）已不适用于 V2 地形（左带约 74% 是海）。
-  默认臂 PNG `97993287…`。⚠ 是否按 V2 地形重立标准图，待用户裁定；本次只与同代码关闭臂对拍。
+  默认臂 PNG `97993287…`。本次只与同代码关闭臂对拍。
   口径：`gradlew runCanonicalViewProbe -Dhydro.viaProvider=true`（关闭臂再加 `-Dgeogenesis.lakeShoreFlood=false`），
   配置 = `run/config/geogenesis-common.toml`（SHA `e04136b9…`），其余 `-D` 一个不带。
+- **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
+  seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
+  PNG `275f2b4f…`，sea 1822 / lake 184316 / river 47408 / dry 1729255（陆地 99.9%，chunks 8190，247.9s），
+  河道分量 155 / 最大 6224 / 湖 52 / 海岸 216。元数据
+  [`baseline-schema238-metadata-20261226.txt`](handoff/attachments/baseline-schema238-metadata-20261226.txt)。
+  选址用 `runStandardViewSurveyProbe`（只看基底高度 B，仅用于选址、不作效果证据；对照板
+  `build/standard-view/candidates-sheet.png`，备选 D `(860, 3237)`）。`ViewSpec.CENTER_X/Z` 已改 -540 / 1137。
 - **取证工具**：`runHydrologyEvidenceProbe`（可给焦点坐标：该格列计划、沿 x/z 的粗格剖面、±64 块中尺度图）、
-  `runHydroVisualBaselineProbe`（水体形态指标 + Cell SHA）。
+  `runHydroVisualBaselineProbe`（水体形态指标 + Cell SHA）、`runStandardViewSurveyProbe`（标准图选址：
+  基底地形概览 + 候选窗口陆地占比 / 起伏度）。
 
 ---
 
@@ -903,12 +919,16 @@ gradlew runCanonicalViewProbe -Dhydro.viaProvider=true -Dgeogenesis.inlandResolv
 | `radius` | **700** | ⇒ 1401×1401 |
 | `step` | **1** | 1 像素 = 1 方块 |
 | `seed` | `9139912035078620160` |  |
-| 中心 | `(-140, 137)` |  |
+| 中心 | `(-540, 1137)` | 2026-12-26 改（旧 `(-140, 137)`） |
 | 底图 | 无光照等高线 | **hillshade 会把谷画成脊**（已误判两次） |
 | 色标 | 固定（`ViewSpec.BAND_BASE/BAND_BLOCKS`） | 跨图可比 |
 
 **唯一来源**：`diagnostics/.../model/ViewSpec.java`。
 `ViewSpec.assertCanonicalRadius` 会硬断言 —— 传错半径的图**不可与正典图互相印证**。
+
+> **2026-12-26**：中心由 `(-140, 137)` 改为 `(-540, 1137)`（用户从 4 个候选中选定 A；旧中心在 V2 地形下约
+> 54.5% 是海，旧标准图不可复现）。现行基准与统计见 §二·补2「现行标准图」与
+> `handoff/attachments/baseline-schema238-metadata-20261226.txt`。
 
 ---
 

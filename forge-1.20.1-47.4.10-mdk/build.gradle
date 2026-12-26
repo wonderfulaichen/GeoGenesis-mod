@@ -2167,7 +2167,8 @@ task runHydrologyDeterminismProbe(type: JavaExec) {
 //   · runWaterPhysicsProbe：仍不入门禁。它的「干墙」是连续高度经验阈值（邻格高度 < 水位 − 0.5），
 //     会把落块后同层被实心块挡住的亚块级高差算进去（2026-12-26 实测湖岸贴岸扩张后剩 5 个"干墙"，
 //     高差全是 0.50~0.52）；水墙判据改由落块口径的 runLakeShoreWallProbe 承载。
-//     「水位高于逃逸高度」读数在 ±48~±192 wu 内稳定（非窗口假象），是尚未解决的独立议题，判据修好前不入门禁
+//     「水位高于出口」判据 2026-12-26 已改为水面口径（湿格取 max(地面, 水面)）：旧床面口径的最优路径全程待在湖里，
+//     报出的 +7~+30 块"违反"是误报；修后两个种子所有水体都在 ±0.5 块内（湖正好蓄到最低岸口）。干墙列仍是经验阈值 ⇒ 仍不入门禁
 //
 // 若某个探针长�?FAIL：请【移出本门禁并单开议题】，而不是删除探针�?
 // ==================================================================
@@ -3085,6 +3086,17 @@ task runCanonicalViewProbe(type: JavaExec) {
     }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 标准图候选选址（2026-12-26）：大范围地形概览图 + 候选窗口陆地占比/起伏（只采地形，不含水文；仅用于选址）
+//   gradlew runStandardViewSurveyProbe -PprobeArgs="seed,cx,cz,half,step,tag"
+task runStandardViewSurveyProbe(type: JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.StandardViewSurveyProbe'
+    maxHeapSize = '4g'
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(',') as List)
     }
 }
 
