@@ -170,7 +170,11 @@ public final class GeoGenesisTerrain {
         var runtime = generator.processRuntime();
         if (runtime == null) return;
         // riversEnabled 不在 ProcessContext.identity 里，但它决定是否产生雕刻列 ⇒ 进指纹。
-        String key = runtime.context().identity() + "|rivers=" + riversEnabled;
+        // 水文实验旋钮（河宽/断面/贴岸扩张等）同样不在 identity 里，但决定列内容 ⇒ 指纹进键，
+        // 否则改旋钮后旧列缓存被静默复用（"改了没生效"，与开关铁律同型）。
+        String key = runtime.context().identity() + "|rivers=" + riversEnabled
+                + "|hydro=" + com.geogenesis.worldgen.hydrology.model.ModelHydrologyProvider
+                        .outputStrategyFingerprint();
         hydrologyColumnCache = HydrologyColumnDiskCache.open(key);
     }
 

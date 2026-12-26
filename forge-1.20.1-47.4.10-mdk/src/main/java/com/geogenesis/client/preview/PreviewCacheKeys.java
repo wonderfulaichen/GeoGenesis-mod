@@ -51,8 +51,12 @@ public final class PreviewCacheKeys {
      * 类型份额/局部高度随真实构造带对齐。</p>
      * <p>237（2026-12-25）：删除 legacy-320 高度兼容分支；所有 profile 统一走 V2 链，
      * 自定义 HeightProfile 的高度映射从此与 V2 基底/类型布局同源。</p>
+     * <p>238（2026-12-26）：湖岸贴岸连通扩张（{@code -Dgeogenesis.lakeShoreFlood}，默认开；
+     * {@code =false} 为 A/B 关闭臂）——低于湖面的非河块经 4 邻连通到基准湖、且并入后不新增任何
+     * 外露（自身水块不露、不把邻格干墙换成落差墙）才并入湖，消除湖岸 1~3 块的直立水墙；
+     * 迭代到不动点，湖面积小幅增加。</p>
      */
-    public static final int SCHEMA_VERSION = 237;
+    public static final int SCHEMA_VERSION = 238;
 
     private PreviewCacheKeys() { }
 

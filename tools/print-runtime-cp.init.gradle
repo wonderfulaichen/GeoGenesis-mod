@@ -1,0 +1,11 @@
+// 打印 main / diagnostics 运行 classpath（给"参数带空格、gradlew.bat 无法转发"的探针直接用 java 跑）
+allprojects {
+    afterEvaluate { p ->
+        p.tasks.register('printRuntimeCp') {
+            doLast {
+                println 'CP=' + p.sourceSets.main.runtimeClasspath.asPath
+                println 'DIAGCP=' + p.sourceSets.diagnostics.runtimeClasspath.asPath
+            }
+        }
+    }
+}

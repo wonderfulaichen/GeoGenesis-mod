@@ -3,6 +3,7 @@ package com.geogenesis.worldgen.hydrology;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 import java.util.ArrayDeque;
@@ -49,7 +50,9 @@ public final class WaterPhysicsProbe {
         int halfWu = args.length > 3 ? Integer.parseInt(args[3]) : 96;
 
         TerrainParams tp = TerrainParams.defaults();
-        CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
+        // 生产高度曲线（与游戏/预览同源）。旧的 HeightProfile.range 构造地表上限取世界边界，
+        // 与 V2 的地表包络不同 ⇒ 同一湖水位读数整体偏移（实测 125.5 读成 99.5）。
+        CellGenerator gen = new CellGenerator(tp, HeightProfile.v2(), true);
         gen.seed(seed);
         double hs = tp.horizontalScale();
         GeoGenesisTerrain gt = new GeoGenesisTerrain(gen);
@@ -136,6 +139,7 @@ public final class WaterPhysicsProbe {
         System.out.printf("%-4s %-9s %7s %9s %9s %8s %9s %8s%n",
                 "水体", "水位", "面积", "盆底最低", "应有水位", "违反", "干墙格数", "判定");
         List<String> rows = new ArrayList<>();
+        List<String> wallCells = new ArrayList<>();   // 干墙明细（定位用，见表后）
         int bad = 0, wallBodies = 0;
         for (int id = 0; id < bodies.size(); id++) {
             int cnt = 0;
@@ -159,7 +163,11 @@ public final class WaterPhysicsProbe {
                     if (nx < 0 || nx >= n || nz < 0 || nz >= n) continue;
                     int ni = nz * n + nx;
                     if (wat[ni]) continue;
-                    if (h[ni] < level - 0.5) walls++;
+                    if (h[ni] < level - 0.5) {
+                        walls++;
+                        wallCells.add(describeWall(id, bx0 + cx2, bz0 + cz2, h[i], level,
+                                bx0 + nx, bz0 + nz, h[ni]));
+                    }
                 }
             }
             double required = escape(h, n, floorMinIdx(h, comp, id, n));
@@ -173,6 +181,7 @@ public final class WaterPhysicsProbe {
             }
         }
         for (String r : rows) System.out.println(r);
+        for (int k = 0; k < Math.min(wallCells.size(), 12); k++) System.out.println(wallCells.get(k));
         System.out.println();
         System.out.printf("水体总数 %d；其中【违反】（水位过高 或 存在干墙）%d 个，有干墙的 %d 个%n",
                 bodies.size(), bad, wallBodies);
@@ -194,6 +203,17 @@ public final class WaterPhysicsProbe {
             sectionConvergence(gen, bx0 + best % n, bz0 + best / n, hs, halfWu,
                     lvl[best]);
         }
+    }
+
+    /**
+     * 干墙明细（定位用）：水格与干邻格的世界坐标和高度。本探针的干墙判据是连续高度的经验阈值
+     * {@code 邻格高度 < 水位 − 0.5}，会把落块后并不外露的亚块级高差也算进去；
+     * 判"玩家看得见的水墙"以落块口径的 {@code LakeShoreWallMetrics}（{@code runLakeShoreWallProbe}）为准。
+     */
+    private static String describeWall(int id, int x, int z, double waterBed, double level,
+                                       int nx, int nz, double dryH) {
+        return String.format("干墙明细 水体%d 水格(%d,%d) 床=%.3f 水位=%.3f → 干邻(%d,%d) 地面=%.3f 高差=%.3f",
+                id, x, z, waterBed, level, nx, nz, dryH, level - dryH);
     }
 
     /**

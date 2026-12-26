@@ -298,13 +298,17 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 - **现行标准图**（用户实机认可）：`PNG 2309e45f…`、river=**52286**、lake=104341、
   左带河道 **23064**；`sourceKeepFrac=0.7`（schema 119），**不带任何 `-D`**。
   完整口径与实机佐证见 `handoff/attachments/baseline-schema119-metadata-20261029.txt`。
+  > ⚠ **2026-12-26 实测：该标准图已无法用现行代码复现。** `redesign/terrain-v2` 重做地形后，同 seed / 中心 / 半径
+  > 的正典图变为 湖 44110 / 河道格 19588 / 海占 54.5%，左带约 74% 是海（河道 3033）⇒ 下面"左带河道 23064 /
+  > 跌破 ~11000"的判据**不能套在 V2 地形上**。用户重立标准图之前，水文改动的对拍一律用**同代码关闭臂**
+  > （两臂只差被测项）。读数与口径见 `docs/reference/HYDROLOGY.md` §二·补2「对拍基准说明」。
 - 旧标准图 `PNG 20bde1c8…`（river=59250、左带 24824）是**抽稀前**口径，产出它必须
   显式带 `-Dgeogenesis.boundaryPorts=true`；**已不是基准**，只能用于历史对拍。
 - 任何"正典大图"记录**必须写明该臂的完整 JVM 属性**（"一个都不带"也要写明），否则无法复现。
 - **`ab404ad7…`（river=41928）是旧默认半接线几何，从来不是标准图。** 历史文档多处误当基准，
   已在 `docs/reference/HYDROLOGY.md` §〇bt/§〇bu 标注；引用旧 SHA 前先确认其属性口径。
-- 判"水文坏了"的**首选量化**：1401² 图里**左带（x<430, y 500..1390）河道像素**。
-  现行标准 23064（抽稀前为 24507~24824）；跌破 ~11000 ⇒ 端口半接线。
+- 判"水文坏了"的**首选量化**（schema 119 地形口径；V2 地形不适用，见上方警告）：1401² 图里
+  **左带（x<430, y 500..1390）河道像素**。schema 119 标准 23064（抽稀前为 24507~24824）；跌破 ~11000 ⇒ 端口半接线。
 
 ## 调试开关与探针铁律
 
@@ -387,10 +391,13 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 
 - 无单元测试文件（`src/test/` 为空）。`gameTestServer` run config 存在但未使用。
 - 验证靠：探针 + 三道门禁 + `runClient` 目检 + `runPreview` 看地形分布：
-  - `runWorldgenGate`：纯 Java 核心/流式层门禁（~16min，50 tasks）；
+  - `runWorldgenGate`：纯 Java 核心/流式层门禁（~18min，51 tasks；含 `runLakeShoreWallProbe`）；
   - `runMcRuntimeGate`：headless dedicated server 运行时整链门禁（`level-type=geogenesis:geogenesis`，
-    seed 42，9 个 chunk 强制 FULL，检查 `fillTerrainColumn` / decoration / carvers / structures /
-    最终水位与沉积后的 Cell 高度对齐；报告 `build/runtime-gate/runtime-gate-report.txt`；~2m03s（冻结 randomTick/生物/昼夜/天气）；
+    seed 42，主窗口 9 个 chunk 强制 FULL，检查 `fillTerrainColumn` / decoration / carvers / structures /
+    最终水位与沉积后的 Cell 高度对齐；**另加湖岸窗口做方块级读回**（`geogenesis.runtimeGate.extraWindows`，
+    坐标以 `build.gradle` 的 `mcRuntimeGate` 为准：湖列计划水块的 4 邻同 Y 不得是可穿透且**不含流体**的方块
+    ——海草等含水植物不是液体方块但里面是水，不算外露）；
+    报告 `build/runtime-gate/runtime-gate-report.txt`；冻结 randomTick/生物/昼夜/天气；
     任一子项失败进程即非零退出）；
   - `runConfigEffectProbeAll`：全部 92 个配置键 A/B 有效性（默认 8 个独立 JVM 子批；
     世界高度 3 键经 `WorldHeightSettings`、结构 3 键经 `StructureGateTuning/Adapter` 专门验证；
@@ -437,6 +444,12 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 11. **★ 精度 / 窗口必须写单位**（2026-12-24 用户要求）：任何方案、文档、讨论里出现精度、步长、
     窗口、半径等数字时，必须明确写出单位（`MC block` / `wu` / 水文格 等），禁止只写「2格」这类
     歧义表述；示例：「STEP = 2 blocks（= 1 wu）」「粗格 pass1 每格 16 blocks（= 8 wu）」。
+12. **★ 判断现象必须沿链路取证，不能只看渲染图就下结论**（2026-12-26 用户纠正）：
+    渲染图上的现象（大湖成团、暗带、无河、水边难看）首先是地形、门限、设计宽度的**结果**。
+    先沿 地形 → 侵蚀 → 水文求解 → 列发布 → Cell → 落块 逐段查证归属（取证探针
+    `runHydrologyEvidenceProbe`，可给焦点坐标出列计划 / 粗格剖面 / 中尺度图），再决定是不是问题、改哪一段。
+    量"水边好不好看"必须用尺子（湖岸水墙用 `LakeShoreWallMetrics`，门禁 `runLakeShoreWallProbe`），
+    并且**每个湖格用自己的水位**去量。
 
 ## 文档地图
 

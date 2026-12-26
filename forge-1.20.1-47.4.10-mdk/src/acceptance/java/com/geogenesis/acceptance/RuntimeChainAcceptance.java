@@ -46,7 +46,9 @@ import org.apache.logging.log4j.Logger;
  * blocks. This file lives in {@code src/acceptance} and is never packaged into
  * the production jar.</p>
  *
- * <p>Enabled by {@code -Dgeogenesis.runtimeGate=true}; exits non-zero on failure.</p>
+ * <p>Enabled by {@code -Dgeogenesis.runtimeGate=true}; exits non-zero on failure.
+ * {@code -Dgeogenesis.runtimeGate.extraWindows="cx,cz;cx,cz"} 追加只做湖岸水墙检查的 3×3 窗口
+ * （2026-12-26：湖列计划水块的 4 邻同 Y 不得是可穿透且不含流体的方块；海草等含水植物不算外露）。</p>
  */
 @Mod.EventBusSubscriber(modid = GeoGenesisMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class RuntimeChainAcceptance {
@@ -61,9 +63,18 @@ public final class RuntimeChainAcceptance {
     /** 结构检查锚点：seed 42 的已知沼泽小屋 chunk（历史实机报告）。 */
     private static final int CENTER_CX = Integer.getInteger("geogenesis.runtimeGate.centerCx", -522);
     private static final int CENTER_CZ = Integer.getInteger("geogenesis.runtimeGate.centerCz", -668);
+    /**
+     * 追加窗口（2026-12-26）：{@code "cx,cz;cx,cz"}，每个再加载一个 3×3 chunk 窗口，只做
+     * 湖岸水墙检查（主窗口之后依次执行）。用于把"含湖岸的窗口"纳入方块级读回。
+     */
+    private static final String EXTRA_WINDOWS =
+            System.getProperty("geogenesis.runtimeGate.extraWindows", "");
+    /** 判据：全部窗口读回的湖列水块数下限（防"窗口没有湖"空过）。 */
+    private static final long MIN_LAKE_WATER_BLOCKS = 200;
 
     private static final ArrayDeque<ChunkPos> chunkQueue = new ArrayDeque<>();
     private static final List<LevelChunk> loaded = new ArrayList<>();
+    private static final List<int[]> windows = new ArrayList<>();
     private static final List<String> report = new ArrayList<>();
     private static MinecraftServer server;
     private static ServerLevel level;
@@ -74,6 +85,9 @@ public final class RuntimeChainAcceptance {
     private static boolean finished;
     private static int chunkFailures;
     private static int chunkDone;
+    private static int windowIndex;
+    private static long lakeWaterBlocks;
+    private static long lakeWallBlocks;
 
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
@@ -111,19 +125,30 @@ public final class RuntimeChainAcceptance {
             report.add("heightProfile=" + generator.heightProfile().id());
             report.add("generator=" + generator.getClass().getName());
             report.add("window=3x3 centerChunk=(" + CENTER_CX + "," + CENTER_CZ + ")");
+            report.add("extraWindows=" + EXTRA_WINDOWS);
             report.add("terrain.riversEnabled=" + terrain.riversEnabled()
                     + " basinSedimentDefault=" + com.geogenesis.worldgen.process.ProcessContext
                     .basinSedimentDefault());
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    chunkQueue.add(new ChunkPos(CENTER_CX + dx, CENTER_CZ + dz));
-                }
+            windows.add(new int[]{CENTER_CX, CENTER_CZ});
+            for (String w : EXTRA_WINDOWS.split(";")) {
+                if (w.isBlank()) continue;
+                String[] a = w.split(",");
+                windows.add(new int[]{Integer.parseInt(a[0].trim()), Integer.parseInt(a[1].trim())});
             }
-            LOG.info("[runtime-gate] server ready seed={} profile={} chunks={}",
-                    level.getSeed(), generator.heightProfile().id(), chunkQueue.size());
+            enqueueWindow(windows.get(0));
+            LOG.info("[runtime-gate] server ready seed={} profile={} windows={}",
+                    level.getSeed(), generator.heightProfile().id(), windows.size());
         } catch (Throwable t) {
             LOG.error("[runtime-gate] setup failed", t);
             finish(2, "setup failed: " + t);
+        }
+    }
+
+    private static void enqueueWindow(int[] center) {
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                chunkQueue.add(new ChunkPos(center[0] + dx, center[1] + dz));
+            }
         }
     }
 
@@ -147,8 +172,20 @@ public final class RuntimeChainAcceptance {
         }
         inspecting = true;
         try {
-            boolean pass = inspect();
-            finish(pass ? 0 : 1, pass ? "ALL CHECKS PASS" : "runtime checks failed");
+            int[] center = windows.get(windowIndex);
+            boolean pass = windowIndex == 0 ? inspect() : inspectExtra(center);
+            if (!pass) {
+                finish(1, "runtime checks failed at window (" + center[0] + "," + center[1] + ")");
+                return;
+            }
+            loaded.clear();
+            if (++windowIndex < windows.size()) {
+                enqueueWindow(windows.get(windowIndex));
+                inspecting = false;
+                return;
+            }
+            boolean shore = lakeShoreSummary();
+            finish(shore ? 0 : 1, shore ? "ALL CHECKS PASS" : "lake shore wall check failed");
         } catch (Throwable t) {
             LOG.error("[runtime-gate] inspection failed", t);
             finish(2, "inspection failed: " + t);
@@ -208,6 +245,7 @@ public final class RuntimeChainAcceptance {
                 report.add("chunk(" + cx + "," + cz + ") cell array invalid");
                 continue;
             }
+            lakeShoreWalls(chunk, cells);
             int cminX = chunk.getPos().getMinBlockX(), cminZ = chunk.getPos().getMinBlockZ();
             for (int lx = 0; lx < 16; lx++) {
                 for (int lz = 0; lz < 16; lz++) {
@@ -296,19 +334,134 @@ public final class RuntimeChainAcceptance {
                 && caveAir > 0
                 && waterPlanned > 0 && waterTopBad == 0
                 && validStarts > 0;
-        report.add("pass=" + pass + " tags=fillTerrainColumn,decoration,carvers,structures,water/sediment");
+        report.add("mainWindowPass=" + pass
+                + " tags=fillTerrainColumn,decoration,carvers,structures,water/sediment");
+        LOG.info("[runtime-gate] main window {} (chunks={}, columns={}, above={}, logs={}, leaves={}, plants={}, caveAir={}, water={}/{}, starts={})",
+                pass ? "PASS" : "FAIL",
+                loaded.size(), columns, aboveNonAir, logs, leaves, plants, caveAir,
+                waterTopOk, waterPlanned, validStarts);
+        return pass;
+    }
+
+    /** 追加窗口：chunk 全部就绪 + 列有效 + 累计湖岸水墙（判据统一在 {@link #lakeShoreSummary}）。 */
+    private static boolean inspectExtra(int[] center) {
+        long lakeCells = 0;
+        for (LevelChunk chunk : loaded) {
+            int cx = chunk.getPos().x, cz = chunk.getPos().z;
+            Cell[] cells = terrain.getChunkCells(cx, cz);
+            if (cells == null || cells.length != 256) {
+                report.add("extra(" + center[0] + "," + center[1] + ") chunk(" + cx + "," + cz
+                        + ") cell array invalid");
+                return false;
+            }
+            lakeCells += lakeShoreWalls(chunk, cells);
+        }
+        boolean pass = loaded.size() == 9;
+        report.add("extraWindow(" + center[0] + "," + center[1] + ") chunks=" + loaded.size()
+                + " lakeCells=" + lakeCells + " pass=" + pass);
+        return pass;
+    }
+
+    private static final int[] SHORE_DX = {1, -1, 0, 0};
+    private static final int[] SHORE_DZ = {0, 0, 1, -1};
+
+    /**
+     * 湖岸水墙（方块级读回）：湖列计划水柱 {@code (surfaceY, waterTopY]} 内的每个水块，其 4 邻同 Y
+     * 的方块若"可穿透且不含流体"（空气 / 植物 / 树叶）⇒ 该水块侧面外露。只查 4 邻列所在 chunk
+     * 已加载的情况（{@code getChunkNow}，不触发邻居 chunk 生成）。
+     *
+     * @return 该 chunk 的湖列数
+     */
+    private static long lakeShoreWalls(LevelChunk chunk, Cell[] cells) {
+        long lakeCells = 0;
+        int baseX = chunk.getPos().getMinBlockX(), baseZ = chunk.getPos().getMinBlockZ();
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                Cell c = cells[lx * 16 + lz];
+                if (c == null || !c.lakeMask) continue;
+                AcceptanceProbe.Plan plan = AcceptanceProbe.plan(
+                        c, terrain.riversEnabled(), terrain.seaLevel());
+                if (!plan.water()) continue;
+                lakeCells++;
+                for (int y = plan.surfaceY() + 1; y <= plan.waterTopY(); y++) {
+                    lakeWaterBlocks++;
+                    for (int d = 0; d < 4; d++) {
+                        int x = baseX + lx + SHORE_DX[d], z = baseZ + lz + SHORE_DZ[d];
+                        LevelChunk neighbor = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                        if (neighbor == null) continue;
+                        if (isPassable(neighbor.getBlockState(new BlockPos(x, y, z)))) {
+                            lakeWallBlocks++;
+                            if (lakeWallBlocks <= 12) {
+                                report.add("lakeWall x=" + (baseX + lx) + " z=" + (baseZ + lz)
+                                        + " y=" + y + " lakeSurface=" + c.riverSurfaceY
+                                        + " h=" + c.height
+                                        + " neighbor(" + x + "," + z + ") " + columnInfo(x, z, y));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return lakeCells;
+    }
+
+    /**
+     * 诊断（只给样本行用）：某列的 Cell 摘要 + 该列在 {@code y} 的实际方块 + 自 {@code y+2} 向下第一个
+     * 非空气方块的高度。用于区分"实机列与纯 Java 探针不一致"（水文列问题）与"方块与 Cell 不一致"
+     * （落块问题）。
+     */
+    private static String columnInfo(int x, int z, int y) {
+        LevelChunk ch = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        Cell[] cs = terrain.getChunkCells(x >> 4, z >> 4);
+        Cell c = cs == null || cs.length != 256 ? null : cs[(x & 15) * 16 + (z & 15)];
+        StringBuilder sb = new StringBuilder();
+        if (c == null) {
+            sb.append("cell=null");
+        } else {
+            sb.append(String.format(Locale.ROOT, "cell[h=%.3f lake=%s river=%d surf=%.3f]",
+                    c.height, c.lakeMask, c.riverType, c.riverSurfaceY));
+        }
+        if (ch == null) {
+            sb.append(" chunk=null");
+            return sb.toString();
+        }
+        int top = y + 2;
+        while (top > y - 8 && ch.getBlockState(new BlockPos(x, top, z)).isAir()) top--;
+        sb.append(" here=").append(ch.getBlockState(new BlockPos(x, y, z)).getBlock().getName().getString())
+                .append(" topNonAir=y").append(top);
+        return sb.toString();
+    }
+
+    /**
+     * 侧面外露 = 邻块可穿透<b>且不含流体</b>（空气 / 植物 / 树叶）。含水植物（海草 / 海带，
+     * {@code waterlogged}）的方块状态不是液体方块，但里面是水 ⇒ 不算外露，与纯 Java 尺子
+     * {@code LakeShoreWallMetrics} 的"邻格干"同口径。2026-12-26 实机读回：只判 {@code liquid()} 时
+     * 850 个"外露"全部是湖面顶层海草，没有一个真水墙。
+     */
+    private static boolean isPassable(BlockState st) {
+        if (!st.getFluidState().isEmpty()) return false;
+        return st.isAir() || st.is(BlockTags.LEAVES) || st.getBlock() instanceof BushBlock
+                || st.getBlock() instanceof SugarCaneBlock || st.getBlock() instanceof VineBlock;
+    }
+
+    /** 汇总判据：读回的湖列水块侧面外露数必须为 0，且湖列水块数达下限（防窗口无湖空过）。 */
+    private static boolean lakeShoreSummary() {
+        boolean pass = chunkFailures == 0 && lakeWallBlocks == 0
+                && lakeWaterBlocks >= MIN_LAKE_WATER_BLOCKS;
+        report.add("lakeShore waterBlocks=" + lakeWaterBlocks + " exposedSides=" + lakeWallBlocks
+                + " minWaterBlocks=" + MIN_LAKE_WATER_BLOCKS);
+        report.add("pass=" + pass + " tags=fillTerrainColumn,decoration,carvers,structures,water/sediment,lakeShore");
         String text = String.join(System.lineSeparator(), report) + System.lineSeparator();
         try {
             Files.writeString(Path.of("runtime-gate-report.txt"), text, StandardCharsets.UTF_8);
             System.out.print("[runtime-gate]\n" + text);
         } catch (IOException e) {
             LOG.error("[runtime-gate] report write failed", e);
-            throw e;
+            return false;
         }
-        LOG.info("[runtime-gate] {} (chunks={}, columns={}, above={}, logs={}, leaves={}, plants={}, caveAir={}, water={}/{}, starts={})",
+        LOG.info("[runtime-gate] {} (lakeShore water={} exposed={}, chunks failed={})",
                 pass ? "RUNTIME GATE PASS" : "RUNTIME GATE FAIL",
-                loaded.size(), columns, aboveNonAir, logs, leaves, plants, caveAir,
-                waterTopOk, waterPlanned, validStarts);
+                lakeWaterBlocks, lakeWallBlocks, chunkFailures);
         return pass;
     }
 

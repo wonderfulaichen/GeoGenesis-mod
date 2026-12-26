@@ -47,7 +47,7 @@ final class ModelPolicyIdentity {
                 + "skeletonSelfRadius skeletonSelfExempt skeletonMaxRivers skeletonMeanderAmp skeletonSourceCells "
                 + "channelMinCells sourceKeepFrac sourceSpacing stepCrossGuard hydroBedEroded valleyMin valleyTrough "
                 + "bedConcave bedConcaveStep lakeSinkOff localLakeLevel flatBreak inlandResolved "
-                + "sewGap particleAmp particleMomentum boundaryPorts widthSmooth widthMonotone bankJitter "
+                + "sewGap lakeShoreFlood particleAmp particleMomentum boundaryPorts widthSmooth widthMonotone bankJitter "
                 + "riverWidth riverCrossSection riverBankHeight riverThresholdFrac minTailExtendNodes wDrop wDown "
                 + "wKeep continuousInertia wProx vectorTrace contBlend softAnchor softAnchorStiffness softAnchorIters "
                 + "handoffMaxRise strictD8 inertialD8 gradientDir gradientSpan continuousAnchor anchorStiffness "

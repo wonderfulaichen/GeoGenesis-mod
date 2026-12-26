@@ -373,14 +373,40 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                * pass1 只是承诺，pass2 才是真正发布的几何。</p>
                                */
                               DeterministicSkeleton.Result skel,
-                              double[] bankLowering) {
+                              double[] bankLowering,
+                              /**
+                               * ★ 贴岸闭合洪泛表（{@code LAKE_SHORE_FLOOD}，默认生产线才有内容；
+                               * 分层实验路径与兼容构造恒为 {@link ShoreFloodTable#EMPTY}）。
+                               * region 求解时算一次、随 RegionData 缓存 ⇒ 同一 region 内所有 chunk
+                               * （含连接器借用的邻 chunk）读同一张表，结果与生成顺序/并发无关。
+                               */
+                              ShoreFloodTable shoreFlood) {
         RegionData(HydrologyPipeline.Result pipe, RiverCenterlines.Result centerline, SegmentIndex skeletonSeg,
                    int originX, int originZ, ProductionDrainageAudit.Snapshot drainage) {
             this(pipe, centerline, skeletonSeg, originX, originZ, drainage, null, null, null, null, null,
-                    RIVER_BANK_HEIGHT ? RiverBankHeight.build(pipe) : null);
+                    RIVER_BANK_HEIGHT ? RiverBankHeight.build(pipe) : null, ShoreFloodTable.EMPTY);
         }
 
         int[][] sourcesOrEmpty() { return sources == null ? new int[0][] : sources; }
+    }
+
+    /**
+     * 贴岸闭合洪泛表：region 窗口内被并入湖的干陆块 → 湖面。按块键升序存储、二分查找。
+     *
+     * <p>键 = {@code (lx << 20) | lz}，{@code lx/lz} 为相对 region 窗口原点的块偏移
+     * （窗口边长 {@code nx × STEP < 2^20}）。窗口外的查询键必为负或越界 ⇒ 查不到 ⇒ NaN。</p>
+     */
+    private record ShoreFloodTable(long[] keys, double[] levels, int originX, int originZ) {
+        static final ShoreFloodTable EMPTY = new ShoreFloodTable(new long[0], new double[0], 0, 0);
+
+        /** 该块被并入的湖面；不在表内（未被并入 / 窗口外）⇒ NaN。 */
+        double surfaceAt(int blockX, int blockZ) {
+            if (keys.length == 0) return Double.NaN;
+            int lx = blockX - originX, lz = blockZ - originZ;
+            if (lx < 0 || lz < 0 || lz >= 1 << 20) return Double.NaN;
+            int i = java.util.Arrays.binarySearch(keys, ((long) lx << 20) | lz);
+            return i >= 0 ? levels[i] : Double.NaN;
+        }
     }
 
     private final ModelTerrainInput input;
@@ -533,7 +559,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             "geogenesis.bedConcave", "geogenesis.bedConcaveStep",
             // ---- 湖 / 判据 ----
             "geogenesis.lakeSinkOff", "geogenesis.localLakeLevel", "geogenesis.flatBreak",
-            "geogenesis.inlandResolved", "geogenesis.sewGap",
+            "geogenesis.inlandResolved", "geogenesis.sewGap", "geogenesis.lakeShoreFlood",
             // ---- 几何收尾 ----
             "geogenesis.particleAmp", "geogenesis.particleMomentum",
             "geogenesis.boundaryPorts", "geogenesis.widthSmooth", "geogenesis.widthMonotone",
@@ -1564,6 +1590,34 @@ public final class ModelHydrologyProvider implements AutoCloseable {
     static final double LAKE_EDGE_EPS = 1e-9;
 
     /**
+     * ★ 贴岸连通扩张（{@code -Dgeogenesis.lakeShoreFlood=false} 为 A/B 关闭臂），<b>默认开</b>。
+     *
+     * <p>【治什么】湖身份在 {@code STEP = 2 blocks} 粗格上按最近格点取值；岸线所在粗格的格点
+     * 采到岸（如 120.7 blocks），同格旁边那块却在水下（116.9）⇒ 整格按格点判非湖。块级精修
+     * 只【收缩】不扩张 ⇒ 那一块是干的，旁边湖列的水灌到 {@code floor(湖面)} ⇒ 侧面露出
+     * 1~3 块直立水墙（2026-12-26 实测 seed 12345 湖窗 192² chunks：干墙 192 对 / 249 块、最高 3 块）。</p>
+     *
+     * <p>【规则】region 求解时算一张洪泛表（见 {@link #buildShoreFlood}）：低于 {@code floor(湖面)}
+     * 的非湖、非河、非海块，经 4 邻连通到本 region 的<b>基准湖块</b>即成候选；但只有<b>并入后
+     * 不新增任何外露</b>的候选才保留 —— 自己的水块四面不露、也不把邻格的干墙换成落差墙，
+     * 迭代到不动点。湖面只用<b>真实湖面</b>，绝不用本格的逃逸高程（后者恒高于床面，
+     * 会把整片填洼谷地判成湖，2026-10 实测湖面积翻倍，已否决）。</p>
+     *
+     * <p>【不做】不改河列；不在共享湖域 / {@code worldWater} 分支扩张；不串联不同水位
+     * （两湖之间的低地保持干隔）。<b>边界带</b>：湖格常只被邻区管线判湖（"借来的湖"），本区表里
+     * 没有这个源 ⇒ 与借湖同源，改查同一邻区的表（本区表查不到时；4 邻有本区河段则不并入）。
+     * 判定是 (seed, 坐标, 配置) 的纯函数。</p>
+     *
+     * <p>【为什么不做成"闭合洪泛"】低于湖面且连通的干地可以一直延伸到别的流域：粗格上两湖之间
+     * 有 ≥ 湖面的分水脊，脊在块级有缺口 ⇒ 闭合洪泛穿过去，把下游两湖之间的鞍部淹成上游水位
+     * （实测单窗落差墙 0 → 323 对、最大 9 块、湖面积 +12.4%）。固定半径同样不行 ——
+     * 只是把水墙推到半径边缘。实测本规则（含边界带借邻区表）：4 个窗口 + seed 42 整个 region
+     * 的干墙全部归零、落差墙保持 0，湖面积 +1.46%（湖窗）。</p>
+     */
+    static final boolean LAKE_SHORE_FLOOD =
+            !"false".equals(System.getProperty("geogenesis.lakeShoreFlood"));
+
+    /**
      * 河岸自然扰动幅度（相对半宽的比例；0 = 关闭）。
      *
      * <p>参考 {@code 参考/hydrology/dynamicwaters-11.1.2} 的 {@code getRiverCarve}（字节码
@@ -1698,6 +1752,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
     HydrologyPipeline.Result pipeForProbe(int blockX, int blockZ) {
         return regionFor(blockX, blockZ).pipe();
+    }
+
+    /** 只读诊断：该块在本 region 贴岸洪泛表中的水位（不在表内为 NaN；关闭臂恒 NaN）。 */
+    double shoreFloodForProbe(int blockX, int blockZ) {
+        return regionFor(blockX, blockZ).shoreFlood().surfaceAt(blockX, blockZ);
     }
 
     /**
@@ -2723,6 +2782,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         boolean sharedLake = false;
         double sharedSurface = Double.NaN;
         double borrowedLakeSurface = Double.NaN;
+        double borrowedShore = Double.NaN;
         if (!c.sharedDoms.isEmpty()) {
             SharedLakeDomain.Decision sd = decideShared(c.sharedDoms, blockX, blockZ);
             if (sd.controlled()) {
@@ -2794,6 +2854,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 int ti = (int) Math.round((blockX - rr.originX()) / (double) STEP);
                 int tj = (int) Math.round((blockZ - rr.originZ()) / (double) STEP);
                 if (ti < 0 || tj < 0 || ti >= nn || tj >= nn) continue;   // 越界跳过
+                // 贴岸洪泛与"借湖"同源：边界带内的湖格常只被邻区判湖，本区洪泛表里没有它们这个源
+                //   ⇒ 本区表查不到时，用同一批邻区的表（取最低水位，最保守）。
+                if (LAKE_SHORE_FLOOD) {
+                    double rrShore = rr.shoreFlood().surfaceAt(blockX, blockZ);
+                    if (Double.isFinite(rrShore) && !(borrowedShore <= rrShore)) {
+                        borrowedShore = rrShore;
+                    }
+                }
                 if (rr.pipe().lake()[ti * nn + tj]) {
                     isLakeBlock = true;
                     // 湖标记与水位必须同源；不能给邻区的湖填本区非湖格的逃逸水位。
@@ -2810,6 +2878,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 }
             }
             if (isLakeBlock) half = 0;
+        }
+
+        // ★★ 贴岸连通扩张（LAKE_SHORE_FLOOD，规则与不做的事见常量注释）★★
+        //   只在默认生产线（!HIER、无 worldWater）对本 region 的基准湖生效；只扩非河列；
+        //   本区表查不到时借"借湖"的同一邻区的表（边界带内的湖常只被邻区判湖）。
+        //   置于邻区并集【之后】：邻区已判湖/借湖的块不再经这条路；surface 在下方 resolvedLakeSurface
+        //   的兜底分支被取用，后续湖列/湖口逻辑与既有湖块完全同一条路。
+        if (LAKE_SHORE_FLOOD && !HIER && !isLakeBlock && half <= 0 && rd.worldWater() == null) {
+            double shore = rd.shoreFlood().surfaceAt(blockX, blockZ);
+            // 借邻区表时，邻区表不认识本区的河段（会把河列当干陆、高估实心顶）⇒ 4 邻有本区河段则不并入。
+            if (!Double.isFinite(shore) && Double.isFinite(borrowedShore)
+                    && !touchesOwnRiver(c.segIndex, blockX, blockZ)) {
+                shore = borrowedShore;
+            }
+            if (Double.isFinite(shore) && eroded < shore - LAKE_EDGE_EPS) {
+                isLakeBlock = true;
+                surface = shore;
+                HydrologyMetrics.add("column.shoreFlood", 1L);     // 默认关、零开销
+            }
         }
 
         // ★★★ 2026-10-08【湖判据最终定案：用模型原生 `p.lake()`】★★★
@@ -3028,6 +3115,289 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         c.rdRx, c.rdRz, p.lake()[k]);
             }
             return ColumnPlan.plain(blockX, blockZ, surface);
+        }
+    }
+
+    // ==================================================================================
+    // ★★ 贴岸连通扩张（LAKE_SHORE_FLOOD）：region 级「无外露核」洪泛表 ★★
+    // ==================================================================================
+
+    /**
+     * 本 region 的贴岸洪泛表（region 求解时算一次，随 {@link RegionData} 缓存）。
+     *
+     * <h3>要修什么</h3>
+     * <p>粗格（{@code STEP = 2 blocks}）给湖身份，块级精修只收缩不扩张。岸线所在粗格的格点
+     * 采到岸（如 120.7），同格旁边那块却在水下（116.9）⇒ 整格按格点判干 ⇒ 湖水贴着低 2~3 块的
+     * 干地（直立水墙）。</p>
+     *
+     * <h3>为什么不能只做「闭合洪泛」（2026-12-26 实测）</h3>
+     * <p>低于某湖面且与之连通的干地可以一直延伸到<b>别的流域</b>：粗格上两湖之间有 ≥ 湖面的
+     * 分水脊，脊在块级有缺口 ⇒ 闭合洪泛穿过去，把下游两湖之间的鞍部整片淹成上游水位，
+     * 单窗口新增落差墙 323 对（最大 9 块）。"能连通到"不是并入的充分条件。</p>
+     *
+     * <h3>规则：并入一个块，当且仅当并入后不新增任何外露</h3>
+     * <ol>
+     *   <li><b>基准湖块</b>：粗格 {@code p.lake()[k]} 判湖且该块侵蚀后地面低于
+     *       {@code p.waterSurface()[k] - LAKE_EDGE_EPS} —— 与 {@link #decideColumn} 的块级精修同式。</li>
+     *   <li><b>候选</b>：非湖、非河列、非海，地面低于 {@code floor(湖面)}（放得下至少一块水），
+     *       且经候选块与基准湖块 4 邻连通。</li>
+     *   <li><b>核</b>（迭代到不动点）：候选 b 若有 4 邻 c 满足任一条即剔除 ——
+     *       ① c 不在本次集合内且实心顶低于 {@code floor(湖面)}（干低地 / 更低的水 / 海 /
+     *       水面更低的河；河按 {@link #decideColumn} 同式的发布水面计）：
+     *       并入后 b 的水块侧面外露；② c 是水位<b>更高</b>的水（它水位湖块 / 河）：并入只会把 c|b 的干墙
+     *       换成落差墙。被剔除的 b 成为干低地，继续剔除它的候选邻居 ⇒ 剔除沿低地级联，
+     *       停在"每个块都被 ≥ 水面的岸或同水位的水围住"的一圈。不动点与剔除顺序无关。</li>
+     *   <li>湖面<b>升序</b>逐水位执行；已被更低水位并入的格对更高水位是阻挡（水位之间保留干隔）。</li>
+     * </ol>
+     *
+     * <p><b>保证</b>：并入块都紧邻同水位的水，并入后自身水块不外露，邻格原有外露只减不增
+     * ⇒ 湖格水块外露单调不增、落差墙不新增。留下的只有真正贴岸的闭合低地。
+     * 判定是 (seed, 坐标, 配置) 的纯函数。</p>
+     *
+     * <p><b>为什么 region 级</b>：缓岸滩地可延伸十余块，逐列搜索要么截断、要么每列重算整片连通区。
+     * region 级一次算完，每列只剩一次二分查找。搜索限定在本 region 窗口内（越界邻居视为不存在）。</p>
+     */
+    /** 该块的 4 邻里是否有本区河段命中（半宽 &gt; 0）。 */
+    private static boolean touchesOwnRiver(SegmentIndex seg, int blockX, int blockZ) {
+        if (seg == null || seg.isEmpty()) return false;
+        for (int d = 0; d < 4; d++) {
+            SegmentIndex.Hit h = seg.nearest(blockX + CONNECTOR_DX[d], blockZ + CONNECTOR_DZ[d]);
+            if (h != null && h.half > 0) return true;
+        }
+        return false;
+    }
+
+    private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
+                                            int ox, int oz, double[] bankDrop) {
+        return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop).build(p);
+    }
+
+    /** {@link #buildShoreFlood} 的工作数组；只在 region 求解期短暂存在，不进缓存。 */
+    private static final class ShoreFloodBuilder {
+        private static final int UNKNOWN = Integer.MIN_VALUE;      // 尚未求实心顶
+        private static final byte DRY = 0, SOURCE = 1, JOINED = 2, SEA = 3;
+
+        private final int side, cells, ox, oz, seaTop;
+        private final double sea;
+        private final SegmentIndex seg;
+        private final ModelTerrainInput input;
+        private final HydrologyPipeline.Result pipe;   // 河列目标水面的回退值（逃逸高程双线性）
+        private final double[] bankDrop;               // 岸水高差下移量（RIVER_BANK_HEIGHT 关时为 null）
+        private final double[] lake;     // 水位（SOURCE / JOINED 有效）
+        private final int[] solid;       // 实心顶 = 最高实心方块 Y（见 resolve）
+        private final byte[] kind;       // DRY / SOURCE / JOINED / SEA
+        private final byte[] river;      // 0 未判定 / 1 河列 / 2 非河列
+        private final int[] mark, cand;  // 代次戳：== gen ⇒ 属于本水位的集合 / 是候选
+        private final int[] queue, list, sources;
+        private final double[] sourceLevel;
+        private int sourceCount, gen;
+
+        ShoreFloodBuilder(int side, SegmentIndex seg, int ox, int oz, ModelTerrainInput input,
+                          HydrologyPipeline.Result pipe, double[] bankDrop) {
+            this.side = side;
+            this.cells = side * side;
+            this.seg = seg;
+            this.ox = ox;
+            this.oz = oz;
+            this.input = input;
+            this.pipe = pipe;
+            this.bankDrop = bankDrop;
+            this.sea = input.mappedSeaLevel();
+            this.seaTop = top(sea);
+            this.lake = new double[cells];
+            this.solid = new int[cells];
+            this.kind = new byte[cells];
+            this.river = new byte[cells];
+            this.mark = new int[cells];
+            this.cand = new int[cells];
+            this.queue = new int[cells];
+            this.list = new int[cells];
+            this.sources = new int[cells];
+            this.sourceLevel = new double[cells];
+            java.util.Arrays.fill(solid, UNKNOWN);
+        }
+
+        private static int top(double surface) {
+            return (int) Math.floor(surface + 1e-9);
+        }
+
+        ShoreFloodTable build(HydrologyPipeline.Result p) {
+            collectSources(p);
+            double done = Double.NEGATIVE_INFINITY;
+            for (double level; (level = lowestLevelAbove(done)) < Double.POSITIVE_INFINITY; ) {
+                flood(level);
+                done = level;
+            }
+            return pack();
+        }
+
+        /** 基准湖块：块 → 最近粗格；粗格判湖且该块地面低于湖面（与 decideColumn 块级精修同式）。 */
+        private void collectSources(HydrologyPipeline.Result p) {
+            final int n = p.nx();
+            for (int lx = 0; lx < side; lx++) {
+                int gi = clamp((int) Math.round(lx / (double) STEP), n);
+                for (int lz = 0; lz < side; lz++) {
+                    int gj = clamp((int) Math.round(lz / (double) STEP), n);
+                    int k = gi * n + gj;
+                    if (!p.lake()[k]) continue;
+                    double s = p.waterSurface()[k];
+                    double ground = input.processHeightAtBlock(ox + lx, oz + lz);
+                    if (!(ground < s - LAKE_EDGE_EPS)) continue;
+                    int i = lx * side + lz;
+                    kind[i] = SOURCE;
+                    lake[i] = s;
+                    solid[i] = top(s);
+                    sources[sourceCount] = i;
+                    sourceLevel[sourceCount] = s;
+                    sourceCount++;
+                }
+            }
+        }
+
+        /** 严格高于 {@code above} 的最低湖面（湖面按 1e-9 归并）；没有则 +∞。 */
+        private double lowestLevelAbove(double above) {
+            double best = Double.POSITIVE_INFINITY;
+            for (int t = 0; t < sourceCount; t++) {
+                double s = sourceLevel[t];
+                if (s > above + 1e-9 && s < best) best = s;
+            }
+            return best;
+        }
+
+        private boolean isSourceOf(int i, double level) {
+            return kind[i] == SOURCE && Math.abs(lake[i] - level) <= 1e-9;
+        }
+
+        /** 单一湖面：候选 BFS → 核迭代 → 落表。 */
+        private void flood(double level) {
+            final int top = top(level);
+            gen++;
+            int tail = 0, count = 0;
+            for (int t = 0; t < sourceCount; t++) {
+                int s = sources[t];
+                if (isSourceOf(s, level)) {
+                    mark[s] = gen;
+                    queue[tail++] = s;
+                }
+            }
+            for (int head = 0; head < tail; head++) {
+                int ci = queue[head] / side, cj = queue[head] % side;
+                for (int d = 0; d < 4; d++) {
+                    int ni = ci + CONNECTOR_DX[d], nj = cj + CONNECTOR_DZ[d];
+                    if (ni < 0 || nj < 0 || ni >= side || nj >= side) continue;
+                    int j = ni * side + nj;
+                    if (mark[j] == gen || kind[j] != DRY) continue;
+                    resolve(j);
+                    if (river[j] == 1 || kind[j] == SEA || solid[j] >= top) continue;
+                    mark[j] = gen;
+                    cand[j] = gen;
+                    queue[tail++] = j;
+                    list[count++] = j;
+                }
+            }
+            int pending = 0;
+            for (int t = 0; t < count; t++) {
+                if (exposed(list[t], top, level)) queue[pending++] = list[t];
+            }
+            for (int head = 0; head < pending; head++) {
+                int b = queue[head];
+                if (cand[b] != gen) continue;
+                cand[b] = 0;
+                int bi = b / side, bj = b % side;
+                for (int d = 0; d < 4; d++) {
+                    int ni = bi + CONNECTOR_DX[d], nj = bj + CONNECTOR_DZ[d];
+                    if (ni < 0 || nj < 0 || ni >= side || nj >= side) continue;
+                    int e = ni * side + nj;
+                    if (cand[e] == gen && exposed(e, top, level)) queue[pending++] = e;
+                }
+            }
+            for (int t = 0; t < count; t++) {
+                int b = list[t];
+                if (cand[b] != gen) continue;
+                kind[b] = JOINED;
+                lake[b] = level;
+                solid[b] = top;
+            }
+        }
+
+        /** 候选 b 并入后是否新增外露（规则 ①② 见 {@link #buildShoreFlood}）。 */
+        private boolean exposed(int b, int top, double level) {
+            int bi = b / side, bj = b % side;
+            for (int d = 0; d < 4; d++) {
+                int ni = bi + CONNECTOR_DX[d], nj = bj + CONNECTOR_DZ[d];
+                if (ni < 0 || nj < 0 || ni >= side || nj >= side) continue;
+                int c = ni * side + nj;
+                if (cand[c] == gen || isSourceOf(c, level)) continue;
+                int sc = solidAt(c);
+                if (sc < top) return true;                         // ① 低邻
+                if (sc > top && (kind[c] != DRY || river[c] == 1)) {
+                    return true;                                    // ② 更高的水（它水位湖 / 河）
+                }
+            }
+            return false;
+        }
+
+        /** 求块 i 的实心顶：河列 = 发布水面、海 = 海平面、其余 = 地面；同时判定是否河列。 */
+        private void resolve(int i) {
+            if (river[i] == 0) {
+                SegmentIndex.Hit h = seg == null || seg.isEmpty() ? null
+                        : seg.nearest(ox + i / side, oz + i % side);
+                river[i] = h != null && h.half > 0 ? (byte) 1 : (byte) 2;
+            }
+            if (solid[i] != UNKNOWN) return;
+            double ground = input.processHeightAtBlock(ox + i / side, oz + i % side);
+            if (river[i] == 1) {
+                solid[i] = riverTop(i, ground);
+            } else if (ground < sea) {
+                kind[i] = SEA;
+                solid[i] = seaTop;
+            } else {
+                solid[i] = (int) Math.floor(ground);
+            }
+        }
+
+        private int solidAt(int i) {
+            resolve(i);
+            return solid[i];
+        }
+
+        /**
+         * 河列的实心顶 = 发布水面的整数层。与 {@link #decideColumn} 的河列分支<b>同式</b>：
+         * 段目标水面（缺省回退到粗格水面的双线性）→ 只占原地形挖出的空间 → 岸水高差下移。
+         * ⚠ 两处须一起改；漂移会被 {@code LakeShoreWallProbe} 的落差墙判据抓住。
+         */
+        private int riverTop(int i, double ground) {
+            int lx = i / side, lz = i % side, bx = ox + lx, bz = oz + lz;
+            final int n = pipe.nx();
+            int gi = clamp((int) Math.round(lx / (double) STEP), n);
+            int gj = clamp((int) Math.round(lz / (double) STEP), n);
+            SegmentIndex.Hit h = seg.nearest(bx, bz);
+            double target = Double.isFinite(h.surface) ? h.surface
+                    : bilinear(pipe.waterSurface(), n, gi, gj, ox, oz, bx, bz, STEP);
+            double surface = RiverCrossSection.containedSurface(ground, target);
+            if (RIVER_BANK_HEIGHT && bankDrop != null) {
+                surface = RiverBankHeight.surface(surface,
+                        bilinear(bankDrop, n, gi, gj, ox, oz, bx, bz, STEP), sea);
+            }
+            return top(surface);
+        }
+
+        private ShoreFloodTable pack() {
+            int count = 0;
+            for (byte k : kind) if (k == JOINED) count++;
+            if (count == 0) return ShoreFloodTable.EMPTY;
+            long[] keys = new long[count];
+            double[] surfaces = new double[count];
+            int at = 0;
+            for (int lx = 0; lx < side; lx++) {
+                for (int lz = 0; lz < side; lz++) {
+                    if (kind[lx * side + lz] != JOINED) continue;
+                    keys[at] = ((long) lx << 20) | lz;          // 索引序 = 键升序
+                    surfaces[at] = lake[lx * side + lz];
+                    at++;
+                }
+            }
+            return new ShoreFloodTable(keys, surfaces, ox, oz);
         }
     }
 
@@ -4543,7 +4913,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         lastFineMs = (System.nanoTime() - t0) / 1e6;
         // ★ v2：分层实验路径不产出 typed 端口 ⇒ 最终骨架载荷如实为 null（不冒充 pass2）。
         return new RegionData(p, cl, skelSeg, originX, originZ, drainage, world, worldWater,
-                regionSources, regionShaped, null, RIVER_BANK_HEIGHT ? RiverBankHeight.build(p) : null);
+                regionSources, regionShaped, null, RIVER_BANK_HEIGHT ? RiverBankHeight.build(p) : null,
+                ShoreFloodTable.EMPTY);
     }
 
     /** 最近一次细层求解耗时（ms）——性能诊断（与 {@link HierarchicalHydrology.Diag#LAST_FINE_MS} 同源）。 */
@@ -4668,9 +5039,12 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // ★★★ 生产实际走的就是这里（HIER=false ⇒ `solve()` 的这条分支）★★★
         //   上次漏了它 ⇒ 探针读到的 sources 恒为 null ⇒ 源头 0 个。
         //   ⚠ 这条路径必须与 2495 行那条【一起】维护，否则只对一半。
+        double[] bankDrop = RIVER_BANK_HEIGHT ? bankLowering(base, rx, rz) : null;
         RegionData rd = new RegionData(p, cl, skelSeg, base.originX(), base.originZ(), drainage,
                 null, null, sr.sources(), sr.shapedPolys(), sr.skel(),
-                RIVER_BANK_HEIGHT ? bankLowering(base, rx, rz) : null);
+                bankDrop,
+                LAKE_SHORE_FLOOD ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
+                        : ShoreFloodTable.EMPTY);
         // #region agent log: D 冷区依赖成本拆分，实机确认后清理
         if (com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled()) {
             com.geogenesis.diagnostics.WorldGenProfiler.stutterLog("D", "model-region-" + rx + "-" + rz,

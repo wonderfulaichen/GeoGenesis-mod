@@ -2075,8 +2075,10 @@ task runRiverLakeLevelProbe(type: JavaExec) {
 
 // Water physics audit: level vs required (minimax escape) + dry-wall count (2026-09-17):
 //   gradlew runWaterPhysicsProbe [-PprobeArgs="seed wuX wuZ halfWu"]
+//   ⚠ 仓库路径含空格时 gradlew.bat 转发不了带空格的参数：先 --init-script ../tools/print-runtime-cp.init.gradle printRuntimeCp
+//     取 diagnostics classpath，再直接 java -cp 跑。探针在 src/diagnostics（2026-12-26 修 classpath，此前指向 main 找不到主类）。
 task runWaterPhysicsProbe(type: JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
+    classpath = sourceSets.diagnostics.runtimeClasspath
     mainClass = 'com.geogenesis.worldgen.hydrology.WaterPhysicsProbe'
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
@@ -2162,8 +2164,10 @@ task runHydrologyDeterminismProbe(type: JavaExec) {
 //   · runLandEConformityProbe�?026-09-18 实测 FAIL（最大单步跳�?0.056e > 目标 0.02e）�?
 //     这是【刻意保留的靶子】而非回归 —�?探针内注释明�?保持严格判据并如实报 FAIL�?
 //     不为了让 CI 变绿而放宽阈�?，README「已知限制」亦有记�?�?勿为它放宽阈�?
-//   · runWaterPhysicsProbe：判�?`viol<=0.5 && walls==0` 已过�?
-//     �?7.088 �?±96wu 窗口假象�?3 个干墙是已接受的结构性上限）�?永远不可�?PASS，需先修判据
+//   · runWaterPhysicsProbe：仍不入门禁。它的「干墙」是连续高度经验阈值（邻格高度 < 水位 − 0.5），
+//     会把落块后同层被实心块挡住的亚块级高差算进去（2026-12-26 实测湖岸贴岸扩张后剩 5 个"干墙"，
+//     高差全是 0.50~0.52）；水墙判据改由落块口径的 runLakeShoreWallProbe 承载。
+//     「水位高于逃逸高度」读数在 ±48~±192 wu 内稳定（非窗口假象），是尚未解决的独立议题，判据修好前不入门禁
 //
 // 若某个探针长�?FAIL：请【移出本门禁并单开议题】，而不是删除探针�?
 // ==================================================================
@@ -2698,6 +2702,10 @@ task runWorldgenGate {
     //   精确档同源（TerrainQueue/CellCache vs getChunkCells 逐字段一致）。
     dependsOn 'runPreviewUnifiedProbe'
     dependsOn 'runPreviewSameSourceProbe'
+    // 湖岸水墙（2026-12-26 纳入门禁）：生产 Cell 的湖格水块侧面不得外露（干墙 + 落差墙 = 0）。
+    //   不加会退化：贴岸洪泛失效 ⇒ 岸线粗格连坐的干墙回归（实测 192 对/最高 3 块）；
+    //   或被改回闭合洪泛 ⇒ 多级湖群被桥接出落差墙（实测 323 对/最高 9 块）。
+    dependsOn 'runLakeShoreWallProbe'
 }
 
 // 完整发布门禁：纯 Java 核心门禁 + headless MC 运行时整链 + 全键 ConfigEffect。
@@ -3590,7 +3598,15 @@ minecraft {
             client false
             workingDirectory project.file('build/runtime-gate')
             property 'forge.logging.console.level', 'info'
-            jvmArgs '-Xmx4G', '-Dgeogenesis.runtimeGate=true', '-Dgeogenesis.runtimeGate.seed=42'
+            // extraWindows（2026-12-26，中心 chunk 坐标，每个再加载一个 3×3 只做湖岸水墙读回）：
+            //   (-528,-663) = seed 42 右湖北端含河口；(-539,-672) = 跨 region 北边界（z = -10752）的湖岸。
+            //   坐标用 runLakeShoreWallProbe 多窗口实测选定（两者水墙均为 0）。
+            // lakeShoreFlood 只在命令行显式给出时透传：`gradlew runMcRuntimeGate -Dgeogenesis.lakeShoreFlood=false`
+            //   跑关闭臂，验证湖岸读回检查会红（默认值只在 ModelHydrologyProvider.LAKE_SHORE_FLOOD 一处定义）。
+            def shoreFloodArg = System.getProperty('geogenesis.lakeShoreFlood')
+            jvmArgs(['-Xmx4G', '-Dgeogenesis.runtimeGate=true', '-Dgeogenesis.runtimeGate.seed=42',
+                     '-Dgeogenesis.runtimeGate.extraWindows=-528,-663;-539,-672']
+                    + (shoreFloodArg == null ? [] : "-Dgeogenesis.lakeShoreFlood=".concat(shoreFloodArg)))
             mods {
                 geogenesis { source sourceSets.acceptance }
             }
@@ -4028,6 +4044,48 @@ tasks.register('runPreviewMapProbe', JavaExec) {
     systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 水文视觉基线形态指标（只读生产 getChunkCells 发布字段；不重跑水文模型）。
+//   gradlew runHydroVisualBaselineProbe -PprobeArgs="seed,cx,cz,size,tag"
+tasks.register('runHydroVisualBaselineProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.HydroVisualBaselineProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 水文现象归属取证（只读生产 Cell + 本 region 管线原始场 discharge/channel/lake/resolved）。
+//   gradlew runHydrologyEvidenceProbe -PprobeArgs="seed,cx,cz,size,tag[,focusX,focusZ]"
+//   焦点可选：给出时追加焦点格列计划、沿 x/z 的粗格剖面与 ±64 块中尺度图。
+tasks.register('runHydrologyEvidenceProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.HydrologyEvidenceProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 湖岸水墙门禁（2026-12-26）：生产 Cell 里湖格水块的侧面不得外露于空气（干墙 + 落差墙）。
+//   不加会退化：贴岸洪泛（ModelHydrologyProvider.buildShoreFlood 的「无外露核」）有两种静默回归，
+//   图上都只表现为"水边不好看"—— ① 洪泛失效/默认被关 ⇒ 岸线粗格连坐的干墙回归
+//   （实测 seed 12345 湖窗 192² chunks：192 对、最高 3 块）；② 改回"闭合洪泛" ⇒ 穿过粗格分水脊，
+//   把多级湖群桥接出落差墙（同窗 323 对、最高 9 块）。
+//   gradlew runLakeShoreWallProbe                                   # 默认湖窗
+//   gradlew runLakeShoreWallProbe -PprobeArgs="seed,cx,cz,size[,tag];seed,cx,cz,size[,tag]"
+tasks.register('runLakeShoreWallProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.LakeShoreWallProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(';') as List)
     }
 }
 
