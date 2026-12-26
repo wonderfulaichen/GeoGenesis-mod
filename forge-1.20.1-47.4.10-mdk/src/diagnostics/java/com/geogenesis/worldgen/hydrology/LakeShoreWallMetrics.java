@@ -29,8 +29,11 @@ import java.util.Locale;
  * 该干列会被灌平。这类墙带 {@code patched} 标志，不计入外露。</p>
  */
 public final class LakeShoreWallMetrics {
-    private static final int[] DX = {1, -1, 0, 0};
-    private static final int[] DZ = {0, 0, 1, -1};
+    /** 4 邻偏移（探针诊断可复用）。 */
+    public static final int[] DX_D = {1, -1, 0, 0};
+    public static final int[] DZ_D = {0, 0, 1, -1};
+    private static final int[] DX = DX_D;
+    private static final int[] DZ = DZ_D;
     private static final double SEA = HeightProfile.v2().seaLevelY();
 
     private LakeShoreWallMetrics() { }
@@ -116,6 +119,46 @@ public final class LakeShoreWallMetrics {
 
     private static boolean lake(Cell c) {
         return c.lakeMask;
+    }
+
+    /**
+     * 河格（落块口径）：非湖、非海、非湿地浅水塘（{@code wetlandWater}）、`riverType != 0` 且水面高于地面
+     * （与 {@link #wet} 同式）。
+     */
+    public static boolean river(Cell c) {
+        return c.riverType != 0 && !c.lakeMask && !c.wetlandWater && c.height >= SEA - 1e-9 && wet(c);
+    }
+
+    /**
+     * 度量窗口内河格的 4 邻外露：以河格 a 的发布水面（{@code riverSurfaceY}）为顶，
+     * 只看<b>干邻格</b>（{@code !wet(b)}）——湿邻（沿程降级 / 汇入湖海）是水流下的台阶，不算墙。
+     * {@code blocks = top(a) − max(floor(b.height), floor(a.height)) ≥ 1} 记一条干墙；
+     * 落块补洞会灌平的列带 {@code patched} 标志（同 {@link WaterSurfaceUnifier} 复刻）。
+     */
+    public static List<Wall> measureRivers(Cell[][] g, int ox, int oz) {
+        int size = g.length;
+        List<Wall> walls = new ArrayList<>();
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                Cell a = g[x][z];
+                if (a == null || !river(a)) continue;
+                int topA = top(a);
+                int floorA = (int) Math.floor(a.height);
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + DX[d], nz = z + DZ[d];
+                    if (nx < 0 || nz < 0 || nx >= size || nz >= size || g[nx][nz] == null) continue;
+                    Cell b = g[nx][nz];
+                    if (wet(b)) continue;
+                    int blocks = topA - Math.max((int) Math.floor(b.height), floorA);
+                    if (blocks < 1) continue;
+                    int[] n = patchNeighbors(g, nx, nz, ox + nx, oz + nz);
+                    boolean willPatch = n[0] >= 5 && n[1] > b.height + 1e-9;
+                    walls.add(new Wall(x, z, nx, nz, a.riverSurfaceY, b.height, blocks, false, willPatch));
+                }
+            }
+        }
+        walls.sort(Comparator.comparingInt(Wall::blocks).reversed());
+        return walls;
     }
 
     /**

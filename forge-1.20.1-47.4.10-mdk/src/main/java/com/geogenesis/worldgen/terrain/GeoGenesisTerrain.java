@@ -664,6 +664,7 @@ public final class GeoGenesisTerrain {
             cell.riverType = 1;
             cell.riverSurfaceY = surface;
             cell.riverLipY = surface;
+            cell.wetlandWater = true;
         }
     }
 

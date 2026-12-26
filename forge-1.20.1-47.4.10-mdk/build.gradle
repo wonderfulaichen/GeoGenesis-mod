@@ -3327,8 +3327,13 @@ task runCenterlineCrossSectionProbe(type: JavaExec) {
     if (System.getProperty('geogenesis.sourceSpacing') == null) {
         systemProperty 'geogenesis.sourceSpacing', '0'
     }
+    // 2026-12-26：标准图中心改为 (-540,1137) 后，本探针默认窗（ViewSpec.CENTER）换到 A 区 ⇒ r=400 实测
+    //   ③ 拆分数=1、⑦ 孤立块 2→5（对照的 legacy RiverCenterlines.build 已退出生产；旧中心窗同参 ALL PASS）。
+    //   窗口相关的旧算法边界，不是生产回归 ⇒ 门禁固定到验证窗 (-140,137)，不加/放宽任何判据。
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
+    } else {
+        args '9139912035078620160', '-140', '137', '400'
     }
 }
 

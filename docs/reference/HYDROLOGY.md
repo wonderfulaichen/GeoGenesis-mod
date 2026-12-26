@@ -845,8 +845,12 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   ⇒ 改后 `湖床 119.41 水 125 | 湖 122.66 水 125 | 干 125.58`（水被 y = 125 的实心块挡住）。
 - **性能**：洪泛表在 region 求解时算一次并随 `RegionData` 缓存。正典图 18 个 region 的求解墙钟合计
   94.4s → 97.6s（+3.2s，约 +3%）；整图 8281 chunk 199.5s → 202.9s。
-- **守门**：`gradlew runLakeShoreWallProbe`（已入 `runWorldgenGate`，默认跑"大湖窗 + 边界带窗 + 跨缝窗"
-  三个窗口；判据 = 外露对数 0 + 湖格下限 + 尺子自测负控；关闭臂实测会红：192 对）；
+- **守门**：`gradlew runLakeShoreWallProbe`（已入 `runWorldgenGate`，默认跑"大湖窗 + 边界带窗 + 跨缝窗 +
+  标准图 A 河道窗"四个窗口，同时判湖墙与河墙（河段见 §二·补3）；判据 = 外露对数 0 + 该水类格数下限 +
+  尺子自测负控；关闭臂实测会红：192 对）；
+  ⚠ 参照 `CenterlineCrossSectionProbe`（门禁内）：它默认取 `ViewSpec.CENTER`，2026-12-26 中心改到 A 后
+  默认窗跟着换，r=400 出 ③ 拆分数=1 / ⑦ 孤立块 2→5（对照的 legacy `RiverCenterlines.build` 已退出生产；
+  旧窗 `(-140,137)` 同参 ALL PASS）⇒ 门禁任务已把窗口固定到验证窗 `(-140,137)`（未改判据）；
   `runMcRuntimeGate` 追加两个 3×3 chunk 湖岸窗口做**方块级读回**（含河口、跨缝；湖列计划水块的 4 邻同 Y
   不得是**可穿透且不含流体**的方块；`gradlew runMcRuntimeGate -Dgeogenesis.lakeShoreFlood=false` 跑关闭臂）。
   ⚠ 读回判据只写"非液体方块"会误报：含水植物（海草 / 海带，`waterlogged`）不是液体方块但里面是水——
@@ -882,6 +886,48 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 - **取证工具**：`runHydrologyEvidenceProbe`（可给焦点坐标：该格列计划、沿 x/z 的粗格剖面、±64 块中尺度图）、
   `runHydroVisualBaselineProbe`（水体形态指标 + Cell SHA）、`runStandardViewSurveyProbe`（标准图选址：
   基底地形概览 + 候选窗口陆地占比 / 起伏度）。
+
+---
+
+### 二·补3、河面岸顶约束（2026-12-26 起默认开）
+
+- **治什么**：河列水面来自 `STEP = 2 blocks` 粗格骨架 + 断面目标；块级水面常只比岸高 0.03~0.3 块
+  （实测 0.027~0.284，个别 ~1.1），落块却是整块（`floor(surface)`）⇒ 邻格实心顶（`floor(ground)`）
+  低一整块，河面顶层水块侧面整块外露（1 块高直立水墙）。实测标准图 A 河道窗 192² blocks（中心
+  `(-184,1013)`，3725 个河格）：**70 对 / 最大 1 块**；seed 42 边境窗 96² blocks：15/74；
+  seed 12345 湖窗：2/124。
+- **实现**：`ModelHydrologyProvider.ShoreFloodBuilder.capRiverTops` 在 region 求解时对画布所有河格
+  （`riverOf` = `seg.nearest().half > 0`）算一次，结果写进 `ShoreFloodTable.capAt`（与湖洪泛同表）；
+  `decideColumn` 河列分支（`containedSurface` 之后、`RIVER_CROSS_SECTION` 之前）`surface = min(surface, cap)`。
+  开关 `geogenesis.riverTopCap`（默认开，`=false` 为关闭臂），进 `EXPERIMENT_KEYS` / `ModelPolicyIdentity` /
+  水文列磁盘缓存键 / 预览 `SCHEMA_VERSION`（239）。
+- **规则**：河格整数水面 `T = floor(surface)`；4 邻中**干格**（非河/湖/海）的整块顶面 `floor(ground)`
+  最小值 `minDry` 恰为 `T − 1` ⇒ 压到 `T − 1`（水面与岸齐平：水顶整块 y = T−1 与岸实心顶同层）。
+  邻格是湖（基准湖/并入湖）且水面 ≥ T 时不压（否则把湖的干墙换成落差墙）；邻河 / 邻海不算干邻；
+  贴 region 画布边（邻格未采样）不压。**只压 1 块差这一档**：`minDry ≤ T − 2`（崖边）不压，留给探针报出。
+- **为什么不是“河岸并入”**：实测墙的干邻外侧全是 `T − 1` 的谷底平地（标准图 A 河道窗 70 对**可单步并入 0 对**）
+  ——并入只会把墙往外挪一格，要真并入就得把整片谷底淹成 1 块水（就是已否决的闭合洪泛）。
+- **边界带**：块由哪个 region 的 ctx 决定 ≠ 河段属哪个 region 的骨架 ⇒ 与“借来的湖”同源，
+  `decideColumn` 邻区循环里同时借邻区表的 `capAt`（取最低）。seed 12345 湖窗 124 河格 / seed 42
+  跨缝窗 115 河格 / 标准图 A 河道窗 3725 河格全部归零。**已知残留 1 对**：seed 42 边境窗
+  `(-8267,-10383)` —— 同一河格两区口径不一致（邻区段目标水面 114.x 对 本区双线性 115.0，缝上既有问题），
+  该窗口河格 74 < 200 不判河（湖照判）。⚠ 湿地浅水塘（`applyWetlandWater`）不是河列：`Cell.wetlandWater`
+  标记，河段尺子排除；其自身墙面未纳入本规则。
+- **实测**（落块口径尺子 `LakeShoreWallMetrics.measureRivers`，水面 = 发布 `riverSurfaceY`）：
+
+  | 窗口 | 河格 | 河干墙 |
+  |---|---|---|
+  | 标准图 A 河道窗 192² blocks（中心 (-184,1013)） | 3725 | 70 对 → **0** |
+  | seed 42 边境窗 96² blocks | 74 | 15 对 → 1（缝口径残留） |
+  | seed 42 跨缝窗 96² blocks | 115 | 0 → 0 |
+  | seed 12345 湖窗 192² blocks | 124 | 2 对 → 0 |
+
+  关闭臂 `-Dgeogenesis.riverTopCap=false`：门禁探针 FAIL（`RIVER_TOP_CAP` 默认关即红 + stdA 河道窗 70 对）。
+  湖墙（`measure`）四窗口保持 0。**正典图 A 默认臂逐字节不变**（`275f2b4f…`）——只改水面高度，
+  河/湖/海掩码与等高线不动。region 求解墙钟：16 个 region 合计 178.84s → 179.67s（+0.5%，噪声级）。
+- **守门**：`runLakeShoreWallProbe`（已在 `runWorldgenGate`）默认四窗口；湖/河各自按格数下限判定
+  （湖 ≥ 200 格才判湖、河 ≥ 200 格才判河；被判定水类的外露对必须为 0，任一窗口两水类都不达下限即红）；
+  尺子自测负控 6 例（湖 4 + 河 2）。
 
 ---
 

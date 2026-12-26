@@ -55,8 +55,11 @@ public final class PreviewCacheKeys {
      * {@code =false} 为 A/B 关闭臂）——低于湖面的非河块经 4 邻连通到基准湖、且并入后不新增任何
      * 外露（自身水块不露、不把邻格干墙换成落差墙）才并入湖，消除湖岸 1~3 块的直立水墙；
      * 迭代到不动点，湖面积小幅增加。</p>
+     * <p>239（2026-12-26）：河面岸顶约束（{@code -Dgeogenesis.riverTopCap}，默认开；{@code =false}
+     * 为 A/B 关闭臂）——河格整数水面高过 4 邻干格整块顶面 1 块时把该格水面压到岸顶（与岸齐平），
+     * 消除河道 1 块直立干墙；只改水面不改河格掩码。</p>
      */
-    public static final int SCHEMA_VERSION = 238;
+    public static final int SCHEMA_VERSION = 239;
 
     private PreviewCacheKeys() { }
 

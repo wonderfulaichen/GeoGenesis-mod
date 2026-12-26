@@ -312,6 +312,10 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 - 任何"正典大图"记录**必须写明该臂的完整 JVM 属性**（"一个都不带"也要写明），否则无法复现。
 - 选址工具：`gradlew runStandardViewSurveyProbe -PprobeArgs="seed,cx,cz,half,step,tag"`（只看侵蚀前基底高度 B，
   仅用于选址、不作效果证据；不带参数时用 ViewSpec 当前中心）。
+- ⚠ 改 `ViewSpec.CENTER_X/Z`（或 SEED）的副作用：默认用 `ViewSpec` 窗口的诊断探针会跟着换窗。
+  2026-12-26 中心改到 A 时 `CenterlineCrossSectionProbe`（门禁内，对照已退出生产的 legacy
+  `RiverCenterlines.build`）在 A 窗 r=400 出 ③=1 / ⑦ 2→5 红、旧窗同参 ALL PASS ⇒ 门禁任务已把窗口
+  固定到验证窗 `(-140,137)`（未改判据）。下次改标准窗口先跑一遍 `runWorldgenGate` 看有没有别的探针跟窗。
 
 ## 调试开关与探针铁律
 
@@ -337,7 +341,7 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
   生产代码读就自动通过；反之加键却没人读，门禁立刻红。
   确属"不该驱动产出"的已知项，写进 `tools/config-key-guard-allowlist.txt`（**必须带理由**）；
   该条目一旦变活或键被删，门禁同样红 —— 防止白名单腐烂成永久豁免。
-  ⚠ 不要用 `-x runConfigKeyGuardProbe` 跳过它（`runCenterlineCrossSectionProbe` 那条既存红除外）。
+  ⚠ 不要用 `-x runConfigKeyGuardProbe` 跳过它。
 - Windows 下含中文的提交信息用 `git commit -F file.txt`（UTF-8）。
 
 ## 已清理的废弃代码
@@ -394,7 +398,7 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
 
 - 无单元测试文件（`src/test/` 为空）。`gameTestServer` run config 存在但未使用。
 - 验证靠：探针 + 三道门禁 + `runClient` 目检 + `runPreview` 看地形分布：
-  - `runWorldgenGate`：纯 Java 核心/流式层门禁（~18min，51 tasks；含 `runLakeShoreWallProbe`）；
+  - `runWorldgenGate`：纯 Java 核心/流式层门禁（~22min，51 tasks；含 `runLakeShoreWallProbe` 四窗口湖/河判）；
   - `runMcRuntimeGate`：headless dedicated server 运行时整链门禁（`level-type=geogenesis:geogenesis`，
     seed 42，主窗口 9 个 chunk 强制 FULL，检查 `fillTerrainColumn` / decoration / carvers / structures /
     最终水位与沉积后的 Cell 高度对齐；**另加湖岸窗口做方块级读回**（`geogenesis.runtimeGate.extraWindows`，

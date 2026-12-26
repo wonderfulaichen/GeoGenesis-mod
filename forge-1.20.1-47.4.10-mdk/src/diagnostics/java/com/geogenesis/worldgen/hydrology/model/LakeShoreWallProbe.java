@@ -17,37 +17,45 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 湖岸水墙门禁：生产 {@code getChunkCells} 发布的湖格，其水块侧面不得外露于空气
- * （干墙 + 落差墙，定义与尺子见 {@link LakeShoreWallMetrics}）。
+ * 湖岸 / 河岸水墙门禁：生产 {@code getChunkCells} 发布的水格，其水块侧面不得外露于空气
+ * （定义与尺子见 {@link LakeShoreWallMetrics}）。
  *
- * <p><b>为什么需要</b>（2026-12-26）：湖身份在 {@code STEP = 2 blocks} 粗格上取最近格点，
- * 岸线粗格的格点采到岸时同格旁边那块在水下却被判干 ⇒ 湖水贴着低 1~3 块的干地。
- * {@code ModelHydrologyProvider.buildShoreFlood} 用"无外露核"贴岸洪泛消除它。
- * 不加门禁会退化成两种静默回归，图上都只表现为"水边不好看"：</p>
+ * <p><b>为什么需要</b>（2026-12-26）：粗格 {@code STEP = 2 blocks} 给水身份，块级水面与地形存在
+ * 亚块级差，落块是整块 ⇒ 水侧贴着低一整块的干地。两处治理、两处判据：</p>
  * <ul>
- *   <li>洪泛失效 / 默认被关 ⇒ 干墙回归（实测 seed 12345 湖窗 192² chunks：192 对、最高 3 块）；</li>
- *   <li>洪泛被改回"闭合洪泛" ⇒ 穿过粗格分水脊，把多级湖群桥接出落差墙（同窗 323 对、最高 9 块）。</li>
+ *   <li><b>湖</b>（{@code LAKE_SHORE_FLOOD}，{@code ModelHydrologyProvider.buildShoreFlood}）：
+ *       低于本湖水面、经 4 邻连通到基准湖、并入后不新增任何外露的干块并入湖（干墙 192 → 0 实测）。
+ *       回归形态：洪泛失效/默认被关 ⇒ 干墙回归；改回闭合洪泛 ⇒ 穿过分水脊桥接多级湖（落差墙 323 对）。</li>
+ *   <li><b>河</b>（{@code RIVER_TOP_CAP}，{@code ShoreFloodBuilder.capRiverTops}）：河格整数水面高过
+ *       4 邻干格整块顶面 1 块时，把该格水面压到岸顶（与岸齐平）。实测标准图 A 河道窗 192² blocks：
+ *       3973 个河格 70 对干墙 → 0（只改水面、不改河格掩码）。</li>
  * </ul>
  *
- * <p><b>判据</b>：① 尺子自测负控通过；② {@code geogenesis.lakeShoreFlood} 为默认开；
- * ③ 每个窗口湖格 ≥ {@value #MIN_LAKE_CELLS}（防"窗口没湖"空过）且外露对数 ≤ {@value #MAX_EXPOSED_PAIRS}。</p>
+ * <p><b>判据</b>：① 尺子自测负控通过（湖 4 例 + 河 2 例）；② {@code geogenesis.lakeShoreFlood} 与
+ * {@code geogenesis.riverTopCap} 默认开启；③ 窗口内湖格 ≥ {@value #MIN_LAKE_CELLS} 或河格 ≥
+ * {@value #MIN_RIVER_CELLS}（防"窗口没水"空过），且**两类外露对数都必须是 0**。</p>
  *
- * <p>默认跑三个窗口（不带参数时）：seed 12345 大湖窗（岸线粗格连坐）、seed 42 region 边界带窗
- * （湖只被邻区判湖的"借来的湖"）、seed 42 跨 region 缝窗。</p>
+ * <p>默认窗口（不带参数时）：seed 12345 大湖窗、seed 42 边界带窗（"借来的湖"）、seed 42 跨缝窗、
+ * 标准图 A 河道窗（中心 (-184,1013)，河道最密处）。</p>
  *
  * <pre>{@code
- * gradlew runLakeShoreWallProbe                                   // 默认三窗口
+ * gradlew runLakeShoreWallProbe                                   // 默认四窗口
  * gradlew runLakeShoreWallProbe -PprobeArgs="seed,cx,cz,size[,tag];seed,cx,cz,size[,tag]"
  * }</pre>
  */
 public final class LakeShoreWallProbe {
-    /** 判据：每个窗口外露的湖格水块侧面（干墙 + 落差墙）对数上限。 */
+    /** 判据：每个窗口外露的水块侧面（干墙 + 落差墙）对数上限。 */
     private static final int MAX_EXPOSED_PAIRS = 0;
-    /** 判据：窗口内湖格下限。 */
+    /** 判据：窗口内湖格下限（达到才判湖）。 */
     private static final int MIN_LAKE_CELLS = 200;
-    /** 默认窗口：大湖窗（岸线粗格连坐）· region 东边界带窗（借来的湖）· 跨 region 北缝窗。 */
+    /** 判据：窗口内河格下限（达到才判河）。 */
+    private static final int MIN_RIVER_CELLS = 200;
+    /** 默认窗口：大湖窗 · region 边界带窗 · 跨 region 北缝窗 · 标准图 A 河道窗。 */
     private static final String DEFAULT_WINDOWS =
-            "12345,-20096,-40096,192,lake-12345;42,-8250,-10340,96,border-42;42,-8616,-10752,96,seam-42";
+            "12345,-20096,-40096,192,lake-12345;"
+                    + "42,-8250,-10340,96,border-42;"
+                    + "42,-8616,-10752,96,seam-42;"
+                    + "9139912035078620160,-184,1013,192,stdA-riv";
 
     private LakeShoreWallProbe() {
     }
@@ -57,6 +65,10 @@ public final class LakeShoreWallProbe {
         boolean pass = rulerSelfTest(out);
         if (!ModelHydrologyProvider.LAKE_SHORE_FLOOD) {
             out.append("FAIL: geogenesis.lakeShoreFlood 默认必须开启（贴岸洪泛关闭 ⇒ 湖岸干墙回归）\n");
+            pass = false;
+        }
+        if (!ModelHydrologyProvider.RIVER_TOP_CAP) {
+            out.append("FAIL: geogenesis.riverTopCap 默认必须开启（河面岸顶约束关闭 ⇒ 河道 1 块干墙回归）\n");
             pass = false;
         }
         String spec = String.join(";", args).trim();
@@ -84,19 +96,35 @@ public final class LakeShoreWallProbe {
         }
         List<Wall> walls = LakeShoreWallMetrics.measure(g, ox, oz);
         Summary s = LakeShoreWallMetrics.tally(walls, null);
-        int lakeCells = 0;
-        for (Cell[] col : g) for (Cell c : col) if (c != null && c.lakeMask) lakeCells++;
-        boolean ok = lakeCells >= MIN_LAKE_CELLS && s.exposedPairs() <= MAX_EXPOSED_PAIRS;
-        out.append(String.format(Locale.ROOT,
-                "%s 窗口 seed=%d center=(%d,%d) size=%d chunks view=[%d,%d]..[%d,%d]%n  %s%n",
-                ok ? "  OK " : "  FAIL", seed, cx, cz, size, ox, oz, ox + size - 1, oz + size - 1,
-                s.line()));
-        if (lakeCells < MIN_LAKE_CELLS) {
-            out.append(String.format(Locale.ROOT, "  FAIL 湖格 %d < %d（窗口没有湖，判据会空过）%n",
-                    lakeCells, MIN_LAKE_CELLS));
+        List<Wall> rWalls = LakeShoreWallMetrics.measureRivers(g, ox, oz);
+        Summary rs = LakeShoreWallMetrics.tally(rWalls, null);
+        int lakeCells = 0, riverCells = 0;
+        for (Cell[] col : g) {
+            for (Cell c : col) {
+                if (c == null) continue;
+                if (c.lakeMask) lakeCells++;
+                else if (LakeShoreWallMetrics.river(c)) riverCells++;
+            }
         }
-        Wall worst = null;
-        int shown = 0;
+        boolean lakeJudged = lakeCells >= MIN_LAKE_CELLS;
+        boolean riverJudged = riverCells >= MIN_RIVER_CELLS;
+        boolean judged = lakeJudged || riverJudged;
+        boolean ok = judged
+                && (!lakeJudged || s.exposedPairs() <= MAX_EXPOSED_PAIRS)
+                && (!riverJudged || rs.exposedPairs() <= MAX_EXPOSED_PAIRS);
+        out.append(String.format(Locale.ROOT,
+                "%s 窗口 seed=%d center=(%d,%d) size=%d chunks view=[%d,%d]..[%d,%d]%n"
+                        + "  湖(%d 格) %s%n  河(%d 格) %s%n",
+                ok ? "  OK " : "  FAIL", seed, cx, cz, size, ox, oz, ox + size - 1, oz + size - 1,
+                lakeCells, s.line(), riverCells, rs.line()));
+        if (!judged) {
+            out.append(String.format(Locale.ROOT, "  FAIL 湖格 %d < %d 且 河格 %d < %d（窗口没有水，判据会空过）%n",
+                    lakeCells, MIN_LAKE_CELLS, riverCells, MIN_RIVER_CELLS));
+        } else if ((!lakeJudged && s.exposedPairs() > 0) || (!riverJudged && rs.exposedPairs() > 0)) {
+            out.append("  NOTE 某类格数低于判据下限，该类墙数只计入报告不判红\n");
+        }
+        Wall worst = null, worstRiver = null;
+        int shown = 0, shownRiver = 0;
         for (Wall w : walls) {
             if (w.patched()) continue;
             if (worst == null) worst = w;
@@ -107,7 +135,21 @@ public final class LakeShoreWallProbe {
                         w.blocks()));
             }
         }
+        for (Wall w : rWalls) {
+            if (w.patched()) continue;
+            if (worstRiver == null) worstRiver = w;
+            if (shownRiver++ < 6) {
+                out.append(String.format(Locale.ROOT,
+                        "    [河] 河格(%d,%d) 水面%.3f | 干邻(%d,%d) 地面%.3f | %d块 | 四邻 %s%n",
+                        ox + w.x(), oz + w.z(), w.surface(), ox + w.nx(), oz + w.nz(), w.otherHeight(),
+                        w.blocks(), neighborSummary(g, w.x(), w.z())));
+            }
+        }
         if (worst != null) LakeShoreWallMetrics.patch(out, g, walls, worst);
+        if (worstRiver != null) {
+            out.append("    河墙逐格（中心 = 该墙的河格）：\n");
+            LakeShoreWallMetrics.patch(out, g, rWalls, worstRiver);
+        }
         String name = tag != null ? ProbePaths.sanitizeSegment(tag)
                 : seed + "-" + cx + "-" + cz + "-" + size;
         Path dir = Path.of("build", "lake-shore-wall", name);
@@ -116,17 +158,41 @@ public final class LakeShoreWallProbe {
         return ok;
     }
 
-    /** 尺子自测负控：合成 4 个最小场景，度量必须分别报出 干墙 / 无墙 / 落差墙 / 补洞灌平。 */
+    /** 诊断：某格 4 邻摘要（湿格 = L 湖 / ~ 河 / S 海 + 整数水面；干格 = d + 整块顶面 floor(地面)）。 */
+    private static String neighborSummary(Cell[][] g, int x, int z) {
+        StringBuilder sb = new StringBuilder();
+        for (int d = 0; d < 4; d++) {
+            int nx = x + LakeShoreWallMetrics.DX_D[d], nz = z + LakeShoreWallMetrics.DZ_D[d];
+            if (nx < 0 || nz < 0 || nx >= g.length || nz >= g.length || g[nx][nz] == null) {
+                sb.append("? ");
+                continue;
+            }
+            Cell c = g[nx][nz];
+            if (LakeShoreWallMetrics.wet(c)) {
+                char k = c.lakeMask ? 'L' : (LakeShoreWallMetrics.river(c) ? '~' : 'S');
+                sb.append(k).append(LakeShoreWallMetrics.top(c)).append(' ');
+            } else {
+                sb.append('d').append((int) Math.floor(c.height)).append(' ');
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /** 尺子自测负控：合成 6 个最小场景，度量必须分别报出 干墙 / 无墙 / 落差墙 / 补洞灌平 / 河干墙 / 河无墙。 */
     private static boolean rulerSelfTest(StringBuilder out) {
         boolean ok = true;
-        ok &= expect(out, "陡岸干墙", LakeShoreWallMetrics.measure(dryBank(116.0), 0, 0),
+        ok &= expect(out, "湖·陡岸干墙", LakeShoreWallMetrics.measure(dryBank(116.0), 0, 0),
                 8, 4, 0, 0, 0);
-        ok &= expect(out, "岸高于水面·无墙", LakeShoreWallMetrics.measure(dryBank(120.3), 0, 0),
+        ok &= expect(out, "湖·岸高于水面·无墙", LakeShoreWallMetrics.measure(dryBank(120.3), 0, 0),
                 0, 0, 0, 0, 0);
-        ok &= expect(out, "落差墙", LakeShoreWallMetrics.measure(lowLake(117.0), 0, 0),
+        ok &= expect(out, "湖·落差墙", LakeShoreWallMetrics.measure(lowLake(117.0), 0, 0),
                 0, 0, 8, 3, 0);
-        ok &= expect(out, "落块补洞灌平", LakeShoreWallMetrics.measure(patchedHole(), 0, 0),
+        ok &= expect(out, "湖·落块补洞灌平", LakeShoreWallMetrics.measure(patchedHole(), 0, 0),
                 0, 0, 0, 0, 4);
+        ok &= expect(out, "河·陡岸干墙", LakeShoreWallMetrics.measureRivers(dryRiverBank(118.0), 0, 0),
+                8, 2, 0, 0, 0);
+        ok &= expect(out, "河·岸与水面同层·无墙", LakeShoreWallMetrics.measureRivers(dryRiverBank(120.0), 0, 0),
+                0, 0, 0, 0, 0);
         return ok;
     }
 
@@ -135,6 +201,17 @@ public final class LakeShoreWallProbe {
         Cell[][] g = new Cell[8][8];
         for (int x = 0; x < 8; x++) {
             for (int z = 0; z < 8; z++) g[x][z] = x < 4 ? cell(115.0, 120.0) : cell(bank, Double.NaN);
+        }
+        return g;
+    }
+
+    /** 8×8：x&lt;4 为河（地面 115、水面 120），其余为地面 {@code bank} 的干地。 */
+    private static Cell[][] dryRiverBank(double bank) {
+        Cell[][] g = new Cell[8][8];
+        for (int x = 0; x < 8; x++) {
+            for (int z = 0; z < 8; z++) {
+                g[x][z] = x < 4 ? riverCell(115.0, 120.0) : cell(bank, Double.NaN);
+            }
         }
         return g;
     }
@@ -168,6 +245,14 @@ public final class LakeShoreWallProbe {
             c.isLake = true;
             c.lakeMask = true;
         }
+        return c;
+    }
+
+    /** 河格（非湖）：riverType=1、lakeMask=false。 */
+    private static Cell riverCell(double height, double surface) {
+        Cell c = cell(height, surface);
+        c.isLake = false;
+        c.lakeMask = false;
         return c;
     }
 

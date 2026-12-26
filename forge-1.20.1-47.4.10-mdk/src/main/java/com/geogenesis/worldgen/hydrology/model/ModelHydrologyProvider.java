@@ -396,16 +396,27 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * <p>键 = {@code (lx << 20) | lz}，{@code lx/lz} 为相对 region 窗口原点的块偏移
      * （窗口边长 {@code nx × STEP < 2^20}）。窗口外的查询键必为负或越界 ⇒ 查不到 ⇒ NaN。</p>
      */
-    private record ShoreFloodTable(long[] keys, double[] levels, int originX, int originZ) {
-        static final ShoreFloodTable EMPTY = new ShoreFloodTable(new long[0], new double[0], 0, 0);
+    private record ShoreFloodTable(long[] keys, double[] levels, long[] capKeys, double[] capTops,
+                                   int originX, int originZ) {
+        static final ShoreFloodTable EMPTY = new ShoreFloodTable(new long[0], new double[0],
+                new long[0], new double[0], 0, 0);
 
         /** 该块被并入的湖面；不在表内（未被并入 / 窗口外）⇒ NaN。 */
         double surfaceAt(int blockX, int blockZ) {
-            if (keys.length == 0) return Double.NaN;
+            return lookup(keys, levels, blockX, blockZ);
+        }
+
+        /** 该河格被岸顶压低后的整数水面（只列被压过的格）；不在表内 ⇒ NaN。 */
+        double capAt(int blockX, int blockZ) {
+            return lookup(capKeys, capTops, blockX, blockZ);
+        }
+
+        private double lookup(long[] k, double[] v, int blockX, int blockZ) {
+            if (k.length == 0) return Double.NaN;
             int lx = blockX - originX, lz = blockZ - originZ;
             if (lx < 0 || lz < 0 || lz >= 1 << 20) return Double.NaN;
-            int i = java.util.Arrays.binarySearch(keys, ((long) lx << 20) | lz);
-            return i >= 0 ? levels[i] : Double.NaN;
+            int i = java.util.Arrays.binarySearch(k, ((long) lx << 20) | lz);
+            return i >= 0 ? v[i] : Double.NaN;
         }
     }
 
@@ -560,6 +571,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             // ---- 湖 / 判据 ----
             "geogenesis.lakeSinkOff", "geogenesis.localLakeLevel", "geogenesis.flatBreak",
             "geogenesis.inlandResolved", "geogenesis.sewGap", "geogenesis.lakeShoreFlood",
+            "geogenesis.riverTopCap",
             // ---- 几何收尾 ----
             "geogenesis.particleAmp", "geogenesis.particleMomentum",
             "geogenesis.boundaryPorts", "geogenesis.widthSmooth", "geogenesis.widthMonotone",
@@ -1616,6 +1628,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      */
     static final boolean LAKE_SHORE_FLOOD =
             !"false".equals(System.getProperty("geogenesis.lakeShoreFlood"));
+
+    /**
+     * ★ 河面岸顶约束（{@code -Dgeogenesis.riverTopCap=false} 为 A/B 关闭臂），<b>默认开</b>。
+     *
+     * <p>【治什么】河列为 {@code STEP = 2 blocks} 粗格上的骨架 + 断面水面；块级水面常只比岸高
+     * 0.03~0.3 块，落块却是一个整块（{@code floor(surface)}）⇒ 邻格实心顶（{@code floor(ground)}）
+     * 比它低一整块 ⇒ 河面顶层水块侧面整块外露（1 块高直立水墙；2026-12-26 实测标准图 A 河道窗
+     * 192² blocks：3973 个河格 70 对、最大 1 块；seed 42 边境窗 15/74）。</p>
+     *
+     * <p>【规则】region 级一次算完（{@link ShoreFloodBuilder#capRiverTops}）：河格整数水面
+     * {@code T = floor(surface)} 若存在干邻格整块顶面 {@code minDry = min floor(ground)} 恰为
+     * {@code T - 1} ⇒ 把该河格水面压到 {@code T - 1}（与岸齐平）。</p>
+     *
+     * <p>【不做】① 不并入岸块：岸外就是同层谷底平地，并入只会把水墙往外挪一格（要真并入得淹掉整片
+     * 谷底 = 已否决的闭合洪泛）；② 不压 ≥ 2 块高差（崖边邻格）—— 留给 {@code runLakeShoreWallProbe}
+     * 报出；③ 邻湖/海的水面不低于河面时不压（否则把湖的干墙换成落差墙）。</p>
+     */
+    static final boolean RIVER_TOP_CAP =
+            !"false".equals(System.getProperty("geogenesis.riverTopCap"));
 
     /**
      * 河岸自然扰动幅度（相对半宽的比例；0 = 关闭）。
@@ -2783,6 +2814,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double sharedSurface = Double.NaN;
         double borrowedLakeSurface = Double.NaN;
         double borrowedShore = Double.NaN;
+        double borrowedCap = Double.NaN;
         if (!c.sharedDoms.isEmpty()) {
             SharedLakeDomain.Decision sd = decideShared(c.sharedDoms, blockX, blockZ);
             if (sd.controlled()) {
@@ -2860,6 +2892,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     double rrShore = rr.shoreFlood().surfaceAt(blockX, blockZ);
                     if (Double.isFinite(rrShore) && !(borrowedShore <= rrShore)) {
                         borrowedShore = rrShore;
+                    }
+                }
+                if (RIVER_TOP_CAP) {
+                    // 河面岸顶约束与"借来的湖"同源：边界带内的河常来自邻区段索引 ⇒ 本区表没有它，
+                    //   借同一批邻区的表（取最低）。
+                    double rrCap = rr.shoreFlood().capAt(blockX, blockZ);
+                    if (Double.isFinite(rrCap) && !(borrowedCap <= rrCap)) {
+                        borrowedCap = rrCap;
                     }
                 }
                 if (rr.pipe().lake()[ti * nn + tj]) {
@@ -3039,6 +3079,16 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 bankLowering = surface - lowered;
                 surface = lowered;
             }
+            if (RIVER_TOP_CAP) {
+                // 岸顶约束：河面整数层不得高过干邻格的整块顶面（表由 ShoreFloodBuilder.capRiverTops 算好；
+                //   边界带借邻区表，取本区/邻区最低）
+                double capTop = rd.shoreFlood().capAt(blockX, blockZ);
+                if (Double.isFinite(borrowedCap)
+                        && (!Double.isFinite(capTop) || borrowedCap < capTop)) {
+                    capTop = borrowedCap;
+                }
+                if (Double.isFinite(capTop) && capTop < surface) surface = capTop;
+            }
             if (RIVER_CROSS_SECTION) {
                 // 命中段携带的是目标水深；列字段 erosion 仍表达相对侵蚀地形的下挖量。
                 if (eroded < input.mappedSeaLevel()) {
@@ -3190,6 +3240,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private final int[] mark, cand;  // 代次戳：== gen ⇒ 属于本水位的集合 / 是候选
         private final int[] queue, list, sources;
         private final double[] sourceLevel;
+        private final int[] cap;          // 河格被岸顶压到的整数水面；UNKNOWN = 未压
         private int sourceCount, gen;
 
         ShoreFloodBuilder(int side, SegmentIndex seg, int ox, int oz, ModelTerrainInput input,
@@ -3214,7 +3265,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             this.list = new int[cells];
             this.sources = new int[cells];
             this.sourceLevel = new double[cells];
+            this.cap = new int[cells];
             java.util.Arrays.fill(solid, UNKNOWN);
+            java.util.Arrays.fill(cap, UNKNOWN);
         }
 
         private static int top(double surface) {
@@ -3223,12 +3276,58 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
         ShoreFloodTable build(HydrologyPipeline.Result p) {
             collectSources(p);
-            double done = Double.NEGATIVE_INFINITY;
-            for (double level; (level = lowestLevelAbove(done)) < Double.POSITIVE_INFINITY; ) {
-                flood(level);
-                done = level;
+            if (LAKE_SHORE_FLOOD) {
+                double done = Double.NEGATIVE_INFINITY;
+                for (double level; (level = lowestLevelAbove(done)) < Double.POSITIVE_INFINITY; ) {
+                    flood(level);
+                    done = level;
+                }
             }
+            if (RIVER_TOP_CAP) capRiverTops();
             return pack();
+        }
+
+        /**
+         * 河面岸顶约束（{@link #RIVER_TOP_CAP}）：河格整数水面 {@code T} 若有干邻格整块顶面恰为
+         * {@code T - 1} ⇒ 压到 {@code T - 1}。邻格是湖（SOURCE/JOINED）且水面 ≥ T 时不压（会把湖的
+         * 干墙换成落差墙）；邻格是河 / 海不算干邻；贴着 region 画布边（邻格未采样）也不压。
+         * 只写自己的 {@code solid}/{@code cap}，读邻格只看河/海/湖/干判定 ⇒ 顺序无关。
+         */
+        private void capRiverTops() {
+            for (int lx = 0; lx < side; lx++) {
+                for (int lz = 0; lz < side; lz++) {
+                    int i = lx * side + lz;
+                    if (river[i] == 0) river[i] = riverOf(lx, lz);
+                    if (river[i] != 1) continue;
+                    resolve(i);
+                    int t = solid[i];
+                    int minDry = Integer.MAX_VALUE;
+                    boolean skip = false;
+                    for (int d = 0; d < 4; d++) {
+                        int ni = lx + CONNECTOR_DX[d], nj = lz + CONNECTOR_DZ[d];
+                        if (ni < 0 || nj < 0 || ni >= side || nj >= side) {
+                            skip = true;
+                            continue;
+                        }
+                        int j = ni * side + nj;
+                        resolve(j);
+                        if (river[j] == 1 || kind[j] == SEA) continue;
+                        if (kind[j] == SOURCE || kind[j] == JOINED) {
+                            if (solid[j] >= t) skip = true;
+                            continue;
+                        }
+                        minDry = Math.min(minDry, solid[j]);
+                    }
+                    if (skip || minDry != t - 1) continue;
+                    solid[i] = minDry;
+                    cap[i] = minDry;
+                }
+            }
+        }
+
+        private byte riverOf(int lx, int lz) {
+            SegmentIndex.Hit h = seg == null || seg.isEmpty() ? null : seg.nearest(ox + lx, oz + lz);
+            return h != null && h.half > 0 ? (byte) 1 : (byte) 2;
         }
 
         /** 基准湖块：块 → 最近粗格；粗格判湖且该块地面低于湖面（与 decideColumn 块级精修同式）。 */
@@ -3339,11 +3438,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
         /** 求块 i 的实心顶：河列 = 发布水面、海 = 海平面、其余 = 地面；同时判定是否河列。 */
         private void resolve(int i) {
-            if (river[i] == 0) {
-                SegmentIndex.Hit h = seg == null || seg.isEmpty() ? null
-                        : seg.nearest(ox + i / side, oz + i % side);
-                river[i] = h != null && h.half > 0 ? (byte) 1 : (byte) 2;
-            }
+            if (river[i] == 0) river[i] = riverOf(i / side, i % side);
             if (solid[i] != UNKNOWN) return;
             double ground = input.processHeightAtBlock(ox + i / side, oz + i % side);
             if (river[i] == 1) {
@@ -3383,21 +3478,31 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         }
 
         private ShoreFloodTable pack() {
-            int count = 0;
+            int count = 0, capCount = 0;
             for (byte k : kind) if (k == JOINED) count++;
-            if (count == 0) return ShoreFloodTable.EMPTY;
+            for (int c : cap) if (c != UNKNOWN) capCount++;
+            if (count + capCount == 0) return ShoreFloodTable.EMPTY;
             long[] keys = new long[count];
             double[] surfaces = new double[count];
-            int at = 0;
+            long[] capKeys = new long[capCount];
+            double[] capTops = new double[capCount];
+            int at = 0, capAt = 0;
             for (int lx = 0; lx < side; lx++) {
                 for (int lz = 0; lz < side; lz++) {
-                    if (kind[lx * side + lz] != JOINED) continue;
-                    keys[at] = ((long) lx << 20) | lz;          // 索引序 = 键升序
-                    surfaces[at] = lake[lx * side + lz];
-                    at++;
+                    int i = lx * side + lz;
+                    if (kind[i] == JOINED) {
+                        keys[at] = ((long) lx << 20) | lz;      // 索引序 = 键升序
+                        surfaces[at] = lake[i];
+                        at++;
+                    }
+                    if (cap[i] != UNKNOWN) {
+                        capKeys[capAt] = ((long) lx << 20) | lz;
+                        capTops[capAt] = cap[i];
+                        capAt++;
+                    }
                 }
             }
-            return new ShoreFloodTable(keys, surfaces, ox, oz);
+            return new ShoreFloodTable(keys, surfaces, capKeys, capTops, ox, oz);
         }
     }
 
@@ -5043,7 +5148,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         RegionData rd = new RegionData(p, cl, skelSeg, base.originX(), base.originZ(), drainage,
                 null, null, sr.sources(), sr.shapedPolys(), sr.skel(),
                 bankDrop,
-                LAKE_SHORE_FLOOD ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
+                (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)
+                        ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
                         : ShoreFloodTable.EMPTY);
         // #region agent log: D 冷区依赖成本拆分，实机确认后清理
         if (com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled()) {
