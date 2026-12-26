@@ -60,3 +60,14 @@ PNG SHA256 = 275f2b4f7fb965527d9c565bd830199ab59ca1ebd26631f6e8bfac8ded1a978c
 - run/config/geogenesis-common.toml 或其 SHA 变化
 - 换 seed / 中心 / 半径 / 步长
 - 上列任一默认值 / 开关变化
+
+-----------------------------------------------------
+6. 形态基线与一键对拍（2026-12-26 补）
+-----------------------------------------------------
+形态基线：handoff/attachments/baseline-schema238-morphology-20261226.txt
+          （runHydroVisualBaselineProbe 同窗 1401² blocks，cellsSha=2a831cb3…；其"河"含湿地浅水塘，
+            不可与正典图河道格 47408 混比）
+参考 PNG：handoff/attachments/baseline-schema238-A.png（SHA256 = 本文件 §2 的 275f2b4f…）
+一键对拍：python tools/standard-view-check.py            # 重出正典图（-Dhydro.viaProvider=true）并比 SHA256
+          python tools/standard-view-check.py --png x.png  # 只比对已有 PNG
+          PASS = 与参考 PNG 逐字节相同（exit 0）；DIFF = 打印分类计数/差异转移并出 build/standard-view/check-diff.png（exit 1）

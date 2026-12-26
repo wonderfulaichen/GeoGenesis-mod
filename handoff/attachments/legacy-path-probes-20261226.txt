@@ -1,0 +1,194 @@
+读实验路径的诊断探针清单（2026-12-26；只出清单，本轮不改代码）
+=====================================================================
+
+背景：生产水文链 = GeoGenesisGenerator.fillFromNoise -> GeoGenesisTerrain.getChunkCells ->
+  HydrologyChunkEngine -> ModelHydrologyProvider.columnsFor/decideColumn -> ColumnPlan -> Cell。
+下列探针读的是【实验路径】（HydrologyExperimentEngine / HydrologyBlockCarver.carveColumnAt /
+  HydrologyPipeline.run 直调 / riverline 包），与生产同格实测可差 21 块
+  （2026-12-26：WaterPhysicsProbe 同一格 床/水面 99.72/104.32 对 生产 124.79/125.54）。
+=> 这些探针的读数不能当"游戏会怎样"的证据；判效果用生产口径探针
+   （runCanonicalViewProbe / runHydrologyEvidenceProbe / runLakeShoreWallProbe /
+    runHydroVisualBaselineProbe / runMcRuntimeGate / runWaterPhysicsProbe）。
+main 侧无调用：git grep 在 src/main 只命中注释（GeoGenesisConfig 注释明说生产链不读）。
+
+门禁内命中 3 个（它们在测实验组件自身的行为，不是生产效果证据）：
+  - runCenterlineCrossSectionProbe -> CenterlineCrossSectionProbe（HydrologyPipeline.run 直调；2026-12-26 门禁窗口已固定 (-140,137)）
+  - runForkFeasibilityProbe       -> ForkFeasibilityProbe（riverline 包）
+  - runLifecycleChainProbe        -> LifecycleChainProbe（HydrologyPipeline.run 直调）
+
+A. HydrologyExperimentEngine / HydrologyBlockCarver / carveColumnAt 引用（64 个，已剔除两个定义文件本身）
+  worldgen/hydrology/AdaptiveRoutingProbe.java
+  worldgen/hydrology/BankFaultProbe.java
+  worldgen/hydrology/BankProfileProbe.java
+  worldgen/hydrology/CanyonProfileProbe.java
+  worldgen/hydrology/DeepCarveProbe.java
+  worldgen/hydrology/ErosionRiverCoherenceProbe.java
+  worldgen/hydrology/FlowAccumProbe.java
+  worldgen/hydrology/HandoffPickupProbe.java
+  worldgen/hydrology/HeadProfileProbe.java
+  worldgen/hydrology/HydrologyBlockProbe.java
+  worldgen/hydrology/HydrologyChunkBoundaryProbe.java
+  worldgen/hydrology/HydrologyChunkPlanProbe.java
+  worldgen/hydrology/HydrologyColumnDiagProbe.java
+  worldgen/hydrology/HydrologyContinuousProbe.java
+  worldgen/hydrology/HydrologyFadeDiagProbe.java
+  worldgen/hydrology/HydrologyWaterFillProbe.java
+  worldgen/hydrology/LakeBasinProbe.java
+  worldgen/hydrology/LakeCensusProbe.java
+  worldgen/hydrology/LakeDomainSweepProbe.java
+  worldgen/hydrology/LakeGatingControlledProbe.java
+  worldgen/hydrology/LakeNodeCensusProbe.java
+  worldgen/hydrology/LakeOutlineShapeProbe.java
+  worldgen/hydrology/LakeRimProbe.java
+  worldgen/hydrology/LakeShapeProbe.java
+  worldgen/hydrology/LakeSurveyProbe.java
+  worldgen/hydrology/LakeTunnelProbe.java
+  worldgen/hydrology/RiverCarveAuditProbe.java
+  worldgen/hydrology/RiverCrossProbe.java
+  worldgen/hydrology/RiverLakeLevelGapProbe.java
+  worldgen/hydrology/RiverLakeStealProbe.java
+  worldgen/hydrology/RiverLineBoundaryProbe.java
+  worldgen/hydrology/RiverLineCarveDiagProbe.java
+  worldgen/hydrology/RiverLineCreaseProbe.java
+  worldgen/hydrology/RiverLineLocateProbe.java
+  worldgen/hydrology/RiverLineMicroUphillProbe.java
+  worldgen/hydrology/RiverLineMultiSeedProbe.java
+  worldgen/hydrology/RiverLinePreviewProbe.java
+  worldgen/hydrology/RiverLineSeamProbe.java
+  worldgen/hydrology/RiverLineWidthProbe.java
+  worldgen/hydrology/RiverOriginProbe.java
+  worldgen/hydrology/RiverReliefProbe.java
+  worldgen/hydrology/RiverShapeProbe.java
+  worldgen/hydrology/SeaFallProbe.java
+  worldgen/hydrology/SeamCrossProbe.java
+  worldgen/hydrology/SeamSpotProbe.java
+  worldgen/hydrology/SourceHeadProbe.java
+  worldgen/hydrology/SourceValleyProbe.java
+  worldgen/hydrology/TerrainFlowSim.java
+  worldgen/hydrology/TwoWaterBudgetProbe.java
+  worldgen/hydrology/ValleySeamProbe.java
+  worldgen/hydrology/WallColumnDumpProbe.java
+  worldgen/hydrology/WallForensicsProbe.java
+  worldgen/hydrology/WaterDecisionChainProbe.java
+  worldgen/hydrology/WaterPhysicsProbe.java
+  worldgen/hydrology/WaterfallBankWallProbe.java
+  worldgen/hydrology/WaterfallCornerProbe.java
+  worldgen/hydrology/WaterfallCrossSectionProbe.java
+  worldgen/hydrology/WaterfallFocusProbe.java
+  worldgen/hydrology/WaterfallFragmentProbe.java
+  worldgen/hydrology/WaterfallProbe.java
+  worldgen/hydrology/model/ProductionChainCompareProbe.java
+  worldgen/hydrology/riverline/RiverLineNetwork.java
+  worldgen/hydrology/riverline/RiverLineParams.java
+  worldgen/hydrology/riverline/RiverLineRegion.java
+
+B. HydrologyPipeline.run 直调（35 个）
+  worldgen/hydrology/model/BufferCompareProbe.java
+  worldgen/hydrology/model/CanonicalViewProbe.java
+  worldgen/hydrology/model/CenterlineCrossSectionProbe.java
+  worldgen/hydrology/model/CenterlineKinkProbe.java
+  worldgen/hydrology/model/ChannelDotProbe.java
+  worldgen/hydrology/model/ChannelGapProbe.java
+  worldgen/hydrology/model/ChannelGapProbe2.java
+  worldgen/hydrology/model/ChannelMergeFeasibilityProbe.java
+  worldgen/hydrology/model/ChannelSmearProbe.java
+  worldgen/hydrology/model/ChannelTerminationProbe.java
+  worldgen/hydrology/model/ChunkSplitContractProbe.java
+  worldgen/hydrology/model/ConnectivityMetricProbe.java
+  worldgen/hydrology/model/ContinuousRiverViewProbe.java
+  worldgen/hydrology/model/ContractAuditProbe.java
+  worldgen/hydrology/model/EffectiveSurfaceProbe.java
+  worldgen/hydrology/model/FlatFlowDiagnosisProbe.java
+  worldgen/hydrology/model/HydroFullViewProbe.java
+  worldgen/hydrology/model/HydrologyClimateProbe.java
+  worldgen/hydrology/model/HydrologyContractProbe.java
+  worldgen/hydrology/model/HydrologyRunoffProbe.java
+  worldgen/hydrology/model/LakeGapProbe.java
+  worldgen/hydrology/model/LakeSizeProbe.java
+  worldgen/hydrology/model/LifecycleChainProbe.java
+  worldgen/hydrology/model/ParallelLineAttributionProbe.java
+  worldgen/hydrology/model/PipelineEndToEndProbe.java
+  worldgen/hydrology/model/PipelineOverlapProbe.java
+  worldgen/hydrology/model/PipelinePerfProbe.java
+  worldgen/hydrology/model/PipelineViewProbe.java
+  worldgen/hydrology/model/RegionContractProbe.java
+  worldgen/hydrology/model/RiverTerminationLegalityProbe.java
+  worldgen/hydrology/model/SkeletonProbe.java
+  worldgen/hydrology/model/SpillPathDumpProbe.java
+  worldgen/hydrology/model/SteepFragmentProbe.java
+  worldgen/hydrology/model/ValleyConfinementProbe.java
+  worldgen/process/I2LiteProductionProbe.java
+
+C. riverline 包引用（67 个）
+  worldgen/climate/RiverOasisProbe.java
+  worldgen/hydrology/AccurateWaterAuditProbe.java
+  worldgen/hydrology/AdaptiveRoutingProbe.java
+  worldgen/hydrology/BankProfileProbe.java
+  worldgen/hydrology/CanyonProfileProbe.java
+  worldgen/hydrology/DeepCarveProbe.java
+  worldgen/hydrology/ErosionBasisProbe.java
+  worldgen/hydrology/ErosionRiverCoherenceProbe.java
+  worldgen/hydrology/FlowAccumProbe.java
+  worldgen/hydrology/ForkFeasibilityProbe.java
+  worldgen/hydrology/GeotransportRealTerrainProbe.java
+  worldgen/hydrology/HandoffPickupProbe.java
+  worldgen/hydrology/HeadProfileProbe.java
+  worldgen/hydrology/HitConsistencyProbe.java
+  worldgen/hydrology/HydroWindowProbe.java
+  worldgen/hydrology/HydrologyBlockCarver.java
+  worldgen/hydrology/HydrologyBlockSample.java
+  worldgen/hydrology/HydrologyExperimentEngine.java
+  worldgen/hydrology/HydrologyWaterFillProbe.java
+  worldgen/hydrology/LakeBasinProbe.java
+  worldgen/hydrology/LakeCensusProbe.java
+  worldgen/hydrology/LakeDomainSweepProbe.java
+  worldgen/hydrology/LakeDrainAuditProbe.java
+  worldgen/hydrology/LakeEdgeProbe.java
+  worldgen/hydrology/LakeEdgeRefineProbe.java
+  worldgen/hydrology/LakeGatingControlledProbe.java
+  worldgen/hydrology/LakeNodeCensusProbe.java
+  worldgen/hydrology/LakeOutletProbe.java
+  worldgen/hydrology/LakeOutlineShapeProbe.java
+  worldgen/hydrology/LakeRimProbe.java
+  worldgen/hydrology/LakeShapeProbe.java
+  worldgen/hydrology/LakeSurveyProbe.java
+  worldgen/hydrology/LakeTunnelProbe.java
+  worldgen/hydrology/PrecipRiverWidthProbe.java
+  worldgen/hydrology/RiverBasisCompareViewProbe.java
+  worldgen/hydrology/RiverBasisProbe.java
+  worldgen/hydrology/RiverCarveAuditProbe.java
+  worldgen/hydrology/RiverCrossProbe.java
+  worldgen/hydrology/RiverEndProbe.java
+  worldgen/hydrology/RiverLakeLevelProbe.java
+  worldgen/hydrology/RiverLineBoundaryProbe.java
+  worldgen/hydrology/RiverLineMicroUphillProbe.java
+  worldgen/hydrology/RiverLineMouthProbe.java
+  worldgen/hydrology/RiverLineSeamProbe.java
+  worldgen/hydrology/RiverLineWidthProbe.java
+  worldgen/hydrology/RiverOriginProbe.java
+  worldgen/hydrology/RiverPlainViewProbe.java
+  worldgen/hydrology/RiverProfileProbe.java
+  worldgen/hydrology/RiverReliefProbe.java
+  worldgen/hydrology/RiverShapeProbe.java
+  worldgen/hydrology/RiverWidthProfileProbe.java
+  worldgen/hydrology/SeaFallProbe.java
+  worldgen/hydrology/SourceHeadProbe.java
+  worldgen/hydrology/SourceValleyProbe.java
+  worldgen/hydrology/ValleySeamProbe.java
+  worldgen/hydrology/WaterBalanceProbe.java
+  worldgen/hydrology/WaterDecisionChainProbe.java
+  worldgen/hydrology/WaterViewProbe.java
+  worldgen/hydrology/WaterfallBankWallProbe.java
+  worldgen/hydrology/WaterfallCornerProbe.java
+  worldgen/hydrology/WaterfallCrossSectionProbe.java
+  worldgen/hydrology/WaterfallFocusProbe.java
+  worldgen/hydrology/WaterfallFragmentProbe.java
+  worldgen/hydrology/WaterfallProbe.java
+  worldgen/hydrology/flowaccum/FlowField.java
+  worldgen/hydrology/riverline/RiverLineNetwork.java
+  worldgen/hydrology/riverline/RiverLineRegion.java
+
+建议（待用户裁定，本轮不做）：
+  1) 与当前议题无关的旧探针成批归档到 _archive/（参照 2026-11-06 旧侵蚀路径清理）；
+  2) 仍有用的改指生产 getChunkCells；
+  3) 门禁内 3 个保留（它们检的是组件契约），但在报告头注明"实验路径读数"。

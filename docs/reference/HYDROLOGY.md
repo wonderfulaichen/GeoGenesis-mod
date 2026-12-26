@@ -883,9 +883,16 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   [`baseline-schema238-metadata-20261226.txt`](handoff/attachments/baseline-schema238-metadata-20261226.txt)。
   选址用 `runStandardViewSurveyProbe`（只看基底高度 B，仅用于选址、不作效果证据；对照板
   `build/standard-view/candidates-sheet.png`，备选 D `(860, 3237)`）。`ViewSpec.CENTER_X/Z` 已改 -540 / 1137。
+  形态基线 `handoff/attachments/baseline-schema238-morphology-20261226.txt`（同窗 1401² blocks，`cellsSha=2a831cb3…`；
+  注意其"河"含湿地浅水塘，不与河道格 47408 混比）；参考 PNG `handoff/attachments/baseline-schema238-A.png`；
+  **一键对拍** `python tools/standard-view-check.py`（重出正典图比参考 SHA256，不同则打印分类计数/差异转移并出
+  `build/standard-view/check-diff.png`；`--png x.png` 只比已有图）。
 - **取证工具**：`runHydrologyEvidenceProbe`（可给焦点坐标：该格列计划、沿 x/z 的粗格剖面、±64 块中尺度图）、
   `runHydroVisualBaselineProbe`（水体形态指标 + Cell SHA）、`runStandardViewSurveyProbe`（标准图选址：
   基底地形概览 + 候选窗口陆地占比 / 起伏度）。
+  ⚠ 读**实验路径**的旧探针清单见 `handoff/attachments/legacy-path-probes-20261226.txt`（`HydrologyExperimentEngine` /
+  `HydrologyBlockCarver.carveColumnAt` 引用 64 个、`HydrologyPipeline.run` 直调 35 个、riverline 包 67 个；
+  main 侧只命中注释、生产不调用；与生产同格可差 21 块 ⇒ 这些读数不能当游戏效果证据；门禁内 3 个在测组件契约）。
 
 ---
 
