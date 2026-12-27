@@ -118,10 +118,10 @@ Forge 配置（白名单 ⚠ 项），待后续迁到适配端；`hydrology/**` 
 | 文件 | 作用 |
 |------|------|
 | `GeoGenesisMod.java` | `@Mod("geogenesis")` 入口，注册 CODEC；`onClientSetup` 注册预览配置屏 + 颜色重载监听 |
-| `GeoGenesisGenerator.java` | 主生成器。`fillFromNoise` 是地形产线入口；`ensureEngine` 注入共享地形到 BiomeSource；`applyCarvers` 调 `CaveCarver`；构造器注入 `VanillaDecorationFilter::filter`（剔除破坏岩层的原版装饰）；`spawnOriginalMobs` 委托原版 |
+| `GeoGenesisGenerator.java` | 主生成器。`fillFromNoise` 是地形产线入口；`ensureEngine` 注入共享地形到 BiomeSource；`applyCarvers` 调 `CaveCarver`；构造器注入 `VanillaDecorationFilter::filter`（剔除破坏岩层的原版装饰）；`spawnOriginalMobs` 委托原版；`placeCustomTrees` 落自定义树（树底穿过可替换覆盖物取实心地表） |
 | `worldgen/generator/VanillaDecorationFilter.java` | 注入给 `ChunkGenerator` 的**过滤版 `generationSettingsGetter`**：① 剔除 9 个会打散 `StratumField` 岩层的原版"岩块团块"特征；② `oreOverrideVanilla=true` 时额外剔除 18 个 `minecraft` 金属矿特征（零 Mixin）。⚠ **多模组兼容**：只剔 `minecraft` 命名空间 |
 | `worldgen/terrain/CellGenerator.java` | 地形门面：`sample` 委派 `MorphCellAdapter`，`extractFromTile` 施加侵蚀增量。★ 侵蚀 tile：owner 48wu / halo 40（见 `process/TileGeometry.java`）。✅ 2026-12-25 批次 B-2 已清掉 11-12 残留死字段/方法（`landFactorAt`/`lfEntries`/`terrainEQuick`/`climateRegion` 等），现只保留活链路 |
-| `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。生产链**共享同一份实例**：`CellGenerator` 创建（`CellGenerator:195`，全限定名构造，搜 `new BaseWorldSampler` 会漏掉）并传入 `ProcessContext`（`ProcessContext:195` 共享重载）；预览 3D 面板与诊断可另建独立实例（单参构造回退） |
+| `worldgen/core/BaseWorldSampler.java` | ★ **真正的地形采样核心**：持有**唯一生产在用**的 `MorphTerrainSampler` / `TectonicField` / `StratumField` / `PrecipField` / `ClimateRegion`。生产链**共享同一份实例**：`CellGenerator` 创建（`CellGenerator:195`，全限定名构造，搜 `new BaseWorldSampler` 会漏掉）并传入 `ProcessContext`（`ProcessContext:195` 共享重载）；预览 3D 面板与诊断可另建独立实例（单参构造回退）；★ 湿地丘-洼 `wetlandHollow`（`WETLAND_POOLS`，默认开）供块级逃逸高程积水（见 [`docs/reference/HYDROLOGY.md`](docs/reference/HYDROLOGY.md) §二·补4） |
 | `worldgen/terrain/UnifiedBaseField.java` + `CrustPropertyField.java` + `BackgroundReliefField.java` | ★ **阶段三统一基底**：大陆多尺度骨架（`ContinentField.productionShell`）→ 连续壳物性（厚度/密度）→ 浮力基底 + 独立 H0。海岸由最终高度过零决定，无 `c` 阈值。详见 [`docs/decisions/ADR-001`](docs/decisions/ADR-001-岸线由最终高度过零.md) |
 | `worldgen/terrain/morph/**` | 陆地形态生产链：`MorphCatalog`(18 条目) + `MorphAssembly`(45 票槽/山形遮罩/台地覆盖) + `MorphLandField`(1024wu tile LRU，陆地类型高度) + `MorphOceanAssembler`(海岸剖面/Sea 分类；⚠ 旧三段剖面已于 schema160 退役，生产高度走统一基底) + `MorphKernel` |
 | `worldgen/terrain/StratumField.java` | 地层/岩性（纯数据层）。生产实例在 `BaseWorldSampler:45`，不在 `CellGenerator` |
@@ -134,6 +134,7 @@ Forge 配置（白名单 ⚠ 项），待后续迁到适配端；`hydrology/**` 
 | `worldgen/cave/CaveShape.java` + `CaveCarver.java` | 洞穴几何（零 MC 依赖纯函数）+ MC 适配器。三层配合：空腔 + 层调制 + 隧道 |
 | `worldgen/ore/OreVeins.java` | 矿脉纯函数：成矿带 2D 门控 + 宿主岩/深度带 + 3D 等值面。⚠ per-ore 旋钮 = `Ore.richness`，**矿量 ∝ richness²** |
 | `worldgen/climate/**` | 零依赖气候分类（Köppen 简版 / 纬度 / Whittaker / 成土母质）+ `BiomeClassifier`（`classify(Cell)→BiomeClass`）|
+| `worldgen/surface/visual/**` | 地表视觉与树木形态（R004）：`GrowthTreeLayout`（8 向像素线枝条/沿枝叶簇/小叶梢/顶冠半格中心封顶）、`StaticTreeLayout`+`TreeGrammar`（A/B 回退）、`CrownShapes`、`LeafDistances`（6 邻域距离 1..7）、`TreeForm`+`BiomeFormResolver`（群系+气候树态）、`TreeSpecies`/`TreeStage`；预览与生产共用 `TreeLayouts.defaultLayout()` |
 | `client/preview/**` | 预览 UI（`PreviewDisplay` 游戏内 / `TerrainPreview` Swing / `GeoPalette` 配色中枢 / `ColorMap` 连续色带）。两个窗口都是**应用层**：精确档共用 `CellCache + TerrainQueue → getChunkCells`，大范围共用 `ProgressiveSampler`；参数与缓存键见 `GameConfigSnapshot` / `PreviewCacheKeys`。配置屏 15 页签按「模组内容 / 系统与预览」分组，统一 `UiKit.card` 卡片风格；树木页含面板内 3D 缩略预览（共享固定纹理、场景缓存、只在变化时重绘）；配置屏 `PreviewDisplay` 的缓存统计/清理与预览磁盘历史加载在后台线程，禁止在渲染线程遍历磁盘；独立 `TerrainPreview` 同步加载/落盘是刻意例外 |
 
 ## ★ 原版复用边界（动笔写新世界生成内容前先读）
