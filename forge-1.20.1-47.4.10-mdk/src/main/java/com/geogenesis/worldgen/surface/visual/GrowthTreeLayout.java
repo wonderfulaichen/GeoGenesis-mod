@@ -68,12 +68,12 @@ public final class GrowthTreeLayout implements TreeLayout {
                     umbrella(raw, tip[0], by, tip[1], tip[2], radius, form, gap, rnd);
                 } else {
                     branchCrown(raw, tip[0], by, tip[1], tip[2], height, radius,
-                            form, stage, gap, rnd);
+                            form, stage, gap, rnd, width);
                 }
             }
             // 幼树/青年树保留主枝结构：这是树形辨识度的来源，不能为了"圆"砍掉。
             default -> branchCrown(raw, tip[0], by, tip[1], tip[2], height, radius,
-                    form, stage, gap, rnd);
+                    form, stage, gap, rnd, width);
         }
         // 红树：成树/老树在树干基部伸出几根支柱根（原木贴干斜撑到地面）。
         if (species == TreeSpecies.MANGROVE && (stage == TreeStage.MATURE || stage == TreeStage.OLD)) {
@@ -110,10 +110,11 @@ public final class GrowthTreeLayout implements TreeLayout {
             int y = groundY + 1 + i;
             // 云杉顶端整段让给叶尖：细叶层（半径 <1）盖不住树干侧面，会露出一圈树皮。
             // 小树留 1 格，中等树留 3 格，成树留 4 格，由 cone() 用叶层封顶。
+            // 其余冠形也把最后一格主干让给顶冠叶团（树顶/末端由叶团自然包住，不靠另加封顶叶）。
             int skipTop = height >= 12 ? 4 : height >= 7 ? 3 : 1;
             boolean skipLast = (form.crown() == TreeForm.CrownKind.CONE
                     || form.crown() == TreeForm.CrownKind.COLUMN)
-                    && i >= height - skipTop;
+                    ? i >= height - skipTop : i == height - 1;
             if (!skipLast) {
                 for (int wx = 0; wx < width; wx++) {
                     for (int wz = 0; wz < width; wz++) {
@@ -139,7 +140,7 @@ public final class GrowthTreeLayout implements TreeLayout {
     /** 阔叶/针阔混交的冠层：主枝 + 递归二叉分裂 + 末梢叶簇；老树部分枝为枯枝（不挂叶）。 */
     private static void branchCrown(List<TreeBlock> raw, int cx, int by, int topY, int cz,
                                     int height, double radius, TreeForm form,
-                                    TreeStage stage, double gap, Random rnd) {
+                                    TreeStage stage, double gap, Random rnd, int trunkWidth) {
         TreeSpecies species = form.palette();
         int primary = form.branchesFor(stage);
         double dead = form.deadBranchChance(stage);
@@ -149,8 +150,7 @@ public final class GrowthTreeLayout implements TreeLayout {
         for (int b = 0; b < primary; b++) {
             // TinyEngine feed：主枝按顺序递减（第一根最长，后几根短）。
             double feed = 1.0 - 0.18 * b;
-            // 方向均分 + 抖动：按角度圆周取 8 向（旧实现按角度下标取 DIRS，
-            // 而 DIRS 表不是按角度排序的 ⇒ 主枝会挤在同一侧）。
+            // 方向：8 向按角度圆周均分 + 抖动（像素线段可沿任意角度绘制，不限制到 4 向）。
             double angleF = (b + 0.5) * 8.0 / primary + (rnd.nextDouble() - 0.5) * 0.9;
             int angle = Math.floorMod((int) Math.floor(angleF), 8);
             int dx = ANGULAR_DIRS[angle][0];
@@ -166,18 +166,23 @@ public final class GrowthTreeLayout implements TreeLayout {
                     leafy, gap, feed, radius);
         }
         // 中央穹顶只给成树/老树：幼树靠主枝+顶冠保留枝杈结构（用户明确要求）。
+        // 叶团中心取树干几何中心（2×2 干为 (tx+0.5, tz+0.5)），拉近末端而非加大半径。
+        double topCx = cx + 0.5 * (trunkWidth - 1);
+        double topCz = cz + 0.5 * (trunkWidth - 1);
         if (form.domeLayers() > 0 && (stage == TreeStage.MATURE || stage == TreeStage.OLD)) {
             // 白桦：竖长柱形冠，中央叠 N 层椭圆穹顶（不止靠枝端叶球）。
-            dome(raw, cx, topY, cz, radius * form.topSpread(), form.domeLayers(),
-                    species, gap, rnd);
+            dome(raw, topCx, topY, topCz, radius * form.topSpread(), form.domeLayers(),
+                    species, gap, rnd, trunkWidth);
         } else {
             // 顶部小冠：三层逐级收窄的小圆盘，替代整颗球形叶团（球顶很难看）。
-            // 最下层略宽，填住主枝叶簇与顶冠之间的空隙。
+            // 最下层略宽，填住主枝叶簇与顶冠之间的空隙；顶两层不留噪声空洞，保证封住树顶。
             double topR = Math.max(1.0, radius * form.topSpread());
-            CrownShapes.layer(raw, cx, topY - 1, cz, topR * 1.15, species, rnd, 0.22, gap);
-            CrownShapes.layer(raw, cx, topY, cz, topR, species, rnd, 0.18, gap);
-            CrownShapes.layer(raw, cx, topY + 1, cz, Math.max(0.6, topR * 0.6),
-                    species, rnd, 0.20, gap);
+            CrownShapes.layerCentered(raw, topCx, topY - 1, topCz, topR * 1.15,
+                    species, rnd, 0.22, gap);
+            CrownShapes.layerCentered(raw, topCx, topY, topCz, topR,
+                    species, rnd, 0.18, 0.0);
+            CrownShapes.layerCentered(raw, topCx, topY + 1, topCz,
+                    Math.max(0.6, topR * 0.6), species, rnd, 0.20, 0.0);
         }
         if (stage == TreeStage.SAPLING) {
             // 幼苗顶冠只有 1~3 层，边缘稀疏容易漏出树干侧面。
@@ -212,16 +217,20 @@ public final class GrowthTreeLayout implements TreeLayout {
     }
 
     /** 竖长椭圆穹顶（白桦用）：sin 轮廓，底部窄 → 中段最宽 → 顶部收尖。 */
-    private static void dome(List<TreeBlock> raw, int cx, int topY, int cz, double maxR,
-                             int layers, TreeSpecies species, double gap, Random rnd) {
+    private static void dome(List<TreeBlock> raw, double cx, int topY, double cz, double maxR,
+                             int layers, TreeSpecies species, double gap, Random rnd,
+                             int trunkWidth) {
         int bottom = topY - layers + 1;
         for (int i = 0; i < layers; i++) {
             double u = (i + 0.5) / layers;
             double f = Math.pow(Math.sin(Math.PI * u), 0.75);
             double r = Math.max(1.3, maxR * f);
-            CrownShapes.layer(raw, cx, bottom + i, cz, r, species, rnd, 0.16, gap);
+            // 顶层（树顶）不留噪声空洞，保证叶团封住主干顶端。
+            CrownShapes.layerCentered(raw, cx, bottom + i, cz, r, species, rnd, 0.16,
+                    i == layers - 1 ? 0.0 : gap);
         }
-        raw.add(new TreeBlock(cx, topY + 1, cz, species.leaves, "", 0));
+        CrownShapes.layerCentered(raw, cx, topY + 1, cz, trunkWidth > 1 ? 0.75 : 0.0,
+                species, rnd, 0.0, 0.0);
     }
 
     /** 外缘垂挂叶（丛林/樱花/沼泽橡）：取枝冠外侧叶块向下垂 1~2 格，形成垂枝轮廓。 */
@@ -260,20 +269,14 @@ public final class GrowthTreeLayout implements TreeLayout {
         double kr = Math.min(1.0, crownRadius / 2.8);
         for (int s = 1; s <= len; s++) {
             int targetY = y0 + (int) Math.round(s * form.rise());
-            while (y < targetY) {
-                y++;
-                raw.add(new TreeBlock(x, y, z, species.log, "y", 0));
-            }
-            if (dx != 0) {
-                x += dx;
-                raw.add(new TreeBlock(x, y, z, species.log, "x", 0));
-            }
-            if (dz != 0) {
-                z += dz;
-                raw.add(new TreeBlock(x, y, z, species.log, "z", 0));
-            }
-            // 沿枝挂叶：不是只在末端堆一团，而是每段枝上都长小叶簇
-            // （TinyEngine「沿枝撒叶」观感，青年树也因此保留可见枝杈）。
+            if (targetY > y) y = targetY;
+            // 像素线段：沿方向每步只落 1 个原木（dx/dz 可同时非 0，角接不补 L 拐角中间块）。
+            x += dx;
+            z += dz;
+            String axis = dx != 0 && dz != 0 ? (s % 2 == 0 ? "x" : "z")
+                    : dx != 0 ? "x" : "z";
+            raw.add(new TreeBlock(x, y, z, species.log, axis, 0));
+            // 沿枝挂叶簇（保持枝杈可见）；枝顶不逐段盖叶，只保证末端有叶。
             if (leafy && (s == len || rnd.nextDouble() < 0.55)) {
                 double pr = Math.max(0.85, 1.25 * kr * (0.80 + 0.40 * rnd.nextDouble()));
                 leafPuff(raw, x, y + 1, z, pr, form, rnd, gap);
@@ -291,16 +294,28 @@ public final class GrowthTreeLayout implements TreeLayout {
             growBranch(raw, x, y, z, sdx, sdz, childLen, form, rnd, depth + 1, maxDepth,
                     leafy, gap, feed * 0.70, crownRadius);
         } else if (leafy) {
-            // 末梢叶簇：主团 + 2 个偏移小团，边缘由噪声撕开，避免"方块球"。
+            // 末梢：沿枝方向拉长的**小叶梢**（不是圆球团），叶团中心贴近枝端并向前探一点；
+            // 主叶簇盖住枝端顶部/四周，前伸小簇补住枝端正面。
             double k = Math.min(1.0, crownRadius / 2.8);
-            double base = (depth == 0 ? 2.4 : 2.05) * k * k * Math.sqrt(k);
-            double r = Math.max(1.1, base * (0.75 + 0.45 * feed) + 0.4 * rnd.nextDouble());
-            leafPuff(raw, x, y + 1, z, r * 0.78, form, rnd, gap);
-            int ox = rnd.nextBoolean() ? 1 : -1;
-            int oz = rnd.nextBoolean() ? 1 : -1;
-            int oy = rnd.nextInt(3) - 1;
-            leafPuff(raw, x + ox, y + 1 + oy, z, r * 0.52, form, rnd, gap);
-            leafPuff(raw, x, y + 1 - oy, z + oz, r * 0.48, form, rnd, gap);
+            double r = Math.max(1.15, (1.15 + 0.30 * feed) * (0.75 + 0.35 * k)
+                    + 0.25 * rnd.nextDouble());
+            double along = r * 1.35, perp = r * 0.85;
+            double vert = Math.max(1.0, r * 0.85);
+            double rx, rz;
+            if (dx != 0 && dz != 0) {
+                rx = along;
+                rz = along;
+            } else if (dx != 0) {
+                rx = along;
+                rz = perp;
+            } else {
+                rx = perp;
+                rz = along;
+            }
+            CrownShapes.cluster(raw, x, y + 1, z, rx, vert, rz,
+                    species, rnd, 0.03 + gap);
+            CrownShapes.cluster(raw, x + dx, y + 1, z + dz, perp, vert * 0.90, perp,
+                    species, rnd, 0.05 + gap);
         }
     }
 

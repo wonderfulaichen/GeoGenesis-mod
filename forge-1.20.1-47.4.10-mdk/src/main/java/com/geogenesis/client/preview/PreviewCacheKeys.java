@@ -58,8 +58,12 @@ public final class PreviewCacheKeys {
      * <p>239（2026-12-26）：河面岸顶约束（{@code -Dgeogenesis.riverTopCap}，默认开；{@code =false}
      * 为 A/B 关闭臂）——河格整数水面高过 4 邻干格整块顶面 1 块时把该格水面压到岸顶（与岸齐平），
      * 消除河道 1 块直立干墙；只改水面不改河格掩码。</p>
+     * <p>240（2026-12-27）：湿地丘-洼（{@code -Dgeogenesis.wetlandPools}，默认开；{@code =false}
+     * 为 A/B 关闭臂）——湿地平坦低地叠加多尺度洼坑（BaseWorldSampler.wetlandHollow），
+     * 由块级逃逸高程 minimax 积水（ShoreFloodBuilder#buildWetlandPools → ColumnPlan.pool/plain drop）
+     * 蓄水；河/湖基线几何不吃洼深；删除旧"湿地水膜"补丁（applyWetlandWater/writeWetlandSurface）。</p>
      */
-    public static final int SCHEMA_VERSION = 239;
+    public static final int SCHEMA_VERSION = 240;
 
     private PreviewCacheKeys() { }
 

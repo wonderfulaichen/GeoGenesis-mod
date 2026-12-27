@@ -1779,6 +1779,17 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     || ground.getBlock() instanceof LeavesBlock) {
                 continue; // 顶部是空气/水/邻树冠 ⇒ 不在其上种树
             }
+            // 本步在原版装饰（草/花/雪层等）之后运行：WORLD_SURFACE 也算这些覆盖物 ⇒ 直接拿来当
+            // 基高会让树干垫高 1 格悬空（用户实机反馈"树底概率高出地面 1 格"）。
+            // 向下穿过可替换覆盖物，取真正的实心地表。
+            while (baseY > level.getMinBuildHeight() && ground.canBeReplaced()) {
+                baseY--;
+                ground = level.getBlockState(new BlockPos(abx, baseY, abz));
+            }
+            if (ground.isAir() || !ground.getFluidState().isEmpty()
+                    || ground.getBlock() instanceof LeavesBlock) {
+                continue; // 覆盖物下面是空气/水/邻树冠 ⇒ 不在其上种树
+            }
             var biomeKey = level.getBiome(new BlockPos(abx, baseY, abz))
                     .unwrapKey().orElse(null);
             if (biomeKey == null || !VanillaDecorationFilter.isCustomTreeBiome(biomeKey.location())) {

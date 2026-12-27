@@ -258,6 +258,8 @@ public final class ProcessContext {
         return baseSample(x, z, base.sampleE(x, z, baseCacheDiagnostics(), input));
     }
     public double sampleBaseHeight(double x, double z) { return sampleBase(x, z).yB(); }
+    /** 湿地丘-洼洼深（blocks；{@link BaseWorldSampler#wetlandHollow}），x,z 为 wu 坐标。 */
+    public double wetlandHollow(double x, double z) { return base.wetlandHollow(x, z); }
     double baseE(double x, double z) { return base.sampleE(x, z, baseCacheDiagnostics(), null); }
     double baseInputE(double x, double z, com.geogenesis.worldgen.core.BaseCacheDiagnostics diag,
                       com.geogenesis.worldgen.core.BaseCacheDiagnostics.Input input) {

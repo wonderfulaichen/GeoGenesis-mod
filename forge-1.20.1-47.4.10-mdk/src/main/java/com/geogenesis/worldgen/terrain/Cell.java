@@ -181,8 +181,6 @@ public class Cell {
     public double riverLipY;
     /** 是否积雪覆盖 */
     public boolean isSnow;
-    /** 湿地浅水塘列（{@code applyWetlandWater} 的产物，不是水文河/湖列；落块口径分辨用）。 */
-    public boolean wetlandWater;
 
     // === 判据 ===
     /** 是否为陆地（非海洋） */

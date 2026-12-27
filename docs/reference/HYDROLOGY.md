@@ -136,6 +136,7 @@ model 链内部有 D8/CONTINUOUS 两个模型变体；`WaterField` 是死代码�
 | `geogenesis.sourceSpacing`（-D） | 24 | model 中心线源头间距裁剪（0=关） |
 | `geogenesis.inlandResolved` | **true**（代码默认） | model 链内陆窗口可信判据（`e952901` 起默认开） |
 | `hydro.viaProvider`（-D，探针） | false | 正典图走生产 provider（出图必开，§三） |
+| `geogenesis.wetlandPools`（-D） | **true**（2026-12-27 起） | 湿地丘-洼与积水坑（`false` 为基线关闭臂：无洼深/无坑） |
 
 ---
 
@@ -935,6 +936,70 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 - **守门**：`runLakeShoreWallProbe`（已在 `runWorldgenGate`）默认四窗口；湖/河各自按格数下限判定
   （湖 ≥ 200 格才判湖、河 ≥ 200 格才判河；被判定水类的外露对必须为 0，任一窗口两水类都不达下限即红）；
   尺子自测负控 6 例（湖 4 + 河 2）。
+
+---
+
+### 二·补4、湿地积水坑（WETLAND_POOLS，2026-12-27 起默认开，SCHEMA 240）
+
+**背景**：2026-12-23 的沼泽水潭是"水膜"（`applyWetlandWater`：逐列下挖 1~2 格、水面 =
+floor(地)+0.9，无盆地/无水位）——用户实测指出它不是地形积水。2026-12-27 用户批准方案 A
+（"水潭和湖泊同理，是密集、大小深浅不一的积水坑"；根因是旧实现没按现实沼泽成因落地）。
+
+**现行实现（三段，缺一不可；下列数字为 2026-12-27 实测/常量记录，现值以代码常量为准）**：
+
+1. **地形洼坑**（`BaseWorldSampler.wetlandHollow`，纯 Java 核心）：
+   - 三个 `Frequency(Simplex(507/508/509))`，波长 16 / 8 / 3 wu（= 32 / 16 / 6 blocks），
+     碗形 smoothstep 阈值 −0.35 / −0.50 / −0.60、宽 0.25 / 0.22 / 0.20，幅度
+     3.2 / 2.2 / 1.6 blocks ⇒ 叠加后大小/深浅不一，坑缘收 0。
+   - 湿地带闸门：16 wu（=32 blocks）粗格双线性 `sample().wetland` → `smoothstep(0.05, 0.30)`。
+   - **坡度闸门**（同场）：基础 B 高度 ±2 wu 差分测坡度（blocks/block），≤0.22 满幅、≥0.50 收 0
+     （坡地坑一侧敞开，会与低处河/海成落差墙/干墙）。
+   - 坑底不低过海平面：洼深 ≤ `height(x,z) − seaLevelY − 1.5`。
+   - 开关 `-Dgeogenesis.wetlandPools=false`（默认开）为关闭臂；`ProcessContext.wetlandHollow` 暴露。
+
+2. **水位/地形分离原则**（★ 本批关键）：
+   - `ProcessModelTerrainInput.processHeightAtBlock` / `pipelineHeightAtBlock` **不吃洼深**
+     （= 原始 P 侵蚀高度）⇒ 现有河网/湖面/岸线/湖岸贴岸扩张/河面岸顶约束的几何**逐位保持基线**；
+     `deltaSha` 保持 `e6ee1b9f…` 不变。`ModelTerrainInput.wetlandHollowAtBlock` 单独提供洼深。
+   - `CellGenerator.applyTileDelta` / `erodedHeight` 也不减洼深（基线诊断/侵蚀资产不变）。
+
+3. **块级逃逸高程积水**（`ModelHydrologyProvider.ShoreFloodBuilder#buildWetlandPools`，region 级一次算）：
+   - 画布 = 粗格窗口（`nx × STEP`，region ± HALO=96 blocks），块级数组：`ground = eroded − hollow`。
+   - 出口种子（固定水体不降）：海 = 海平面；河 = 落块水面整数顶（`riverTop`/capRiverTops 同式 `solid`）；
+     粗格湖块（SOURCE/JOINED）= 湖面；画布边 = 该块地面。
+   - minimax Dijkstra：`L[v] = max(L[u], ground[v])`（按 L 升序，索引堆）。
+   - 水格：先取 `hollow > 0 && ground < L` 的洼内格，再沿同 L（±1e-6）且 `ground < L` 的四邻扩到整个盆地
+     （非洼低格一并湿，不留低于水面的干邻壁）；烘进 `ShoreFloodTable.poolAt`（新增 poolKeys/poolLevels）。
+   - **水安全取消**（`poolCancel` → 表 `blockedKeys`，决定列 `hollowBlockedAt`）：
+     ① 积水坑组分若紧贴顶面 ≠ 自身顶面的固定水体（更高会造落差墙 / 更低会泄高水）⇒ 整组分取消；
+     ② 干格若洼深把地面压到 < 邻接固定水体顶面（或更高积水坑顶面）⇒ 取消该格洼深；
+     ③ 组分含本 region 边界行列外格 ⇒ 取消（边界外由邻区裁决，两侧粗格湖源/河段可能不同；
+        另：近边界只借邻区表的"取消"标志 `borrowedBlocked`，**不借水位**——邻区粗格湖源/湖面不同，
+        借低水位会在基线湖旁造落差墙）；
+     ④ 干格 4 邻粗格 `p.channel()`/`p.lake()` 为真（`coarseWaterAdjacent`）⇒ 不施加洼深。
+   - 发布：`decideColumn` 在湖列之后、河道之前：`!hollowBlocked && half<=0 && eroded>=sea` 时查 `poolAt`，
+     有值且 `ground = eroded − hollow < poolSurf − eps` ⇒ `ColumnPlan.pool`（`carved = -∞` 哨兵，
+     `applyLakeMorphology` 跳过；`depth = hollow` 经 `publishColumn` → `column.erosion` →
+     `applyLakeColumn` 的 `height -= erosion` 得吃洼深的真实地面）。普通列 `ColumnPlan.plain` 新增
+     `groundDrop`（同样的 hollow，经 `column.erosion` 落到 `applyRiverColumn`，被取消/海面/粗格水邻时为 0）。
+   - 湖/河列优先级不变：湖列、河列、海面永不被池覆盖；池只出现在非湖非河非海的陆地块。
+
+**旧实现删除**：`GeoGenesisTerrain.applyWetlandWater` / `writeWetlandSurface`、`Cell.wetlandWater`
+（`LakeShoreWallMetrics.river()` 恢复为非湖非海 riverType!=0 且 wet）；`PreviewCacheKeys.SCHEMA_VERSION`
+240。`ModelPolicyIdentity`/`EXPERIMENT_KEYS` 登记 `geogenesis.wetlandPools`。
+
+**实测（2026-12-27）**：
+- `runErosionDeltaHashProbe`：`deltaSha=e6ee1b9f…`（不变）。`runWorldgenGate` PASS（2026-12-27，28m53s，51 tasks，含 `verifyBaseCore` 核心 164 文件/白名单 62）。`runMcRuntimeGate` PASS（2026-12-27，6m01s）。`runConfigEffectProbeAll` PASS（2026-12-27，7m46s）。
+- `runLakeShoreWallProbe` 默认四窗口（lake-12345 / border-42 / seam-42 / stdA-riv）**PASS**
+  （stdA-riv：河 3725 格 = 基线、湖 121 格含池、墙 0/0；border-42 湖 1170 格 = 基线）。
+- 沼泽窗（seed `9139912035078620160`，中心 `(-1048,-88)`，192² blocks，跨 region 边界 x=-1024）：
+  湖 8757 格（基线 8533 + 224 池）、湖墙 0/0；河 552 格 干墙 3/4（与关闭臂基线相同、非本改动引入）。
+- 正典图 A 重出（`runCanonicalViewProbe -Dhydro.viaProvider=true`，同一 seed/中心/配置）：
+  river **47408**、sea **1822** 与基线逐数不变；lake **199723** vs 基线 184316（+15407，全部为
+  新 lake 块，dry 同步 −15407）；PNG `2fb61b23…`（`275f2b4f…` 的差异仅来自湿地池，待用户实机认可
+  后可作为新基线；`tools/standard-view-check.py --png` 可复现差异图）。
+- 已知口径：跨 region 边界/贴边界行列的积水坑组分被取消（避免与邻区粗格湖源/河段错位）；每个
+  region 内部（除 1 块边行）照常生成，因此湿地恰好跨区时边界带无坑。
 
 ---
 

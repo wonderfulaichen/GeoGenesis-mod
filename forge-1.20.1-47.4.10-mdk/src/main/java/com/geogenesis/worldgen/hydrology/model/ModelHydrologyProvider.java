@@ -397,9 +397,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * （窗口边长 {@code nx × STEP < 2^20}）。窗口外的查询键必为负或越界 ⇒ 查不到 ⇒ NaN。</p>
      */
     private record ShoreFloodTable(long[] keys, double[] levels, long[] capKeys, double[] capTops,
+                                   long[] poolKeys, double[] poolLevels, long[] blockedKeys,
                                    int originX, int originZ) {
         static final ShoreFloodTable EMPTY = new ShoreFloodTable(new long[0], new double[0],
-                new long[0], new double[0], 0, 0);
+                new long[0], new double[0], new long[0], new double[0], new long[0], 0, 0);
 
         /** 该块被并入的湖面；不在表内（未被并入 / 窗口外）⇒ NaN。 */
         double surfaceAt(int blockX, int blockZ) {
@@ -409,6 +410,19 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         /** 该河格被岸顶压低后的整数水面（只列被压过的格）；不在表内 ⇒ NaN。 */
         double capAt(int blockX, int blockZ) {
             return lookup(capKeys, capTops, blockX, blockZ);
+        }
+
+        /** 该块是湿地积水坑（WETLAND_POOLS）水面；不在表内 / 窗口外 ⇒ NaN。 */
+        double poolAt(int blockX, int blockZ) {
+            return lookup(poolKeys, poolLevels, blockX, blockZ);
+        }
+
+        /** 该块被块级水安全规则取消洼深（贴高水位 / 会造墙 / 会引高水外泄）；不在表内 ⇒ false。 */
+        boolean hollowBlockedAt(int blockX, int blockZ) {
+            if (blockedKeys.length == 0) return false;
+            int lx = blockX - originX, lz = blockZ - originZ;
+            if (lx < 0 || lz < 0 || lz >= 1 << 20) return false;
+            return java.util.Arrays.binarySearch(blockedKeys, ((long) lx << 20) | lz) >= 0;
         }
 
         private double lookup(long[] k, double[] v, int blockX, int blockZ) {
@@ -571,7 +585,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             // ---- 湖 / 判据 ----
             "geogenesis.lakeSinkOff", "geogenesis.localLakeLevel", "geogenesis.flatBreak",
             "geogenesis.inlandResolved", "geogenesis.sewGap", "geogenesis.lakeShoreFlood",
-            "geogenesis.riverTopCap",
+            "geogenesis.riverTopCap", "geogenesis.wetlandPools",
             // ---- 几何收尾 ----
             "geogenesis.particleAmp", "geogenesis.particleMomentum",
             "geogenesis.boundaryPorts", "geogenesis.widthSmooth", "geogenesis.widthMonotone",
@@ -2815,6 +2829,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double borrowedLakeSurface = Double.NaN;
         double borrowedShore = Double.NaN;
         double borrowedCap = Double.NaN;
+        boolean borrowedBlocked = false;
         if (!c.sharedDoms.isEmpty()) {
             SharedLakeDomain.Decision sd = decideShared(c.sharedDoms, blockX, blockZ);
             if (sd.controlled()) {
@@ -2902,6 +2917,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         borrowedCap = rrCap;
                     }
                 }
+                // 湿地积水坑：同源借邻区表的"洼深取消"标志（边界带内的河来自邻区段索引，
+                //   本区建表看不到它 ⇒ 可能漏做贴高水位取消）。水位不借（邻区湖源/湖面可能不同）。
+                if (rr.shoreFlood().hollowBlockedAt(blockX, blockZ)) borrowedBlocked = true;
                 if (rr.pipe().lake()[ti * nn + tj]) {
                     isLakeBlock = true;
                     // 湖标记与水位必须同源；不能给邻区的湖填本区非湖格的逃逸水位。
@@ -3002,6 +3020,23 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             double lakeSurface = resolvedLakeSurface;
             // 湖列：不雕刻，按水位洪泛；lakeNode=null ⇒ 写回跳过逃逸重算、按水位分组
             return ColumnPlan.lake(blockX, blockZ, eroded, lakeSurface);
+        }
+
+        // 湿地积水坑（WETLAND_POOLS）：块级 minimax 逃逸高程表（ShoreFloodBuilder#buildWetlandPools）。
+        // 只在非湖（上面已返回）、非河（half<=0）、非海面（eroded>=sea）才生效；地面吃洼深
+        // （与终态干地同式），湖水位于表内（≤ 邻接河/湖/海的水面 ⇒ 齐平接入，不造落差墙/干墙）。
+        boolean hollowBlocked = rd.shoreFlood().hollowBlockedAt(blockX, blockZ) || borrowedBlocked;
+        if (!hollowBlocked && half <= 0 && eroded >= input.mappedSeaLevel()) {
+            // 只借邻区的"取消"（本区建表看不到边界外来的河，可能漏判贴高水位的取消），
+            // 不借水位：邻区粗格湖源/湖面在边界带可能不同（借低水位会在基线湖旁造落差墙）。
+            double poolSurf = rd.shoreFlood().poolAt(blockX, blockZ);
+            if (Double.isFinite(poolSurf)) {
+                double hollow = input.wetlandHollowAtBlock(blockX, blockZ);
+                double ground = eroded - hollow;
+                if (ground < poolSurf - LAKE_EDGE_EPS) {
+                    return ColumnPlan.pool(blockX, blockZ, ground, poolSurf, hollow);
+                }
+            }
         }
 
         // ★ 诊断（-Dgeogenesis.riverWidthDiag=true）：河道半宽分布。
@@ -3164,7 +3199,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                 || (blockZ < c.regLoZ + HALO) || (blockZ >= c.regHiZ - HALO),
                         c.rdRx, c.rdRz, p.lake()[k]);
             }
-            return ColumnPlan.plain(blockX, blockZ, surface);
+            double drop = 0.0;
+            if (eroded >= input.mappedSeaLevel() && !hollowBlocked) {
+                double hollow = input.wetlandHollowAtBlock(blockX, blockZ);
+                if (hollow > 0.0 && !coarseWaterAdjacent(c, blockX, blockZ, n, gi, gj)) {
+                    drop = hollow;
+                }
+            }
+            return ColumnPlan.plain(blockX, blockZ, surface, drop);
         }
     }
 
@@ -3217,6 +3259,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         return false;
     }
 
+    /**
+     * 湿地洼深安全守卫（2026-12-27）：4 邻块粗格是河/湖（含邻区段索引带来的边界河）
+     * ⇒ 不施加洼深（恢复基线地面）。目的：洼深把岸压到水位以下会形成干墙；基线口径贴岸无墙。
+     * 只看粗格布尔（O(1)），不查段索引/不重算河面。
+     */
+    private boolean coarseWaterAdjacent(ColumnCtx c, int blockX, int blockZ, int n,
+                                        int gi, int gj) {
+        boolean[] riverCh = c.p.channel();
+        for (int d = 0; d < 4; d++) {
+            int nbx = blockX + CONNECTOR_DX[d], nbz = blockZ + CONNECTOR_DZ[d];
+            int ngi = clamp((int) Math.round((nbx - c.rd.originX()) / (double) STEP), n);
+            int ngj = clamp((int) Math.round((nbz - c.rd.originZ()) / (double) STEP), n);
+            int nk = ngi * n + ngj;
+            if (riverCh != null && riverCh[nk]) return true;
+            if (c.p.lake()[nk]) return true;
+        }
+        return false;
+    }
+
     private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
                                             int ox, int oz, double[] bankDrop) {
         return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop).build(p);
@@ -3239,9 +3300,19 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private final byte[] river;      // 0 未判定 / 1 河列 / 2 非河列
         private final int[] mark, cand;  // 代次戳：== gen ⇒ 属于本水位的集合 / 是候选
         private final int[] queue, list, sources;
+        private final int[] pend, pendMark;   // 核剔除队列（独立于 discover 的 queue；pendMark 去重）
         private final double[] sourceLevel;
         private final int[] cap;          // 河格被岸顶压到的整数水面；UNKNOWN = 未压
-        private int sourceCount, gen;
+        // ---- 湿地积水坑（WETLAND_POOLS）：块级最小-最大逃逸高程填充 ----
+        private final double[] poolG;     // 地面(无洼) − 洼深（blocks）
+        private final double[] poolH;     // 洼深（blocks）
+        private final double[] poolL;     // minimax 逃逸高程（湖面）
+        private final boolean[] poolWet;  // 最终积水坑水格
+        private final boolean[] poolCancel; // 取消洼深（贴高水位 / 会造墙 / 会泄高水）的块
+        private final int[] heap, heapPos;
+        private final double[] heapKey;
+        private int sourceCount, gen, heapSize;
+        private int poolCount;
 
         ShoreFloodBuilder(int side, SegmentIndex seg, int ox, int oz, ModelTerrainInput input,
                           HydrologyPipeline.Result pipe, double[] bankDrop) {
@@ -3264,8 +3335,18 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             this.queue = new int[cells];
             this.list = new int[cells];
             this.sources = new int[cells];
+            this.pend = new int[cells];
+            this.pendMark = new int[cells];
             this.sourceLevel = new double[cells];
             this.cap = new int[cells];
+            this.poolG = new double[cells];
+            this.poolH = new double[cells];
+            this.poolL = new double[cells];
+            this.poolWet = new boolean[cells];
+            this.poolCancel = new boolean[cells];
+            this.heap = new int[cells];
+            this.heapPos = new int[cells];
+            this.heapKey = new double[cells];
             java.util.Arrays.fill(solid, UNKNOWN);
             java.util.Arrays.fill(cap, UNKNOWN);
         }
@@ -3284,7 +3365,198 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 }
             }
             if (RIVER_TOP_CAP) capRiverTops();
+            buildWetlandPools();
             return pack();
+        }
+
+        // ------------------------------------------------------------------
+        // 湿地积水坑（WETLAND_POOLS）：地形洼坑 + minimax 逃逸高程蓄水
+        // ------------------------------------------------------------------
+        /**
+         * 规则（2026-12-27）：把湿地洼坑（{@link ModelTerrainInput#wetlandHollowAtBlock}）当真实
+         * 地形凹陷，在一张块级图（region 窗口）上求每个块的"水能逃出去的最低高程"
+         * {@code L = min_path max(沿路地面, 出口水面)}：
+         * <ul>
+         *   <li>出口种子：海 = 海平面；河 = 落块水面（与 {@link #riverTop} / capRiverTops 同式）；
+         *       基准湖（SOURCE/JOINED）= 湖面；画布边 = 该块地面（窗口外视作可溢出）。</li>
+         *   <li>传播：{@code L[v] = max(L[u], ground[v])}（Dijkstra 按 L 升序）；ground 吃洼深。</li>
+         *   <li>水格：先取洼深 &gt; 0 且 {@code ground < L} 的洼内格，再沿同高程 L 的 {@code ground < L}
+         *       连通块扩到整个盆地 —— 这样盆地内任何非洼格也一并蓄水，不会留下比水面低的干邻壁；
+         *       邻水（湖/河/海）只会在 {@code L = 邻水面} 处齐平接入（不压邻水、不造落差墙）。</li>
+         * </ul>
+         * 结果进 {@link ShoreFloodTable#poolAt}；{@code decideColumn} 把它作为 lake 列发布
+         * （不占湖/河/海优先级：已有湖列/河列/海面照旧）。
+         */
+        private void buildWetlandPools() {
+            final double eps = 1e-9;
+            java.util.Arrays.fill(poolL, Double.POSITIVE_INFINITY);
+            java.util.Arrays.fill(heapPos, -1);
+            heapSize = 0;
+            for (int lx = 0; lx < side; lx++) {
+                for (int lz = 0; lz < side; lz++) {
+                    int i = lx * side + lz;
+                    resolve(i);
+                    if (river[i] == 0) river[i] = riverOf(lx, lz);
+                    double g0 = input.processHeightAtBlock(ox + lx, oz + lz);
+                    double hol = input.wetlandHollowAtBlock(ox + lx, oz + lz);
+                    poolH[i] = hol;
+                    poolG[i] = g0 - hol;
+                    double seed = Double.POSITIVE_INFINITY;
+                    if (kind[i] == SOURCE || kind[i] == JOINED) seed = lake[i];
+                    else if (kind[i] == SEA) seed = sea;
+                    else if (river[i] == 1) seed = solid[i];
+                    else if (lx == 0 || lz == 0 || lx == side - 1 || lz == side - 1) seed = poolG[i];
+                    if (seed < Double.POSITIVE_INFINITY) {
+                        poolL[i] = seed;
+                        heapOffer(i, seed);
+                    }
+                }
+            }
+            while (heapSize > 0) {
+                int u = heapPoll();
+                double lu = poolL[u];
+                int ux = u / side, uz = u % side;
+                for (int d = 0; d < 4; d++) {
+                    int nx = ux + CONNECTOR_DX[d], nz = uz + CONNECTOR_DZ[d];
+                    if (nx < 0 || nz < 0 || nx >= side || nz >= side) continue;
+                    int v = nx * side + nz;
+                    if (heapPos[v] == -2) continue;
+                    if (kind[v] != DRY || river[v] == 1) continue;   // 水体/出口不降
+                    double cand = Math.max(lu, poolG[v]);
+                    if (cand < poolL[v] - eps) {
+                        poolL[v] = cand;
+                        heapOffer(v, cand);
+                    }
+                }
+            }
+            java.util.Arrays.fill(poolWet, false);
+            int tail = 0;
+            for (int i = 0; i < cells; i++) {
+                if (kind[i] == DRY && river[i] != 1 && poolH[i] > 0.0
+                        && poolG[i] < poolL[i] - eps) {
+                    poolWet[i] = true;
+                    queue[tail++] = i;
+                }
+            }
+            for (int head = 0; head < tail; head++) {
+                int u = queue[head];
+                double lu = poolL[u];
+                int ux = u / side, uz = u % side;
+                for (int d = 0; d < 4; d++) {
+                    int nx = ux + CONNECTOR_DX[d], nz = uz + CONNECTOR_DZ[d];
+                    if (nx < 0 || nz < 0 || nx >= side || nz >= side) continue;
+                    int v = nx * side + nz;
+                    if (poolWet[v] || kind[v] != DRY || river[v] == 1) continue;
+                    if (poolG[v] >= poolL[v] - eps) continue;
+                    if (Math.abs(poolL[v] - lu) > 1e-6) continue;
+                    poolWet[v] = true;
+                    queue[tail++] = v;
+                }
+            }
+            // ---- 水安全取消（2026-12-27）：贴高水位的洼坑不能留 ----
+            //  ① 积水坑组分若紧贴"水位更高"的固定水体（顶面 > 坑水顶面）：坑与高水面直接相邻
+            //     会成落差墙；物理上那是把高水面盆地凿穿到低处。取消该组分洼深（恢复基线地形，
+            //     基线口径贴岸无墙）。
+            //  ② 干格洼深若把地面压到 < 邻接固定水体顶面（或更高积水坑顶面）：会成为干墙；
+            //     同样取消洼深。
+            gen++;
+            for (int i = 0; i < cells; i++) {
+                if (!poolWet[i] || mark[i] == gen) continue;
+                int qh = 0, qt = 0;
+                mark[i] = gen;
+                queue[qt++] = i;
+                boolean bad = false;
+                int regLoX = ox + HALO, regHiX = regLoX + REGION;
+                int regLoZ = oz + HALO, regHiZ = regLoZ + REGION;
+                final int nn = pipe.nx();
+                while (qh < qt) {
+                    int u = queue[qh++];
+                    int ux = u / side, uz = u % side;
+                    int bx = ox + ux, bz = oz + uz;
+                    // 组分必须完全位于本 region 内部（不含边界行列）：边界外邻格由邻区裁决，
+                    //   两侧粗格湖源/河段可能不同 ⇒ 跨区/贴边积水坑整组分取消（避免接缝墙）。
+                    if (bx <= regLoX || bx >= regHiX - 1 || bz <= regLoZ || bz >= regHiZ - 1) bad = true;
+                    int utop = top(poolL[u]);
+                    for (int d = 0; d < 4; d++) {
+                        int nx = ux + CONNECTOR_DX[d], nz = uz + CONNECTOR_DZ[d];
+                        if (nx < 0 || nz < 0 || nx >= side || nz >= side) continue;
+                        int v = nx * side + nz;
+                        double fs = fixedWaterSurface(v);
+                        if (!Double.isNaN(fs) && top(fs) > utop) bad = true;
+                        if (poolWet[v] && mark[v] != gen) {
+                            mark[v] = gen;
+                            queue[qt++] = v;
+                        }
+                    }
+                }
+                if (bad) {
+                    for (int k = 0; k < qt; k++) {
+                        int u = queue[k];
+                        poolWet[u] = false;
+                        poolCancel[u] = true;
+                    }
+                }
+            }
+            for (int i = 0; i < cells; i++) {
+                if (kind[i] != DRY || river[i] == 1 || poolWet[i] || poolCancel[i]
+                        || poolH[i] <= 0.0) continue;
+                int gfloor = (int) Math.floor(poolG[i] + 1e-9);
+                int ux = i / side, uz = i % side;
+                for (int d = 0; d < 4 && !poolCancel[i]; d++) {
+                    int nx = ux + CONNECTOR_DX[d], nz = uz + CONNECTOR_DZ[d];
+                    if (nx < 0 || nz < 0 || nx >= side || nz >= side) continue;
+                    int v = nx * side + nz;
+                    double fs = fixedWaterSurface(v);
+                    if (!Double.isNaN(fs) && top(fs) > gfloor) { poolCancel[i] = true; break; }
+                    if (poolWet[v] && top(poolL[v]) > gfloor) { poolCancel[i] = true; break; }
+                }
+            }
+            int kept = 0;
+            for (int i = 0; i < cells; i++) if (poolWet[i]) kept++;
+            poolCount = kept;
+        }
+
+        /** 固定水体（湖块 / 海 / 河）的水面；不是固定水体 ⇒ NaN。 */
+        private double fixedWaterSurface(int i) {
+            if (kind[i] == SOURCE || kind[i] == JOINED) return lake[i];
+            if (kind[i] == SEA) return sea;
+            if (river[i] == 1) return solid[i];
+            return Double.NaN;
+        }
+
+        private void heapOffer(int node, double key) {
+            int p = heapPos[node];
+            if (p == -2) return;
+            if (p < 0) { p = heapSize++; heap[p] = node; heapPos[node] = p; }
+            heapKey[p] = key;
+            while (p > 0) {
+                int q = (p - 1) >> 1;
+                if (heapKey[q] <= heapKey[p]) break;
+                int tn = heap[q]; double tk = heapKey[q];
+                heap[q] = heap[p]; heapKey[q] = heapKey[p]; heapPos[heap[q]] = q;
+                heap[p] = tn; heapKey[p] = tk; heapPos[tn] = p;
+                p = q;
+            }
+        }
+
+        private int heapPoll() {
+            int topNode = heap[0];
+            heapPos[topNode] = -2;
+            heapSize--;
+            if (heapSize > 0) {
+                int n = heap[heapSize]; double k = heapKey[heapSize];
+                int p = 0;
+                while (true) {
+                    int c = p * 2 + 1;
+                    if (c >= heapSize) break;
+                    if (c + 1 < heapSize && heapKey[c + 1] < heapKey[c]) c++;
+                    if (heapKey[c] >= k) break;
+                    heap[p] = heap[c]; heapKey[p] = heapKey[c]; heapPos[heap[p]] = p;
+                    p = c;
+                }
+                heap[p] = n; heapKey[p] = k; heapPos[n] = p;
+            }
+            return topNode;
         }
 
         /**
@@ -3394,12 +3666,18 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     list[count++] = j;
                 }
             }
+            // 核剔除：独立队列 + pendMark 去重（同一候选可被相邻多个候选同时发现；
+            //   2026-12-27 之前复用 queue 且不去重 —— 小湖（沼泽坑）数量大了会溢出）。
             int pending = 0;
             for (int t = 0; t < count; t++) {
-                if (exposed(list[t], top, level)) queue[pending++] = list[t];
+                int b = list[t];
+                if (exposed(b, top, level)) {
+                    pendMark[b] = gen;
+                    pend[pending++] = b;
+                }
             }
             for (int head = 0; head < pending; head++) {
-                int b = queue[head];
+                int b = pend[head];
                 if (cand[b] != gen) continue;
                 cand[b] = 0;
                 int bi = b / side, bj = b % side;
@@ -3407,7 +3685,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     int ni = bi + CONNECTOR_DX[d], nj = bj + CONNECTOR_DZ[d];
                     if (ni < 0 || nj < 0 || ni >= side || nj >= side) continue;
                     int e = ni * side + nj;
-                    if (cand[e] == gen && exposed(e, top, level)) queue[pending++] = e;
+                    if (cand[e] == gen && pendMark[e] != gen && exposed(e, top, level)) {
+                        pendMark[e] = gen;
+                        pend[pending++] = e;
+                    }
                 }
             }
             for (int t = 0; t < count; t++) {
@@ -3478,31 +3759,46 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         }
 
         private ShoreFloodTable pack() {
-            int count = 0, capCount = 0;
+            int count = 0, capCount = 0, poolN = 0, blockN = 0;
             for (byte k : kind) if (k == JOINED) count++;
             for (int c : cap) if (c != UNKNOWN) capCount++;
-            if (count + capCount == 0) return ShoreFloodTable.EMPTY;
+            for (boolean w : poolWet) if (w) poolN++;
+            for (boolean b : poolCancel) if (b) blockN++;
+            if (count + capCount + poolN + blockN == 0) return ShoreFloodTable.EMPTY;
             long[] keys = new long[count];
             double[] surfaces = new double[count];
             long[] capKeys = new long[capCount];
             double[] capTops = new double[capCount];
-            int at = 0, capAt = 0;
+            long[] poolKeys = new long[poolN];
+            double[] poolLevels = new double[poolN];
+            long[] blockedKeys = new long[blockN];
+            int at = 0, capAt = 0, poolAt = 0, blockAt = 0;
             for (int lx = 0; lx < side; lx++) {
                 for (int lz = 0; lz < side; lz++) {
                     int i = lx * side + lz;
+                    long key = ((long) lx << 20) | lz;          // 索引序 = 键升序
                     if (kind[i] == JOINED) {
-                        keys[at] = ((long) lx << 20) | lz;      // 索引序 = 键升序
+                        keys[at] = key;
                         surfaces[at] = lake[i];
                         at++;
                     }
                     if (cap[i] != UNKNOWN) {
-                        capKeys[capAt] = ((long) lx << 20) | lz;
+                        capKeys[capAt] = key;
                         capTops[capAt] = cap[i];
                         capAt++;
                     }
+                    if (poolWet[i]) {
+                        poolKeys[poolAt] = key;
+                        poolLevels[poolAt] = poolL[i];
+                        poolAt++;
+                    }
+                    if (poolCancel[i]) {
+                        blockedKeys[blockAt++] = key;
+                    }
                 }
             }
-            return new ShoreFloodTable(keys, surfaces, capKeys, capTops, ox, oz);
+            return new ShoreFloodTable(keys, surfaces, capKeys, capTops,
+                    poolKeys, poolLevels, blockedKeys, ox, oz);
         }
     }
 
@@ -3517,6 +3813,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         for (int i = 0; i < plans.length; i++) {
             ColumnPlan a = plans[i];
             if (!a.lake() && !Double.isFinite(a.publishedLakeSurface())) continue;
+            // 湿地积水坑（ColumnPlan.pool，carved = -∞ 哨兵）水位来自块级地形逃逸高程，
+            // 不参与粗格湖口的入口形态重切。
+            if (a.carved() == Double.NEGATIVE_INFINITY) continue;
             int gx = (int)Math.round((a.blockX()-c.rd.originX())/(double)STEP);
             int gz = (int)Math.round((a.blockZ()-c.rd.originZ())/(double)STEP);
             if (gx < 0 || gz < 0 || gx >= c.n || gz >= c.n) continue;
@@ -3728,8 +4027,24 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     false, true, false);
         }
 
+        /**
+         * 湿地积水坑（WETLAND_POOLS）：lake 列，{@code depth} 借作"终态地面扣减的洼深"
+         * （publishColumn 把它映射到 column.erosion，applyLakeColumn 用 {@code height -= erosion}
+         * 得到吃洼深的真实地面）；{@code carved = -∞} 是 pool 哨兵（applyLakeMorphology 跳过）。
+         */
+        static ColumnPlan pool(int blockX, int blockZ, double ground, double surface,
+                               double hollowDrop) {
+            return new ColumnPlan(blockX, blockZ, ground, surface, Double.NEGATIVE_INFINITY,
+                    hollowDrop, 0.0, false, true, false);
+        }
+
         static ColumnPlan plain(int blockX, int blockZ, double surface) {
-            return new ColumnPlan(blockX, blockZ, Double.NaN, surface, Double.NaN, 0.0, 0.0,
+            return plain(blockX, blockZ, surface, 0.0);
+        }
+
+        /** 普通列；{@code groundDrop} = 终态地面扣减的湿地洼深（publishColumn → column.erosion）。 */
+        static ColumnPlan plain(int blockX, int blockZ, double surface, double groundDrop) {
+            return new ColumnPlan(blockX, blockZ, Double.NaN, surface, Double.NaN, groundDrop, 0.0,
                     false, false, false);
         }
 
@@ -3771,7 +4086,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     plan.fill(), false, null, Double.NaN);
         }
         return new HydrologyBlockCarvedColumn(plan.blockX(), plan.blockZ(), original, original,
-                plan.surface(), plan.surface(), 0.0, 1.0, false, false, null, Double.NaN);
+                plan.surface(), plan.surface(), plan.depth(), 1.0, false, false, null, Double.NaN);
     }
 
     /**

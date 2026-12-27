@@ -51,6 +51,13 @@ public interface ModelTerrainInput {
     /** P with the old provider's reciprocal-multiply coordinate mapping. */
     double processHeightAtBlock(double bx, double bz);
 
+    /**
+     * 湿地丘-洼洼深（blocks，≥0；{@code WETLAND_POOLS}）。默认 0 = 无湿地洼地。
+     * 与生产 {@code CellGenerator} 的地形洼地同源同式；管线/湖河几何不消费它
+     * （见 {@code ProcessModelTerrainInput}），只有块级"湿地积水坑"查表与终态地面使用。
+     */
+    default double wetlandHollowAtBlock(double bx, double bz) { return 0.0; }
+
     /** Pipeline uses division by its supplied TP scale, not reciprocal multiplication. */
     double pipelineHeightAtBlock(double bx, double bz, double hs, boolean eroded);
 

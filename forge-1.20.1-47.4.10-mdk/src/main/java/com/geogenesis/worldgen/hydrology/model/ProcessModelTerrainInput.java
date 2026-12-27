@@ -133,6 +133,15 @@ public final class ProcessModelTerrainInput implements ModelTerrainInput, AutoCl
             subscription.close();
         }
     }
+    /**
+     * 湿地丘-洼（{@code WETLAND_POOLS}）：洼深（blocks）。与 {@code BaseWorldSampler.wetlandHollow}
+     * 同源同式（同 wu 坐标）；水位/河道几何<b>不</b>吃它（保持基线河网/湖面不变），
+     * 只有块级湿地积水坑（ShoreFloodBuilder#buildWetlandPools）与终态地表扣减使用。
+     */
+    @Override public double wetlandHollowAtBlock(double bx, double bz) {
+        return context.wetlandHollow(bx / hs, bz / hs);
+    }
+
     @Override public double pipelineHeightAtBlock(double bx, double bz, double ignoredHs, boolean eroded) {
         return eroded ? processHeightAtBlock(bx, bz) : baseHeightAtBlock(bx, bz);
     }

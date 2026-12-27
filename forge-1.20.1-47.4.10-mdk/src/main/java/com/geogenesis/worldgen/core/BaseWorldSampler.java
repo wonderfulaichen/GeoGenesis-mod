@@ -15,6 +15,7 @@ public final class BaseWorldSampler {
     /** V2 洋壳岩序/层厚按 V2 年龄派生（开关开时启用；关闭臂用 btype 序列）。 */
     private final boolean v2RockSequence;
     private final Noise tempWarp, humidityNoise, regionWarp, oasisNoise, wetlandNoise, wetlandDetailNoise;
+    private final Noise poolBig, poolMid, poolSmall;
     private final ClimateRegion regions;
     private final PrecipField precipitation;
     private final double tempFreq, regionSize;
@@ -66,12 +67,19 @@ public final class BaseWorldSampler {
         oasisNoise = new Frequency(new Simplex(504), 1.0 / (regionSize * 0.75));
         wetlandNoise = new Frequency(new Simplex(505), 1.0 / Math.max(64.0, regionSize * 0.60));
         wetlandDetailNoise = new Frequency(new Simplex(506), 1.0 / Math.max(32.0, regionSize * 0.22));
+        // 湿地丘-洼（WETLAND_POOLS）：多尺度碗形坑（波长单位 wu；1 wu = hs blocks）
+        poolBig = new Frequency(new Simplex(507), 1.0 / 16.0);
+        poolMid = new Frequency(new Simplex(508), 1.0 / 8.0);
+        poolSmall = new Frequency(new Simplex(509), 1.0 / 3.0);
         Noises.seedAll(tempWarp, seed, 0);
         Noises.seedAll(humidityNoise, seed, 0);
         Noises.seedAll(regionWarp, seed, 0);
         Noises.seedAll(oasisNoise, seed, 0);
         Noises.seedAll(wetlandNoise, seed, 0);
         Noises.seedAll(wetlandDetailNoise, seed, 0);
+        Noises.seedAll(poolBig, seed, 0);
+        Noises.seedAll(poolMid, seed, 0);
+        Noises.seedAll(poolSmall, seed, 0);
         regions = new ClimateRegion(regionSize);
         regions.seed(seed);
         // 降水地形调制复用本类 sampleE 缓存（而非 terrain::height 直接绕过缓存重复求值）；
@@ -352,6 +360,94 @@ public final class BaseWorldSampler {
         double raw = wetlandNoise.compute(wx, wz) * 0.75 + wetlandDetailNoise.compute(x, z) * 0.25;
         double patch = smoothstep(0.10, 0.55, raw);
         return elev * plain * humid * warm * patch;
+    }
+
+    // ====================================================================
+    // 湿地丘-洼（2026-12-27，WETLAND_POOLS）：按现实沼泽成因的水潭——地形本身的洼地积水
+    // ====================================================================
+    /**
+     * 开关（默认开；{@code -Dgeogenesis.wetlandPools=false} 为 A/B 关闭臂）。
+     *
+     * <p>真实沼泽的积水潭 = 低洼平地（排水不畅、高地下水位）上的地表洼地：水填到坑缘、坑有多大
+     * 多深由地形决定。本场在湿地带内的<b>平坦低地</b>上叠加多尺度丘-洼（木丘/洼坑）微地形，
+     * 位置/大小/深浅由世界坐标确定。坑是真实地形凹陷 ⇒ 水文块级"逃逸高程"积水
+     * （ModelHydrologyProvider.ShoreFloodBuilder#buildWetlandPools）按 minimax 水面填到坑缘/
+     * 邻接河湖海面；河/湖基线几何不吃洼深（洼深只进终态地表与积水坑计划）。</p>
+     *
+     * <p>取代 2026-12-23 的"水膜"补丁（逐列下挖 1~2 格、水面 = floor(地)+0.9，无盆地/无水位）。
+     * 地貌闸门：只在基础坡度 ≤0.22 满幅 / ≥0.50 收 0 的平地成坑（坡地坑会与低处河道/海面成墙），
+     * 坑底不低于海平面 +1.5 格。</p>
+     */
+    public static final boolean WETLAND_POOLS =
+            !"false".equals(System.getProperty("geogenesis.wetlandPools"));
+    /** 湿地闸门粗格（wu）：wetland 场斑块尺度数十~上百 wu，粗格双线性足够（16 wu = 32 blocks）。 */
+    private static final double POOL_GATE_LATTICE = 16.0;
+
+    /** 粗格点湿地值（{@code sample().wetland}）直接映射缓存（纯缓存，产出不变）。 */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Double> poolGateCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 湿地洼地深度（blocks，≥0）。{@code x,z} 为 wu 坐标。
+     * 多尺度碗形坑：大坑（波长 16 wu = 32 blocks）· 中坑（8 wu = 16 blocks）· 小坑（3 wu = 6 blocks），
+     * 边缘 smoothstep 收 0（坑缘清晰、坑间留木丘干地）；深度叠加使大小深浅不一。
+     */
+    public double wetlandHollow(double x, double z) {
+        if (!WETLAND_POOLS) return 0.0;
+        double gate = wetlandPoolGate(x, z);
+        if (gate <= 0.0) return 0.0;
+        double flat = wetlandFlatness(x, z);
+        if (flat <= 0.0) return 0.0;
+        double depth = 3.2 * poolBowl(poolBig.compute(x, z), -0.35, 0.25)
+                + 2.2 * poolBowl(poolMid.compute(x, z), -0.50, 0.22)
+                + 1.6 * poolBowl(poolSmall.compute(x, z), -0.60, 0.20);
+        // 坑底不得挖到海平面以下（留 1.5 块余量）：沿海湿地洼坑由海面/水位机制接管，
+        // 不让洼深把陆地直接压成"海床洞"（会与海面/河面判据打架）。
+        double room = height(x, z) - terrain.heightCurve().seaLevelY() - 1.5;
+        if (depth > room) depth = Math.max(0.0, room);
+        return gate * flat * depth;
+    }
+
+    /**
+     * 沼泽成因地貌闸门（0..1）：真实积水潭只在<b>排水不畅的平地</b>上形成；坡地上的"坑"一侧敞开、
+     * 会与低处河道/海面形成水位落差墙（2026-12-27 实测：沼泽窗 29 对落差墙/7 对干墙几乎全在
+     * 基础坡度 &gt; 0.5 的坡地坑上）。用 B 高度 ±2 wu 差分测坡度（blocks/block）：≤0.22 满幅，
+     * ≥0.50 收 0，中间 smoothstep。
+     */
+    private double wetlandFlatness(double x, double z) {
+        double hs = Math.max(0.01, params.horizontalScale());
+        double dx = height(x + 2.0, z) - height(x - 2.0, z);
+        double dz = height(x, z + 2.0) - height(x, z - 2.0);
+        double slope = Math.hypot(dx, dz) / (4.0 * hs);
+        return 1.0 - smoothstep(0.22, 0.50, slope);
+    }
+
+    /** 碗形：n ≥ cut 时 0（坑缘外），n ≤ cut − width 时 1（坑底），中间 smoothstep。 */
+    private static double poolBowl(double n, double cut, double width) {
+        double s = clamp((cut - n) / Math.max(1e-9, width), 0.0, 1.0);
+        return s * s * (3.0 - 2.0 * s);
+    }
+
+    /** 湿地闸门 0..1：粗格双线性 wetland 场 + smoothstep（湿地边缘开始、湿斑核心满幅）。 */
+    private double wetlandPoolGate(double x, double z) {
+        double fx = x / POOL_GATE_LATTICE, fz = z / POOL_GATE_LATTICE;
+        int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz);
+        double tx = fx - ix, tz = fz - iz;
+        double w00 = poolGateLattice(ix, iz), w10 = poolGateLattice(ix + 1, iz);
+        double w01 = poolGateLattice(ix, iz + 1), w11 = poolGateLattice(ix + 1, iz + 1);
+        double w = (w00 * (1.0 - tx) + w10 * tx) * (1.0 - tz)
+                + (w01 * (1.0 - tx) + w11 * tx) * tz;
+        return smoothstep(0.05, 0.30, w);
+    }
+
+    private double poolGateLattice(int ix, int iz) {
+        long key = (((long) ix) << 32) ^ (iz & 0xFFFFFFFFL);
+        Double v = poolGateCache.get(key);
+        if (v != null) return v;
+        double w = sample(ix * POOL_GATE_LATTICE, iz * POOL_GATE_LATTICE).wetland;
+        if (poolGateCache.size() > 65536) poolGateCache.clear();
+        poolGateCache.put(key, w);
+        return w;
     }
 
     private static double smoothstep(double e0, double e1, double x) {

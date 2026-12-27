@@ -391,6 +391,15 @@ public final class CellGenerator {
      * 保留它是因为 15 个水文/地形探针以此取"含侵蚀高度"；
      * 生产侧真正的等价入口是 {@link #erosionDeltaE}。</p>
      */
+    /** 诊断直通：湿地洼地深度（blocks；{@code BaseWorldSampler.wetlandHollow}）。 */
+    public double wetlandHollowAt(double wuX, double wuZ) { return baseWorld.wetlandHollow(wuX, wuZ); }
+
+    /** 块坐标洼深（blocks；未开启 / 非湿地 / 坡地 ⇒ 0）。 */
+    public double wetlandHollowAtBlock(int bx, int bz) {
+        double hs = params.horizontalScale();
+        return hs > 0.01 ? baseWorld.wetlandHollow(bx / hs, bz / hs) : 0.0;
+    }
+
     public double erodedHeight(double wuX, double wuZ) {
         // ★ 2026-11-06【唯一实现】精确 P 提供 "B + 粒子侵蚀" 后的连续高度。
         if (processRuntime == null) {

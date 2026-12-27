@@ -17,16 +17,28 @@ public final class CrownShapes {
     /** 单层圆盘树叶：外缘按概率稀疏，内部用空间噪声留空隙。 */
     public static void layer(List<TreeBlock> out, int cx, int y, int cz, double radius,
                              TreeSpecies species, Random rnd, double edgeChance, double gap) {
-        int r = (int) Math.ceil(radius);
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) {
+        layerCentered(out, cx, y, cz, radius, species, rnd, edgeChance, gap);
+    }
+
+    /**
+     * 单层圆盘树叶（中心可为半格，如 2×2 树干几何中心 (tx+0.5, tz+0.5)）：
+     * 叶团中心拉近末端，半径不用额外加大也能覆盖整个 2×2 顶面。
+     */
+    public static void layerCentered(List<TreeBlock> out, double cx, int y, double cz,
+                                     double radius, TreeSpecies species, Random rnd,
+                                     double edgeChance, double gap) {
+        int x0 = (int) Math.floor(cx - radius), x1 = (int) Math.ceil(cx + radius);
+        int z0 = (int) Math.floor(cz - radius), z1 = (int) Math.ceil(cz + radius);
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                double dx = x - cx, dz = z - cz;
                 double d = Math.sqrt(dx * dx + dz * dz);
                 if (d > radius) continue;
                 double edge = d / Math.max(0.6, radius);
                 if (edge > 0.72 && rnd.nextDouble() < edgeChance) continue;
-                double n = VisualNoise.value01(cx + dx + y * 3.1, cz + dz - y * 2.7, 2.4, 3);
+                double n = VisualNoise.value01(x + y * 3.1, z - y * 2.7, 2.4, 3);
                 if (n < gap) continue;
-                out.add(new TreeBlock(cx + dx, y, cz + dz, species.leaves, "", 0));
+                out.add(new TreeBlock(x, y, z, species.leaves, "", 0));
             }
         }
     }

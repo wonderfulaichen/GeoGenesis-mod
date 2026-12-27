@@ -121,12 +121,9 @@ public final class LakeShoreWallMetrics {
         return c.lakeMask;
     }
 
-    /**
-     * 河格（落块口径）：非湖、非海、非湿地浅水塘（{@code wetlandWater}）、`riverType != 0` 且水面高于地面
-     * （与 {@link #wet} 同式）。
-     */
+    /** 河格（落块口径）：非湖、非海、`riverType != 0` 且水面高于地面（与 {@link #wet} 同式）。 */
     public static boolean river(Cell c) {
-        return c.riverType != 0 && !c.lakeMask && !c.wetlandWater && c.height >= SEA - 1e-9 && wet(c);
+        return c.riverType != 0 && !c.lakeMask && c.height >= SEA - 1e-9 && wet(c);
     }
 
     /**
