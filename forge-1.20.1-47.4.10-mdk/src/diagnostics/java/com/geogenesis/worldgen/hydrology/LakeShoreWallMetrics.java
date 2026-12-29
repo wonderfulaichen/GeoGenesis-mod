@@ -110,15 +110,20 @@ public final class LakeShoreWallMetrics {
     /** 落块口径是否出水（与 {@code SurfaceColumnWater.plan} 同式：最高水方块须高于地面方块）。 */
     public static boolean wet(Cell c) {
         boolean river = c.riverType != 0 && c.riverSurfaceY > c.height + 1e-9;
-        boolean ocean = c.height < SEA - 1e-9;
+        boolean ocean = seaWet(c);
         if (!river && !ocean) return false;
-        double s = ocean ? Math.max(c.riverSurfaceY, SEA) : c.riverSurfaceY;
+        double s = ocean ? SEA : c.riverSurfaceY;
         return TerrainScale.waterTopBlock(s) > (int) Math.floor(c.height);
+    }
+
+    /** 海洋列：必须放得下海面最高水方块；与海面同层的干滩是陆地。 */
+    private static boolean seaWet(Cell c) {
+        return TerrainScale.waterTopBlock(SEA) > (int) Math.floor(c.height);
     }
 
     /** 落块后的整数水面（最高一块水的 Y）；干格无意义。 */
     public static int top(Cell c) {
-        double s = c.height < SEA - 1e-9 ? Math.max(c.riverSurfaceY, SEA) : c.riverSurfaceY;
+        double s = seaWet(c) ? SEA : c.riverSurfaceY;
         return TerrainScale.waterTopBlock(s);
     }
 
@@ -128,7 +133,7 @@ public final class LakeShoreWallMetrics {
 
     /** 河格（落块口径）：非湖、非海、`riverType != 0` 且水面高于地面（与 {@link #wet} 同式）。 */
     public static boolean river(Cell c) {
-        return c.riverType != 0 && !c.lakeMask && c.height >= SEA - 1e-9 && wet(c);
+        return c.riverType != 0 && !c.lakeMask && !seaWet(c) && wet(c);
     }
 
     /**

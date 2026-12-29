@@ -651,8 +651,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 旧列磁盘缓存必须失效（否则旧水位/下切量套新地形，实机出现大台阶与直立水墙）。
      * 252（2026-12-29）：水面最高方块对齐 MC 原版 {@code y < level} 口径（海平面 63 → 最高水方块 62）；
      * 河/湖/湿地/岸顶约束同步 strict 口径，产出变化，旧列缓存失效。
+     * 253（2026-12-29）：结构底座保护水文水体列 + SurfaceTile 地面同步 + 地表结构跨内陆水过滤 + 自研树半径/河流约束。
+     * 254（2026-12-30）：连续水面最近整数顶面量化 + 岸顶约束/洪泛表代表水面同步 + 海面列按实际可放水块认定。
+     * 255（2026-12-30）：水文海格/河口掩码改 seaMaskLevel()，河网沿 XZ 延伸到真实海面水块，不再停在旧岸线干滩。
      */
-    private static final long MODEL_OUTPUT_VERSION = 252L;
+    private static final long MODEL_OUTPUT_VERSION = 255L;
 
     public static long outputStrategyFingerprint() {
         return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
@@ -2001,7 +2004,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double minCells = Double.parseDouble(System.getProperty("geogenesis.channelMinCells", "150"));
         if (!Double.isFinite(minCells) || minCells < 1 || minCells > 4096)
             throw new IllegalArgumentException("world source threshold must be 1..4096 cells");
-        return new WorldDrainage(STEP, (int) Math.ceil(minCells), input.seaLevel(),
+        return new WorldDrainage(STEP, (int) Math.ceil(minCells), input.seaMaskLevel(),
                 (x, z) -> input.processHeightAtBlock(x, z));
     }
 
@@ -2267,7 +2270,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         },
                         originX, originZ, STEP,
                         Integer.getInteger("geogenesis.outsideSteps", 2048),
-                        input.seaLevel()),
+                        input.seaMaskLevel()),
                 // ★ v2：wires 与角色一起进 build（不再有"有 base 就自动 pass1"的默认）。
                 base, role,
                 new DeterministicSkeleton.CoreBounds(originX + HALO, originZ + HALO,
@@ -3054,7 +3057,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // 只在非湖（上面已返回）、非河（half<=0）、非海面（eroded>=sea）才生效；地面吃洼深
         // （与终态干地同式），湖水位于表内（≤ 邻接河/湖/海的水面 ⇒ 齐平接入，不造落差墙/干墙）。
         boolean hollowBlocked = rd.shoreFlood().hollowBlockedAt(blockX, blockZ) || borrowedBlocked;
-        if (!hollowBlocked && half <= 0 && eroded >= input.mappedSeaLevel()) {
+        if (!hollowBlocked && half <= 0 && eroded >= input.seaMaskLevel()) {
             // 只借邻区的"取消"（本区建表看不到边界外来的河，可能漏判贴高水位的取消），
             // 不借水位：邻区粗格湖源/湖面在边界带可能不同（借低水位会在基线湖旁造落差墙）。
             double poolSurf = rd.shoreFlood().poolAt(blockX, blockZ);
@@ -3153,15 +3156,15 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 if (Double.isFinite(capTop)) {
                     int capBlock = (int) Math.round(capTop);
                     if (TerrainScale.waterTopBlock(surface) > capBlock) {
-                        // 同一方块层内的代表水面（严格大于整数，保证 strict top == capBlock）
-                        surface = capBlock + 1e-9;
+                        // 与 capBlock 同层的代表水面（最近整数量化区间内部）
+                        surface = TerrainScale.waterSurfaceForTopBlock(capBlock);
                     }
                 }
             }
             if (RIVER_CROSS_SECTION) {
                 // 命中段携带的是目标水深；列字段 erosion 仍表达相对侵蚀地形的下挖量。
-                if (eroded < input.mappedSeaLevel()) {
-                    depth = 0.0; // 已在海平面下的原海床不再雕刻，海水由原落块分支负责。
+                if (eroded < input.seaMaskLevel()) {
+                    depth = 0.0; // 已在海面水块层以下的原海床不再雕刻，海水由原落块分支负责。
                     seaBed = true;
                 } else {
                     depth = eroded - RiverCrossSection.wetBed(eroded, surface, depth);
@@ -3234,7 +3237,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         c.rdRx, c.rdRz, p.lake()[k]);
             }
             double drop = 0.0;
-            if (eroded >= input.mappedSeaLevel() && !hollowBlocked) {
+            if (eroded >= input.seaMaskLevel() && !hollowBlocked) {
                 double hollow = input.wetlandHollowAtBlock(blockX, blockZ);
                 if (hollow > 0.0 && !coarseWaterAdjacent(c, blockX, blockZ, n, gi, gj)) {
                     drop = hollow;
@@ -3390,9 +3393,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             return TerrainScale.waterTopBlock(surface);
         }
 
-        /** 最高水方块 Y → 落在同一方块层内、用于连续比较的代表水面（严格大于该整数）。 */
+        /** 最高水方块 Y → 落在同一方块层内、用于连续比较的代表水面。 */
         private static double levelOfTop(int topBlock) {
-            return topBlock + 1e-9;
+            return TerrainScale.waterSurfaceForTopBlock(topBlock);
         }
 
         ShoreFloodTable build(HydrologyPipeline.Result p) {
@@ -3781,7 +3784,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             double ground = input.processHeightAtBlock(ox + i / side, oz + i % side);
             if (river[i] == 1) {
                 solid[i] = riverTop(i, ground);
-            } else if (ground < sea) {
+            } else if (seaTop > (int) Math.floor(ground)) {
+                // 只有放得下海面最高水方块（floor(ground) < seaTop）才算 SEA；
+                // [seaTop, seaLevel) 的同层干滩是陆地，必须按干邻参与河面 cap/岸线判定。
                 kind[i] = SEA;
                 solid[i] = seaTop;
             } else {
@@ -4469,7 +4474,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         int marginBlocks = MARGIN_BLOCKS;
         if (marginBlocks <= 0) return null;
         double hs = Math.max(0.01, input.params().horizontalScale());
-        double sea = input.seaLevel();
+        double sea = input.seaMaskLevel();
         double[] extra = new double[n * n];
         int ox = centerX - radius, oz = centerZ - radius;          // 窗口原点（块）
         int mSteps = marginBlocks / MARGIN_STEP;                    // margin 带内采样步数
@@ -4624,7 +4629,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     n, n, skParams, List.of(), List.of(), p.bed(), null,
                     new DeterministicSkeleton.OutsideContinuation(
                             (bx, bz) -> proxy.height(bx, bz), originX, originZ, STEP,
-                            Integer.getInteger("geogenesis.outsideSteps", 2048), input.seaLevel()),
+                            Integer.getInteger("geogenesis.outsideSteps", 2048), input.seaMaskLevel()),
                     null, DeterministicSkeleton.PassRole.PRIMARY,
                     new DeterministicSkeleton.CoreBounds(originX + HALO, originZ + HALO,
                             originX + HALO + REGION, originZ + HALO + REGION),

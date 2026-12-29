@@ -18,6 +18,16 @@ import java.util.Set;
  */
 public final class GrowthTreeLayout implements TreeLayout {
 
+    /**
+     * 主枝中心相对树锚点的最大水平伸展（MC blocks，欧氏距离）。
+     *
+     * <p>MC FEATURES 的 WorldGenRegion 只允许写中心 chunk ±1 邻 chunk（{@code writeRadiusCutoff=1}）；
+     * 锚点可在当前 chunk 任意位置，因此单棵树相对锚点的最大方块偏移必须 ≤16 blocks，才能保证
+     * 任何位置都不写 far chunk（否则方块被 MC 拒绝，树冠缺块）。这里只在布局阶段约束枝展，
+     * 不按 chunk 边界剔除/裁剪树木，避免网格状无树带。末梢叶簇再占约 3.5 blocks。</p>
+     */
+    private static final double MAX_BRANCH_REACH = 10.0;
+
     @Override
     public TreeSpecies select(SurfaceVisualInput ground) {
         return TreeSpecies.select(ground, TreeSpecies.treeLineE(ground));
@@ -173,7 +183,7 @@ public final class GrowthTreeLayout implements TreeLayout {
                     radius * form.branchLen() * (0.80 + 0.35 * rnd.nextDouble()) * feed));
             boolean leafy = rnd.nextDouble() >= dead;
             growBranch(raw, cx, ny, cz, dx, dz, len, form, rnd, 0, maxDepth,
-                    leafy, gap, feed, radius);
+                    leafy, gap, feed, radius, cx, cz);
         }
         // 中央穹顶只给成树/老树：幼树靠主枝+顶冠保留枝杈结构（用户明确要求）。
         // 叶团中心取树干几何中心（2×2 干为 (tx+0.5, tz+0.5)），拉近末端而非加大半径。
@@ -273,16 +283,22 @@ public final class GrowthTreeLayout implements TreeLayout {
     private static void growBranch(List<TreeBlock> raw, int x, int y, int z,
                                    int dx, int dz, int len, TreeForm form, Random rnd,
                                    int depth, int maxDepth, boolean leafy, double gap,
-                                   double feed, double crownRadius) {
+                                   double feed, double crownRadius,
+                                   int originX, int originZ) {
         TreeSpecies species = form.palette();
         int y0 = y;
         double kr = Math.min(1.0, crownRadius / 2.8);
+        boolean stepped = false;
         for (int s = 1; s <= len; s++) {
+            int nx = x + dx, nz = z + dz;
+            double rx = nx - originX, rz = nz - originZ;
+            if (rx * rx + rz * rz > MAX_BRANCH_REACH * MAX_BRANCH_REACH) break;
             int targetY = y0 + (int) Math.round(s * form.rise());
             if (targetY > y) y = targetY;
             // 像素线段：沿方向每步只落 1 个原木（dx/dz 可同时非 0，角接不补 L 拐角中间块）。
-            x += dx;
-            z += dz;
+            x = nx;
+            z = nz;
+            stepped = true;
             String axis = dx != 0 && dz != 0 ? (s % 2 == 0 ? "x" : "z")
                     : dx != 0 ? "x" : "z";
             raw.add(new TreeBlock(x, y, z, species.log, axis, 0));
@@ -292,7 +308,7 @@ public final class GrowthTreeLayout implements TreeLayout {
                 leafPuff(raw, x, y + 1, z, pr, form, rnd, gap);
             }
         }
-        if (leafy && depth < maxDepth && len >= 2) {
+        if (leafy && stepped && depth < maxDepth && len >= 2) {
             // 二叉分裂：A 沿原方向继续，B 转 90° 展开；子枝长度随深度衰减。
             int sign = rnd.nextBoolean() ? 1 : -1;
             int sdx = -dz * sign;
@@ -300,10 +316,10 @@ public final class GrowthTreeLayout implements TreeLayout {
             if (sdx == 0 && sdz == 0) { sdx = 1; sdz = 0; }
             int childLen = Math.max(1, len - 1);
             growBranch(raw, x, y, z, dx, dz, childLen, form, rnd, depth + 1, maxDepth,
-                    leafy, gap, feed * 0.85, crownRadius);
+                    leafy, gap, feed * 0.85, crownRadius, originX, originZ);
             growBranch(raw, x, y, z, sdx, sdz, childLen, form, rnd, depth + 1, maxDepth,
-                    leafy, gap, feed * 0.70, crownRadius);
-        } else if (leafy) {
+                    leafy, gap, feed * 0.70, crownRadius, originX, originZ);
+        } else if (leafy && stepped) {
             // 末梢：沿枝方向拉长的**小叶梢**（不是圆球团），叶团中心贴近枝端并向前探一点；
             // 主叶簇盖住枝端顶部/四周，前伸小簇补住枝端正面。
             double k = Math.min(1.0, crownRadius / 2.8);

@@ -18,11 +18,27 @@ public final class HeightProfileProbe {
                 "v2 build bounds are [-64,512)");
         pass &= check(v2.surfaceMinY() == 20 && v2.seaLevelY() == 63 && v2.surfaceMaxY() == 496,
                 "v2 natural surface bounds are 20/63/496");
-        // MC 原版 FluidStatus.at(y) 为 y < level：海平面 63 的最高水方块是 62（水顶面 Y=63.0）。
+        // MC 原版 FluidStatus.at(y) 为 y < level：海平面 63 的最高水方块是 62（水顶面 Y=63.0）；
+        // 连续水面按最近整数顶面量化，避免整点上方极小偏移跳一整格（63.0 与 63.05 同层）。
         pass &= check(TerrainScale.waterTopBlock(v2.seaLevelY()) == 62,
                 "vanilla strict water top: sea level 63 -> highest water block 62");
-        pass &= check(TerrainScale.waterTopBlock(62.25) == 62 && TerrainScale.waterTopBlock(-1.0) == -2,
-                "strict water top handles fractional and negative levels");
+        pass &= check(TerrainScale.waterTopBlock(63.05) == 62
+                        && TerrainScale.waterTopBlock(63.5) == 63
+                        && TerrainScale.waterTopBlock(62.75) == 62
+                        && TerrainScale.waterTopBlock(62.25) == 61
+                        && TerrainScale.waterTopBlock(-1.0) == -2,
+                "nearest-top water quantization handles fractional and negative levels");
+        // 结构底座保护：水文水体列必须被识别，干地不被误保护。
+        Cell ocean = new Cell(); ocean.e = -0.01;
+        Cell river = new Cell(); river.e = 0.1; river.riverType = 1;
+        Cell lake = new Cell(); lake.e = 0.1; lake.lakeMask = true;
+        Cell dry = new Cell(); dry.e = 0.1;
+        pass &= check(ocean.isHydrologyWater() && river.isHydrologyWater()
+                        && lake.isHydrologyWater() && !dry.isHydrologyWater(),
+                "structure foundation protects ocean/river/lake columns and leaves dry land editable");
+        pass &= check(!ocean.isInlandHydrologyWater() && river.isInlandHydrologyWater()
+                        && lake.isInlandHydrologyWater() && !dry.isInlandHydrologyWater(),
+                "inland water filter rejects river/lake only (ocean structures unaffected)");
         pass &= check(close(curve.heightFromE(0), 63), "e=0 maps to sea level");
         pass &= check(close(curve.heightFromE(-1), 20.0), "e=-1 maps to seabed floor");
         // 海岸斜率改为 ±0.12e 的连续积分：远离海岸的深海斜率 = 127 格/e，

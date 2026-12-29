@@ -37,7 +37,8 @@ import com.geogenesis.worldgen.terrain.TerrainScale;
  *       {@code E} 已低于目标床面时<b>保留原地形，不填高</b>
  *       ⇒ {@code Hmax} 只限「新增的目标中心水深」，<b>不保证</b>天然深槽实际水深不超过 {@code Hmax}。</li>
  *   <li><b>整数水柱</b>：{@code blocks = max(0, waterTopBlock(S) − floor(B))}，其中
- *       {@code waterTopBlock(S) = ceil(S) − 1}（与原版 {@code y < S} 对齐）。
+ *       {@code waterTopBlock(S) = floor(S + 0.5) − 1}（整数水面与原版 {@code y < S} 对齐，
+ *       连续水面按最近整数顶面量化，避免整点上方极小浮值跳一整格）。
  *       连续水深 0.55 但整块边界重叠 ⇒ 实际 <b>0</b> 块，不放宽门槛去掩盖。</li>
  * </ol>
  *

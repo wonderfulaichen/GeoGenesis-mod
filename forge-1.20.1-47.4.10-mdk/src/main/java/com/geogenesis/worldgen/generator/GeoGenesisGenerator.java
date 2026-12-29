@@ -36,10 +36,13 @@ import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
@@ -64,11 +67,14 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.StructureAccess;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureCheckResult;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
@@ -82,9 +88,14 @@ import net.minecraft.world.level.biome.Biome;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import com.geogenesis.diagnostics.WorldGenProfiler;
 
@@ -103,6 +114,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
     /** 结构底座/树木避让诊断（仅 -Dgeogenesis.structureDebug=true，默认关）。 */
     private static final boolean STRUCTURE_DEBUG =
             "true".equals(System.getProperty("geogenesis.structureDebug"));
+    /** 地表结构是否与内陆水文水体冲突的缓存（按 StructureStart 实例；只用于 FEATURES 放置过滤）。 */
+    private final ConcurrentHashMap<StructureStart, Boolean> inlandWaterConflictCache =
+            new ConcurrentHashMap<>();
     private final HeightProfile heightProfile;
 
     /**
@@ -1209,7 +1223,10 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         boolean stableWaterSurface = terrain.usesModelPipeline();
         Cell[] cells = terrain.getChunkCells(pos.x, pos.z);
         // 原版 Beardifier 的等价步骤：按已生成结构的 rigid pieces 给地表补底座/整平。
-        applySurfaceStructureFoundations(structureManager, pos, baseX, baseZ, cells);
+        // 底座不得改写水文水体列；改完高度后同步 SurfaceTile，避免纹理/坡度沿用旧高度。
+        if (applySurfaceStructureFoundations(structureManager, pos, baseX, baseZ, cells) > 0) {
+            terrain.refreshSurfaceGround(cells, pos.x, pos.z);
+        }
         long t3 = System.nanoTime();
 
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
@@ -1482,6 +1499,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         } else if (water) {
             top  = (groundY <= getSeaLevel() - 3) ? GRAVEL : SAND;  // 深水砾石 / 浅水沙
             fill = top;
+        } else if (cell.isWater()) {
+            top  = SAND;                                            // 海面同层干滩
+            fill = SAND;
         } else if (beach) {
             top  = SAND;
             fill = SAND;
@@ -1686,7 +1706,11 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         // 地表已由 fillFromNoise 在 NOISE 阶段铺好（草/沙/砾石顶块），
         // 装饰在 FEATURES 阶段叠加，顺序正确。
         acceptanceDecorationTrace("BEFORE_FEATURES", level, chunk);
-        super.applyBiomeDecoration(level, chunk, structureManager);
+        // 地表结构若跨到最终水文的内陆水体（河/湖/湿地池）上，整座结构不放置；
+        // 否则其 piece 方块会盖掉河流（结构本体直接压河，不只是底座整平问题）。
+        StructureManager safeStructures = structureManager == null ? null
+                : new WaterSafeStructureManager(structureManager, this);
+        super.applyBiomeDecoration(level, chunk, safeStructures);
         placeCustomTrees(level, chunk, structureManager);
         acceptanceDecorationTrace("AFTER_FEATURES", level, chunk);
         WGP.end(WGP.Stage.DECORATE, tDec);
@@ -1794,6 +1818,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                         || (!b.isLeaves() && b.isTrunk() && current.getBlock() instanceof LeavesBlock)
                         || (b.isLeaves() && current.getBlock() instanceof LeavesBlock);
                 if (!allowed) continue;
+                if (level instanceof WorldGenRegion region && !region.ensureCanWrite(p)) continue;
                 level.setBlock(p, treeState(b), 2);
             }
         }
@@ -1883,9 +1908,9 @@ public class GeoGenesisGenerator extends ChunkGenerator {
      * <p>只处理 surface step + beard_thin/beard_box + RIGID piece：道路（TERRAIN_MATCHING）
      * 继续跟随地形；地下 bury/encapsulate 结构不参与，避免把地表挖到地下。</p>
      */
-    private void applySurfaceStructureFoundations(StructureManager manager, ChunkPos pos,
-                                                  int baseX, int baseZ, Cell[] cells) {
-        if (manager == null || cells == null) return;
+    private int applySurfaceStructureFoundations(StructureManager manager, ChunkPos pos,
+                                                 int baseX, int baseZ, Cell[] cells) {
+        if (manager == null || cells == null) return 0;
         final int radius = 12;
         List<FoundationBox> boxes = new ArrayList<>(8);
         for (StructureStart start : manager.startsForStructure(pos, s ->
@@ -1909,13 +1934,13 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 boxes.add(new FoundationBox(box, groundY));
             }
         }
-        if (boxes.isEmpty()) return;
+        if (boxes.isEmpty()) return 0;
         int modified = 0;
         double maxDelta = 0.0;
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Cell cell = cells[lx * 16 + lz];
-                if (cell == null || cell.isWater() || cell.terrainType == TerrainClass.LAKE) continue;
+                if (cell == null || cell.isHydrologyWater()) continue;
                 int wx = baseX + lx, wz = baseZ + lz;
                 double bestWeight = 0.0;
                 int bestTarget = 0;
@@ -1931,18 +1956,198 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                     }
                 }
                 if (bestWeight > 0.0) {
-                    double next = cell.height + (bestTarget - cell.height) * bestWeight;
-                    if (Math.abs(next - cell.height) > 1e-6) {
+                    double prev = cell.height;
+                    double next = prev + (bestTarget - prev) * bestWeight;
+                    if (Math.abs(next - prev) > 1e-6) {
                         modified++;
-                        maxDelta = Math.max(maxDelta, Math.abs(next - cell.height));
+                        maxDelta = Math.max(maxDelta, Math.abs(next - prev));
                     }
                     cell.height = next;
+                    cell.e = terrain.heightCurve().eFromHeightF(next);
                 }
             }
         }
         if (STRUCTURE_DEBUG) {
             LOGGER.info("[STRUCTURE] foundation chunk({},{}) boxes={} modified={} maxDelta={}",
                     pos.x, pos.z, boxes.size(), modified, String.format("%.2f", maxDelta));
+        }
+        return modified;
+    }
+
+    /**
+     * 地表结构是否压到内陆水文水体：任何 piece 的 footprint 列上存在河流/湖泊/湿地池即冲突。
+     * 判定结果按 StructureStart 缓存；按整座结构跳过，保证跨 chunk 决策一致、不留半边结构。
+     */
+    private boolean structureOverlapsInlandWater(StructureStart start) {
+        if (terrain == null || start == null || !start.isValid()) return false;
+        Boolean cached = inlandWaterConflictCache.get(start);
+        if (cached != null) return cached;
+        boolean conflict = false;
+        for (StructurePiece piece : start.getPieces()) {
+            BoundingBox box = piece.getBoundingBox();
+            if (box == null) continue;
+            int cx0 = Math.floorDiv(box.minX(), 16), cx1 = Math.floorDiv(box.maxX(), 16);
+            int cz0 = Math.floorDiv(box.minZ(), 16), cz1 = Math.floorDiv(box.maxZ(), 16);
+            outer:
+            for (int cz = cz0; cz <= cz1; cz++) {
+                for (int cx = cx0; cx <= cx1; cx++) {
+                    Cell[] cells = terrain.peekChunk(cx, cz);
+                    if (cells == null) cells = terrain.getChunkCells(cx, cz);
+                    if (cells == null || cells.length != 256) continue;
+                    int lx0 = Math.max(0, box.minX() - cx * 16);
+                    int lx1 = Math.min(15, box.maxX() - cx * 16);
+                    int lz0 = Math.max(0, box.minZ() - cz * 16);
+                    int lz1 = Math.min(15, box.maxZ() - cz * 16);
+                    for (int lz = lz0; lz <= lz1; lz++) {
+                        for (int lx = lx0; lx <= lx1; lx++) {
+                            Cell cell = cells[lx * 16 + lz];
+                            if (cell != null && cell.isInlandHydrologyWater()) {
+                                conflict = true;
+                                break outer;
+                            }
+                        }
+                    }
+                }
+            }
+            if (conflict) break;
+        }
+        inlandWaterConflictCache.put(start, conflict);
+        if (conflict && STRUCTURE_DEBUG) {
+            LOGGER.info("[STRUCTURE] skip surface structure over inland water startChunk={}",
+                    start.getChunkPos());
+        }
+        return conflict;
+    }
+
+    private List<StructureStart> filterWaterSafeStarts(Structure structure, List<StructureStart> starts) {
+        if (starts.isEmpty() || terrain == null || structure == null
+                || structure.step() != GenerationStep.Decoration.SURFACE_STRUCTURES) {
+            return starts;
+        }
+        List<StructureStart> out = new ArrayList<>(starts.size());
+        for (StructureStart s : starts) {
+            if (s == null || !s.isValid() || !structureOverlapsInlandWater(s)) out.add(s);
+        }
+        return out.size() == starts.size() ? starts : out;
+    }
+
+    /**
+     * 交给原版 {@code ChunkGenerator.applyBiomeDecoration} 的结构管理器：只过滤地表结构
+     * （SURFACE_STRUCTURES）中覆盖内陆水文水体的 start，其余方法全部委托原管理器。
+     */
+    private static final class WaterSafeStructureManager extends StructureManager {
+        private final StructureManager delegate;
+        private final GeoGenesisGenerator owner;
+
+        WaterSafeStructureManager(StructureManager delegate, GeoGenesisGenerator owner) {
+            super(null, null, null);
+            this.delegate = delegate;
+            this.owner = owner;
+        }
+
+        @Override
+        public StructureManager forWorldGenRegion(WorldGenRegion region) {
+            return new WaterSafeStructureManager(delegate.forWorldGenRegion(region), owner);
+        }
+
+        @Override
+        public List<StructureStart> startsForStructure(ChunkPos pos, Predicate<Structure> predicate) {
+            List<StructureStart> starts = delegate.startsForStructure(pos, predicate);
+            if (starts.isEmpty() || owner.terrain == null) return starts;
+            List<StructureStart> out = new ArrayList<>(starts.size());
+            for (StructureStart s : starts) {
+                if (s == null || !s.isValid()
+                        || s.getStructure().step() != GenerationStep.Decoration.SURFACE_STRUCTURES
+                        || !owner.structureOverlapsInlandWater(s)) {
+                    out.add(s);
+                }
+            }
+            return out.size() == starts.size() ? starts : out;
+        }
+
+        @Override
+        public List<StructureStart> startsForStructure(SectionPos section, Structure structure) {
+            return owner.filterWaterSafeStarts(structure, delegate.startsForStructure(section, structure));
+        }
+
+        @Override
+        public void fillStartsForStructure(Structure structure, LongSet positions,
+                                           Consumer<StructureStart> consumer) {
+            delegate.fillStartsForStructure(structure, positions, consumer);
+        }
+
+        @Override
+        public StructureStart getStartForStructure(SectionPos section, Structure structure,
+                                                   StructureAccess access) {
+            return delegate.getStartForStructure(section, structure, access);
+        }
+
+        @Override
+        public void setStartForStructure(SectionPos section, Structure structure,
+                                         StructureStart start, StructureAccess access) {
+            delegate.setStartForStructure(section, structure, start, access);
+        }
+
+        @Override
+        public void addReferenceForStructure(SectionPos section, Structure structure,
+                                             long pos, StructureAccess access) {
+            delegate.addReferenceForStructure(section, structure, pos, access);
+        }
+
+        @Override
+        public boolean shouldGenerateStructures() {
+            return delegate.shouldGenerateStructures();
+        }
+
+        @Override
+        public StructureStart getStructureAt(BlockPos pos, Structure structure) {
+            return delegate.getStructureAt(pos, structure);
+        }
+
+        @Override
+        public StructureStart getStructureWithPieceAt(BlockPos pos, ResourceKey<Structure> key) {
+            return delegate.getStructureWithPieceAt(pos, key);
+        }
+
+        @Override
+        public StructureStart getStructureWithPieceAt(BlockPos pos, TagKey<Structure> tag) {
+            return delegate.getStructureWithPieceAt(pos, tag);
+        }
+
+        @Override
+        public StructureStart getStructureWithPieceAt(BlockPos pos, Structure structure) {
+            return delegate.getStructureWithPieceAt(pos, structure);
+        }
+
+        @Override
+        public boolean structureHasPieceAt(BlockPos pos, StructureStart start) {
+            return delegate.structureHasPieceAt(pos, start);
+        }
+
+        @Override
+        public boolean hasAnyStructureAt(BlockPos pos) {
+            return delegate.hasAnyStructureAt(pos);
+        }
+
+        @Override
+        public Map<Structure, LongSet> getAllStructuresAt(BlockPos pos) {
+            return delegate.getAllStructuresAt(pos);
+        }
+
+        @Override
+        public StructureCheckResult checkStructurePresence(ChunkPos pos, Structure structure,
+                                                           boolean skipKnownStarts) {
+            return delegate.checkStructurePresence(pos, structure, skipKnownStarts);
+        }
+
+        @Override
+        public void addReference(StructureStart start) {
+            delegate.addReference(start);
+        }
+
+        @Override
+        public RegistryAccess registryAccess() {
+            return delegate.registryAccess();
         }
     }
 

@@ -21,11 +21,27 @@ public final class TerrainScale {
     /**
      * 水面高度（连续平面 Y）→ 最高水方块 Y。
      *
-     * <p>与 MC 原版 {@code Aquifer$FluidStatus.at(y)} 同口径：{@code y < level} 才是水，
-     * 所以整数水面 63.0 的最高水方块是 62（水顶面在 Y=63.0），不是 63。</p>
+     * <p>整数水面与 MC 原版 {@code Aquifer$FluidStatus.at(y)} 同口径：{@code y < level}
+     * 才是水，所以整数水面 63.0 的最高水方块是 62（水顶面在 Y=63.0），不是 63。</p>
+     *
+     * <p>连续水面按<b>最近整数顶面</b>量化：{@code topFace = floor(P + 0.5)}、
+     * 最高水方块 = {@code topFace - 1}。此前用 {@code ceil(P) - 1} 会在整点上方
+     * 极小浮值处整格跳变（63.0 → 62，而 63.05 → 63），导致河口连续水面只比海面高
+     * 0.05 格却在方块层高出 1 格、向相邻海面/滩地溢流并盖住河道；最近整数化把
+     * 误差均匀限制在半格内，与水面/地形双方块量化一致。</p>
      */
     public static int waterTopBlock(double surface) {
-        return (int) Math.ceil(surface) - 1;
+        return (int) Math.floor(surface + 0.5) - 1;
+    }
+
+    /**
+     * 最高水方块 Y → 与它同层（{@code waterTopBlock(P) == topBlock}）的连续代表水面。
+     *
+     * <p>最近整数量化下有效区间是 {@code [T + 0.5, T + 1.5)}；取区间内部整数
+     * {@code T + 1.0}，避免旧的 {@code T + 1e-9} 落在区间外被量化成 {@code T - 1}。</p>
+     */
+    public static double waterSurfaceForTopBlock(int topBlock) {
+        return topBlock + 1.0;
     }
 
     // ---- 高度曲线（HeightCurve）----

@@ -303,6 +303,24 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > （水顶面 Y=63.0，与 MC `FluidStatus.at(y)` 同口径）；河/湖/湿地/岸顶约束与 `getBaseColumn` 同步 strict。
 > 已同口径重出 **schema 252 候选图（待用户认可）**：中心 `(-540, 1137)`、PNG `c7896aed…`、
 > 湖格 49333 (2.51%) / 河道格 59398 (3.03%)（chunks 8190 / 610.5s；指标与 schema 251 相同）。
+> ⚠ **schema 253（2026-12-29 结构底座/植被修复）**：`applySurfaceStructureFoundations` 跳过
+> 水文水体列（海洋/湖泊/湿地/河流）并在整平后刷新 `SurfaceTile.groundY/groundE`；FEATURES 阶段
+> `WaterSafeStructureManager` 过滤覆盖内陆水文水体的 `SURFACE_STRUCTURES` start（海洋结构放行）；
+> 自研树布局相对锚点最大水平伸展约束 ≤16 blocks（不按 chunk 边界筛树、无网格线），浅水树禁止进入河道，
+> `placeCustomTrees` 增加 `WorldGenRegion.ensureCanWrite` 守卫，消除 61 条 far-chunk setBlock 错误。
+> ⚠ **schema 254（2026-12-30 连续水面量化 / 海面干滩修复）**：`TerrainScale.waterTopBlock` 改为最近整数顶面
+> 量化 `floor(P+0.5)-1`（整数水面仍为 `L-1`，与 `y < level` 一致）；修复此前 `ceil(P)-1` 在整点上方极小浮值
+> 跳一整格（63.0 海面 → 62、63.05 河口 → 63），河水向海面/滩地溢流并截断河道的问题。海洋列只在放得下
+> 海面最高水块时成立（贴海面干滩按沙面着色）；岸顶约束/洪泛表代表水面对齐 `waterSurfaceForTopBlock`。
+> 已同口径重出 **schema 254 候选图（待用户认可）**：中心 `(-540, 1137)`、PNG `e19223d0…`、
+> 湖格 49314 (2.51%) / 河道格 59398 (3.03%)（chunks 8190 / 648.4s；产水河格与 schema 251/252 相同，
+> 湖格少 19 为贴海面干滩不再计湿/灌水）。
+> ⚠ **schema 255（2026-12-30 河口 XZ 连通）**：新增 `ModelTerrainInput.seaMaskLevel()`
+> （整数海平面 L → 最高水块 `L-1`，地面严格低于它才放得下海面水块）；`WindowOutlets` 排水终端、
+> `WorldDrainage`、骨架窗外续流、`decideColumn` 的海床/湿地判据统一用它，海面水位仍保留 `seaLevel()`。
+> 修复河网把旧岸线（干滩 `height<63`）当海而提前截止、河口在水平方向被干沙隔断的问题。>
+> 已同口径重出 **schema 255 候选图（待用户认可）**：中心 `(-540, 1137)`、PNG `2e44135c…`、
+> 湖格 49310 (2.51%) / 河道格 59678 (3.04%)（chunks 8190 / 650.6s；个人检视处的河口已连到海）。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。

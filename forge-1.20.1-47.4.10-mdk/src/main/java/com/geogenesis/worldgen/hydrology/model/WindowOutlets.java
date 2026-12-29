@@ -86,6 +86,15 @@ public final class WindowOutlets {
      */
     public static Result build(int nx, int nz, int cx, int cz, int radius, int step,
                                double seaLevel, Terrain terrain) {
+        return build(nx, nz, cx, cz, radius, step, seaLevel, seaLevel, terrain);
+    }
+
+    /**
+     * @param seaLevel   海面水位（连续平面 Y）：用于窗外出口水位下限
+     * @param seaMaskLevel 海格 / 排水终端阈值（连续地形 Y）：地面严格低于它才有实际海水块
+     */
+    public static Result build(int nx, int nz, int cx, int cz, int radius, int step,
+                               double seaLevel, double seaMaskLevel, Terrain terrain) {
         double[] bed = new double[nx * nz];
         boolean[] drains = new boolean[nx * nz];
         double[] exterior = new double[nx * nz];
@@ -120,7 +129,7 @@ public final class WindowOutlets {
                 } else {
                     bed[k] = terrain.height(gx, gz);
                 }
-                if (bed[k] < seaLevel) drains[k] = true;          // 真实海格
+                if (bed[k] < seaMaskLevel) drains[k] = true;      // 真实海格（放得下海面最高水块）
                 boolean frame = i == 0 || j == 0 || i == nx - 1 || j == nz - 1;
                 if (!frame) continue;
                 int oi = i == 0 ? -1 : i == nx - 1 ? nx : i;

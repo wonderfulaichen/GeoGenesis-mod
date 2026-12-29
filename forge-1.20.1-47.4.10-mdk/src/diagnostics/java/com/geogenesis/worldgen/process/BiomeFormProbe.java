@@ -4,6 +4,7 @@ import com.geogenesis.client.preview.tree3d.TreeSceneFactory;
 import com.geogenesis.worldgen.surface.SurfaceTile;
 import com.geogenesis.worldgen.surface.visual.BiomeFormResolver;
 import com.geogenesis.worldgen.surface.visual.SurfaceVisualInput;
+import com.geogenesis.worldgen.surface.visual.TreeBlock;
 import com.geogenesis.worldgen.surface.visual.TreeForm;
 import com.geogenesis.worldgen.surface.visual.TreeFormRegistry;
 import com.geogenesis.worldgen.surface.visual.TreeGrammar;
@@ -139,6 +140,40 @@ public final class BiomeFormProbe {
                     TreeGrammar.seed(0, 0, TreeSpecies.OAK), TreeStage.MATURE);
             check(t.blocks().size() > 0 && t.stats().leafBlocks() > 0,
                     "swamp_oak layout non-empty: " + t.stats());
+        }
+
+        // 自研树水平伸展必须 ≤16 blocks（相对锚点）：MC FEATURES 只允许写当前 chunk ±1 邻 chunk，
+        // 否则远 chunk setBlock 被拒绝（日志 Detected setBlock in a far chunk）导致树冠缺块；
+        // 此约束在布局内部完成，不按 chunk 边界筛树，不会产生网格状无树带。
+        int worstReach = 0;
+        String worstLabel = "";
+        for (TreeForm f : TreeFormRegistry.all().values()) {
+            for (TreeStage st : TreeStage.values()) {
+                for (long seed = 0; seed < 64; seed++) {
+                    TreePlacement p = layout.layout(forestGround, f, seed * 0x9E3779B97F4A7C15L, st);
+                    for (TreeBlock b : p.blocks()) {
+                        int reach = Math.max(Math.abs(b.x() - p.anchorBlockX()),
+                                Math.abs(b.z() - p.anchorBlockZ()));
+                        if (reach > worstReach) {
+                            worstReach = reach;
+                            worstLabel = f.id() + "/" + st + "/seed=" + seed;
+                        }
+                    }
+                }
+            }
+        }
+        check(worstReach <= 16, "tree layout max horizontal reach <= 16 blocks (worst="
+                + worstReach + " " + worstLabel + ")");
+
+        // 允许浅水扎根的树种也不能种进河流水道（湖/沼泽/海岸可，河道不可）。
+        SurfaceVisualInput riverWater = new SurfaceVisualInput(0, 0, 2.0, 0.10, 70.0, 0.0, 0.0, 0.0,
+                2.0, 0.2, 0.3, 0.4, 0.1, 2, 0,
+                0.3, 0.65, 0.8, 0.9, 1.0,
+                SurfaceTile.WATER_RIVER, true, false, false, true, false, 0.0, 0);
+        for (String id : new String[]{"swamp_oak", "mangrove", "willow"}) {
+            TreeForm f = TreeFormRegistry.byId(id);
+            double d = layout.density(riverWater, f);
+            check(d == 0.0, id + " never grows in river channel (density=" + d + ")");
         }
 
         System.out.println(fails == 0 ? "BIOME FORM PASS" : "BIOME FORM FAIL(" + fails + ")");

@@ -193,4 +193,15 @@ public class Cell {
         return e < 0.0;
     }
 
+    /** 内陆水文水体列（湖泊/湿地水体/河流；不含海洋）。 */
+    public boolean isInlandHydrologyWater() {
+        return !isWater() && (isLake || lakeMask || riverType != 0
+                || terrainType == TerrainClass.LAKE || terrainType == TerrainClass.RIVER);
+    }
+
+    /** 是否受水文水体保护的列（海洋/湖泊/湿地水体/河流）；结构底座等后期地形改写不得触碰。 */
+    public boolean isHydrologyWater() {
+        return isWater() || isInlandHydrologyWater();
+    }
+
 }

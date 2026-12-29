@@ -46,15 +46,16 @@ public final class WaterSurfaceUnifier {
             if (cell == null) {
                 continue;
             }
+            int seaTopBlock = TerrainScale.waterTopBlock(seaLevel);
+            // 海洋列以真实海平面块为准（不再把微高于海面的河面抬成一整格）。
+            boolean ocean = cell.height < seaTopBlock;
             boolean river = cell.riverType != 0 && cell.riverSurfaceY > cell.height;
-            boolean ocean = cell.height < seaLevel;
             if (!river && !ocean) {
                 continue;
             }
-            double plane = ocean ? Math.max(cell.riverSurfaceY, seaLevel) : cell.riverSurfaceY;
+            double plane = ocean ? seaLevel : cell.riverSurfaceY;
             int topBlock = TerrainScale.waterTopBlock(plane);
-            // 最高水方块必须高于地面方块才算真的有水柱（严格 y < level 口径下，
-            // 与水面齐平的滩地是干列，不能当作“湿邻”参与补洞计数）。
+            // 最高水方块必须高于地面方块才算真的有水柱；同层/贴海面的干滩不算湿邻。
             if (topBlock > (int) Math.floor(cell.height)) {
                 top[k] = topBlock;
             }

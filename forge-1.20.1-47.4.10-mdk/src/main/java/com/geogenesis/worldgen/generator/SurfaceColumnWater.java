@@ -26,25 +26,29 @@ public final class SurfaceColumnWater {
     public static Plan plan(Cell cell, boolean hydrologyOn, int unifiedTopBlock,
                             double seaLevel, double groundY,
                             double riverSurfaceY, double riverLipY) {
+        int surfaceY = (int) Math.floor(groundY);
+        int seaTopBlock = TerrainScale.waterTopBlock(seaLevel);
+        // 只有本列能放下海面最高水块才算海洋列；[seaTopBlock, seaLevel) 的
+        // 同层/贴海面干滩是陆地（沙滩），不得标成海洋却放不出水块。
+        boolean ocean = hydrologyOn && seaTopBlock > surfaceY;
         boolean riverWater = false;
         double waterTop = seaLevel;
         if (hydrologyOn && cell.riverType != 0 && riverSurfaceY > groundY) {
             riverWater = true;
             waterTop = riverSurfaceY;
         }
-        int surfaceY = (int) Math.floor(groundY);
-        boolean ocean = hydrologyOn && groundY < seaLevel;
-        if (ocean) waterTop = Math.max(waterTop, seaLevel);
+        // 海底/海面列的水面以海平面为准：河面只比海面高极小值时不能抬出一整格。
+        if (ocean) waterTop = seaLevel;
         boolean water = hydrologyOn ? (riverWater || ocean) : (cell.isWater() || riverWater);
         if (hydrologyOn && unifiedTopBlock >= 0) water = true;
 
         int waterTopBlock = TerrainScale.waterTopBlock(waterTop);
-        int lipBlock = (riverWater && riverLipY > waterTop)
+        int lipBlock = (riverWater && !ocean && riverLipY > waterTop)
                 ? TerrainScale.waterTopBlock(riverLipY) : waterTopBlock;
         int fillTopBlock = Math.max(waterTopBlock, lipBlock);
         if (hydrologyOn && unifiedTopBlock >= 0) {
             waterTopBlock = unifiedTopBlock;
-            lipBlock = (riverWater && riverLipY > unifiedTopBlock)
+            lipBlock = (riverWater && !ocean && riverLipY > unifiedTopBlock)
                     ? TerrainScale.waterTopBlock(riverLipY) : waterTopBlock;
             fillTopBlock = Math.max(waterTopBlock, lipBlock);
         }
@@ -57,7 +61,7 @@ public final class SurfaceColumnWater {
                         : (riverWater ? SurfaceTile.WATER_RIVER : SurfaceTile.WATER_LAKE))
                 : SurfaceTile.WATER_NONE;
         boolean lakeKind = hasWaterColumn && (waterKind == SurfaceTile.WATER_LAKE || cell.lakeMask);
-        boolean riverKind = hasWaterColumn && riverWater && !lakeKind;
+        boolean riverKind = hasWaterColumn && riverWater && !lakeKind && !ocean;
         ColumnFacts facts = new ColumnFacts(hasWaterColumn,
                 hasWaterColumn ? Math.max(0.0, effWaterTop - groundY) : 0.0,
                 waterKind, riverKind, lakeKind, hasWaterColumn && ocean,

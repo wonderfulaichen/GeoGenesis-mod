@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
 import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 /**
  * Explicit model height boundary. Coordinates are blocks, heights are continuous Y.
@@ -15,6 +16,19 @@ public interface ModelTerrainInput {
     TerrainParams params();
     double seaLevel();
     double mappedSeaLevel();
+
+    /**
+     * 海掩码 / 河口阈值（连续地形 Y）：地面严格低于此值时才放得下海面最高水块。
+     *
+     * <p>整数海平面 L 的最高水方块为 {@code waterTopBlock(L)=L-1}，而地形高度
+     * {@code groundY} 放置实心顶块 {@code floor(groundY)}；仅当
+     * {@code floor(groundY) < seaTopBlock}（即 {@code groundY < seaTopBlock}）才有
+     * 空间放海水块。此阈值用于河网海格/入海口/海盆掩码；海面水位本身仍是
+     * {@link #seaLevel()}（连续平面 L），两者不可混用。</p>
+     */
+    default double seaMaskLevel() {
+        return TerrainScale.waterTopBlock(seaLevel());
+    }
 
     /** Original column snapshot B (legacy sample, not the coarse quick field). */
     double baseHeightAtBlock(double bx, double bz);

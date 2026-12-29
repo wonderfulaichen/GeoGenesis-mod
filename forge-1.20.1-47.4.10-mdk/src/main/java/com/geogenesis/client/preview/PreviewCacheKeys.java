@@ -109,8 +109,16 @@ public final class PreviewCacheKeys {
      * 键改为坐标一一打包后地形 B/P 与水文产出整体变化。</p>
      * <p>252（2026-12-29）：水面最高方块对齐 MC 原版 {@code y < level} 口径（海平面 63 的最高水方块
      * 由此前 63 改为 62；湖/河/湿地/湖岸约束同口径）；同时修正原版 {@code getBaseColumn} 的水柱上界。</p>
+     * <p>253（2026-12-29）：结构底座不再整平水文水体列（河/湖）并刷新 SurfaceTile 地面事实；
+     * FEATURES 阶段过滤覆盖内陆水文水体的地表结构 start（海洋结构不拦）；自研树水平伸展约束到
+     * 可写入半径内，浅水树不进入河流。</p>
+     * <p>254（2026-12-30）：水面/水柱改最近整数顶面量化（修复河口 63.05 与海面 63.0 之间
+     * 整格错位、河水向海面/滩地溢流）；海洋列只认放得下海面最高水块的列，贴海面干滩铺沙；
+     * 岸顶约束/洪泛表代表水面同步。</p>
+     * <p>255（2026-12-30）：水文海格/河口掩码改用实际海面水块阈值 {@code seaMaskLevel()}
+     * （地面 &lt; 最高水块才放得下海水），河网/骨架不再在旧岸线（干滩）提前截止，沿 XZ 延伸到真实海面。</p>
      */
-    public static final int SCHEMA_VERSION = 252;
+    public static final int SCHEMA_VERSION = 255;
 
     private PreviewCacheKeys() { }
 

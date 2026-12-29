@@ -780,6 +780,15 @@ public final class GeoGenesisTerrain {
      * 与 {@link #writeSurfaceWater} 的 wu 映射同源，且在 hs 非整除 16 时也保证
      * 跨 chunk 写入位置确定、不随 chunk 生成顺序漂移。只读已完成 tile，不触发构建。</p>
      */
+    /**
+     * 结构底座整平后刷新本 chunk 的 SurfaceTile 地面/高度事实。
+     * 必须在 {@code getChunkCells} 之后调用：底座会改 {@code cell.height}，而旧 SurfaceTile
+     * groundY/groundE 仍是修改前的值，直接用于分类会把结构周边纹理/坡度算错。
+     */
+    public void refreshSurfaceGround(Cell[] cells, int cx, int cz) {
+        writeSurfaceGround(cells, cx, cz);
+    }
+
     private void writeSurfaceGround(Cell[] cells, int cx, int cz) {
         var runtime = generator.processRuntime();
         if (runtime == null) return;

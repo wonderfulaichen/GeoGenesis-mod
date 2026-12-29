@@ -888,6 +888,27 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > `WaterSurfaceUnifier` / `AcceptanceProbe` / 河床与湖岸约束 / `getBaseColumn` 同步 strict。
 > 已同口径重出 **schema 252 候选标准图（2026-12-29，待用户认可）**：中心 `(-540, 1137)`、PNG `c7896aed…`、
 > 湖格 49333 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 610.5s（指标与 schema 251 相同）。
+> ⚠ **schema 253（2026-12-29）**：结构底座整平保护水文水体列（`Cell.isHydrologyWater()`，跳过
+> 海洋/湖泊/湿地池/河流），改完陆地高度后刷新 `SurfaceTile` 地面事实，避免结构附近河湖被地表方块截断
+> 与纹理错配；FEATURES 阶段 `WaterSafeStructureManager` 过滤覆盖内陆水文水体的 `SURFACE_STRUCTURES`
+> start（整座结构跳过，海洋结构放行），阻止结构件本体压河。同时自研树水平伸展 ≤16 blocks + 河道排斥
+> （详见 R004 §8.24）。水文求解与标准图渲染层本改动不涉及；标准图候选仍以 schema 252 `c7896aed…` 为准。
+> ⚠ **schema 254（2026-12-30）**：`TerrainScale.waterTopBlock` 从 `ceil(P)-1` 改为最近整数顶面
+> `floor(P+0.5)-1`（整数 63.0 → 62 仍与原版 `y < level` 一致）；修复河口 63.05 → 63 与海面 63.0 → 62
+> 的整格错位（河水高出一格向 62.x 干滩/海面溢流）。`SurfaceColumnWater` / `WaterSurfaceUnifier` /
+> `ShoreFloodBuilder.resolve` 的海洋列改为“放得下海面最高水块”（`seaTop > floor(ground)`），
+> 贴海面干滩 e<0 但无水块按沙滩铺 SAND；`capRiverTops`/`levelOfTop` 改用同层代表水面
+> `TerrainScale.waterSurfaceForTopBlock(T)=T+1.0`。`ModelHydrologyProvider` 版本与 `SCHEMA_VERSION` 升 254。
+> 已同口径重出 **schema 254 候选标准图（2026-12-30，待用户认可）**：中心 `(-540, 1137)`、PNG `e19223d0…`、
+> 湖格 49314 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 648.4s（河道格不变；湖格较 49333 少 19 为
+> 贴海面同层干滩不再算湿列）。
+> ⚠ **schema 255（2026-12-30）**：`ModelTerrainInput.seaMaskLevel()` 定义海格/河口掩码阈值
+> （整数海平面 L → 最高水块 L-1；`ground < seaMaskLevel` 才放得下海面水块）；`HydrologyPipeline`
+> 排水终端/`WindowOutlets.build(drainLevel)`、`WorldDrainage`、`DeterministicSkeleton` 窗外续流、
+> `ModelHydrologyProvider.decideColumn` 湿池/海床判据改用该阈值，`seaLevel()` 仅保留海面水位。
+> 河网不再把旧岸线干滩当海而提前入海，河床沿 XZ 实际延伸到渲染色海水块（河口连通）。
+> 已同口径重出 **schema 255 候选标准图（2026-12-30，待用户认可）**：中心 `(-540, 1137)`、PNG `2e44135c…`、
+> 湖格 49310 (2.51%) / 河道格 59678 (3.04%)、chunks 8190 / 650.6s（较 254 河道格 +280：河口延伸至实际海面水块）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
@@ -913,8 +934,9 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 
 ### 二·补3、河面岸顶约束（2026-12-26 起默认开）
 
-> ⚠ 2026-12-29 schema 252：最高水方块改用 strict `ceil(level)-1`（原版 `y < level`）；下文 `floor(surface)`
-> 是 251 及以前的口径表述，规则方块层关系在新口径下按 `ShoreFloodBuilder.top` 计算。
+> ⚠ 2026-12-29 schema 252 / 2026-12-30 schema 254：最高水方块改用最近整数顶面量化
+> `floor(P+0.5)-1`（整数与原版 `y < level` 一致）；下文 `floor(surface)` 是 251 及以前的口径表述，
+> 规则方块层关系在新口径下按 `ShoreFloodBuilder.top` 计算。
 
 - **治什么**：河列水面来自 `STEP = 2 blocks` 粗格骨架 + 断面目标；块级水面常只比岸高 0.03~0.3 块
   （实测 0.027~0.284，个别 ~1.1），落块却是整块（`floor(surface)`）⇒ 邻格实心顶（`floor(ground)`）

@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.surface.visual;
 
+import com.geogenesis.worldgen.surface.SurfaceTile;
+
 /**
  * 树布局唯一实现接口（R004 §3.7）：预览、V1 探针与 MC feature 共用。
  *
@@ -28,6 +30,11 @@ public interface TreeLayout {
      * 默认实现供所有布局共用，不改动各实现 {@link #density(SurfaceVisualInput)} 的干地口径。
      */
     default double density(SurfaceVisualInput ground, TreeForm form) {
+        // 允许浅水扎根的树种只长在湖/湿地/海岸浅水，不种进河流水道
+        if (ground.underwater()
+                && (ground.channel() || ground.waterKind() == SurfaceTile.WATER_RIVER)) {
+            return 0.0;
+        }
         double maxW = form.maxShallowWaterDepth();
         if (ground.land()) {
             double d = density(ground);

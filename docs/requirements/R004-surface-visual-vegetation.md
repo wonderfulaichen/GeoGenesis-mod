@@ -822,3 +822,37 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **根因**：① `HydrologyPipeline.buildDischarge` 入湖账本 `capture` 给盆地内每格计入 `localRunoff` ⇒ 无河盆地也有 inflow 并算出湖面；② `LakeWaterBalance.assumeFullWhenUnfed` 默认 true ⇒ 无来水盆地按满湖发布；③ 248 的 `lowest + MIN_VISIBLE_DEPTH` 抬水位兜底绕过水量平衡。
 - **改法**：① 撤回最低可见深度兜底；② `capture` 只计盆地外河道格（`res.channel()`）流入盆地的 `res.discharge()`，不再计盆地内本地径流；无河道来水 ⇒ `inflow=0` ⇒ 干涸；③ 生产 `HydrologyPipeline` 构造 `LakeWaterBalance` 时 `.assumeFullWhenUnfed(false)`；④ 有河道来水时仍走 `solveLevel`：`requiredArea = inflow/(evaporation*cellArea)`，流量越大/来水河道越多 ⇒ 湖面越大。
 - **验证**：截图坐标附近（seed `9139912035078620160`，center `(-920,1000)`，192² blocks）改后仍有 2 个湖（66 格、38 格），各有 8/5 个相邻河道格且河面同层；区域日志新增 `dryWhy.balance` 干盆地，确认无河来水洼地不再成湖。`PreviewCacheKeys.SCHEMA_VERSION=249`。
+
+#### 8.24 2026-12-29 结构底座保水与树木跨 chunk 写入修复（SCHEMA 253）
+
+- **用户实机反馈**：结构、地物（植被）、河流、地表方块纹理互相重叠混乱，原贯通河流被地表方块盖掉截断。
+- **根因 ①（结构底座改写水文列）**：`applySurfaceStructureFoundations` 在 `getChunkCells`（含侵蚀/水文）后按结构 rigid piece 整平 12 blocks 内 `Cell.height`，但旧跳过条件只有 `isWater()`（e<0 海洋）与不可达 `terrainType==LAKE`，未排除 `riverType/lakeMask/isLake`，并把河床抬到 `riverSurfaceY` 之上 ⇒ `SurfaceColumnWater` 不再灌水、`fillTerrainColumn` 在河面上铺地表方块截断河流；同时只改 height 不改 `cell.e`/`SurfaceTile.groundY/groundE`，结构周边坡度/纹理用旧值。
+- **修复 ①**：`Cell.isHydrologyWater()` 统一判海洋/湖泊/湿地/河流；`applySurfaceStructureFoundations` 跳过这些列（返回修改计数），修改陆地高度后同步 `cell.e` 并调用 `GeoGenesisTerrain.refreshSurfaceGround` 更新 `SurfaceTile.groundY/groundE`。`HeightProfileProbe` 增加水体保护契约检查。
+- **根因 ②（自研树超宽跨 chunk 写入）**：大形态树布局水平伸展实测最高 29 blocks（banyan29 / baobab27 / jungle22 / dark_oak&willow17 / cherry16），而 MC FEATURES 的 `WorldGenRegion` 只允许中心 chunk ±1 邻 chunk 写入，日志出现 61 条 `Detected setBlock in a far chunk ... status: minecraft:features`，树冠/枝方块被静默拒绝 → 缺块/断冠。
+- **修复 ②**：`GrowthTreeLayout.growBranch` 在布局阶段围绕各自锚点限制枝展（`MAX_BRANCH_REACH=10.0 blocks`，叶簇自然外延后实测最大 14 blocks ≤16）；**不按 chunk 边界剔除或裁剪树木**，锚点在区块间仍均匀分布，无网格状无树带。`placeCustomTrees` 增加 `WorldGenRegion.ensureCanWrite` 防御；`TreeLayout.density` 禁止允许浅水的 swamp_oak/mangrove/willow 进入 `channel/WATER_RIVER` 河列。`BiomeFormProbe` 增加全形态×全阶段×64 seeds 伸展 ≤16 与河道密度 0 回归。
+- **补充（结构件本体压河）**：`applyBiomeDecoration` 用 `WaterSafeStructureManager` 包装原 `StructureManager`，对 `SURFACE_STRUCTURES` 的 `StructureStart` 检查 piece footprint 内是否存在 `Cell.isInlandHydrologyWater()`（不含海洋）；冲突则整座结构不放置（按 `StructureStart` 缓存、跨 chunk 一致）。
+- **验证**：快速探针（BiomeForm/HeightProfile/TreeConnectivity/Tree3D/SurfaceWaterWriteback/SurfaceBlockProjector/verifyBaseCore/verifyTerrainScale）PASS；P0/P2 后 `runFullGate` PASS（46m06s / 61 tasks：WorldgenGate + McRuntimeGate ALL CHECKS PASS + ConfigEffect ALL PASS）；加入结构跨水过滤后重跑 `runMcRuntimeGate` PASS（main window PASS、lakeShore water=26748 exposed=0、ALL CHECKS PASS）、`runStructurePlacementGateProbe`/`runHeightProfileProbe` PASS；全门禁日志 far-chunk setBlock 错误 0。`PreviewCacheKeys.SCHEMA_VERSION=253`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=253`。
+
+#### 8.25 2026-12-30 连续水面量化与海面干滩修复（SCHEMA 254）
+
+- **用户实机反馈**：河道水面不平、部分水面贴着 U 形河道，河口似乎仍停在旧海平面高度；地表方块（大片灰色黏土/砾石）盖住河道/河口，河水像被截断。
+- **根因 ①（整点上方整格跳变）**：schema 252 引入 `waterTopBlock(P)=ceil(P)-1`；整数海面 63.0 → 最高水块 62，但河口连续水面 63.05 只高 0.05 格却 → 63，方块层比海面高整格。河水最高块 63 压在 62.x 干滩（实心顶 62、顶面 63）上方，游戏流体 tick 横向溢流铺满滩地；`WaterSurfaceUnifier` 又把 `max(riverSurfaceY, seaLevel)` 当海面，实际放水计划声明的 1928 列（`ProductionSurfaceProbe sameFloor`）同层放不下水块。
+- **根因 ②（海面列判据与实际水块不同源）**：`ocean = groundY < seaLevel(63)` 把高度 `[62,63)` 的陆侧同层干滩算作海洋；`Sea level 63` 实际最高水块 62，这些列 `waterTopBlock(sea)=62 <= floor(ground)=62` 放不出水块，却被视觉分类器按近水冲积铺成黏土/砾石（截图灰色干斑），`ShoreFloodBuilder.resolve` 也把它们当 SEA，河面岸顶约束跳过它们，岸边无法压住高出的河面。
+- **修复**：
+  1. `TerrainScale.waterTopBlock(P)` 改最近整数顶面量化 `floor(P+0.5)-1`：整数 63.0 仍为 62（`y<level` 原版口径），63.05 也落 62；连续水面误差限制在半格内，消除整点上方 1 格台阶。新增 `waterSurfaceForTopBlock(T)=T+1.0`（最近整数量化同层区间内部；旧 `T+1e-9` 会量化成 `T-1`），`capRiverTops` 与 `ShoreFloodBuilder.levelOfTop` 改用。
+  2. `SurfaceColumnWater` / `WaterSurfaceUnifier` 海洋列改为 `seaTopBlock > floor(groundY)`（真正放得下水块）；海底/海面列水面固定海平面，不再取 `max(河面,海面)`；干滩 `ocean=false/water=false`。
+  3. `ShoreFloodBuilder.resolve` 海列同步 `seaTop > floor(ground)`，干滩按干邻参与 `capRiverTops`；`LakeShoreWallMetrics` 同口径。
+  4. `SurfaceBlockClassifier.decide`：`!underwater && groundE<0`（海面同层干滩）直接分类 `ALLUVIUM` + `minecraft:sand`（预览与落块共用分类器）；`GeoGenesisGenerator.naturalChoice` 无分类器回退同铺 `SAND`。河道列由 `applyRiverColumn` / `applyLakeColumn` / `alignFloodedWaterColumns` 在高水块体层内压床，河道水块与滩地实心块同层，不再横向溢流。
+- **验证**：`HeightProfileProbe`（最近整数量化契约）、`RiverCrossSectionProbe`、`SurfaceBlockProjectorProbe` PASS；`runWorldgenGate` PASS（32m16s，52 tasks；含 `LakeShoreWallProbe` 四窗湖/河墙 0）；`runMcRuntimeGate` ALL CHECKS PASS（7m05s；主窗 `waterPlanned=66 waterTopOk=66 waterTopBad=0`，湖岸 `waterBlocks=24530 exposedSides=0`）；`ProductionSurfaceProbe` 256² `unfillableWaterCols=0`（1928→0），干滩 top block 由黏土/砾石转 `sand`（452→2337）；1401² 标准图候选：中心 `(-540, 1137)`、PNG `e19223d0…`、湖格 49314 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 648.4s。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=254`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=254`。
+
+#### 8.26 2026-12-30 河口 XZ 连通：水文海格掩码对齐真实海水块（SCHEMA 255）
+
+- **用户实机反馈**：河流在到达海洋前被一段沙洲截断，未在水平（XZ）方向连通到海。
+- **根因**：水柱量化已改为“实际海面水块需 `floor(ground) < waterTopBlock(sea)`（海平面 63 时 `ground < 62`）”，但水文侧海格/排水终端/骨架入海口仍沿用旧阈值 `ground < 63`。截图处河道 `(338,240)` 在旧海格 `(336,240,高度62.855)` 即判为 `MOUTH_SEA` 提前终止；北侧 `z=226..239` 是高度 `62.04~63.05` 的滩地/低沙洲，渲染侧按新口径不放海水块变成干沙，河网因提前结束没有在 XZ 上穿过这段滩地，形成水平断口。
+- **修复**：
+  1. `ModelTerrainInput.seaMaskLevel()`：整数海平面 L 返回 `TerrainScale.waterTopBlock(L)`（L−1），供所有“是否海格/能否放海水”判断；`seaLevel()` 仍作连续海面水位（海洋水面/岸高/水量平衡边界）。
+  2. `WindowOutlets.build` 增加 `drainLevel` 重载（旧签名等价 `drainLevel=seaLevel`）；`HydrologyPipeline` 传入 `seaMaskLevel()` 作为真实海格/排水终端阈值（窗外 `exterior` 水位下限仍 `seaLevel`）。
+  3. `ModelHydrologyProvider`：`worldDrainage()`、窗口外续流 `OutsideContinuation`、`decideColumn` 海床/湿地池门槛改用 `seaMaskLevel()`；`WorldDrainage`、`DeterministicSkeleton` 因此沿真实下坡把河段延伸到渲染色海水块。
+- **验证**：生产探针复测原在 `(338,240)` 截止的河道经 `(327,237)` 接上海面水块（水顶统一 62，全窗水单一连通分量）；`ProductionSurfaceProbe` `unfillableWaterCols=0`；`runWorldgenGate` PASS（31m45s，52 tasks；`LakeShoreWallProbe` 四窗湖/河墙 0）；`runMcRuntimeGate` ALL CHECKS PASS（6m45s；主窗 66 水列 `waterTopBad=0`，湖岸 `exposedSides=0`）；1401² 标准图候选：中心 `(-540, 1137)`、PNG `2e44135c…`、湖格 49310 (2.51%) / 河道格 59678 (3.04%)、chunks 8190 / 650.6s。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=255`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=255`。

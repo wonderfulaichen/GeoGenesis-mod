@@ -65,6 +65,12 @@ public final class SurfaceBlockClassifier {
             return new Decision(SurfaceClass.WATER_BED, waterBedBlock(in),
                     0, 0, 0, 0, 0, 0);
         }
+        // 1b) 海面同层干滩（e<0 但放不下海面水块）：按沙滩着色，
+        // 不再按陆地竞争铺水床黏土/砾石；预览与落块共用本分类器。
+        if (in.groundE() < 0.0) {
+            return new Decision(SurfaceClass.ALLUVIUM, "minecraft:sand",
+                    0, 0, 1, 0, 0, 0);
+        }
         // 2) 积雪：e 过雪线或温度极低（与 BaseWorldSampler.isSnow 同源判据）。
         boolean snow = (in.groundE() > 0.0
                 && (in.groundE() > in.snowLineE() || in.temperature() < -0.52));

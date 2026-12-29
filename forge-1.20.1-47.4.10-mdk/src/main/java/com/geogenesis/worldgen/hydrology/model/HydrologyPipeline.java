@@ -387,7 +387,7 @@ public final class HydrologyPipeline {
      */
     static Result run(ModelTerrainInput input, TerrainParams tp, Request request, Layer layer,
                       double[] runoffWeight, double[] carbonate) {
-        double sea = input.seaLevel(), hs = tp.horizontalScale();
+        double sea = input.seaLevel(), seaMask = input.seaMaskLevel(), hs = tp.horizontalScale();
         int step = request.step(), radius = request.radiusBlocks();
         int n = 2 * radius / step + 1;
         if (runoffWeight != null) {
@@ -558,7 +558,7 @@ public final class HydrologyPipeline {
         WindowOutlets.Result built;
         try {
             built = WindowOutlets.build(n, n, request.centerBlockX(), request.centerBlockZ(),
-                    radius, step, sea, terrain);
+                    radius, step, sea, seaMask, terrain);
         } finally {
             HydrologyMetrics.end(mOutlets);
         }
