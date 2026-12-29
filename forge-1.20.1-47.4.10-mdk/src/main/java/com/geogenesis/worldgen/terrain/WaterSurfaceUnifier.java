@@ -52,7 +52,12 @@ public final class WaterSurfaceUnifier {
                 continue;
             }
             double plane = ocean ? Math.max(cell.riverSurfaceY, seaLevel) : cell.riverSurfaceY;
-            top[k] = (int) Math.floor(plane);
+            int topBlock = TerrainScale.waterTopBlock(plane);
+            // 最高水方块必须高于地面方块才算真的有水柱（严格 y < level 口径下，
+            // 与水面齐平的滩地是干列，不能当作“湿邻”参与补洞计数）。
+            if (topBlock > (int) Math.floor(cell.height)) {
+                top[k] = topBlock;
+            }
         }
         // 补洞：8 邻 ≥5 列有水、且地面低于邻面 ⇒ 按邻面灌水
         for (int k = 0; k < COLUMNS; k++) {

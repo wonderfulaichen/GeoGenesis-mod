@@ -3,6 +3,7 @@ package com.geogenesis.worldgen.generator;
 import com.geogenesis.worldgen.surface.SurfaceTile;
 import com.geogenesis.worldgen.surface.visual.ColumnFacts;
 import com.geogenesis.worldgen.terrain.Cell;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 /**
  * 单 block 列的水柱计划（{@code fillTerrainColumn} 与生产地表探针共用，禁止两处各算一套）。
@@ -37,14 +38,14 @@ public final class SurfaceColumnWater {
         boolean water = hydrologyOn ? (riverWater || ocean) : (cell.isWater() || riverWater);
         if (hydrologyOn && unifiedTopBlock >= 0) water = true;
 
-        int waterTopBlock = (int) Math.floor(waterTop);
+        int waterTopBlock = TerrainScale.waterTopBlock(waterTop);
         int lipBlock = (riverWater && riverLipY > waterTop)
-                ? (int) Math.floor(riverLipY) : waterTopBlock;
+                ? TerrainScale.waterTopBlock(riverLipY) : waterTopBlock;
         int fillTopBlock = Math.max(waterTopBlock, lipBlock);
         if (hydrologyOn && unifiedTopBlock >= 0) {
             waterTopBlock = unifiedTopBlock;
             lipBlock = (riverWater && riverLipY > unifiedTopBlock)
-                    ? (int) Math.floor(riverLipY) : waterTopBlock;
+                    ? TerrainScale.waterTopBlock(riverLipY) : waterTopBlock;
             fillTopBlock = Math.max(waterTopBlock, lipBlock);
         }
 

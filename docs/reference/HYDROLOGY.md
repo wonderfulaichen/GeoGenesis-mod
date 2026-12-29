@@ -883,6 +883,11 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 的格点缓存键非单射导致缓存命中返回镜像格内容）。
 > **schema 251 候选标准图（2026-12-29，待用户认可）**：同口径重出 1401²，PNG `c7896aed…`、
 > 湖格 49333 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 716.3s（湖数下降含 schema 249 湖泊规则改动）。
+> ⚠ **schema 252（2026-12-29）：水面最高方块严格对齐原版 `y < level`**（`TerrainScale.waterTopBlock`
+> = `ceil(level)-1`；海平面 63 的最高水方块为 62、水顶面 Y=63.0）；`SurfaceColumnWater` /
+> `WaterSurfaceUnifier` / `AcceptanceProbe` / 河床与湖岸约束 / `getBaseColumn` 同步 strict。
+> 已同口径重出 **schema 252 候选标准图（2026-12-29，待用户认可）**：中心 `(-540, 1137)`、PNG `c7896aed…`、
+> 湖格 49333 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 610.5s（指标与 schema 251 相同）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
@@ -907,6 +912,9 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 ---
 
 ### 二·补3、河面岸顶约束（2026-12-26 起默认开）
+
+> ⚠ 2026-12-29 schema 252：最高水方块改用 strict `ceil(level)-1`（原版 `y < level`）；下文 `floor(surface)`
+> 是 251 及以前的口径表述，规则方块层关系在新口径下按 `ShoreFloodBuilder.top` 计算。
 
 - **治什么**：河列水面来自 `STEP = 2 blocks` 粗格骨架 + 断面目标；块级水面常只比岸高 0.03~0.3 块
   （实测 0.027~0.284，个别 ~1.1），落块却是整块（`floor(surface)`）⇒ 邻格实心顶（`floor(ground)`）

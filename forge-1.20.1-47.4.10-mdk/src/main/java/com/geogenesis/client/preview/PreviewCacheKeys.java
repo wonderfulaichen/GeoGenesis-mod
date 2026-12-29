@@ -107,8 +107,10 @@ public final class PreviewCacheKeys {
      * （如 `mix64(gx*C1 ^ gz*C2 ^ seed)`），非单射：`(-a,b)` 与 `(a,-b)` 等不同格常同 key，
      * 缓存命中会返回镜像/邻格内容，地形随采样顺序与预热漂移（同种子冷/热启动不一致）。
      * 键改为坐标一一打包后地形 B/P 与水文产出整体变化。</p>
+     * <p>252（2026-12-29）：水面最高方块对齐 MC 原版 {@code y < level} 口径（海平面 63 的最高水方块
+     * 由此前 63 改为 62；湖/河/湿地/湖岸约束同口径）；同时修正原版 {@code getBaseColumn} 的水柱上界。</p>
      */
-    public static final int SCHEMA_VERSION = 251;
+    public static final int SCHEMA_VERSION = 252;
 
     private PreviewCacheKeys() { }
 

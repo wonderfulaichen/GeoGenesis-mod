@@ -1,6 +1,7 @@
 package com.geogenesis.acceptance;
 
 import com.geogenesis.worldgen.terrain.Cell;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -140,9 +141,9 @@ final class AcceptanceProbe {
         if (ocean) waterTop = Math.max(waterTop, seaLevel);
         boolean water = hydrologyOn ? (riverWater || ocean) : (cell.isWater() || riverWater);
         int surfaceY = (int) Math.floor(groundY);
-        int waterTopBlock = (int) Math.floor(waterTop);
+        int waterTopBlock = TerrainScale.waterTopBlock(waterTop);
         int lipBlock = (riverWater && cell.riverLipY > waterTop)
-                ? (int) Math.floor(cell.riverLipY) : waterTopBlock;
+                ? TerrainScale.waterTopBlock(cell.riverLipY) : waterTopBlock;
         int fillTop = Math.max(waterTopBlock, lipBlock);
         int waterHeight = water ? Math.max(0, fillTop - surfaceY) : 0;
         return new Plan(water && waterHeight > 0, groundY, surfaceY, waterHeight > 0 ? fillTop : NO_WATER,

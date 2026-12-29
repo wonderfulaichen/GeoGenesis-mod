@@ -2,6 +2,7 @@ package com.geogenesis.worldgen.hydrology;
 
 import com.geogenesis.worldgen.noise.NoiseUtil;
 import com.geogenesis.worldgen.terrain.CellGenerator;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 import com.geogenesis.worldgen.hydrology.riverline.RiverLineParams;
 
 import java.util.ArrayList;
@@ -955,7 +956,8 @@ public final class HydrologyBlockCarver {
         //   成段 —— 正是玩家看到的"河流填水消失一小段"。
         //   下界取两者较低（min 保证永不抬高河床）：既满足 ≥0.75 的连续水深，
         //   又满足 floor(carved) < floor(ws)。
-        double bedCeil = Math.min(waterSurface - 0.75, Math.floor(waterSurface) - 1e-9);
+        double bedCeil = Math.min(waterSurface - 0.75,
+                TerrainScale.waterTopBlock(waterSurface) - 1e-9);
         if (nearestDist <= nearestWidth && carved > bedCeil) {
             if (bedCeil < carved) {
                 cut += carved - bedCeil;

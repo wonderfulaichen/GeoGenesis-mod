@@ -7,6 +7,7 @@ import com.geogenesis.worldgen.hydrology.HydrologyBlockCarvedColumn;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.RockType;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -648,8 +649,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 250（2026-12-29）：河湖一体（低于湖面河列并入湖面）+ 边界带河列借邻区表 + 借湖块级精修。
      * 251（2026-12-29）：核心格点缓存键去碰撞 → B/P 地形产出变化；水文列依赖侵蚀后高度，
      * 旧列磁盘缓存必须失效（否则旧水位/下切量套新地形，实机出现大台阶与直立水墙）。
+     * 252（2026-12-29）：水面最高方块对齐 MC 原版 {@code y < level} 口径（海平面 63 → 最高水方块 62）；
+     * 河/湖/湿地/岸顶约束同步 strict 口径，产出变化，旧列缓存失效。
      */
-    private static final long MODEL_OUTPUT_VERSION = 251L;
+    private static final long MODEL_OUTPUT_VERSION = 252L;
 
     public static long outputStrategyFingerprint() {
         return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
@@ -3147,7 +3150,13 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         && (!Double.isFinite(capTop) || borrowedCap < capTop)) {
                     capTop = borrowedCap;
                 }
-                if (Double.isFinite(capTop) && capTop < surface) surface = capTop;
+                if (Double.isFinite(capTop)) {
+                    int capBlock = (int) Math.round(capTop);
+                    if (TerrainScale.waterTopBlock(surface) > capBlock) {
+                        // 同一方块层内的代表水面（严格大于整数，保证 strict top == capBlock）
+                        surface = capBlock + 1e-9;
+                    }
+                }
             }
             if (RIVER_CROSS_SECTION) {
                 // 命中段携带的是目标水深；列字段 erosion 仍表达相对侵蚀地形的下挖量。
@@ -3376,8 +3385,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             java.util.Arrays.fill(cap, UNKNOWN);
         }
 
+        /** 水面平面 Y → 最高水方块 Y（与 MC 原版 y < fluidLevel 同口径）。 */
         private static int top(double surface) {
-            return (int) Math.floor(surface + 1e-9);
+            return TerrainScale.waterTopBlock(surface);
+        }
+
+        /** 最高水方块 Y → 落在同一方块层内、用于连续比较的代表水面（严格大于该整数）。 */
+        private static double levelOfTop(int topBlock) {
+            return topBlock + 1e-9;
         }
 
         ShoreFloodTable build(HydrologyPipeline.Result p) {
@@ -3438,7 +3453,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     double seed = Double.POSITIVE_INFINITY;
                     if (kind[i] == SOURCE || kind[i] == JOINED) seed = lake[i];
                     else if (kind[i] == SEA) seed = sea;
-                    else if (river[i] == 1) seed = solid[i];
+                    else if (river[i] == 1) seed = levelOfTop(solid[i]);
                     else if (lx == 0 || lz == 0 || lx == side - 1 || lz == side - 1) seed = poolG[i];
                     if (seed < Double.POSITIVE_INFINITY) {
                         poolL[i] = seed;
@@ -3557,7 +3572,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private double fixedWaterSurface(int i) {
             if (kind[i] == SOURCE || kind[i] == JOINED) return lake[i];
             if (kind[i] == SEA) return sea;
-            if (river[i] == 1) return solid[i];
+            if (river[i] == 1) return levelOfTop(solid[i]);
             return Double.NaN;
         }
 
@@ -4107,9 +4122,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             return (int) Math.floor(carved) + 1;
         }
 
-        /** 整数水柱上界 {@code U = floor(surfaceY)}。 */
+        /** 整数水柱上界 {@code U = 最高水方块 Y}（与原版 y < surface 同口径）。 */
         int integerHigh() {
-            return (int) Math.floor(surface);
+            return TerrainScale.waterTopBlock(surface);
         }
     }
 

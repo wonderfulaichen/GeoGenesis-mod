@@ -2219,7 +2219,7 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         for (int i = 0; i < getGenDepth(); i++) {
             int y = getMinY() + i;
             if (y <= iy - 1) states[i] = y < 0 ? DEEPSLATE : STONE;
-            else if (y <= getSeaLevel()) states[i] = WATER;
+            else if (y < getSeaLevel()) states[i] = WATER;
             else states[i] = AIR;
         }
         return new NoiseColumn(getMinY(), states);

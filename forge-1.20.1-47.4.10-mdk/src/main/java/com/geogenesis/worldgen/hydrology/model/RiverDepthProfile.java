@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -319,7 +321,7 @@ final class RiverDepthProfile {
         if (!Double.isFinite(bed) || !Double.isFinite(surface) || !Double.isFinite(depth) || depth <= 0) {
             return unknown(p, kind, c, basin, "UNKNOWN_NONPOSITIVE_DEPTH");
         }
-        boolean usable = Math.floor(surface) > Math.floor(bed);
+        boolean usable = TerrainScale.waterTopBlock(surface) > Math.floor(bed);
         String status = depth <= 0.5
                 ? (usable ? "UNSUPPORTED_SHALLOW_FILL_DEPTH" : "UNSUPPORTED_SHALLOW_FILL_DEPTH_AND_FLOOR")
                 : (usable ? "OK" : "UNSUPPORTED_SHALLOW_FLOOR");

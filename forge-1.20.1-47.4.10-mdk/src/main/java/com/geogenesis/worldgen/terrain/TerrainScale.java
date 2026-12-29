@@ -18,6 +18,16 @@ public final class TerrainScale {
 
     private TerrainScale() { }
 
+    /**
+     * 水面高度（连续平面 Y）→ 最高水方块 Y。
+     *
+     * <p>与 MC 原版 {@code Aquifer$FluidStatus.at(y)} 同口径：{@code y < level} 才是水，
+     * 所以整数水面 63.0 的最高水方块是 62（水顶面在 Y=63.0），不是 63。</p>
+     */
+    public static int waterTopBlock(double surface) {
+        return (int) Math.ceil(surface) - 1;
+    }
+
     // ---- 高度曲线（HeightCurve）----
 
     /** 海岸斜率过渡带半宽（e）：e∈[−band,+band] 内海侧斜率平滑过渡到陆侧斜率。 */

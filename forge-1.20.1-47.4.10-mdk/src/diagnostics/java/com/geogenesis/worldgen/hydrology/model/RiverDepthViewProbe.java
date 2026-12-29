@@ -7,6 +7,7 @@ import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
 import com.geogenesis.worldgen.terrain.TerrainParams;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -393,11 +394,11 @@ public final class RiverDepthViewProbe {
         return top;
     }
 
-    /** 整块水柱数 = {@code |(floor(ground), floor(fillTopBlock)] ∩ [-63,319]|}。 */
+    /** 整块水柱数 = {@code |(floor(ground), waterTopBlock(top)] ∩ [-63,319]|}。 */
     static int waterBlocks(Cell cell, double top, boolean wet) {
         if (!wet) return 0;
         double first = Math.max(MIN_Y + 1, Math.floor(cell.height) + 1);
-        double last = Math.min(MAX_Y - 1, Math.floor(top));
+        double last = Math.min(MAX_Y - 1, TerrainScale.waterTopBlock(top));
         return first > last ? 0 : (int) (last - first + 1);
     }
 
@@ -1171,7 +1172,7 @@ public final class RiverDepthViewProbe {
             boolean ocean = on && c.height < sea;
             boolean water = on ? (river || ocean) : c.isWater();
             double top = surfaceTop(c, on, sea);
-            int fillTopBlock = (int) Math.floor(top);
+            int fillTopBlock = TerrainScale.waterTopBlock(top);
             // 独立逐层枚举，不调用 waterBlocks 的区间公式
             int expected = 0;
             if (water) {

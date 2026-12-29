@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
 import com.geogenesis.worldgen.terrain.Cell;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 /** 生产落块层的水类判定，供仍活跃的水柱/视图诊断共用。 */
 public final class ProductionWaterKind {
@@ -21,7 +22,7 @@ public final class ProductionWaterKind {
         if (river && cell.riverLipY > top) top = cell.riverLipY;
         if (!Double.isFinite(top)) throw new IllegalArgumentException("non-finite water top");
         double first = Math.max(MIN_Y + 1, Math.floor(cell.height) + 1);
-        double last = Math.min(MAX_Y - 1, Math.floor(top));
+        double last = Math.min(MAX_Y - 1, TerrainScale.waterTopBlock(top));
         if (first > last) return DRY;
         return river ? (cell.isLake ? LAKE : RIVER) : SEA;
     }

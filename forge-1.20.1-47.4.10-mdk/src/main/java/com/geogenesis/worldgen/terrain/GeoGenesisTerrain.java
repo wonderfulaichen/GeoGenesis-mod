@@ -562,7 +562,7 @@ public final class GeoGenesisTerrain {
                             double seaLevel, double hs) {
         int wx = (int) Math.floor(column.blockX() / hs);
         int wz = (int) Math.floor(column.blockZ() / hs);
-        boolean sea = column.originalGroundY() <= seaLevel;
+        boolean sea = TerrainScale.waterTopBlock(seaLevel) > (int) Math.floor(column.carvedGroundY());
         boolean lake = column.lakePlan();
         // 沉积加积后水面到床面的深度要减掉沉积厚度（否则共享状态高估水深）
         double depth = Math.max(0.0, column.waterSurfaceY() - column.carvedGroundY()
@@ -595,7 +595,9 @@ public final class GeoGenesisTerrain {
 
     /** 纯几何厚度（与开关无关；夹具直接测这一层）。 */
     static double sedimentThicknessRaw(HydrologyBlockCarvedColumn c, double seaLevel) {
-        if (c.originalGroundY() <= seaLevel) return 0.0;      // 海列：海洋沉积另做
+        if (TerrainScale.waterTopBlock(seaLevel) > (int) Math.floor(c.carvedGroundY())) {
+            return 0.0;                                       // 海列：海洋沉积另做
+        }
         if (!c.fillWater()) return 0.0;
         double depth = c.waterSurfaceY() - c.carvedGroundY();
         if (depth <= 0.5) return 0.0;
@@ -703,10 +705,11 @@ public final class GeoGenesisTerrain {
         cell.height -= Math.max(0.0, column.erosion());
         double spill = column.waterSurfaceY();
         boolean flooded = cell.height <= spill + 1e-9;
-        // 湖不挖地；水柱保护：落块水放 (floor(height), floor(spill)]，若
-        // floor 相同则无水块 → 只在必需时把地面压到 floor(spill)-1 以下（<1 格）
-        if (flooded && cell.height >= Math.floor(spill) - 1e-9) {
-            cell.height = Math.min(spill - 0.75, Math.floor(spill) - 1e-9);
+        // 湖不挖地；水柱保护：落块水放 (floor(height), waterTopBlock(spill)]，若
+        // 同层则无水块 → 只在必需时把地面压到最高水方块以下（<1 格）
+        double topBlock = TerrainScale.waterTopBlock(spill);
+        if (flooded && cell.height >= topBlock - 1e-9) {
+            cell.height = Math.min(spill - 0.75, topBlock - 1e-9);
         }
         cell.riverType = (byte) (flooded ? 1 : 0);
         cell.riverSurfaceY = spill;
@@ -735,8 +738,9 @@ public final class GeoGenesisTerrain {
         // 落块循环会放 0 格水、把干顶块放到与水面同高（实机 (-1023,982) 窗实测 787 列）。
         // 与湖列 applyLakeColumn 同式：只压这同层差值（<1 blocks）到水面所在整数层之下。
         double spill = cell.riverSurfaceY;
-        if (column.fillWater() && cell.height < spill && cell.height >= Math.floor(spill) - 1e-9) {
-            cell.height = Math.min(spill - 0.75, Math.floor(spill) - 1e-9);
+        double topBlock = TerrainScale.waterTopBlock(spill);
+        if (column.fillWater() && cell.height < spill && cell.height >= topBlock - 1e-9) {
+            cell.height = Math.min(spill - 0.75, topBlock - 1e-9);
         }
         cell.isLake = column.fillWater() && column.waterSurfaceY() >= seaLevel
                 && column.lakePlan();
@@ -753,8 +757,9 @@ public final class GeoGenesisTerrain {
             if (cell.riverType == 0) continue;
             double s = cell.riverSurfaceY;
             if (!Double.isFinite(s) || !Double.isFinite(cell.height)) continue;
-            if (cell.height < s && cell.height >= Math.floor(s) - 1e-9) {
-                cell.height = Math.min(s - 0.75, Math.floor(s) - 1e-9);
+            double topBlock = TerrainScale.waterTopBlock(s);
+            if (cell.height < s && cell.height >= topBlock - 1e-9) {
+                cell.height = Math.min(s - 0.75, topBlock - 1e-9);
             }
         }
     }

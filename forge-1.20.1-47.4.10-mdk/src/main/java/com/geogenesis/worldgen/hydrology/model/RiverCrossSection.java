@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 /**
  * <h1>河流深度与横断面（纯函数，零 MC 依赖）</h1>
  *
@@ -34,8 +36,9 @@ package com.geogenesis.worldgen.hydrology.model;
  *   <li><b>只下挖</b>：{@code B = min(E, S − H)}，{@code C = E − B ≥ 0}。
  *       {@code E} 已低于目标床面时<b>保留原地形，不填高</b>
  *       ⇒ {@code Hmax} 只限「新增的目标中心水深」，<b>不保证</b>天然深槽实际水深不超过 {@code Hmax}。</li>
- *   <li><b>整数水柱</b>：{@code blocks = max(0, floor(S) − floor(B))}。
- *       连续水深 0.55 但 {@code floor(S) == floor(B)} ⇒ 实际 <b>0</b> 块，不放宽门槛去掩盖。</li>
+ *   <li><b>整数水柱</b>：{@code blocks = max(0, waterTopBlock(S) − floor(B))}，其中
+ *       {@code waterTopBlock(S) = ceil(S) − 1}（与原版 {@code y < S} 对齐）。
+ *       连续水深 0.55 但整块边界重叠 ⇒ 实际 <b>0</b> 块，不放宽门槛去掩盖。</li>
  * </ol>
  *
  * <h2>边界契约（违约不静默掩盖）</h2>
@@ -176,7 +179,8 @@ final class RiverCrossSection {
      */
     static double wetBed(double eroded, double surface, double targetDepth) {
         if (!(targetDepth > 0)) return eroded;
-        return Math.min(bed(eroded, surface, targetDepth), Math.floor(surface) - 1e-6);
+        return Math.min(bed(eroded, surface, targetDepth),
+                TerrainScale.waterTopBlock(surface) - 1e-6);
     }
 
     /**
@@ -195,7 +199,7 @@ final class RiverCrossSection {
      */
     static int waterBlocks(double surface, double bed) {
         if (!Double.isFinite(surface) || !Double.isFinite(bed)) return 0;
-        double span = Math.floor(surface) - Math.floor(bed);
+        double span = TerrainScale.waterTopBlock(surface) - Math.floor(bed);
         if (span <= 0) return 0;
         return span >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) span;
     }

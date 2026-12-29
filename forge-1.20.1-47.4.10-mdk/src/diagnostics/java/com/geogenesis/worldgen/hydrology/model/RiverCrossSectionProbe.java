@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -159,10 +161,10 @@ public final class RiverCrossSectionProbe {
         // Hc, S, E, expected B, expected integer blocks (independent literals).
         double[][] cases = {
                 {0.25, 64.75, 65.0, 64.5, 0},
-                {0.4, 63.0, 64.0, 62.6, 1},
+                {0.4, 63.0, 64.0, 62.6, 0},
                 {0.75, -0.125, 0.0, -0.875, 0},
                 {0.75, 0.125, 1.0, -0.625, 1},
-                {1.0, -1.0, 0.0, -2.0, 1},
+                {1.0, -1.0, 0.0, -2.0, 0},
         };
         for (double[] c : cases) {
             double hc = c[0], surface = c[1], eroded = c[2];
@@ -195,7 +197,7 @@ public final class RiverCrossSectionProbe {
             }
         }
         // 即使天然槽几何上能容水，target=0 仍要求消费者明确标干，不能从水柱反推 wet。
-        eqInt("几何水柱不能代替无水标记", 9,
+        eqInt("几何水柱不能代替无水标记", 8,
                 RiverCrossSection.waterBlocks(64, RiverCrossSection.bed(55, 64, 0)));
     }
 
@@ -367,33 +369,34 @@ public final class RiverCrossSectionProbe {
         near("bed S=+Inf 保留 E", 70.0, RiverCrossSection.bed(70.0, Double.POSITIVE_INFINITY, 2.0), 0.0);
     }
 
-    /** 实际列小数水面造成几何深度足够、但 floor 水柱为零的独立预期。 */
+    /** 实际列小数水面造成几何深度足够、但整块水柱为零的独立预期（strict 口径）。 */
     private static void testWetBedColumnAnchors() {
-        // E, S, H, expected wet B, expected old floor blocks, expected unchanged fill predicate.
+        // E, S, H, expected wet B, expected geometric blocks, expected fill predicate after writeback.
         double[][] cases = {
                 {160, 158.8453, 0.6825, 157.999999, 0, 1},
                 {70, 69.9, 0.55, 68.999999, 0, 1},
                 {0, -64.1547, 0.6825, -65.000001, 0, 1},
                 {0, -0.1547, 0.6825, -1.000001, 0, 1},
                 {1, 0.8453, 0.6825, -0.000001, 0, 1},
-                {70, 70, 4, 66, 4, 1},
-                {64, 64, 0.25, 63.75, 1, 0},
-                {64, 64, 1e-12, 63.999999, 1, 0},
+                {70, 70, 4, 66, 3, 1},
+                {64, 64, 0.25, 62.999999, 0, 1},
+                {64, 64, 1e-12, 62.999999, 0, 1},
                 {64, 64.25, 0.25, 63.999999, 0, 0},
-                {64, 64, 0.5, 63.5, 1, 0},
+                {64, 64, 0.5, 62.999999, 0, 1},
         };
         for (double[] c : cases) {
             double e = c[0], s = c[1], h = c[2];
             String label = "wetBed E=" + e + " S=" + s + " H=" + h;
             double geometric = RiverCrossSection.bed(e, s, h);
-            eqInt(label + " 旧几何水柱", (int) c[4], RiverCrossSection.waterBlocks(s, geometric));
+            eqInt(label + " 几何水柱", (int) c[4], RiverCrossSection.waterBlocks(s, geometric));
             double b = RiverCrossSection.wetBed(e, s, h);
             near(label + " 独立床面预期", c[3], b, 1e-12);
             check(label + " 至少一块空间", RiverCrossSection.waterBlocks(s, b) >= 1, "B=" + b);
             double cut = e - b;
             double restored = e - cut;
             check(label + " 只下挖", b <= e && cut >= 0, "cut=" + cut);
-            check(label + " 相减写回后仍跨 floor", Math.floor(s) > Math.floor(restored), "restored=" + restored);
+            check(label + " 相减写回后仍跨 strict 顶点",
+                    TerrainScale.waterTopBlock(s) > Math.floor(restored), "restored=" + restored);
             check(label + " 不放宽原 fill .5 门槛", (s > restored + 0.5) == (c[5] == 1), "B=" + restored);
         }
     }
@@ -412,8 +415,9 @@ public final class RiverCrossSectionProbe {
             near("wetBed 天然深槽原样保留", c[0], b, 0);
             near("wetBed 深槽下挖量零", 0, c[0] - b, 0);
         }
-        near("wetBed 已跨 floor 的深断面不变", 66, RiverCrossSection.wetBed(70, 70, 4), 0);
-        near("wetBed 已跨 floor 的浅断面不变", 62.6, RiverCrossSection.wetBed(64, 63, 0.4), TOL);
+        near("wetBed 已跨 strict 顶点的深断面不变", 66, RiverCrossSection.wetBed(70, 70, 4), 0);
+        near("wetBed 整数水面浅断面压到 strict 顶点之下", 61.999999,
+                RiverCrossSection.wetBed(64, 63, 0.4), TOL);
     }
 
     /** 双重减法模拟 erosion=C / mask=1 写回；epsilon 必须在消减后仍跨整数层。 */
@@ -429,7 +433,7 @@ public final class RiverCrossSectionProbe {
                     String label = "wetBed 写回 E=" + e + " S=" + s + " H=" + h;
                     check(label + " 非负下挖", b <= e && cut >= 0, "B=" + b);
                     check(label + " 不抬高几何床", b <= RiverCrossSection.bed(e, s, h), "B=" + b);
-                    check(label + " floor 非空", Math.floor(s) - Math.floor(restored) >= 1, "B'=" + restored);
+                    check(label + " strict 水柱非空", TerrainScale.waterTopBlock(s) > Math.floor(restored), "B'=" + restored);
                     check(label + " 原 fill 通过仍非空", !(s > restored + 0.5)
                             || RiverCrossSection.waterBlocks(s, restored) >= 1, "B'=" + restored);
                     count++;
@@ -444,11 +448,11 @@ public final class RiverCrossSectionProbe {
     /** 正高度的 {@code floor} 边界（含「连续够深但整块恰好 1」的锚点）。 */
     private static void testWaterBlocksFloorPositive() {
         eqInt("S=70.90 B=69.10", 1, RiverCrossSection.waterBlocks(70.90, 69.10));
-        eqInt("S=70.00 B=69.00（整数边界）", 1, RiverCrossSection.waterBlocks(70.00, 69.00));
+        eqInt("S=70.00 B=69.00（整数边界面板齐平）", 0, RiverCrossSection.waterBlocks(70.00, 69.00));
         eqInt("S=70.99 B=68.01", 2, RiverCrossSection.waterBlocks(70.99, 68.01));
         eqInt("S=70.00 B=70.00（无水深）", 0, RiverCrossSection.waterBlocks(70.00, 70.00));
         eqInt("S=70.00 B=70.50（床高于水面）", 0, RiverCrossSection.waterBlocks(70.00, 70.50));
-        eqInt("S=70.00 B=66.00", 4, RiverCrossSection.waterBlocks(70.00, 66.00));
+        eqInt("S=70.00 B=66.00", 3, RiverCrossSection.waterBlocks(70.00, 66.00));
     }
 
     /** 负高度的 {@code floor} 边界（海平面以下；{@code floor} 向 −∞ 取整）。 */
@@ -458,14 +462,14 @@ public final class RiverCrossSectionProbe {
         eqInt("S=-0.5 B=-0.9（同 floor）", 0, RiverCrossSection.waterBlocks(-0.5, -0.9));
         eqInt("S=0.5 B=-0.5", 1, RiverCrossSection.waterBlocks(0.5, -0.5));
         eqInt("S=-64.2 B=-66.8", 2, RiverCrossSection.waterBlocks(-64.2, -66.8));
-        eqInt("S=0.0 B=-0.0001（跨 0 边界，占 1 块）", 1, RiverCrossSection.waterBlocks(0.0, -0.0001));
+        eqInt("S=0.0 B=-0.0001（0 平面与顶面齐平，0 块）", 0, RiverCrossSection.waterBlocks(0.0, -0.0001));
     }
 
     /** 连续水深 0.55 但取整后 0 块 —— 不许靠放宽门槛掩盖（方案 §2 的更正）。 */
     private static void testWaterBlocksFractionalDepth() {
         eqInt("S=69.90 B=69.35 连续 0.55 → 0 块", 0, RiverCrossSection.waterBlocks(69.90, 69.35));
         eqInt("S=69.90 B=69.10 连续 0.80 → 0 块", 0, RiverCrossSection.waterBlocks(69.90, 69.10));
-        eqInt("S=70.00 B=69.50 连续 0.50 → 1 块", 1, RiverCrossSection.waterBlocks(70.00, 69.50));
+        eqInt("S=70.00 B=69.50 整数水面齐平 → 0 块", 0, RiverCrossSection.waterBlocks(70.00, 69.50));
         eqInt("S=69.999 B=69.499 连续 0.50 → 0 块", 0, RiverCrossSection.waterBlocks(69.999, 69.499));
     }
 
@@ -480,13 +484,13 @@ public final class RiverCrossSectionProbe {
     // ⑤ 整条断面的水柱分布
 
     /**
-     * 平坦侵蚀地形（{@code E=S=64}）下的整条断面：
-     * 中心水柱 = {@code floor(S)-floor(B)}，岸缘仍有 1 块（保住边缘湿列），且由岸向中心单调不减。
-     * <p>字面量预期：{@code W=4} 中心 3 / 中段 2 / 岸 1；{@code W=12} 中心 4 / 中段 3 / 岸 1。</p>
+     * 平坦侵蚀地形（{@code E=S=64.5}，非整数面避免 strict 顶点退化）下的整条断面：
+     * 中心水柱按 strict 水顶 + wetBed 保护，岸缘仍有 1 块（保住边缘湿列），且由岸向中心单调不减。
+     * <p>字面量预期：{@code W=4} 中心 2 / 中段 2 / 岸 1；{@code W=12} 中心 4 / 中段 3 / 岸 1。</p>
      */
     private static void testSectionColumnProfile() {
-        double s = 64.0;
-        eqInt("W=4 中心水柱", 3, columnBlocks(4, s, 0.0));
+        double s = 64.5;
+        eqInt("W=4 中心水柱", 2, columnBlocks(4, s, 0.0));
         eqInt("W=4 r=0.5 水柱", 2, columnBlocks(4, s, 1.0));
         eqInt("W=4 岸缘水柱", 1, columnBlocks(4, s, 2.0));
         eqInt("W=12 中心水柱", 4, columnBlocks(12, s, 0.0));
@@ -514,15 +518,16 @@ public final class RiverCrossSectionProbe {
     private static int columnBlocks(int width, double surface, double distance) {
         double hc = RiverCrossSection.centerDepth(width);
         double target = RiverCrossSection.targetDepth(hc, distance, width / 2.0);
-        double b = RiverCrossSection.bed(surface, surface, target);
+        double b = RiverCrossSection.wetBed(surface, surface, target);
         return RiverCrossSection.waterBlocks(surface, b);
     }
 
     private static void testNarrowRiverPhases() {
         for (double s : new double[]{64, 64.5, 64.9, -0.1}) {
-            eqInt("W3 center two blocks S=" + s, 2, columnBlocks(3, s, 0));
-            eqInt("W3 near-center two blocks S=" + s, 2, columnBlocks(3, s, 0.25));
-            eqInt("W4 center phase S=" + s, s == 64 ? 3 : 2, columnBlocks(4, s, 0));
+            int expectedW3 = s == 64 ? 1 : 2;
+            eqInt("W3 center blocks S=" + s, expectedW3, columnBlocks(3, s, 0));
+            eqInt("W3 near-center blocks S=" + s, expectedW3, columnBlocks(3, s, 0.25));
+            eqInt("W4 center phase S=" + s, 2, columnBlocks(4, s, 0));
             for (int width : new int[]{3, 4}) {
                 eqInt("narrow bank remains one block W=" + width + " S=" + s,
                         1, columnBlocks(width, s, width / 2.0));

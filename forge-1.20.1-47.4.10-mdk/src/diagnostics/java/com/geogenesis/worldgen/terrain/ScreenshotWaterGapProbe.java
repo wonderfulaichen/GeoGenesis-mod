@@ -129,11 +129,11 @@ public final class ScreenshotWaterGapProbe {
         if (ocean) top = Math.max(top, t.seaLevel());
         boolean water = on ? river || ocean : c.isWater() || river;
         if (on && unified >= 0) water = true;
-        int raw = (int) Math.floor(top), waterTop = raw;
-        int lip = river && c.riverLipY > top ? (int) Math.floor(c.riverLipY) : waterTop;
+        int raw = TerrainScale.waterTopBlock(top), waterTop = raw;
+        int lip = river && c.riverLipY > top ? TerrainScale.waterTopBlock(c.riverLipY) : waterTop;
         if (on && unified >= 0) {
             waterTop = unified;
-            lip = river && c.riverLipY > unified ? (int) Math.floor(c.riverLipY) : waterTop;
+            lip = river && c.riverLipY > unified ? TerrainScale.waterTopBlock(c.riverLipY) : waterTop;
         }
         int fillTop = Math.max(waterTop, lip), ground = (int) Math.floor(c.height);
         int low = Math.max(-63, ground + 1), high = Math.min(319, fillTop);
@@ -149,8 +149,9 @@ public final class ScreenshotWaterGapProbe {
         double surface = ((Number) p.get("surface")).doubleValue();
         if (Boolean.TRUE.equals(p.get("lake"))) {
             h -= Math.max(0.0, ((Number) p.get("depth")).doubleValue());
-            if (h <= surface + 1e-9 && h >= Math.floor(surface) - 1e-9)
-                return Math.min(surface - 0.75, Math.floor(surface) - 1e-9);
+            double topBlock = TerrainScale.waterTopBlock(surface);
+            if (h <= surface + 1e-9 && h >= topBlock - 1e-9)
+                return Math.min(surface - 0.75, topBlock - 1e-9);
             return h;
         }
         double depth = ((Number) p.get("depth")).doubleValue();

@@ -3,6 +3,7 @@ package com.geogenesis.worldgen.hydrology;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
 import com.geogenesis.worldgen.terrain.HeightProfile;
+import com.geogenesis.worldgen.terrain.TerrainScale;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,10 +13,10 @@ import java.util.Locale;
 /**
  * 湖岸水墙度量（只读生产 {@link Cell}，落块口径；取证探针与门禁探针共用同一把尺）。
  *
- * <p><b>定义</b>：湖格 a 的水块占据 Y ∈ (floor(a.height), floor(top(a)]]。4 邻格 b 在这些 Y 上
- * 若是空气，该水块侧面就<b>外露</b>。b 的实心顶 {@code solidTop(b) = floor(b 湿 ? top(b) : b.height)}
- * （湿格的水面之上才是空气）。外露层数
- * {@code blocks = floor(top(a)) − max(solidTop(b), floor(a.height))}，≥ 1 记为一条墙。</p>
+ * <p><b>定义</b>：湖格 a 的水块占据 Y ∈ (floor(a.height), top(a)]（`top` 按原版 {@code y < level} 口径，
+ * 即水面连续高度 → 最高水方块）。4 邻格 b 在这些 Y 上若是空气，该水块侧面就<b>外露</b>。
+ * b 的实心顶 {@code solidTop(b) = top(b) if wet else floor(b.height)}（湿格的水面之上才是空气）。
+ * 外露层数 {@code blocks = top(a) − max(solidTop(b), floor(a.height))}，≥ 1 记为一条墙。</p>
  *
  * <ul>
  *   <li>b 干 ⇒ <b>干墙</b>（湖水侧面直接贴着更低的干地）；</li>
@@ -106,15 +107,19 @@ public final class LakeShoreWallMetrics {
         return g;
     }
 
-    /** 落块口径是否出水（与 {@code GeoGenesisGenerator.fillTerrainColumn} 同式）。 */
+    /** 落块口径是否出水（与 {@code SurfaceColumnWater.plan} 同式：最高水方块须高于地面方块）。 */
     public static boolean wet(Cell c) {
-        return (c.riverType != 0 && c.riverSurfaceY > c.height + 1e-9) || c.height < SEA - 1e-9;
+        boolean river = c.riverType != 0 && c.riverSurfaceY > c.height + 1e-9;
+        boolean ocean = c.height < SEA - 1e-9;
+        if (!river && !ocean) return false;
+        double s = ocean ? Math.max(c.riverSurfaceY, SEA) : c.riverSurfaceY;
+        return TerrainScale.waterTopBlock(s) > (int) Math.floor(c.height);
     }
 
     /** 落块后的整数水面（最高一块水的 Y）；干格无意义。 */
     public static int top(Cell c) {
         double s = c.height < SEA - 1e-9 ? Math.max(c.riverSurfaceY, SEA) : c.riverSurfaceY;
-        return (int) Math.floor(s + 1e-9);
+        return TerrainScale.waterTopBlock(s);
     }
 
     private static boolean lake(Cell c) {

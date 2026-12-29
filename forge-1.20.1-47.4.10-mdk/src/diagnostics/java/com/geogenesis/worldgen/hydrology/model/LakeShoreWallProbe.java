@@ -188,16 +188,18 @@ public final class LakeShoreWallProbe {
     /** 尺子自测负控：合成 6 个最小场景，度量必须分别报出 干墙 / 无墙 / 落差墙 / 补洞灌平 / 河干墙 / 河无墙。 */
     private static boolean rulerSelfTest(StringBuilder out) {
         boolean ok = true;
+        // strict 水面口径：水面 120.0 的最高水方块是 119，邻岸整块顶面 116 ⇒ 每墙 3 块。
         ok &= expect(out, "湖·陡岸干墙", LakeShoreWallMetrics.measure(dryBank(116.0), 0, 0),
-                8, 4, 0, 0, 0);
+                8, 3, 0, 0, 0);
         ok &= expect(out, "湖·岸高于水面·无墙", LakeShoreWallMetrics.measure(dryBank(120.3), 0, 0),
                 0, 0, 0, 0, 0);
         ok &= expect(out, "湖·落差墙", LakeShoreWallMetrics.measure(lowLake(117.0), 0, 0),
                 0, 0, 8, 3, 0);
         ok &= expect(out, "湖·落块补洞灌平", LakeShoreWallMetrics.measure(patchedHole(), 0, 0),
                 0, 0, 0, 0, 4);
+        // strict 水面口径：水面 120.0 的最高水方块是 119，邻岸整块顶面 118 ⇒ 每墙 1 块。
         ok &= expect(out, "河·陡岸干墙", LakeShoreWallMetrics.measureRivers(dryRiverBank(118.0), 0, 0),
-                8, 2, 0, 0, 0);
+                8, 1, 0, 0, 0);
         ok &= expect(out, "河·岸与水面同层·无墙", LakeShoreWallMetrics.measureRivers(dryRiverBank(120.0), 0, 0),
                 0, 0, 0, 0, 0);
         return ok;
