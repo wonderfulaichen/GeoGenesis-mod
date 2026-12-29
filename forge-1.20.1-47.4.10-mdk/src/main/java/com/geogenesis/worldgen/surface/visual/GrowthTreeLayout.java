@@ -47,8 +47,9 @@ public final class GrowthTreeLayout implements TreeLayout {
                                 TreeStage stage) {
         TreeSpecies species = form.palette();
         Random rnd = new Random(seed);
-        int bx = (int) Math.floor(ground.x() * ground.cellBlocks());
-        int bz = (int) Math.floor(ground.z() * ground.cellBlocks());
+        int[] anchor = StaticTreeLayout.blockAnchor(ground, seed);
+        int bx = anchor[0];
+        int bz = anchor[1];
         int by = (int) Math.floor(ground.groundY());
         int width = form.widthFor(stage);
         int height = form.heightFor(stage, rnd);
@@ -75,7 +76,12 @@ public final class GrowthTreeLayout implements TreeLayout {
             default -> branchCrown(raw, tip[0], by, tip[1], tip[2], height, radius,
                     form, stage, gap, rnd, width);
         }
-        // 红树：成树/老树在树干基部伸出几根支柱根（原木贴干斜撑到地面）。
+        // 沼泽/湿生浅根树种：基部外展根盘（oak_log 原木根托，R004 允许原木枝干），适配多雨湿地观感。
+        if (form.crown() != TreeForm.CrownKind.PALM
+                && ("swamp_oak".equals(form.id()) || "willow".equals(form.id()))) {
+            swampRootFlare(raw, bx, bz, by, species, rnd);
+        }
+        // 红树：成树/老树在树干基部伸出气根（原版 mangrove_roots 方块）。
         if (species == TreeSpecies.MANGROVE && (stage == TreeStage.MATURE || stage == TreeStage.OLD)) {
             stiltRoots(raw, bx, bz, by, species, rnd);
         }
@@ -84,7 +90,8 @@ public final class GrowthTreeLayout implements TreeLayout {
         // LeafDistances 再裁掉超距/离原木过远的（见其 assign）。
         int minLeafY = by + Math.max(2, (int) Math.round(height * 0.30));
         raw.removeIf(b -> !b.isTrunk() && b.y() < minLeafY);
-        return StaticTreeLayout.placements(ground, species, form, stage, by, raw, height, radius);
+        return StaticTreeLayout.placements(ground, species, form, stage, by, raw, height, radius,
+                bx, bz);
     }
 
     /** 主干：宽 1 或 2×2；倾斜偏移处补水平原木，保证 6 邻域连续。 */
@@ -111,10 +118,13 @@ public final class GrowthTreeLayout implements TreeLayout {
             // 云杉顶端整段让给叶尖：细叶层（半径 <1）盖不住树干侧面，会露出一圈树皮。
             // 小树留 1 格，中等树留 3 格，成树留 4 格，由 cone() 用叶层封顶。
             // 其余冠形也把最后一格主干让给顶冠叶团（树顶/末端由叶团自然包住，不靠另加封顶叶）。
+            // 棕榈例外：叶羽自顶端一圈放射，顶芯叶在 topY+1；若抽掉 topY 主干，叶环与主干
+            // 只剩斜邻接（6 邻域不可达），LeafDistances 会把整圈叶全部裁掉（palm leafBlocks=0）。
             int skipTop = height >= 12 ? 4 : height >= 7 ? 3 : 1;
             boolean skipLast = (form.crown() == TreeForm.CrownKind.CONE
                     || form.crown() == TreeForm.CrownKind.COLUMN)
-                    ? i >= height - skipTop : i == height - 1;
+                    ? i >= height - skipTop
+                    : form.crown() == TreeForm.CrownKind.PALM ? false : i == height - 1;
             if (!skipLast) {
                 for (int wx = 0; wx < width; wx++) {
                     for (int wz = 0; wz < width; wz++) {
@@ -443,16 +453,33 @@ public final class GrowthTreeLayout implements TreeLayout {
         return topY - (int) Math.round(t * t * 4.5);
     }
 
-    /** 红树支柱根：贴干斜撑到地面（全程 6 邻接），随机省去 1 条形成不对称。 */
+    /**
+     * 沼泽根盘：四向外展 L 形根托（全程 6 邻接，内端接主干、外端扎入地表泥层），全部用原木。
+     */
+    private static void swampRootFlare(List<TreeBlock> raw, int bx, int bz, int groundY,
+                                       TreeSpecies species, Random rnd) {
+        String axisH = "x";
+        for (int dir = 0; dir < 4; dir++) {
+            if (rnd.nextDouble() < 0.15) continue;
+            int dx = CARDINAL[dir][0], dz = CARDINAL[dir][1];
+            axisH = dx != 0 ? "x" : "z";
+            raw.add(new TreeBlock(bx + dx, groundY + 1, bz + dz, species.log, axisH, 0));
+            raw.add(new TreeBlock(bx + 2 * dx, groundY + 1, bz + 2 * dz, species.log, axisH, 0));
+            raw.add(new TreeBlock(bx + 2 * dx, groundY, bz + 2 * dz, species.log, "y", 0));
+        }
+    }
+
+    /** 红树支柱根：使用原版 mangrove_roots（MC 气根方块），贴干外展 L 形撑入水下泥底（全程 6 邻接）。 */
     private static void stiltRoots(List<TreeBlock> raw, int bx, int bz, int groundY,
                                    TreeSpecies species, Random rnd) {
         for (int dir = 0; dir < 4; dir++) {
             if (rnd.nextDouble() < 0.12) continue;
             int dx = CARDINAL[dir][0];
             int dz = CARDINAL[dir][1];
-            raw.add(new TreeBlock(bx + dx, groundY + 1, bz + dz, species.log, "y", 0));
-            raw.add(new TreeBlock(bx + dx, groundY, bz + dz, species.log, "y", 0));
-            raw.add(new TreeBlock(bx + 2 * dx, groundY, bz + 2 * dz, species.log, "y", 0));
+            raw.add(new TreeBlock(bx + dx, groundY + 2, bz + dz, "minecraft:mangrove_roots", "y", 0));
+            raw.add(new TreeBlock(bx + dx, groundY + 1, bz + dz, "minecraft:mangrove_roots", "y", 0));
+            raw.add(new TreeBlock(bx + 2 * dx, groundY + 1, bz + 2 * dz, "minecraft:mangrove_roots", dx != 0 ? "x" : "z", 0));
+            raw.add(new TreeBlock(bx + 2 * dx, groundY, bz + 2 * dz, "minecraft:mangrove_roots", "y", 0));
         }
     }
 

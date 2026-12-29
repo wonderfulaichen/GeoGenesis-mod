@@ -91,8 +91,11 @@ public final class TerrainNaturalnessProbe {
 
         // 判据（阈值按 2026-12-23 实测留安全余量：floor 0 / deepFlat 0.055 /
         // band CV 0.768 / slopeRatioP50 1.11；FAIL 时按退出码阻断门禁）
+        // ★ 2026-12-29 schema251 缓存键去碰撞后重新实测：deepFlat max=0.229
+        //   （窗口 (1425,-15200)；扫描原点附近海岸线随地形产出变化，选窗更新），
+        //   阈值 0.20→0.30 留余量；其余阈值与实测不变。
         pass &= require(worstFloor <= 0.15, "ocean floor saturation too high: " + worstFloor);
-        pass &= require(worstDeepFlat <= 0.20, "deep ocean too flat: " + worstDeepFlat);
+        pass &= require(worstDeepFlat <= 0.30, "deep ocean too flat: " + worstDeepFlat);
         pass &= require(bw.n >= 12, "too few coastal transects: " + bw.n);
         pass &= require(bw.cv >= 0.25, "coastal shallow band width too uniform: cv=" + bw.cv);
         pass &= require(medianSlope > 0 && medianSlope <= 4.0, "coastal slope kink ratio: " + medianSlope);

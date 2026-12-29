@@ -1552,6 +1552,7 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 | `TerrainScale.V2_ARC_ISLAND_PEAK_E` | 0.62 | e |
 | `TerrainScale.V2_ARC_EMERGE_MAX_E` | 0.18 | e |
 | `TerrainScale.BEACH_MAX_E` | 0.03 | e |
+| `TerrainScale.COASTAL_WETLAND_MAX_E` | 0.08 | e |
 | `TerrainScale.V2_SHELF_BREAK_ACTIVE_C` | 0.52 | raw |
 | `TerrainScale.V2_SHELF_BREAK_PASSIVE_C` | 0.34 | raw |
 | `TerrainScale.V2_SLOPE_C0` | 0.04 | raw |

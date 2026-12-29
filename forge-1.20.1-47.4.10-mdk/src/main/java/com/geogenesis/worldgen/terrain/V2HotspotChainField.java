@@ -135,7 +135,9 @@ public final class V2HotspotChainField {
 
     /** 热点格 → 链（带缓存）。链元素 {@code [x,z,r,peakE,asx,asz,ang,shape,emerge]}。 */
     private double[][] chainOf(long gx, long gz) {
-        long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
+        // ★ 2026-12-29：缓存键必须一一映射；原 mix64(gx*C1 ^ gz*C2 ^ seed) 有系统性碰撞
+        //   （(-a,b) 与 (a,-b) 同 key）⇒ 缓存命中会返回镜像格的链，产出随采样顺序漂移。
+        long key = cellKey(gx, gz);
         double[][] cached = chains.get(key);
         if (cached != null) return cached;
         double[][] built = buildChain(gx, gz);
@@ -232,6 +234,15 @@ public final class V2HotspotChainField {
     private static double hash01(long h, int salt) {
         long v = mix64(h ^ (0xA5L + salt * 0x9E3779B97F4A7C15L));
         return ((v >>> 11) & 0x1FFFFF) / 2097152.0;
+    }
+
+    /** 缓存键：坐标一一映射（两轴各占 32 位）。每实例固定种子 ⇒ 无需折入 seed。 */
+    private static long cellKey(long gx, long gz) {
+        if (gx < Integer.MIN_VALUE || gx > Integer.MAX_VALUE
+                || gz < Integer.MIN_VALUE || gz > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("cell index out of 32-bit range: " + gx + "," + gz);
+        }
+        return (gx << 32) | (gz & 0xFFFFFFFFL);
     }
 
     private static long mix64(long z) {

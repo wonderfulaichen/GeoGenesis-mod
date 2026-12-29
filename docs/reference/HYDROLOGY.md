@@ -877,11 +877,20 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   默认臂 PNG `97993287…`。本次只与同代码关闭臂对拍。
   口径：`gradlew runCanonicalViewProbe -Dhydro.viaProvider=true`（关闭臂再加 `-Dgeogenesis.lakeShoreFlood=false`），
   配置 = `run/config/geogenesis-common.toml`（SHA `e04136b9…`），其余 `-D` 一个不带。
+> ⚠ **2026-12-29 schema 251（格点缓存键去碰撞）后地形/水文产出已整体变化**：以下 schema 238/241 的
+> 标准图数字与 PNG 仅作历史基线；修复前同种子冷/热启动产出不一致（`ContinentField` /
+> `V2ContinentLobeFields` / `V2ArcIslandFields` / `V2HotspotIslandFields` / `V2HotspotChainField`
+> 的格点缓存键非单射导致缓存命中返回镜像格内容）。
+> **schema 251 候选标准图（2026-12-29，待用户认可）**：同口径重出 1401²，PNG `c7896aed…`、
+> 湖格 49333 (2.51%) / 河道格 59398 (3.03%)、chunks 8190 / 716.3s（湖数下降含 schema 249 湖泊规则改动）。
+
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
   PNG `275f2b4f…`，sea 1822 / lake 184316 / river 47408 / dry 1729255（陆地 99.9%，chunks 8190，247.9s），
   河道分量 155 / 最大 6224 / 湖 52 / 海岸 216。元数据
   [`baseline-schema238-metadata-20261226.txt`](handoff/attachments/baseline-schema238-metadata-20261226.txt)。
+  ⚠ SCHEMA 241 湿地积水坑形态修正后的新候选：lake 199415 / river 47408 / sea 1822、PNG `1ff7ce37…`
+  （见 §二·补4 实测；用户实机认可前不改上述基线 PNG）。
   选址用 `runStandardViewSurveyProbe`（只看基底高度 B，仅用于选址、不作效果证据；对照板
   `build/standard-view/candidates-sheet.png`，备选 D `(860, 3237)`）。`ViewSpec.CENTER_X/Z` 已改 -540 / 1137。
   形态基线 `handoff/attachments/baseline-schema238-morphology-20261226.txt`（同窗 1401² blocks，`cellsSha=2a831cb3…`；
@@ -939,18 +948,20 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 
 ---
 
-### 二·补4、湿地积水坑（WETLAND_POOLS，2026-12-27 起默认开，SCHEMA 240）
+### 二·补4、湿地积水坑（WETLAND_POOLS，2026-12-27 起默认开，SCHEMA 241）
 
 **背景**：2026-12-23 的沼泽水潭是"水膜"（`applyWetlandWater`：逐列下挖 1~2 格、水面 =
 floor(地)+0.9，无盆地/无水位）——用户实测指出它不是地形积水。2026-12-27 用户批准方案 A
 （"水潭和湖泊同理，是密集、大小深浅不一的积水坑"；根因是旧实现没按现实沼泽成因落地）。
 
-**现行实现（三段，缺一不可；下列数字为 2026-12-27 实测/常量记录，现值以代码常量为准）**：
+**现行实现（三段，缺一不可；下列数字为 2026-12-28 实测/常量记录，现值以代码常量为准）**：
 
 1. **地形洼坑**（`BaseWorldSampler.wetlandHollow`，纯 Java 核心）：
-   - 三个 `Frequency(Simplex(507/508/509))`，波长 16 / 8 / 3 wu（= 32 / 16 / 6 blocks），
-     碗形 smoothstep 阈值 −0.35 / −0.50 / −0.60、宽 0.25 / 0.22 / 0.20，幅度
-     3.2 / 2.2 / 1.6 blocks ⇒ 叠加后大小/深浅不一，坑缘收 0。
+   - 三个 `Frequency(Simplex(507/508/509))`，波长 20 / 10 / 5 wu（= 40 / 20 / 10 blocks），
+     碗形 smoothstep 阈值 −0.10 / −0.25 / −0.25、宽 0.32 / 0.30 / 0.30，幅度
+     4.2 / 2.4 / 1.5 blocks（叠加上限 8.1 blocks，再受海平面余量截断）⇒ 叠加后大小/深浅不一，坑缘收 0。
+     ⚠ 2026-12-28 前是 16/8/3 wu（32/16/6 blocks）：3 wu 高频小坑天然尺度仅 1~2 blocks，
+     会在侵蚀微起伏上产出大量单格水点（沼泽窗 411 分量 / P50 面积 2 blocks / 254 个 ≤2 格），已移除。
    - 湿地带闸门：16 wu（=32 blocks）粗格双线性 `sample().wetland` → `smoothstep(0.05, 0.30)`。
    - **坡度闸门**（同场）：基础 B 高度 ±2 wu 差分测坡度（blocks/block），≤0.22 满幅、≥0.50 收 0
      （坡地坑一侧敞开，会与低处河/海成落差墙/干墙）。
@@ -968,7 +979,8 @@ floor(地)+0.9，无盆地/无水位）——用户实测指出它不是地形�
    - 出口种子（固定水体不降）：海 = 海平面；河 = 落块水面整数顶（`riverTop`/capRiverTops 同式 `solid`）；
      粗格湖块（SOURCE/JOINED）= 湖面；画布边 = 该块地面。
    - minimax Dijkstra：`L[v] = max(L[u], ground[v])`（按 L 升序，索引堆）。
-   - 水格：先取 `hollow > 0 && ground < L` 的洼内格，再沿同 L（±1e-6）且 `ground < L` 的四邻扩到整个盆地
+   - 水格：先取 `hollow >= 0.5 blocks`（`POOL_SEED_MIN_HOLLOW`）且 `ground < L` 的洼内格作种子
+     （浅洼边缘只随盆地扩张成水，不单独起水点），再沿同 L（±1e-6）且 `ground < L` 的四邻扩到整个盆地
      （非洼低格一并湿，不留低于水面的干邻壁）；烘进 `ShoreFloodTable.poolAt`（新增 poolKeys/poolLevels）。
    - **水安全取消**（`poolCancel` → 表 `blockedKeys`，决定列 `hollowBlockedAt`）：
      ① 积水坑组分若紧贴顶面 ≠ 自身顶面的固定水体（更高会造落差墙 / 更低会泄高水）⇒ 整组分取消；
@@ -976,7 +988,8 @@ floor(地)+0.9，无盆地/无水位）——用户实测指出它不是地形�
      ③ 组分含本 region 边界行列外格 ⇒ 取消（边界外由邻区裁决，两侧粗格湖源/河段可能不同；
         另：近边界只借邻区表的"取消"标志 `borrowedBlocked`，**不借水位**——邻区粗格湖源/湖面不同，
         借低水位会在基线湖旁造落差墙）；
-     ④ 干格 4 邻粗格 `p.channel()`/`p.lake()` 为真（`coarseWaterAdjacent`）⇒ 不施加洼深。
+     ④ 干格 4 邻粗格 `p.channel()`/`p.lake()` 为真（`coarseWaterAdjacent`）⇒ 不施加洼深；
+     ⑤ 积水坑连通分量面积 < 4 blocks（`POOL_MIN_AREA`）⇒ 整组分取消（1~3 格孤立水点不成潭）。
    - 发布：`decideColumn` 在湖列之后、河道之前：`!hollowBlocked && half<=0 && eroded>=sea` 时查 `poolAt`，
      有值且 `ground = eroded − hollow < poolSurf − eps` ⇒ `ColumnPlan.pool`（`carved = -∞` 哨兵，
      `applyLakeMorphology` 跳过；`depth = hollow` 经 `publishColumn` → `column.erosion` →
@@ -986,20 +999,100 @@ floor(地)+0.9，无盆地/无水位）——用户实测指出它不是地形�
 
 **旧实现删除**：`GeoGenesisTerrain.applyWetlandWater` / `writeWetlandSurface`、`Cell.wetlandWater`
 （`LakeShoreWallMetrics.river()` 恢复为非湖非海 riverType!=0 且 wet）；`PreviewCacheKeys.SCHEMA_VERSION`
-240。`ModelPolicyIdentity`/`EXPERIMENT_KEYS` 登记 `geogenesis.wetlandPools`。
+241。`ModelPolicyIdentity`/`EXPERIMENT_KEYS` 登记 `geogenesis.wetlandPools`。
 
-**实测（2026-12-27）**：
-- `runErosionDeltaHashProbe`：`deltaSha=e6ee1b9f…`（不变）。`runWorldgenGate` PASS（2026-12-27，28m53s，51 tasks，含 `verifyBaseCore` 核心 164 文件/白名单 62）。`runMcRuntimeGate` PASS（2026-12-27，6m01s）。`runConfigEffectProbeAll` PASS（2026-12-27，7m46s）。
-- `runLakeShoreWallProbe` 默认四窗口（lake-12345 / border-42 / seam-42 / stdA-riv）**PASS**
-  （stdA-riv：河 3725 格 = 基线、湖 121 格含池、墙 0/0；border-42 湖 1170 格 = 基线）。
-- 沼泽窗（seed `9139912035078620160`，中心 `(-1048,-88)`，192² blocks，跨 region 边界 x=-1024）：
-  湖 8757 格（基线 8533 + 224 池）、湖墙 0/0；河 552 格 干墙 3/4（与关闭臂基线相同、非本改动引入）。
+**实测（2026-12-28）**：
+- `runErosionDeltaHashProbe`：`deltaSha=e6ee1b9fc8e27bec50fbdb657a30d78aea4ccb5d1e70a24615c2083f5c5f87b2`（不变）。
+- 形态对拍（seed `9139912035078620160`，中心 `(-300,850)`，192² blocks，region 内部无边界取消）：
+  旧 `16/8/3 wu` 方案全窗湖/坑 7151 格、431 分量、面积 P50=2 blocks / P90=11 / 最大 5132、1~2 格散点 254
+  （`wetland>=0.03` 内 411 分量 / P50=2 / 240 个 ≤2 格、均深 0.96 blocks）；
+  新 `20/10/5 wu` + 最小种子/面积方案全窗 7221 格、95 分量、P50=11 / P90=62 / 最大 4959、1~2 格散点 0
+  （分量直方图 3-5 / 6-15 / 16-31 / 32-63 / 64-255 / >=256 = 17 / 45 / 13 / 11 / 8 / 1）、均深 1.03 blocks / max 4.74；
+  总水面积基本持平，单格噪点清除。
+- `runLakeShoreWallProbe`：
+  - 默认四窗（lake-12345 / border-42 / seam-42 / stdA-riv）**PASS**（墙 0/0）；
+  - 沼泽内窗（中心 `(-300,850)`，192² blocks）：湖 7221 格 墙 0/0、河 1978 格 墙 0/0，**OK**；
+  - 原沼泽跨区窗（中心 `(-1048,-88)`，192² blocks，跨 region 边界 x=-1024）：湖 8808 格 墙 0/0；
+    河 552 格 干墙 3/4（与关闭臂基线相同、非本改动引入；该窗口历史上就不作为门禁窗）。
 - 正典图 A 重出（`runCanonicalViewProbe -Dhydro.viaProvider=true`，同一 seed/中心/配置）：
-  river **47408**、sea **1822** 与基线逐数不变；lake **199723** vs 基线 184316（+15407，全部为
-  新 lake 块，dry 同步 −15407）；PNG `2fb61b23…`（`275f2b4f…` 的差异仅来自湿地池，待用户实机认可
+  river **47408**、sea **1822** 与基线逐数不变；lake **199415** vs 基线 184316（+15099，全部为
+  新 lake 块，dry 同步 −15099）；PNG `1ff7ce37…`（`275f2b4f…` 的差异仅来自湿地池，待用户实机认可
   后可作为新基线；`tools/standard-view-check.py --png` 可复现差异图）。
+- 全量门禁（2026-12-28）：`runFullGate` **PASS**（39m34s，60 tasks）——
+  `runWorldgenGate`（含 `verifyBaseCore`、`runBiomeFormProbe`、`runConfigKeyGuardProbe`、`runLakeShoreWallProbe` 等）、
+  `runMcRuntimeGate`（`ALL CHECKS PASS`，lakeShore water=2040 exposed=0，chunks failed=0）、
+  `runConfigEffectProbeAll`（`ALL PASS`）；`PreviewCacheKeys.SCHEMA_VERSION=241`（探针 `schema=241`）。
+  另 `runTreeConnectivityProbe`（trees=384 / isolatedBlocks=0 / badLeafDistance=0）与 `runTree3DProbe` PASS。
 - 已知口径：跨 region 边界/贴边界行列的积水坑组分被取消（避免与邻区粗格湖源/河段错位）；每个
   region 内部（除 1 块边行）照常生成，因此湿地恰好跨区时边界带无坑。
+
+### 二·补5、灌水列整数水块对齐（2026-12-28，SCHEMA 246）
+
+**现象**：河道/湖/积水坑中出现与水面齐平的干梁（用户截图 `(-1023, 93, 982)`），连续地面明明低于水面，却落 0 格水。
+
+**根因**：`applyLakeColumn` 已把湖/池床压到水面下，但随后 `depositSediment` 把床高加回上限
+`waterSurfaceY - 0.75`。当水面为 `N.小数值`（如 88.8）、床被抬到 88.05 时，`floor(床)=88=floor(水面)`，
+列发布只按整数层比较 ⇒ 水柱 `(surfaceY, waterTopY]` 为空。该窗实测 787 列，全部是同整数层（`sameFloor`）的
+lake/pool 列，不是河列。
+
+**修法**：在 `depositSediment` **之后**调用 `GeoGenesisTerrain.alignFloodedWaterColumns(cells)`：凡
+`riverType != 0`、连续 `height < spill`、且 `height >= floor(spill) - 1e-9` 的列，把床压到
+`min(spill - 0.75, floor(spill) - 1e-9)`，保证 `floor(height) < floor(spill)`。只改床高，不改 `riverType`/水位/掩码。
+
+**验证**：
+- `ProductionSurfaceProbe` 同窗（完整 `getChunkCells` + 水文写回 + `SurfaceColumnWater`）：
+  `unfillableWaterCols 787 → 0`，实际水柱 `3549 → 4336`（+787），`WATER_BED` 同步 1:1。
+- `runMcRuntimeGate`（SCHEMA 247）：`waterPlanned=66 waterTopOk=59 waterTopBad=0 waterTopStructure=7`；
+  7 列均为村庄道路 `dirt_path` 覆盖水顶（结构在 terrain 之后生成，属结构覆盖，单列统计），
+  非结构覆盖的水顶缺口为 0；两个湖岸附加窗 `lakeShore waterBlocks=2000 exposedSides=0`。
+- 旧存档已生成区块不重算；新世界/未探索区块生效。
+
+### 二·补6、湿地水潭群系同源与湖泊缺失取证（2026-12-28，SCHEMA 248）
+
+**湿地水潭不跟沼泽群系**：旧 `wetlandPoolGate` 用 `smoothstep(0.05, 0.30, wetland)`，而沼泽群系
+`BiomeClassifier.wetlandVariant` 阈值是 `wetland >= 0.03`，两套阈值/粗格二次采样错位 ⇒ 群系是沼泽
+但无水潭（实测某湿地窗 `wetland>=0.03` 占 66.7%，其中仅 12.2% 成湖/坑）。现由
+`BaseWorldSampler.WETLAND_BIOME_THRESHOLD = 0.03` 单一定义，群系与积水坑闸门共用，闸门
+`smoothstep(0.03, 0.15, w)`（群系边缘起浅坑、核心满幅成潭）；16wu 粗格双线性保留。
+
+**湖泊缺失取证（用户反馈“四周最低谷没有湖”）**：
+- `LakeWaterBalance.Result` 增 `dryDepth/dryArea/dryBalance/dryPlaya`；`[HYDRO-MODEL]` 区域日志追加
+  `dryWhy=[depth=… area=… balance=… playa=…]`。
+- 已知坐标窗 `(-1023,982)` 周边（128² blocks）实测：33 个封闭洼地只有 2 个有湖；所有 `dry` 均为
+  `depth`（`area/balance/playa=0`）；两个“深度≥1、面积≥11 但无湖”的洼地都落在河道上
+  （中心 `(-1057,958)` 面积 79 深 1.31；`(-1003,976)` 面积 33 深 1.52，低点 `riverType=1`），其余为
+  0.05~0.8 blocks 浅洼。
+- ~~修法（保守）：…把湖水位抬到 `lowest + MIN_VISIBLE_DEPTH`~~ —— **2026-12-28 已在 SCHEMA 249 撤回**：
+  该兜底绕过水量平衡，会把河流来水不足的湖强行放大，违反「湖泊必须有河流汇入、湖面由河流大小/条数决定」，
+  见 §二·补7。
+- 新增诊断 `runMissingLakeAuditProbe -PprobeArgs="seed,cx,cz,size"`：只读生产 `Cell` +
+  priority-flood 列无湖洼地（中心/面积/最大深度/是否落在 `riverType=1`/`lakeMask`）。
+
+### 二·补7、湖泊规则纠偏：必须有河流汇入、湖面由河道来水决定（2026-12-28，SCHEMA 249）
+
+**用户口径（2026-12-28 实机纠正）**：湖泊不能随便判定，必须有河流汇入，并根据河流大小和条数决定湖泊
+填水区域；湖泊不能与河流脱离，不能另搞独立造湖。
+
+**根因（两处旧口径 + 本轮错误兜底）**：
+1. `HydrologyPipeline.buildDischarge` 的入湖账本 `capture` 旧写法给盆地内**每格**计入 `localRunoff`
+   （`captureOut[k]=localRunoff*runoffWeight`）⇒ 没有河流汇入的封闭洼地也有 inflow，按
+   `solveLevel` 就能算出湖面；这是“独立湖/湖与河脱离”的主来源。
+2. `LakeWaterBalance.assumeFullWhenUnfed=true` 把无来水盆地直接按鞍口满湖发布。
+3. SCHEMA 248 加的「实际湖深不足 1 block 抬到最低可见深度」兜底绕过水量平衡，会放大来水不足的湖，
+   **已撤回**。
+
+**改法**：
+- `capture` 只统计**盆地外河道格**（`res.channel()[c]` 为真）流向盆地（`parent[c]` 为盆地内格）的
+  `res.discharge()[c]`；自环回灌扣除逻辑保留；盆地内本地径流不再计入湖来水。
+- 生产 `HydrologyPipeline` 构造 `LakeWaterBalance` 时 `.assumeFullWhenUnfed(false)`：无河流来水 ⇒
+  `fed=false` ⇒ `solveLevel(inflow=0)` 判干（区域日志 `dryWhy.balance` 计数）。
+- 有河流来水时仍走原 `solveLevel`：`requiredArea = inflow / (evaporation × cellArea)`，水位按
+  `bed <= level` 抬到所需面积；**来水越大/汇入河道条数越多（流量求和）⇒ 湖面越大**，不额外造湖。
+- `LakeWaterBalance` 保留原 `MIN_VISIBLE_DEPTH` 盆地潜力过滤，不再对实际水位做任何抬高。
+
+**验证**：截图坐标周边（seed `9139912035078620160`，center `(-920,1000)`，192² blocks）改后仍有 2 个湖
+（66 格中心 `(-1013,978)`、38 格中心 `(-884,975)`），分别有 8/5 个相邻河道格且河面同层；区域日志
+`dryWhy=[depth=.. area=0 balance=4..9 playa=..]`，无河来水洼地由 `balance` 判干。
 
 ---
 

@@ -161,7 +161,8 @@ public final class BiomeFormResolver {
     private static String climateFormId(SurfaceVisualInput ground, double treeLineE) {
         double t = ground.temperature();
         double h = ground.humidity();
-        if (ground.nearWater() && t > 0.50 && ground.sand() > 0.40) return "palm";
+        // 棕榈只长在真正的海岸带（邻海）：内陆河/湖/沼泽水边不触发（用户 2026-12-28 实机反馈）。
+        if (ground.nearSea() && t > 0.50 && ground.sand() > 0.40) return "palm";
         if (t > 0.60 && h > 0.55) return "banyan";
         if (t > 0.45 && h < -0.05) return "baobab";
         if (ground.nearWater() && t > 0.05 && t < 0.45 && h > 0.45) return "willow";

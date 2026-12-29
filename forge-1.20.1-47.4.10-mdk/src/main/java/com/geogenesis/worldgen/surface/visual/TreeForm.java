@@ -74,6 +74,21 @@ public record TreeForm(
         return palette.leaves;
     }
 
+    /**
+     * 可扎根的浅水深度上限（MC blocks，按原版 `surface_water_depth_filter` 量级）。
+     *
+     * <p>原版 `trees_swamp` 允许水深 ≤2、`trees_mangrove` 允许 ≤5；被接管后由本形态继承该生态能力。
+     * 返回 0 表示只长干陆地（不泡水的树种）。</p>
+     */
+    public double maxShallowWaterDepth() {
+        return switch (id) {
+            case "swamp_oak" -> 1.6;
+            case "mangrove" -> 4.0;
+            case "willow" -> 1.2;
+            default -> 0.0;
+        };
+    }
+
     public int logRgb() {
         return palette.logRgb;
     }

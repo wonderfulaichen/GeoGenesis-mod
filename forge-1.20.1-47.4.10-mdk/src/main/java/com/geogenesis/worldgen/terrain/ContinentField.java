@@ -444,7 +444,10 @@ public final class ContinentField {
 
     /** 取晶格格产物（并发缓存；占据与否同缓存——负结果同样命中）。 */
     private Cell cellOf(long seed, int cx, int cz, LongObjectCache.Local<Cell> local) {
-        long key = mix(seed, cx, cz);
+        // ★ 2026-12-29：缓存键必须是坐标的一一映射。原 mix(seed,cx,cz) 是异或哈希，
+        //   存在系统性碰撞（实测 (-1,1) 与 (1,-1)、(-2,2) 与 (2,-2) 等 key 完全相同）⇒
+        //   后采样的格会命中先采样格的地核，产出随采样顺序/预热漂移（同一世界冷/热启动不同）。
+        long key = cellKey(cx, cz);
         Cell cell = cellCache.get(key, local);
         if (cell != null) {
             return cell;
@@ -611,10 +614,9 @@ public final class ContinentField {
         return (h >>> 11) * 0x1.0p-53;
     }
 
-    /** 缓存 key 混合（seed 折进 key ⇒ seed 变化无需逐条失效）。 */
-    private static long mix(long seed, int cx, int cz) {
-        long h = seed ^ (cx * 0x9E3779B97F4A7C15L) ^ ((long) cz * 0xC2B2AE3D27D4EB4FL);
-        return h ^ (h >>> 29);
+    /** 缓存 key：坐标一一映射（int 两轴各占 32 位）。缓存每实例只服务单一种子 ⇒ 无需折入 seed。 */
+    private static long cellKey(int cx, int cz) {
+        return ((long) cx << 32) | (cz & 0xFFFFFFFFL);
     }
 
     /** Hermite smoothstep（本地副本，与 CrustField/MorphTerrainSampler 同式）。 */

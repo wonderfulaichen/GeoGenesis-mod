@@ -226,7 +226,9 @@ public final class CellGenerator {
      * terrainType / variantTerrain / 岩层字段）。</p>
      */
     public Cell sample(double wx, double wz) {
-        return com.geogenesis.worldgen.terrain.morph.MorphCellAdapter.from(baseWorld.sample(wx, wz));
+        com.geogenesis.worldgen.core.BaseColumn base = baseWorld.sample(wx, wz);
+        baseWorld.applyBiomeClimateOverlay(base, wx, wz);
+        return com.geogenesis.worldgen.terrain.morph.MorphCellAdapter.from(base);
     }
 
     /** 排水高程（真实地表 e，含海陆混合）。河流节点场用它做下坡汇流，海洋侧 e<0 → 不接河。 */
@@ -298,6 +300,16 @@ public final class CellGenerator {
     public void extractFromTile(Cell[] cells, int chunkX, int chunkZ) {
         double hs = params.horizontalScale();
         double invHs = (hs > 0.01 && hs != 1.0) ? 1.0 / hs : 1.0;
+        // 跨 tile 双线性材料采样：本地缓存 owner tile，避免每 block 重复加锁查 runtime。
+        java.util.Map<Long, SurfaceTile> localTiles = new java.util.HashMap<>(8);
+        SurfaceTile.FieldSource fieldSrc = (wx, wz) -> {
+            int ax = Math.floorDiv(wx, 48) * 48, az = Math.floorDiv(wz, 48) * 48;
+            long k = ((long) (ax / 48) << 32) ^ ((az / 48) & 0xFFFFFFFFL);
+            if (localTiles.containsKey(k)) return localTiles.get(k);
+            SurfaceTile t = processRuntime != null ? processRuntime.surfaceTileIfCached(ax, az) : null;
+            localTiles.put(k, t);
+            return t;
+        };
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
@@ -307,18 +319,25 @@ public final class CellGenerator {
                 // 同一次 exactP 同时返回侵蚀增量与该点 main owner 的 SurfaceTile；
                 // 材料投影不再另查 completed LRU（否则并发淘汰会让同格材料随缓存状态漂移）。
                 SurfaceTile surface = applyTileDelta(cell, wuX, wuZ);
-                if (surface != null) applySurfaceMaterial(cell, surface, wuX, wuZ);
+                if (surface != null) applySurfaceMaterial(cell, surface, wuX, wuZ, fieldSrc);
             }
         }
     }
 
-    /** 共享环境的材料 → Cell.material（solute 沿用共享值；无风化层给 EMPTY）。 */
-    private static void applySurfaceMaterial(Cell cell, SurfaceTile t, double wuX, double wuZ) {
-        int x = (int) Math.floor(wuX), z = (int) Math.floor(wuZ);
-        double reg = t.regolithBlocks(x, z);
-        cell.material = reg <= 0.0 ? SurfaceMaterial.EMPTY
-                : new SurfaceMaterial(reg, t.sand(x, z), t.silt(x, z), t.clay(x, z),
-                        t.gravel(x, z), t.solutePotential(x, z));
+    /** 共享环境的材料 → Cell.material；跨 tile 连续 wu 双线性采样，不复制到 hs² 方块。 */
+    private static void applySurfaceMaterial(Cell cell, SurfaceTile t, double wuX, double wuZ,
+                                             SurfaceTile.FieldSource fieldSrc) {
+        double reg = SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.regolithBlocks(x, z));
+        if (reg <= 0.0) {
+            cell.material = SurfaceMaterial.EMPTY;
+            return;
+        }
+        cell.material = new SurfaceMaterial(reg,
+                SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.sand(x, z)),
+                SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.silt(x, z)),
+                SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.clay(x, z)),
+                SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.gravel(x, z)),
+                SurfaceTile.bilinearAcross(fieldSrc, t, wuX, wuZ, (s, x, z) -> s.solutePotential(x, z)));
     }
 
     /** 生产唯一侵蚀增量：精确 P 请求，不做缓存窥探、不含旧 tile 的第二分支。 */

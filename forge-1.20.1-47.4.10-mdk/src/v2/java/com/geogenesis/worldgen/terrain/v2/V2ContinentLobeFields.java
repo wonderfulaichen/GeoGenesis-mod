@@ -278,7 +278,7 @@ public final class V2ContinentLobeFields {
     }
 
     private BankIsland[] bankIslandsOf(long gx, long gz, LongObjectCache.Local<BankIsland[]> local) {
-        long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
+        long key = cacheCellKey(gx, gz);
         BankIsland[] cached = bankCache.get(key, local);
         if (cached != null) return cached;
         lobesOf(gx, gz);
@@ -496,7 +496,7 @@ public final class V2ContinentLobeFields {
 
     private V2ContinentLobe.Lobe[] lobesOf(long gx, long gz,
                                            LongObjectCache.Local<V2ContinentLobe.Lobe[]> local) {
-        long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
+        long key = cacheCellKey(gx, gz);
         V2ContinentLobe.Lobe[] cached = cache.get(key, local);
         if (cached != null) return cached;
         if (cache.size() >= CACHE_LIMIT) cache.clear();
@@ -562,7 +562,7 @@ public final class V2ContinentLobeFields {
                 banks.add(new BankIsland(ix, iz, pruneReach,
                         one.toArray(new V2ContinentLobe.Lobe[0]), band));
             }
-            long key = mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed);
+            long key = cacheCellKey(gx, gz);
             bankCache.put(key, banks.toArray(new BankIsland[0]));
             return islands.toArray(new V2ContinentLobe.Lobe[0]);
         }
@@ -693,6 +693,22 @@ public final class V2ContinentLobeFields {
     static double hash01(long seed, long id, int salt) {
         long h = mix64(id ^ mix64(salt * 0x9E3779B97F4A7C15L + seed));
         return (h >>> 11) * 0x1.0p-53;
+    }
+
+    /**
+     * 缓存键：坐标一一映射（两轴各占 32 位）。缓存每实例固定种子 ⇒ 无需折入 seed。
+     *
+     * <p>★ 2026-12-29：原键 {@code mix64(gx*C1 ^ gz*C2 ^ seed)} 不是单射——实测
+     * {@code (-a,b)} 与 {@code (a,-b)} 常得到完全相同的 long key（如 (-1,1)/(1,-1)、
+     * (-2,2)/(2,-2)）。缓存命中时只比 key，于是会返回镜像格/邻格的瓣，地形随采样顺序
+     * 与预热漂移（同一种子冷/热启动产出不同）。改用位打包确保唯一。</p>
+     */
+    static long cacheCellKey(long gx, long gz) {
+        if (gx < Integer.MIN_VALUE || gx > Integer.MAX_VALUE
+                || gz < Integer.MIN_VALUE || gz > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("cell index out of 32-bit range: " + gx + "," + gz);
+        }
+        return (gx << 32) | (gz & 0xFFFFFFFFL);
     }
 
     private static long mix64(long v) {

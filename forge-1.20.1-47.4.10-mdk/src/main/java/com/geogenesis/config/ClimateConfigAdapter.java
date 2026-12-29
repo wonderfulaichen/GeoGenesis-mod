@@ -21,12 +21,12 @@ public final class ClimateConfigAdapter {
                 ConfigSafe.dbl(c.humidityDryThreshold, -0.3),
                 ConfigSafe.dbl(c.humiditySemiThreshold, 0.0),
                 ConfigSafe.dbl(c.humidityWetThreshold, 0.3),
-                ConfigSafe.dbl(c.continentDeepOceanThreshold, -0.8),
-                ConfigSafe.dbl(c.continentNearOceanThreshold, -0.4),
+                ConfigSafe.dbl(c.continentDeepOceanThreshold, -0.6),
+                ConfigSafe.dbl(c.continentNearOceanThreshold, -0.3),
                 ConfigSafe.dbl(c.continentCoastThreshold, -0.1),
-                ConfigSafe.dbl(c.continentTransitionalThreshold, 0.15),
-                ConfigSafe.dbl(c.continentNearInlandThreshold, 0.4),
-                ConfigSafe.dbl(c.continentInlandThreshold, 0.7));
+                ConfigSafe.dbl(c.continentTransitionalThreshold, 0.1),
+                ConfigSafe.dbl(c.continentNearInlandThreshold, 0.35),
+                ConfigSafe.dbl(c.continentInlandThreshold, 0.65));
     }
 
     /** 同步写入核心只读快照（配置加载/应用时调用）。 */

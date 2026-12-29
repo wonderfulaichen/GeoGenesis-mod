@@ -641,8 +641,18 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 预览缓存即失效。地形参数与 Forge 配置由该处<b>既有</b>的
      * {@code params.hashCode() + GeoGenesisConfig.configFingerprint()} 负责，不在此重复。</p>
      */
+    /**
+     * 模型产出算法版本：只要水文列/湖岸/河面算法有改动（即使没有新增实验系统属性）
+     * 就必须递增；它进 {@link #outputStrategyFingerprint()}，同时隔离预览缓存与
+     * {@code HydrologyColumnDiskCache}（键含本指纹）。否则改代码后旧列缓存会被静默复用。
+     * 250（2026-12-29）：河湖一体（低于湖面河列并入湖面）+ 边界带河列借邻区表 + 借湖块级精修。
+     * 251（2026-12-29）：核心格点缓存键去碰撞 → B/P 地形产出变化；水文列依赖侵蚀后高度，
+     * 旧列磁盘缓存必须失效（否则旧水位/下切量套新地形，实机出现大台阶与直立水墙）。
+     */
+    private static final long MODEL_OUTPUT_VERSION = 251L;
+
     public static long outputStrategyFingerprint() {
-        return hashOf(EXPERIMENT_KEYS);
+        return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
     }
 
     /** 已接入普通客户端；显式false仅供旧断面A/B，不再要求额外JVM参数才能按河宽定深。 */
@@ -2875,7 +2885,12 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 }
             }
         }
-        if (!HIER && !isLakeBlock && half <= 0 && nearBorder) {
+        // ★ 2026-12-29：本区已有河命中（half > 0）时也必须借邻区表。
+        //   原门控 `half <= 0` 让边界带的河列永远拿不到邻区的湖面/岸顶/洼深取消信息：
+        //   河优先级压过邻区湖，河湖交界处保持低水位 ⇒ 1~3 块直立落差墙。
+        //   湖身份仍要求本块地形确实低于邻区湖面（下方 borrowedLakeSurface 分支）。
+        if (!HIER && !isLakeBlock && nearBorder
+                && (half <= 0 || LAKE_SHORE_FLOOD || RIVER_TOP_CAP)) {
             for (int t = 0; t < 9; t++) {
                 if (t == 4) continue;
                 // 只取"该方块靠近的那一侧"的邻区，避免无谓求解。
@@ -2921,10 +2936,15 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 //   本区建表看不到它 ⇒ 可能漏做贴高水位取消）。水位不借（邻区湖源/湖面可能不同）。
                 if (rr.shoreFlood().hollowBlockedAt(blockX, blockZ)) borrowedBlocked = true;
                 if (rr.pipe().lake()[ti * nn + tj]) {
-                    isLakeBlock = true;
-                    // 湖标记与水位必须同源；不能给邻区的湖填本区非湖格的逃逸水位。
-                    borrowedLakeSurface = rr.pipe().waterSurface()[ti * nn + tj];
-                    break;
+                    double ns = rr.pipe().waterSurface()[ti * nn + tj];
+                    // 与块级湖缘精修同式：邻区粗格判湖也只在本地形确实低于该湖面时才认湖。
+                    //   河列因此不会仅因邻区粗格判湖就被无条件吞掉（尤其上游高于湖面的河段）。
+                    if (Double.isFinite(ns) && eroded < ns - LAKE_EDGE_EPS) {
+                        isLakeBlock = true;
+                        // 湖标记与水位必须同源；不能给邻区的湖填本区非湖格的逃逸水位。
+                        borrowedLakeSurface = ns;
+                        break;
+                    }
                 }
                 SegmentIndex si = c.neighSeg[t];
                 if (si == null || si.isEmpty()) continue;
@@ -2939,20 +2959,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         }
 
         // ★★ 贴岸连通扩张（LAKE_SHORE_FLOOD，规则与不做的事见常量注释）★★
-        //   只在默认生产线（!HIER、无 worldWater）对本 region 的基准湖生效；只扩非河列；
+        //   只在默认生产线（!HIER、无 worldWater）对本 region 的基准湖生效；含低于湖面的河列
+        //   （河湖一体：河段在湖面以下的部分并入同一湖面，避免河湖水位打架/直立落差墙）。
         //   本区表查不到时借"借湖"的同一邻区的表（边界带内的湖常只被邻区判湖）。
         //   置于邻区并集【之后】：邻区已判湖/借湖的块不再经这条路；surface 在下方 resolvedLakeSurface
         //   的兜底分支被取用，后续湖列/湖口逻辑与既有湖块完全同一条路。
-        if (LAKE_SHORE_FLOOD && !HIER && !isLakeBlock && half <= 0 && rd.worldWater() == null) {
+        if (LAKE_SHORE_FLOOD && !HIER && !isLakeBlock && rd.worldWater() == null) {
             double shore = rd.shoreFlood().surfaceAt(blockX, blockZ);
-            // 借邻区表时，邻区表不认识本区的河段（会把河列当干陆、高估实心顶）⇒ 4 邻有本区河段则不并入。
+            // 借邻区表时，邻区表不认识本区的河段（会把河列当干陆、高估实心顶）⇒ 干陆邻河不并入；
+            // ★ 2026-12-28：河列本身在湖面以下时必须并回湖面（河湖一体）——否则区域边界带
+            //   的河段保持自己的低水位，湖面被河槽切成沟并能见 1~3 块直立落差墙。
             if (!Double.isFinite(shore) && Double.isFinite(borrowedShore)
-                    && !touchesOwnRiver(c.segIndex, blockX, blockZ)) {
+                    && (!touchesOwnRiver(c.segIndex, blockX, blockZ) || half > 0)) {
                 shore = borrowedShore;
             }
             if (Double.isFinite(shore) && eroded < shore - LAKE_EDGE_EPS) {
                 isLakeBlock = true;
                 surface = shore;
+                half = 0;
+                depth = 0;
                 HydrologyMetrics.add("column.shoreFlood", 1L);     // 默认关、零开销
             }
         }
@@ -3372,17 +3397,26 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // ------------------------------------------------------------------
         // 湿地积水坑（WETLAND_POOLS）：地形洼坑 + minimax 逃逸高程蓄水
         // ------------------------------------------------------------------
+        /** 湿地积水种子最小洼深（blocks）：浅洼边缘只随盆地扩张成水，不单独起水点。 */
+        private static final double POOL_SEED_MIN_HOLLOW = 0.5;
+        /** 湿地积水坑最小连通面积（blocks）：1~3 格孤立水点不成潭，取消（避免像素噪点）。 */
+        private static final int POOL_MIN_AREA = 4;
+
         /**
-         * 规则（2026-12-27）：把湿地洼坑（{@link ModelTerrainInput#wetlandHollowAtBlock}）当真实
-         * 地形凹陷，在一张块级图（region 窗口）上求每个块的"水能逃出去的最低高程"
+         * 规则（2026-12-27；2026-12-28 加最小种子/面积约束）：把湿地洼坑
+         * （{@link ModelTerrainInput#wetlandHollowAtBlock}）当真实地形凹陷，在一张块级图
+         * （region 窗口）上求每个块的"水能逃出去的最低高程"
          * {@code L = min_path max(沿路地面, 出口水面)}：
          * <ul>
          *   <li>出口种子：海 = 海平面；河 = 落块水面（与 {@link #riverTop} / capRiverTops 同式）；
          *       基准湖（SOURCE/JOINED）= 湖面；画布边 = 该块地面（窗口外视作可溢出）。</li>
          *   <li>传播：{@code L[v] = max(L[u], ground[v])}（Dijkstra 按 L 升序）；ground 吃洼深。</li>
-         *   <li>水格：先取洼深 &gt; 0 且 {@code ground < L} 的洼内格，再沿同高程 L 的 {@code ground < L}
-         *       连通块扩到整个盆地 —— 这样盆地内任何非洼格也一并蓄水，不会留下比水面低的干邻壁；
-         *       邻水（湖/河/海）只会在 {@code L = 邻水面} 处齐平接入（不压邻水、不造落差墙）。</li>
+         *   <li>水格：先取洼深 ≥ {@link #POOL_SEED_MIN_HOLLOW} 且 {@code ground < L} 的洼内格，
+         *       再沿同高程 L 的 {@code ground < L} 连通块扩到整个盆地 —— 这样盆地内任何非洼格也一并
+         *       蓄水，不会留下比水面低的干邻壁；邻水（湖/河/海）只会在 {@code L = 邻水面} 处齐平接入
+         *       （不压邻水、不造落差墙）。</li>
+         *   <li>安全取消：除了边界/贴高水位的既有规则，连通面积 &lt; {@link #POOL_MIN_AREA} 的组分取消
+         *       （1~3 格孤立水点不成潭）。</li>
          * </ul>
          * 结果进 {@link ShoreFloodTable#poolAt}；{@code decideColumn} 把它作为 lake 列发布
          * （不占湖/河/海优先级：已有湖列/河列/海面照旧）。
@@ -3432,7 +3466,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             java.util.Arrays.fill(poolWet, false);
             int tail = 0;
             for (int i = 0; i < cells; i++) {
-                if (kind[i] == DRY && river[i] != 1 && poolH[i] > 0.0
+                // 只让"真正的洼坑"（洼深达到下限）作为积水种子；浅洼边缘若低于水面，
+                // 随后由盆地扩张一并纳入。否则无数 <1 格浅洼会在侵蚀微起伏里生成单格水点。
+                if (kind[i] == DRY && river[i] != 1 && poolH[i] >= POOL_SEED_MIN_HOLLOW
                         && poolG[i] < poolL[i] - eps) {
                     poolWet[i] = true;
                     queue[tail++] = i;
@@ -3489,6 +3525,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                         }
                     }
                 }
+                if (qt < POOL_MIN_AREA) bad = true;
                 if (bad) {
                     for (int k = 0; k < qt; k++) {
                         int u = queue[k];
@@ -3571,6 +3608,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     int i = lx * side + lz;
                     if (river[i] == 0) river[i] = riverOf(lx, lz);
                     if (river[i] != 1) continue;
+                    if (kind[i] == SOURCE || kind[i] == JOINED) continue;
                     resolve(i);
                     int t = solid[i];
                     int minDry = Integer.MAX_VALUE;
@@ -3659,7 +3697,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     int j = ni * side + nj;
                     if (mark[j] == gen || kind[j] != DRY) continue;
                     resolve(j);
-                    if (river[j] == 1 || kind[j] == SEA || solid[j] >= top) continue;
+                    // ★ 2026-12-28：低于湖面的河列也并入湖面——河湖一体：河段在湖面以下的部分
+                    //   属于同一片湖水，否则河面保持自己的低水位会形成 1~3 块直立落差墙
+                    //   并让湖内出现深沟/暗坑（用户截图 red circle）。
+                    if (kind[j] == SEA || solid[j] >= top) continue;
                     mark[j] = gen;
                     cand[j] = gen;
                     queue[tail++] = j;
@@ -3710,8 +3751,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 if (cand[c] == gen || isSourceOf(c, level)) continue;
                 int sc = solidAt(c);
                 if (sc < top) return true;                         // ① 低邻
+                // ② 更高的湖/海/其它水位水，或更高的河：并入会把干墙换成落差墙。
                 if (sc > top && (kind[c] != DRY || river[c] == 1)) {
-                    return true;                                    // ② 更高的水（它水位湖 / 河）
+                    return true;
                 }
             }
             return false;
@@ -5505,12 +5547,16 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // ★ 诊断（2026-10-09）：`resolved` 是 EquilibriumWater 的"与窗口切割无关"标志。
         //   小窗口下若 resolved 大面积失效 ⇒ 盆地无法建立 ⇒ 湖丢失。
         int resolvedN = countTrue(p.resolved());
-        int basinsN = p.lakeResult() == null ? -1 : p.lakeResult().basins().size();
-        int dryN = p.lakeResult() == null ? -1 : p.lakeResult().dryBasins();
-        LOGGER.info("[HYDRO-MODEL] region ({},{}) solved in {} ms (model={}, hier={}, grid={}, reaches={}, lake={}, channel={}, margin={}ms, resolved={}/{} basins={} dry={})",
+        LakeWaterBalance.Result lr = p.lakeResult();
+        int basinsN = lr == null ? -1 : lr.basins().size();
+        int dryN = lr == null ? -1 : lr.dryBasins();
+        String dryWhy = lr == null ? "-"
+                : "depth=" + lr.dryDepth() + " area=" + lr.dryArea()
+                + " balance=" + lr.dryBalance() + " playa=" + lr.dryPlaya();
+        LOGGER.info("[HYDRO-MODEL] region ({},{}) solved in {} ms (model={}, hier={}, grid={}, reaches={}, lake={}, channel={}, margin={}ms, resolved={}/{} basins={} dry={} dryWhy=[{}])",
                 rx, rz, String.format("%.0f", ms), riverModel(), HIER, p.nx() + "x" + p.nz(),
                 cl.reachCount(), lakeCells, countTrue(p.channel()),
-                String.format("%.0f", marginMs), resolvedN, p.nx() * p.nz(), basinsN, dryN);
+                String.format("%.0f", marginMs), resolvedN, p.nx() * p.nz(), basinsN, dryN, dryWhy);
         LOGGER.info("[HYDRO-TIME] region ({},{}) wall={}ms (includes downstream work and waits; CPU unmeasured)",
                 rx, rz, String.format("%.0f", ms));
     }

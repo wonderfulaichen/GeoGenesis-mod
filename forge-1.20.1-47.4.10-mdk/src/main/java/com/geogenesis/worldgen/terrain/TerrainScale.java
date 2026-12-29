@@ -191,6 +191,13 @@ public final class TerrainScale {
     /** 海滩群系高度上限（e）：低海拔陆上平原 e ∈ (0, 0.03] + PLAIN 归入海滩变体。 */
     public static final double BEACH_MAX_E = 0.03;
 
+    /**
+     * 滨海（红树林）湿地高度上限（e）：热带湿地仅 e ∈ (0, 0.08] 且临海低地才归入
+     * {@code mangrove_swamp}；更高的内陆热带湿地保持普通 {@code swamp}。
+     * 约 BEACH_MAX_E 的 2.7 倍，覆盖河口/滨海低地湿地（2026-12-28 实机：内陆高地沼泽被叫红树林）。
+     */
+    public static final double COASTAL_WETLAND_MAX_E = 0.08;
+
     // ---- V2 地壳/基底 raw c 阈值（V2InfiniteTerrain.ramp 旧米制锚点）----
     // 注：生产自由海岸走 FREE_* 常量；以下为 legacy ramp(c) 与诊断路径保留的显式契约。
 

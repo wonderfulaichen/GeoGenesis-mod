@@ -23,6 +23,24 @@ public interface TreeLayout {
     /** 该格成林概率（0..1，格 = {@code cellBlocks} 方块）。 */
     double density(SurfaceVisualInput ground);
 
+    /**
+     * 按树态给出的成林概率：支持浅水扎根的形态允许落在浅水中（MC 落块时再按真实水柱复核深度）。
+     * 默认实现供所有布局共用，不改动各实现 {@link #density(SurfaceVisualInput)} 的干地口径。
+     */
+    default double density(SurfaceVisualInput ground, TreeForm form) {
+        double maxW = form.maxShallowWaterDepth();
+        if (ground.land()) {
+            double d = density(ground);
+            return maxW > 0.0 && ground.nearWater() ? d * 1.5 : d;
+        }
+        if (!(maxW > 0.0)) return 0.0;
+        if (ground.slope() > TreeTuning.slopeLimit() || ground.aboveSnowLine()) return 0.0;
+        double wet = SurfaceBlockClassifier.smoothstep(-0.2, 0.45, ground.humidity());
+        double depthFactor = 1.0 - SurfaceBlockClassifier.smoothstep(0.2, maxW, Math.max(0.0, ground.waterDepth()));
+        double base = 0.055 * (0.45 + 0.55 * wet) * depthFactor;
+        return base * Math.min(1.0, 3.5 / Math.max(1.0, form.canopyRadius()));
+    }
+
     /** 自动选生长阶段（与扫描器/feature 同一 seed）。 */
     default TreePlacement layout(SurfaceVisualInput ground, TreeSpecies species, long seed) {
         return layout(ground, species, seed, TreeStages.select(ground, seed));

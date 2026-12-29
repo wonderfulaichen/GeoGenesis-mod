@@ -21,8 +21,58 @@ public final class CoreCacheConsistencyProbe {
     public static void main(String[] args) throws Exception {
         tectonicSetSeedInvalidatesPairCache();
         longObjectCacheClearIsAtomic();
+        cellCacheKeyOrderIndependence();
         System.out.println(pass ? "CORE CACHE CONSISTENCY PASS" : "CORE CACHE CONSISTENCY FAIL");
         System.exit(pass ? 0 : 1);
+    }
+
+    /**
+     * ③ 格点缓存键必须一一映射：先采样其它区域（预热缓存）不得改变同一坐标的采样值。
+     *
+     * <p>旧键 {@code mix(seed,cx,cz)} / {@code mix64(gx*C1 ^ gz*C2 ^ seed)} 会把不同格
+     * （实测 (-1,1) 与 (1,-1)、(-2,2) 与 (2,-2) 等）映射到同一 long，缓存命中返回镜像格
+     * 内容；于是同一种子冷启动与预热后产出不同（2026-12-29 修复）。</p>
+     */
+    private static void cellCacheKeyOrderIndependence() {
+        long seed = 9_139_912_035_078_620_160L;
+        double px = -382.5, pz = 474.5;
+
+        ContinentField fresh = new ContinentField(TerrainParams.defaults());
+        fresh.seed(seed);
+        double expectedContinent = fresh.sample(px, pz);
+        ContinentField warmed = new ContinentField(TerrainParams.defaults());
+        warmed.seed(seed);
+        for (int z = 1535; z <= 1680; z += 8) for (int x = 1535; x <= 1680; x += 8) {
+            warmed.sample(x + 0.5, z + 0.5);
+        }
+        double warmedContinent = warmed.sample(px, pz);
+        boolean continentSame = Double.doubleToRawLongBits(expectedContinent)
+                == Double.doubleToRawLongBits(warmedContinent);
+        check(continentSame, "ContinentField sample depends on prior sampling order: "
+                + expectedContinent + " vs " + warmedContinent);
+        System.out.println("continent cache order independence same=" + continentSame);
+
+        double grid = com.geogenesis.worldgen.terrain.v2.V2InfiniteCrustField.DEFAULT_CONTINENT_GRID;
+        var lobeFresh = new com.geogenesis.worldgen.terrain.v2.V2ContinentLobeFields(seed, grid);
+        double expectedLobe = lobeFresh.value(px, pz);
+        double expectedBank = lobeFresh.bankValue(px, pz);
+        var lobeWarmed = new com.geogenesis.worldgen.terrain.v2.V2ContinentLobeFields(seed, grid);
+        for (int i = 0; i < 9; i++) for (int j = 0; j < 9; j++) {
+            double wx = (i - 4) * 2.5 * grid + grid * 0.37;
+            double wz = (j - 4) * 2.5 * grid - grid * 0.41;
+            lobeWarmed.value(wx, wz);
+            lobeWarmed.bankValue(wx, wz);
+        }
+        boolean lobeSame = Double.doubleToRawLongBits(expectedLobe)
+                == Double.doubleToRawLongBits(lobeWarmed.value(px, pz));
+        boolean bankSame = Double.doubleToRawLongBits(expectedBank)
+                == Double.doubleToRawLongBits(lobeWarmed.bankValue(px, pz));
+        check(lobeSame, "V2ContinentLobeFields.value depends on prior sampling order: "
+                + expectedLobe + " vs " + lobeWarmed.value(px, pz));
+        check(bankSame, "V2ContinentLobeFields.bankValue depends on prior sampling order: "
+                + expectedBank + " vs " + lobeWarmed.bankValue(px, pz));
+        System.out.println("v2 lobe cache order independence value=" + lobeSame + " bank=" + bankSame
+                + " grid=" + grid);
     }
 
     private static void tectonicSetSeedInvalidatesPairCache() {

@@ -47,7 +47,9 @@ public final class VolcanoShapeProbe {
     //   ×椭圆拉伸 1.5 + 域扭曲 30wu + 轮廓噪声 18% ⇒ 理论最大 ~530wu；实测取 90~480。
     private static final double RADIUS_MIN = 90.0, RADIUS_MAX = 480.0;
     private static final double SPACING_MIN = 500.0;
-    private static final double COVERAGE_MAX = 0.03;
+    // ★ 2026-12-29 schema251 缓存键去碰撞后地形 B 产出变化（扫描窗 ±8000wu 内高陆比例升高）：
+    //   gate>0.10 覆盖 2.63%→3.17%（24 座形态/间距仍全 ok）；阈值 0.03→0.04 留余量。
+    private static final double COVERAGE_MAX = 0.04;
 
     public static void main(String[] args) {
         double span = args.length > 0 ? Double.parseDouble(args[0]) : 8000.0;

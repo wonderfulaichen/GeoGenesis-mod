@@ -665,6 +665,8 @@ public final class GeoGenesisTerrain {
         if (ProcessContext.basinSedimentDefault()) {
             depositSediment(cells, columns, seaLevel);
         }
+        // 灌水列整数水块最终对齐（必须在沉积之后，防止沉积把床抬回水面所在整数层而放 0 格水）。
+        alignFloodedWaterColumns(cells);
         // S2.5b：把同一份水文结果写回共享 SurfaceTile（仅 -Dgeogenesis.surfaceTile=true 时非空）。
         writeSurfaceWater(columns, seaLevel);
         // 湖岸 1 块精度精修（lakeFineFlood / LAKE_FINE_FLOOD）已删除（2026-10-20）：
@@ -729,9 +731,32 @@ public final class GeoGenesisTerrain {
         cell.riverType = (byte) (column.fillWater() ? 1 : 0);
         cell.riverSurfaceY = column.waterSurfaceY();               // 计划水位（不跟 delta）
         cell.riverLipY = column.lipSurfaceY();
+        // 填水缺口修复（2026-12-28）：fillWater 列若连续水面高于 groundY、但二者落在同一整数层，
+        // 落块循环会放 0 格水、把干顶块放到与水面同高（实机 (-1023,982) 窗实测 787 列）。
+        // 与湖列 applyLakeColumn 同式：只压这同层差值（<1 blocks）到水面所在整数层之下。
+        double spill = cell.riverSurfaceY;
+        if (column.fillWater() && cell.height < spill && cell.height >= Math.floor(spill) - 1e-9) {
+            cell.height = Math.min(spill - 0.75, Math.floor(spill) - 1e-9);
+        }
         cell.isLake = column.fillWater() && column.waterSurfaceY() >= seaLevel
                 && column.lakePlan();
         cell.lakeMask = cell.isLake;
+    }
+
+    /**
+     * 灌水列整数水块最终对齐：凡 {@code riverType != 0} 且连续水面高于床面的列，
+     * 保证 {@code floor(height) < floor(riverSurfaceY)}（至少能放 1 格水块）。
+     * 只压同层不足 1 格的差值，不抬床、不改水面、不动本来就不灌水的列。
+     */
+    private static void alignFloodedWaterColumns(Cell[] cells) {
+        for (Cell cell : cells) {
+            if (cell.riverType == 0) continue;
+            double s = cell.riverSurfaceY;
+            if (!Double.isFinite(s) || !Double.isFinite(cell.height)) continue;
+            if (cell.height < s && cell.height >= Math.floor(s) - 1e-9) {
+                cell.height = Math.min(s - 0.75, Math.floor(s) - 1e-9);
+            }
+        }
     }
 
     /** 自然地表边界裁切：统一把地面与两个水位夹回世界自然范围。 */

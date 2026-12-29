@@ -1,0 +1,312 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :
+MixinGradle did not locate the diffplug APT plugin, skipping eclipse task configuration
+Java: 21.0.11, JVM: 21.0.11+10-LTS (Eclipse Adoptium), Arch: amd64
+
+> Task :downloadMcpConfig
+> Task :extractSrg UP-TO-DATE
+> Task :createMcpToSrg UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileV2PreviewJava UP-TO-DATE
+> Task :processV2PreviewResources NO-SOURCE
+> Task :v2PreviewClasses UP-TO-DATE
+> Task :compileDiagnosticsJava UP-TO-DATE
+> Task :processDiagnosticsResources NO-SOURCE
+> Task :diagnosticsClasses UP-TO-DATE
+
+> Task :runLakeShoreWallProbe
+2026-12-28 00:11:02,578 main WARN Advanced terminal features are not available in this environment
+[00:11:02] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[00:11:02] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[00:11:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[00:11:11] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=12345
+[00:11:33] [main/INFO] [geogenesis/]: [SEW] polys=50 bridges=20 gap=3
+[00:11:33] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=0 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:11:33] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40544) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:11:36] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=20 gap=3
+[00:11:36] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=3837 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=51 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=39 sea=0 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40544) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=1 wireRejects=2 mergedIncoming=0 mergeEvidence=1 unsatisfied=1
+[00:11:36] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[BASE_SUCCESSOR_MISMATCH cell=59400 anchor=(-20240,-40352)]
+[00:11:36] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=85522 anchor=(-20092,-40352)]
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-WIRE-MERGE] anchor=59400 next=59048 RESOLVED:WATER_LAKE steps=21 path=59048>59049>59050>59404>59758>59759>59407>59054>58702>58350>57998>57999>58000>58001>58002>58003>58357>58711>59065>59419>59772
+[00:11:36] [main/WARN] [geogenesis/]: [HYDRO-WIRE-UNSATISFIED] anchor=59400 next=59048 RESOLVED:WATER_LAKE steps=21
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20372,-40352@HANDOFF_DISABLED_TYPED:null:0:mouth=-20372,-40352
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20372,-40352@ACCEPTED:MOUTH_LAKE:21:mouth=-20358,-40318
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20240,-40352@BASE_SUCCESSOR_MISMATCH:DEAD_END:0:mouth=-20240,-40352
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20092,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20092,-40352
+[00:11:36] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20064,-40208@LAKE:MOUTH_LAKE:0:mouth=-20064,-40208
+[00:11:53] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-40,-79) solved in 42466 ms (model=D8, hier=false, grid=353x353, reaches=51, lake=19273, channel=1601, margin=0ms, resolved=121156/124609 basins=20 dry=121)
+[00:11:53] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-40,-79) wall=42466ms (includes downstream work and waits; CPU unmeasured)
+[00:11:53] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1262,-2512): sample=145ms extract=3042ms hydro=42483ms total=45670ms
+[00:12:05] [main/INFO] [geogenesis/]: [SEW] polys=26 bridges=14 gap=3
+[00:12:05] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=7733 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:05] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40032) role=PRIMARY roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:06] [main/INFO] [geogenesis/]: [SEW] polys=26 bridges=14 gap=3
+[00:12:06] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=9665 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=26 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=16 sea=0 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=1 exitSeeds=1 ports=1 pending=0 mergedIncoming=0
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40032) role=SECOND_PASS roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=1 wireRejects=3 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:06] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=36455 anchor=(-20370,-39840)]
+[00:12:06] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=50928 anchor=(-20288,-39840)]
+[00:12:06] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=76344 anchor=(-20144,-39840)]
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20370,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20370,-39840
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20288,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20288,-39840
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20144,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20144,-39840
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@HANDOFF_DISABLED_TYPED:null:0:mouth=-20016,-39520
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@ACCEPTED:UNRESOLVED:106:mouth=-19934,-39668
+[00:12:06] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-20016,-39520
+[00:12:23] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-40,-78) solved in 29415 ms (model=D8, hier=false, grid=353x353, reaches=26, lake=10441, channel=2070, margin=0ms, resolved=112502/124609 basins=12 dry=101)
+[00:12:23] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-40,-78) wall=29415ms (includes downstream work and waits; CPU unmeasured)
+[00:12:36] [main/INFO] [geogenesis/]: [SEW] polys=66 bridges=35 gap=3
+[00:12:36] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=11597 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:36] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40544) role=PRIMARY roleConflict=false ports=2 anchorExact=2 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:37] [main/INFO] [geogenesis/]: [SEW] polys=66 bridges=35 gap=3
+[00:12:37] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=17303 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=66 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=40 sea=0 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=2 exitSeeds=2 ports=2 pending=0 mergedIncoming=0
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40544) role=SECOND_PASS roleConflict=false ports=2 anchorExact=2 pendingExits=0 wiredIncoming=1 wireRejects=2 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:37] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=57282 anchor=(-19740,-40352)]
+[00:12:37] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=94700 anchor=(-19528,-40352)]
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19740,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19740,-40352
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19528,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19528,-40352
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@HANDOFF_DISABLED_TYPED:null:0:mouth=-19520,-40352
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@ACCEPTED:UNRESOLVED:92:mouth=-19368,-40254
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19528,-40352@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19528,-40352
+[00:12:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19520,-40352
+[00:12:50] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-39,-79) solved in 26894 ms (model=D8, hier=false, grid=353x353, reaches=66, lake=7921, channel=3213, margin=0ms, resolved=123359/124609 basins=32 dry=181)
+[00:12:50] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-39,-79) wall=26894ms (includes downstream work and waits; CPU unmeasured)
+[00:12:50] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1259,-2512): sample=13ms extract=7ms hydro=56938ms total=56958ms
+[00:12:58] [main/INFO] [geogenesis/]: [SEW] polys=58 bridges=50 gap=3
+[00:12:58] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=23009 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:58] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40032) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:59] [main/INFO] [geogenesis/]: [SEW] polys=60 bridges=53 gap=3
+[00:12:59] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=30493 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=60 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=3 ends: lake=17 sea=0 join=40 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40032) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=3 wireRejects=1 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:12:59] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=90575 anchor=(-19552,-39618)]
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@HANDOFF_DISABLED_TYPED:null:0:mouth=-19968,-39840
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@ACCEPTED:UNRESOLVED:102:mouth=-19934,-39668
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39662@HANDOFF_DISABLED_TYPED:null:0:mouth=-19552,-39662
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39662@ACCEPTED:JOIN:3:mouth=-19558,-39660
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39618@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19552,-39618
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39504@HANDOFF_DISABLED_TYPED:null:0:mouth=-19552,-39504
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39504@ACCEPTED:JOIN:86:mouth=-19646,-39348
+[00:12:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19968,-39840
+[00:13:16] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-39,-78) solved in 24736 ms (model=D8, hier=false, grid=353x353, reaches=60, lake=1437, channel=4172, margin=0ms, resolved=117576/124609 basins=21 dry=174)
+[00:13:16] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-39,-78) wall=24736ms (includes downstream work and waits; CPU unmeasured)
+[00:13:16] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1254,-2511): sample=9ms extract=7ms hydro=25223ms total=25240ms
+[00:13:18] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1262,-2502): sample=9ms extract=11ms hydro=102ms total=123ms
+[00:13:18] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[00:13:18] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[00:13:23] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+[00:13:26] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=42
+[00:13:48] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[00:13:48] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=38233 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:13:48] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:13:50] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[00:13:50] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=41435 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=28 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=1 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8608,-10734@LAKE:MOUTH_LAKE:0:mouth=-8608,-10734
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8528,-10656@LAKE:MOUTH_LAKE:0:mouth=-8528,-10656
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@HANDOFF_DISABLED_TYPED:null:0:mouth=-8256,-10656
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@ACCEPTED:UNRESOLVED:216:mouth=-8118,-10244
+[00:13:50] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8256,-10656
+[00:14:05] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-21) solved in 38830 ms (model=D8, hier=false, grid=353x353, reaches=28, lake=5193, channel=2515, margin=0ms, resolved=90739/124609 basins=6 dry=69)
+[00:14:05] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-21) wall=38830ms (includes downstream work and waits; CPU unmeasured)
+[00:14:05] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-519,-650): sample=75ms extract=2847ms hydro=38834ms total=41757ms
+[00:14:22] [main/INFO] [geogenesis/]: [SEW] polys=46 bridges=22 gap=3
+[00:14:22] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=44637 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:14:22] [main/INFO] [geogenesis/]: [SEW] polys=47 bridges=22 gap=3
+[00:14:22] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=48473 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:14:22] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=31 sea=0 join=16 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[00:14:41] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-21) solved in 35428 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=7766, channel=2369, margin=0ms, resolved=120356/124609 basins=25 dry=117)
+[00:14:41] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-21) wall=35428ms (includes downstream work and waits; CPU unmeasured)
+[00:14:41] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-518,-650): sample=8ms extract=5ms hydro=35439ms total=35452ms
+[00:14:55] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=19 gap=3
+[00:14:55] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=52319 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:14:55] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=19 gap=3
+[00:14:55] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=55413 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:14:55] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=36 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=21 sea=3 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=1
+[00:15:20] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-20) solved in 38500 ms (model=D8, hier=false, grid=353x353, reaches=36, lake=4043, channel=1580, margin=0ms, resolved=86874/124609 basins=24 dry=78)
+[00:15:20] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-20) wall=38500ms (includes downstream work and waits; CPU unmeasured)
+[00:15:20] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-519,-646): sample=14ms extract=7ms hydro=38503ms total=38525ms
+[00:15:33] [main/INFO] [geogenesis/]: [SEW] polys=113 bridges=51 gap=3
+[00:15:33] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=58507 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-10336) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:15:33] [main/INFO] [geogenesis/]: [SEW] polys=115 bridges=54 gap=3
+[00:15:33] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=64303 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=115 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=2 ends: lake=88 sea=0 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-10336) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=2 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -8096,-10032@HANDOFF_DISABLED_TYPED:null:0:mouth=-8096,-10032
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -8096,-10032@ACCEPTED:JOIN:3:mouth=-8090,-10036
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -7776,-9902@HANDOFF_DISABLED_TYPED:null:0:mouth=-7776,-9902
+[00:15:33] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -7776,-9902@ACCEPTED:JOIN:3:mouth=-7774,-9898
+[00:15:53] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-20) solved in 32851 ms (model=D8, hier=false, grid=353x353, reaches=115, lake=13140, channel=2527, margin=0ms, resolved=120564/124609 basins=85 dry=188)
+[00:15:53] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-20) wall=32851ms (includes downstream work and waits; CPU unmeasured)
+[00:15:53] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-518,-646): sample=8ms extract=6ms hydro=32857ms total=32872ms
+[00:15:53] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[00:15:53] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[00:15:57] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+[00:16:00] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=42
+[00:16:21] [main/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[00:16:21] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=70112 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:16:21] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:16:23] [main/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[00:16:23] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=73725 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:16:23] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=33 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=16 sea=0 join=14 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[00:16:23] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:16:37] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-22) solved in 36529 ms (model=D8, hier=false, grid=353x353, reaches=33, lake=3950, channel=1309, margin=0ms, resolved=119946/124609 basins=9 dry=113)
+[00:16:37] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-22) wall=36529ms (includes downstream work and waits; CPU unmeasured)
+[00:16:50] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[00:16:50] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=77338 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:16:50] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:16:51] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[00:16:51] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=81659 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=36 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=7 sea=12 join=13 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=1 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:16:51] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=90571 anchor=(-8800,-10954)]
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-8800,-10954
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@HANDOFF_DISABLED_TYPED:null:0:mouth=-8728,-11168
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@ORPHAN_DEAD_END:DEAD_END:103:mouth=-8708,-11028
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8800,-10954
+[00:16:51] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8728,-11168
+[00:17:05] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-22) solved in 28611 ms (model=D8, hier=false, grid=353x353, reaches=36, lake=5244, channel=2009, margin=0ms, resolved=96629/124609 basins=3 dry=35)
+[00:17:05] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-22) wall=28611ms (includes downstream work and waits; CPU unmeasured)
+[00:17:12] [main/INFO] [geogenesis/]: [SEW] polys=43 bridges=28 gap=3
+[00:17:12] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=85980 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:17:13] [main/INFO] [geogenesis/]: [SEW] polys=47 bridges=34 gap=3
+[00:17:13] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=91581 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:17:13] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=4 ends: lake=1 sea=22 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[00:17:29] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-21) solved in 23048 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=4, channel=2517, margin=0ms, resolved=123891/124609 basins=1 dry=15)
+[00:17:29] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-21) wall=23048ms (includes downstream work and waits; CPU unmeasured)
+[00:17:37] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[00:17:37] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=97292 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:17:37] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[00:17:37] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=100494 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=28 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=1 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8608,-10734@LAKE:MOUTH_LAKE:0:mouth=-8608,-10734
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8528,-10656@LAKE:MOUTH_LAKE:0:mouth=-8528,-10656
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@HANDOFF_DISABLED_TYPED:null:0:mouth=-8256,-10656
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@ACCEPTED:UNRESOLVED:216:mouth=-8118,-10244
+[00:17:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8256,-10656
+[00:17:51] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-21) solved in 22469 ms (model=D8, hier=false, grid=353x353, reaches=28, lake=5193, channel=2515, margin=0ms, resolved=90739/124609 basins=6 dry=69)
+[00:17:51] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-21) wall=22469ms (includes downstream work and waits; CPU unmeasured)
+[00:17:51] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-542,-675): sample=28ms extract=2990ms hydro=110666ms total=113684ms
+[00:17:52] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-539,-672): sample=12ms extract=4ms hydro=289ms total=306ms
+[00:17:52] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[00:17:52] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[00:17:56] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+[00:17:57] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=9139912035078620160
+[00:18:15] [main/INFO] [geogenesis/]: [SEW] polys=72 bridges=43 gap=3
+[00:18:15] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=103696 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:18:15] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,416) role=PRIMARY roleConflict=false ports=5 anchorExact=5 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:18:17] [main/INFO] [geogenesis/]: [SEW] polys=73 bridges=44 gap=3
+[00:18:17] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=112458 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:18:17] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=73 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=26 sea=5 join=37 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=5 exitSeeds=5 ports=5 pending=0 mergedIncoming=0
+[00:18:17] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,416) role=SECOND_PASS roleConflict=false ports=5 anchorExact=5 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:18:17] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -264,928@HANDOFF_DISABLED_TYPED:null:0:mouth=-264,928
+[00:18:17] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -264,928@ACCEPTED:JOIN:3:mouth=-268,922
+[00:18:17] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -96,656@LAKE:MOUTH_LAKE:0:mouth=-96,656
+[00:18:35] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,1) solved in 37420 ms (model=D8, hier=false, grid=353x353, reaches=73, lake=8607, channel=2664, margin=0ms, resolved=114774/124609 basins=19 dry=100)
+[00:18:35] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,1) wall=37420ms (includes downstream work and waits; CPU unmeasured)
+[00:18:35] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-18,57): sample=36ms extract=1371ms hydro=37441ms total=38849ms
+[00:18:49] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=38 gap=3
+[00:18:49] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=121228 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:18:49] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,928) role=PRIMARY roleConflict=false ports=11 anchorExact=11 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:18:50] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=38 gap=3
+[00:18:50] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=127577 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:18:50] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=51 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=7 sea=0 join=33 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=11 exitSeeds=11 ports=11 pending=0 mergedIncoming=0
+[00:18:50] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,928) role=SECOND_PASS roleConflict=false ports=11 anchorExact=11 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:19:07] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,2) solved in 32034 ms (model=D8, hier=false, grid=353x353, reaches=51, lake=2234, channel=5142, margin=0ms, resolved=123732/124609 basins=4 dry=84)
+[00:19:07] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,2) wall=32034ms (includes downstream work and waits; CPU unmeasured)
+[00:19:07] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-17,57): sample=18ms extract=20ms hydro=32046ms total=32085ms
+[00:19:20] [main/INFO] [geogenesis/]: [SEW] polys=49 bridges=27 gap=3
+[00:19:20] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=133926 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:19:20] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,416) role=PRIMARY roleConflict=false ports=8 anchorExact=8 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:19:20] [main/INFO] [geogenesis/]: [SEW] polys=50 bridges=28 gap=3
+[00:19:20] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=139831 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:19:20] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=50 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=16 sea=0 join=26 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=8 exitSeeds=8 ports=8 pending=0 mergedIncoming=0
+[00:19:20] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,416) role=SECOND_PASS roleConflict=false ports=8 anchorExact=8 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:19:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,1) 480,928@HANDOFF_DISABLED_TYPED:null:0:mouth=480,928
+[00:19:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,1) 480,928@ACCEPTED:JOIN:4:mouth=484,920
+[00:19:36] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,1) solved in 28382 ms (model=D8, hier=false, grid=353x353, reaches=50, lake=3691, channel=3036, margin=0ms, resolved=99658/124609 basins=11 dry=115)
+[00:19:36] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,1) wall=28382ms (includes downstream work and waits; CPU unmeasured)
+[00:19:36] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-7,57): sample=9ms extract=8ms hydro=28386ms total=28404ms
+[00:19:45] [main/INFO] [geogenesis/]: [SEW] polys=89 bridges=64 gap=3
+[00:19:45] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=145747 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,928) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:19:45] [main/INFO] [geogenesis/]: [SEW] polys=95 bridges=73 gap=3
+[00:19:45] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=155750 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=95 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=6 ends: lake=38 sea=0 join=54 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,928) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=6 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1116@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1116
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1116@ACCEPTED:JOIN:3:mouth=102,1114
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1170@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1170
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1170@ACCEPTED:JOIN:3:mouth=102,1168
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1376@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1376
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1376@ACCEPTED:JOIN:3:mouth=102,1378
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 98,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=98,1120
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 98,1120@ACCEPTED:JOIN:4:mouth=106,1118
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 224,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=224,1120
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 224,1120@ACCEPTED:JOIN:2:mouth=222,1122
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 270,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=270,1120
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 270,1120@ACCEPTED:JOIN:10:mouth=264,1140
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=344,1120
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@SHORT:DEAD_END:1:mouth=344,1120
+[00:19:45] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=344,1120
+[00:20:03] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,2) solved in 26908 ms (model=D8, hier=false, grid=353x353, reaches=95, lake=5781, channel=3946, margin=0ms, resolved=124037/124609 basins=19 dry=112)
+[00:20:03] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,2) wall=26908ms (includes downstream work and waits; CPU unmeasured)
+[00:20:03] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-6,58): sample=8ms extract=8ms hydro=26926ms total=26944ms
+[00:20:03] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-16,59): sample=18ms extract=19ms hydro=12ms total=50ms
+    OK  ???[???????????] ???? ??8/4 ???0/0 ????0 | ??? ???=8??/32??(???4??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????????èç???] ???? ??0/0 ???0/0 ????0 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????] ???? ??0/0 ???8/3 ????0 | ??? ???=0??/0??(???0??) ????=8??/24??(???3??) ???????=0??
+    OK  ???[??????÷“?????] ???? ??0/0 ???0/0 ????4 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=4??
+    OK  ???[??????????] ???? ??8/2 ???0/0 ????0 | ??? ???=8??/16??(???2??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????????????] ???? ??0/0 ???0/0 ????0 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=12345 center=(-20096,-40096) size=192 chunks view=[-20192,-40192]..[-20001,-40001]
+  ??(13077 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(124 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=42 center=(-8250,-10340) size=96 chunks view=[-8298,-10388]..[-8203,-10293]
+  ??(1170 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(74 ??) ???=1??/1??(???1??) ????=0??/0??(???0??) ???????=0??
+  NOTE ???????????§à???????????????????ÖÎ?§Ü?
+    [??] ???(-8267,-10383) ???115.002 | ????(-8266,-10383) ????114.685 | 1?? | ???? d114 ~114 ~113 d115
+    ?????????? = ????????
+    ??????????=???????? ?????¡À?(31,5)?????115.002?????1?ï‚
+      .....~~..............
+      ......~~.............
+      .......~.............
+      .......~~............
+      ........~~...........
+      .........~~#.........
+      ..........~~.........
+      ...........~~........
+      ............~~~......
+      ..............~~.....
+      ...............~~....
+    ?? row ????? x-10 ?? x+10??h=???? s=??????—¨????? s????
+       125.739 124.845 123.762 122.670 121.416 120.155 118.790 117.417 116.366 112.369 113.300 114.685 114.803 114.901 115.066 115.212 115.265 115.285 115.029 114.741 114.226
+             -       -       -       -       -       -       -       -       -     114     115       -       -       -       -       -       -       -       -       -       -
+  OK  ???? seed=42 center=(-8616,-10752) size=96 chunks view=[-8664,-10800]..[-8569,-10705]
+  ??(782 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(115 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=9139912035078620160 center=(-184,1013) size=192 chunks view=[-280,917]..[-89,1108]
+  ??(85 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(3725 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+PASS LakeShoreWallProbe
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.8/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 9m 15s
+8 actionable tasks: 2 executed, 6 up-to-date

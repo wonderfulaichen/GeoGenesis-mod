@@ -162,6 +162,121 @@ public final class SurfaceTile {
     public double gravel(int x, int z) { return gravel[index(x, z)]; }
     public double solutePotential(int x, int z) { return solutePotential[index(x, z)]; }
 
+    // ---- 连续 wu 坐标投影（应用层把 wu 场投影到 MC block 时用；不改 wu 网格数据）----
+    /**
+     * 连续 wu 坐标双线性采样（端点钳制到本 tile）。
+     * <p>应用层以 {@code wu = block / horizontalScale} 逐 block 取样 —— 避免把 1wu 格
+     * 直接复制成 {@code hs×hs} 的方块（2026-12-28 实机 2×2 材质马赛克）。</p>
+     */
+    private double bilinear(double wuX, double wuZ, double[] field) {
+        if (size <= 1) return field[0];
+        double lx = wuX - originX, lz = wuZ - originZ;
+        if (lx <= 0.0) lx = 0.0; else if (lx >= size - 1) lx = size - 1.0;
+        if (lz <= 0.0) lz = 0.0; else if (lz >= size - 1) lz = size - 1.0;
+        int x0 = (int) Math.floor(lx), z0 = (int) Math.floor(lz);
+        if (x0 >= size - 1) x0 = size - 2;
+        if (z0 >= size - 1) z0 = size - 2;
+        double tx = lx - x0, tz = lz - z0;
+        int i00 = z0 * size + x0;
+        int i10 = i00 + 1, i01 = i00 + size, i11 = i01 + 1;
+        double top = field[i00] + (field[i10] - field[i00]) * tx;
+        double bottom = field[i01] + (field[i11] - field[i01]) * tx;
+        return top + (bottom - top) * tz;
+    }
+
+    public double groundEAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, groundE); }
+    public double groundYAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, groundY); }
+    public double waterDepthAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, waterVolume) / cellArea; }
+    public double regolithBlocksAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, regolithBlocks); }
+    public double sandAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, sand); }
+    public double siltAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, silt); }
+    public double clayAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, clay); }
+    public double gravelAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, gravel); }
+    public double solutePotentialAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, solutePotential); }
+    public double temperatureAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, temperature); }
+    public double humidityAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, humidity); }
+    public double precipitationAt(double wuX, double wuZ) { return bilinear(wuX, wuZ, precipitation); }
+
+    // ---- 跨 tile 连续采样与坡度插值（应用层投影用，消除单 tile 端点钳制与坡度锯齿）----
+    @FunctionalInterface
+    public interface FieldSource {
+        SurfaceTile tile(int wuX, int wuZ);
+    }
+
+    @FunctionalInterface
+    public interface NodeValue {
+        double value(SurfaceTile tile, int x, int z);
+    }
+
+    /**
+     * 跨 tile 的双线性插值：节点值通过 {@link FieldSource} 取真实全局 wu 节点，
+     * 不在单个 tile 边缘钳制。邻 tile 确实不存在时才回落到 {@code fallback} 内钳制。
+     */
+    public static double bilinearAcross(FieldSource src, SurfaceTile fallback,
+                                        double wuX, double wuZ, NodeValue f) {
+        int x0 = (int) Math.floor(wuX), z0 = (int) Math.floor(wuZ);
+        double tx = wuX - x0, tz = wuZ - z0;
+        double v00 = nodeValue(src, fallback, x0, z0, f);
+        double v10 = nodeValue(src, fallback, x0 + 1, z0, f);
+        double v01 = nodeValue(src, fallback, x0, z0 + 1, f);
+        double v11 = nodeValue(src, fallback, x0 + 1, z0 + 1, f);
+        double top = v00 + (v10 - v00) * tx;
+        double bottom = v01 + (v11 - v01) * tx;
+        return top + (bottom - top) * tz;
+    }
+
+    private static double nodeValue(FieldSource src, SurfaceTile fallback,
+                                    int x, int z, NodeValue f) {
+        SurfaceTile t = src != null ? src.tile(x, z) : null;
+        if (t == null) t = fallback;
+        if (t == null) return 0.0;
+        int cx = Math.max(t.originX(), Math.min(x, t.originX() + t.size() - 1));
+        int cz = Math.max(t.originZ(), Math.min(z, t.originZ() + t.size() - 1));
+        return f.value(t, cx, cz);
+    }
+
+    private static double groundYNode(FieldSource src, SurfaceTile fallback, int x, int z) {
+        return nodeValue(src, fallback, x, z, (t, nx, nz) -> t.groundY(nx, nz));
+    }
+
+    /**
+     * 坡度插值（x 分量）：先在整数 wu 节点用中心差分求坡度，再对坡度值双线性插值。
+     *
+     * <p>不能先双线性插值 groundY 再差分：分段线性函数的导数在格点处阶跃，
+     * 对插值场求差分会把阶跃放大成随 block 位置跳变的锯齿坡度（2026-12-28 实机网格）。</p>
+     */
+    public static double bilinearSlopeX(FieldSource src, SurfaceTile fallback,
+                                        double wuX, double wuZ) {
+        return bilinearAcross(src, fallback, wuX, wuZ, (t, nx, nz) -> {
+            double cb = t.cellBlocks();
+            double gx = (groundYNode(src, t, nx + 1, nz) - groundYNode(src, t, nx - 1, nz)) / (2.0 * cb);
+            return Double.isFinite(gx) ? gx : 0.0;
+        });
+    }
+
+    /** 坡度插值（z 分量），口径同 {@link #bilinearSlopeX}。 */
+    public static double bilinearSlopeZ(FieldSource src, SurfaceTile fallback,
+                                        double wuX, double wuZ) {
+        return bilinearAcross(src, fallback, wuX, wuZ, (t, nx, nz) -> {
+            double cb = t.cellBlocks();
+            double gz = (groundYNode(src, t, nx, nz + 1) - groundYNode(src, t, nx, nz - 1)) / (2.0 * cb);
+            return Double.isFinite(gz) ? gz : 0.0;
+        });
+    }
+
+    /** 将连续 wu 坐标钳制到本 tile 内的整格坐标（离散字段最近邻读取用）。 */
+    public int cellX(double wuX) {
+        int v = (int) Math.floor(wuX);
+        int hi = originX + size - 1;
+        return v < originX ? originX : Math.min(v, hi);
+    }
+
+    public int cellZ(double wuZ) {
+        int v = (int) Math.floor(wuZ);
+        int hi = originZ + size - 1;
+        return v < originZ ? originZ : Math.min(v, hi);
+    }
+
     public void setMaterial(int x, int z, SurfaceMaterial m) {
         int i = index(x, z);
         if (m == null) {

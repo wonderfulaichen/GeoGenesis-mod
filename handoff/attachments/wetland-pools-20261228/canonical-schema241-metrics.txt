@@ -1,0 +1,12 @@
+=== 正典规格图（走【生产 provider】⇒ 图 = 游戏会落的水）===
+seed=9139912035078620160 centre=(-540,1137) radius=700 ⇒ 1401x1401
+REGION=512 HALO=96 STEP=4（生产生效值）
+SKELETON_TRACE=true CROSS_PASS=true ⇒ 实际代码线=SKELETON+WORLD WorldBasinFlow 世界图（worldRegion）
+chunks=8190 耗时=607.0s
+湖格=199415 (10.16%)  河道格=47408 (2.42%)
+
+⚠ 本模式下 radius/model/streamSamples 参数不适用（窗口由 REGION 决定）
+判据：湖=lakePlan；河=fillWater && waterSurfaceY>carvedGroundY（与 GeoGenesisGenerator:781 一致）
+底图=ViewSpec.contourFixed（与 provider 探针同色标，跨图可比）
+
+FILE=D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\hydro-reassessment\canonical-1798389219942\canonical.png

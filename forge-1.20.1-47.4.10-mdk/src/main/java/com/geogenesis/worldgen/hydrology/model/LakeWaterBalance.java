@@ -64,7 +64,8 @@ public final class LakeWaterBalance {
     public record Result(double[] depth, boolean[] lake, List<Basin> basins, int dryBasins,
                          double runoffPerCell, java.util.Map<Integer, Double> overflowAt,
                          java.util.Map<Integer, Double> basinLevelAt,
-                         int[] basinId, int[] basinOutlet) {
+                         int[] basinId, int[] basinOutlet,
+                         int dryDepth, int dryArea, int dryBalance, int dryPlaya) {
         /**
          * 兼容旧 7 参构造（探针 A/B 与小合成用例）。
          * 不带盆地身份时 basinId/basinOutlet 为 null ⇒ 调用方须回退旧语义。
@@ -73,7 +74,15 @@ public final class LakeWaterBalance {
                       double runoffPerCell, java.util.Map<Integer, Double> overflowAt,
                       java.util.Map<Integer, Double> basinLevelAt) {
             this(depth, lake, basins, dryBasins, runoffPerCell, overflowAt, basinLevelAt,
-                    null, null);
+                    null, null, 0, 0, 0, 0);
+        }
+        /** 兼容旧 9 参构造（诊断探针合成 Result；dry 细分字段置 0）。 */
+        public Result(double[] depth, boolean[] lake, List<Basin> basins, int dryBasins,
+                      double runoffPerCell, java.util.Map<Integer, Double> overflowAt,
+                      java.util.Map<Integer, Double> basinLevelAt,
+                      int[] basinId, int[] basinOutlet) {
+            this(depth, lake, basins, dryBasins, runoffPerCell, overflowAt, basinLevelAt,
+                    basinId, basinOutlet, 0, 0, 0, 0);
         }
     }
 
@@ -438,6 +447,7 @@ public final class LakeWaterBalance {
         java.util.List<Integer> basinOutletList = new ArrayList<>();
         double runoffPerCell = climate.precipitation() * climate.runoffCoeff() * cellArea;
         int dry = 0;
+        int dryDepth = 0, dryArea = 0, dryBalance = 0, dryPlaya = 0;
 
         for (int start = 0; start < cells; start++) {
             if (visited[start] || !isLakePot[start]) continue;
@@ -475,6 +485,7 @@ public final class LakeWaterBalance {
             //   实测背景：本窗口 64 个洼地中有 62 个只有 1~2 格，全是坡度上的噪声级微凹点。
             if (sill - lowest < MIN_VISIBLE_DEPTH) {
                 dry++;
+                dryDepth++;
                 liquidate(depth, lake, group);
                 continue;
             }
@@ -525,6 +536,7 @@ public final class LakeWaterBalance {
             double physicalArea = group.size() * cellArea;
             if (dropTinyBasins && physicalArea < MIN_VISIBLE_AREA) {
                 dry++;
+                dryArea++;
                 liquidate(depth, lake, group);
                 continue;
             }
@@ -584,7 +596,7 @@ public final class LakeWaterBalance {
                 }
             }
             double evapOut = playa ? 0.0 : climate.evaporation() * areaCells * cellArea;
-            if (!playa && areaCells <= 0) { dry++; liquidate(depth, lake, group); continue; }
+            if (!playa && areaCells <= 0) { dry++; dryBalance++; liquidate(depth, lake, group); continue; }
             // ★ 溢流量 = 来水 − 蒸发。只有【蓄满】的湖才有净出流：
             //   未蓄满 ⇒ 水面低于鞍口 ⇒ 全部来水被蒸发消耗 ⇒ 下游无径流。
             //   这正是"沙漠无河"的物理来源，不需要额外开关。
@@ -592,7 +604,7 @@ public final class LakeWaterBalance {
             if (outflow > 0 && outletKey >= 0) {
                 overflowAt.merge(outletKey, outflow, Double::sum);
             }
-            if (playa) { dry++; playas++; }
+            if (playa) { dry++; dryPlaya++; playas++; }
             if (tarn) tarns++;
             basins.add(new Basin(seed, bed[seed], sill, playa ? bed[seed] : lakeLevel, areaCells,
                     catchment, inflow, evapOut, outflow, playa ? false : overflow, truncated,
@@ -607,7 +619,7 @@ public final class LakeWaterBalance {
         int[] basinOutlet = new int[basinOutletList.size()];
         for (int i = 0; i < basinOutlet.length; i++) basinOutlet[i] = basinOutletList.get(i);
         return new Result(depth, lake, basins, dry, runoffPerCell, overflowAt, basinLevelAt,
-                basinId, basinOutlet);
+                basinId, basinOutlet, dryDepth, dryArea, dryBalance, dryPlaya);
     }
 
     /**

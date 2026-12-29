@@ -1,13 +1,13 @@
 ---
 编号: R004
-状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态已落地；地表视觉分类器与全群系自研树已接 MC 世界生成；配置屏树木页含内嵌 3D 缩略图；2026-12-21 树形/叶簇/青年树/底部叶/预览 i18n 验收；2026-12-27 分枝像素线/叶簇末端/树顶/树底修复（§8.18））
+状态: 实施中（V1 2D / V2A 3D 渲染器 / V2B 小片林 / 生长式形态已落地；地表视觉分类器与全群系自研树已接 MC 世界生成；配置屏树木页含内嵌 3D 缩略图；2026-12-21 树形/叶簇/青年树/底部叶/预览 i18n 验收；2026-12-27 分枝像素线/叶簇末端/树顶/树底修复（§8.18）；2026-12-28 坡度/湿地高度/风蚀暴露修订（§8.21）；气候两极化/水潭同源/湖泊可见深度（§8.22）；湖泊河流汇入规则纠偏（§8.23））
 建立: 2026-12-12
-最后核实: 2026-12-27
+最后核实: 2026-12-28
 ---
 
 # 地表方块与植被形态系统设计
 
-> 最近变更索引：§8.13 实机接线收尾 → §8.14 配置面板/性能/缓存重构 → §8.15 树木 3D 预览与性能优化 → §8.16 树形/叶簇/青年树/预览 i18n 修订（2026-12-21）→ §8.17 湖泊双层渲染（2026-12-24）→ §8.18 分枝像素线/叶簇末端/树顶/树底修复（2026-12-27）；旧 §8.12.4 为其之前的 HUD/种子框修复记录。
+> 最近变更索引：§8.13 实机接线收尾 → §8.14 配置面板/性能/缓存重构 → §8.15 树木 3D 预览与性能优化 → §8.16 树形/叶簇/青年树/预览 i18n 修订（2026-12-21）→ §8.17 湖泊双层渲染（2026-12-24）→ §8.18 分枝像素线/叶簇末端/树顶/树底修复（2026-12-27）→ §8.19 树形态/2×2 投影修复（2026-12-28）→ §8.20 填水缺口/树距/材质分层（2026-12-28）→ §8.21 坡度/湿地高度/风蚀暴露（2026-12-28）→ §8.22 气候两极化/水潭同源/湖泊可见深度（2026-12-28）→ §8.23 湖泊河流汇入规则纠偏（2026-12-28）；旧 §8.12.4 为其之前的 HUD/种子框修复记录。
 
 > **本文是什么**：记录用户 2026-12-12 提出的“地表纹理 + 随机树木”新系统方向。
 > **明确边界（用户已纠正）**：
@@ -769,3 +769,56 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **树顶封叶**：非锥/柱冠形主干最后一格让给顶冠叶团（`trunk` skipLast）；`CrownShapes.layerCentered` 支持半格中心，2×2 干以树干几何中心 `(tx+0.5, tz+0.5)` 生成顶冠（不靠加大半径）；顶层不留噪声空洞。8 树种成树顶层原木叶覆盖自检 `uncoveredTop=0`。
 - **树底贴地**：`GeoGenesisGenerator.placeCustomTrees` 对 `WORLD_SURFACE - 1` 向下穿过 `canBeReplaced()` 覆盖物（草/花/雪层等）取真正实心地表；覆盖物下是空气/水/邻树冠则跳过。
 - **验证**：`runTree3DProbe` PASS、`runTreeConnectivityProbe` PASS（384 棵 / 0 孤立 / 0 坏叶距）、`runForest3DProbe` PASS、`verifyBaseCore` PASS、`runDocGuard` PASS；旧存档已生成区块需新世界/未探索区块才生效。
+- **2026-12-28 补丁**：`GrowthTreeLayout.trunk` 的 `skipLast` 不再抽掉 `PALM` 的顶端主干格。此前棕榈顶芯叶在 `topY+1`、叶环在 `topY` 一圈放射，抽掉 `topY` 原木后叶环与原木只对角相邻（6 邻域不可达）⇒ `LeafDistances` 裁掉整圈叶（`palm leafBlocks=0`，`runBiomeFormProbe` 红）；恢复该格后 `runBiomeFormProbe` PASS。
+
+#### 8.19 2026-12-28 实机两 bug 修复：树形态/群系生态 + 地表投影去 2×2 方格（SCHEMA 242）
+
+- **用户实机反馈**：① 内陆沼泽出现“椰子树”形态树（并非沿海）；② 方块应用落地出现规则 2×2 方格（红叉标注）。
+- **树 bug 根因**：`GeoGenesisGenerator.placeCustomTrees` 的树形态群系采样写死 `new BlockPos(bx, 64, bz)`。截图地表 `Y≈162`，`Y=64` 落在 `DEEP_DARK_MIN_DEPTH=72` 以下的深暗带/洞穴群系覆盖层 ⇒ 返回 `minecraft:deep_dark`（或洞穴群系），`BiomeFormResolver` 精确/标签映射全 miss，跌入气候兜底 `nearWater && t>0.50 && sand>0.40 → palm`（palette 为 JUNGLE）；且棕榈门控只有“8 邻有水”，没有沿海约束。另 `TreePlacementScanner` 按 wu 格候选，树锚点 `floor(wu*hs)` 固定在 2×2 网格上。
+- **树修复**：① 群系采样改 `level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz)`（当前地表高度），不再读固定 `Y=64`；② `SurfaceVisualInput` 新增 `nearSea`（8 邻 `seaMask || waterKind==WATER_SEA`，由 `SurfaceVisualAdapter.nearSea` 计算），`BiomeFormResolver.climateFormId` 的 palm 条件改 `ground.nearSea() && t>0.50 && sand>0.40`（内陆河/湖/沼泽水边不置位）；③ `TreePlacement` 新增 `anchorBlockX/Z`，`StaticTreeLayout.blockAnchor` 在 wu 格内按 seed 确定性取一个方块列，`GeoGenesisGenerator.placeCustomTrees` 改用块级锚点（不再钉在 2×2 网格）。
+- **群系侧（配合）**：`BiomeClassifier.wetlandVariant` 热带湿地一律 `mangrove_swamp` 改为仅滨海低地才 `mangrove_swamp`（`cell.e ∈ (0, TerrainScale.COASTAL_WETLAND_MAX_E=0.08]`，约 `BEACH_MAX_E` 2.7 倍）；内陆热带湿地（如 Y≈162、e≈0.24 的高地沼泽）回 `swamp`；`pickKey` 的 `case LAKE` 热分支同判据。
+- **2×2 根因**：高度本身逐 block 连续采样（`generateChunkBody` 每块 `sample(toWu(block))`、`ParticleTile.at` 双线性），不是 2×2 高度复制。2×2 来自应用层把 1wu 格的 `SurfaceTile` 按 `floor(block/hs)` 读取/缓存：`GeoGenesisGenerator.SurfaceVisualSampler` 每 wu 格分类一次（2×2 共享 Decision：顶/填充块、雪、水床）；`CellGenerator.applySurfaceMaterial` 用 `floor(wu)` 读材料。核心设计（wu 坐标系 + 可调 `horizontalScale`，默认 2.0 = 1wu 2 方块）无问题，错在应用层投影把 wu 格当像素复制。
+- **2×2 修复**：① `SurfaceTile` 增连续 wu 双线性读取（`groundEAt/groundYAt/waterDepthAt/regolithBlocksAt/sandAt/siltAt/clayAt/gravelAt/solutePotentialAt/temperatureAt/humidityAt/precipitationAt`，端点钳制到本 tile）；② `SurfaceVisualAdapter.sampleBlock(tile, blockX, blockZ, hs, snowLineE, TileLookup)` 以 `wu=block/hs` 连续采样（连续量双线性、离散量岩性/水种/掩膜最近邻、坡度用连续 `groundY` 差分）；③ `SurfaceBlockClassifier.classifyAtBlock(in, blockX, blockZ)` 的逐格决胜抖动按 block 坐标（波长仍 7wu）；旧 `classify(in)` 保持原口径；④ 新增纯 Java `SurfaceBlockProjector` 作为 **wu 核心场 → block 投影的唯一生产入口**（`sample`/`decision`，`GeoGenesisGenerator.SurfaceVisualSampler` 只留 tile 只读缓存 + 注入雪线并委托它；以后应用层不再各自写 wu 整格取样/缓存）；⑤ `CellGenerator.applySurfaceMaterial` 改双线性读取；`SurfaceVisualAdapter.sample(int,int)` javadoc 注明仅限树生态/预览/探针，生产落块必须用 `sampleBlock/SurfaceBlockProjector`。核心高度/水文/侵蚀公式不变。
+- **树群系入口收口**：`GeoGenesisGenerator.surfaceBiomeId(level, bx, bz)` 成为树形态/地物读群系的唯一入口（内部读 `WORLD_SURFACE` 高度，禁止固定 Y）；`placeCustomTrees` 的形态采样、接管群系校验与 `chunkHasPilotBiome` 全部改调它。核心层/应用层边界不变（`SurfaceBlockProjector` 为纯 Java 核心文件）。
+- **新增回归守门**：`runSurfaceBlockProjectorProbe`（已并入 `runWorldgenGate`）在合成 `SurfaceTile` 上验证 `SurfaceTile` 连续 wu 双线性与 `SurfaceBlockProjector` 在 1wu 内不同 block 得到不同材质值（`sand≈.33/clay≈.67`，不得共享同一 wu 格值）；`runBiomeFormProbe` 增“内陆近水不落 palm / 海岸热沙落 palm”回归。
+- **验证**：`compileJava`/`compileDiagnosticsJava` PASS；`verifyBaseCore`（核心 165 / 白名单 62）/`verifyTerrainScale`/`runConfigKeyGuardProbe`/`runBiomeFormProbe`（含 inland near-water 不落 palm、coastal 落 palm 回归）/`runBiomeAdditionProbe`（滨海/内陆两例回归）/`runSurfaceBlockProjectorProbe`（新增）/`runTreeConnectivityProbe`（384/0/0）/`runTree3DProbe`/`runSurfaceVisualProbe` PASS；`runWorldgenGate` 各探针任务全部 PASS（27m11s；唯一红为新增 `TerrainScale.COASTAL_WETLAND_MAX_E` 未登记机器核对表，已在 `PARAMETERS-V2.md` §八 补行并单跑 `verifyV2ParameterRegistry` PASS；新增 `runSurfaceBlockProjectorProbe` 单独复跑 PASS）；`runMcRuntimeGate` PASS（ALL CHECKS PASS，chunks failed=0，lakeShore water=2040 exposed=0；抽取 `SurfaceBlockProjector` 后重跑 PASS 5m50s）；`runDocGuard` PASS（tracked_docs=23 ids=37 dead_links=0）；`PreviewCacheKeys.SCHEMA_VERSION=242`。旧存档已生成区块不重算，需新世界/未探索区块。
+
+#### 8.20 2026-12-28 填水缺口、树距/叠罗汉/根系与材质取色分层（SCHEMA 245→246）
+
+- **用户实机反馈**（SCHEMA 244 后）：① 河道中出现与水面齐平的长条干梁（填水缺口，坐标约 `(-1023, 93, 982)`）；② 树冠大量重叠、树长在别的树顶上（叠罗汉）、沼泽树根底座太弱；③ `gravel` 像石头颜色大面积团铺、裸岩不随高度显岩层层次。
+- **填水缺口根因与修复**：`ProductionSurfaceProbe`（走完整 `getChunkCells` + 水文写回 + `SurfaceColumnWater` 的生产 block 分类探针）实测该窗 `unfillableWaterCols=787`，787 列全部是 `sameFloor`（连续 `groundY < riverSurfaceY`，但同一整数层 → 落 0 格水），且全部来自 `applyLakeColumn`（lake/pool 列）——这些列原本已压床，但随后 `depositSediment` 把床高加回上限 `waterSurfaceY - 0.75`（如水面 88.8、床抬到 88.05，`floor` 又回到 88）。修法：新增 `GeoGenesisTerrain.alignFloodedWaterColumns` 放到 `depositSediment` **之后**执行，凡 `riverType != 0` 且连续水面高于地面的列确保 `floor(height) < floor(riverSurfaceY)`。修复后同窗口 `unfillableWaterCols: 787 → 0`，实际水柱 `3549 → 4336`（+787），`WATER_BED` 同步 1:1。
+- **树木重叠/叠罗汉/根系**：① `TreePlacementScanner` 由按 wu 格独立抽概率改为**确定性优先级 + 冠幅最小间距贪心竞争**（`MIN_DISTANCE_FACTOR=1.25`、下限 4.5 blocks，空间分桶，邻域外扩 `MAX_SEARCH_RADIUS_BLOCKS=16 blocks`），入选后按 `anchorBlockX/Z` 归属唯一窗口/chunk；`BiomeFormProbe` 新增回归：整窗扫描锚点集合 == 4 个子窗口扫描并集且互不重复，最小中心距 ≥4.4 blocks。② 原版 `Heightmap.OCEAN_FLOOR` 按 `blocksMotion()` 判定，**包含原木/树根**——旧 `findTreeBase` 会把先长树的树干当实心地表（叠罗汉）。改为 `isTreeGroundBlock`（排除 `RotatedPillarBlock`/`LeavesBlock`/植物/菌类/台阶地毯等）向下找自然地面，落块前 `hasNearbyTrunk` 拒绝锚点 3×3 列 4 blocks 内已有树干，落块循环禁止树体覆盖已有 `RotatedPillarBlock`。③ 沼泽橡/柳加 `oak_log` L 形基部根盘（`swampRootFlare`），红树气根用 `mangrove_roots` 外展扎入泥层（`waterlogged=false` 防陆地造水）。
+- **材质取色与岩层分层**：实测原版贴图均值 `gravel(131,127,126)`≈`stone(125,125,125)`。`SurfaceBlockClassifier`：① 裸岩 `rockBlock` 经 `StratumField.seqAt(in.rockSeqPacked, rockLayer+海拔层偏移)` 读真实打包岩层序列，崖壁随高度分带出不同岩层；页岩出露 `deepslate→stone`，石灰岩 `diorite→calcite`；② 碎石坡按岩性在同色系灰岩块（gravel/stone/andesite/tuff/calcite）中空间混配；③ 类别分数接近（比值 >0.74）时用空间相关噪声做次类软过渡；④ `coarse_dirt` 仅干旱低湿度薄土使用，薄湿土给 `dirt`。
+- **验证**：`BiomeFormProbe`（含树距/跨 chunk 回归）/`TreeConnectivityProbe`/`Tree3DProbe`/`verifyBaseCore`（核心 167/白名单 62）PASS；`runLakeShoreWallProbe` 默认四窗 PASS；`runMcRuntimeGate` PASS（ALL CHECKS PASS，lakeShore water=2040 exposed=0，chunks failed=0）。`PreviewCacheKeys.SCHEMA_VERSION=246`。旧存档已生成区块不重算。
+
+#### 8.21 2026-12-28 坡度阈值、湿地群系高度门槛与风蚀暴露（SCHEMA 247）
+
+- **用户实机反馈**：① 坡度判定偏松，“有一点角度就变方块”；② 群系不看地形高度，沼泽出现在山腰而非低谷；③ 怀疑风场侵蚀/降雨侵蚀等细节没有分析高度影响。
+- **坡度阈值重标定**（`SurfaceBlockClassifier`）：`SLOPE_LOW=0.14` 保持；碎石坡 `0.38→0.55`（约 29°）、裸岩陡崖 `0.65→0.85`（约 40°）；土壤覆盖从 `0.55` 起随坡度缓降、`1.15` 归零，不再一有角度就归零。标准窗 A 实测 `SCREE 9.99%→4.74%`、`SOIL 57.25%→59.72%`；tile slope P50 0.233 与 trueCell P50 0.233 一致，确认输入坡度本身无虚高。
+- **湿地群系高度门槛**（`BaseWorldSampler.wetlandPotential`）：旧判据用绝对 `e<0.28`，V2 高度映射下 `e=0.25` 约等于 `Y=121`（海平面 63，+58 blocks），把山腰算成低地。现改为：① 近海低地——海平面以上 `0~25 blocks` 满幅、`25~40 blocks` smoothstep 渐隐；② 高位局部洼地——`±16 wu`（默认 32 blocks）四向邻域均值比本格高 `2~6 blocks` 且本格距海 `≤30~45 blocks` 才补低地权重；③ 平坦度——`±2 wu`（默认 8 blocks 跨度）高差坡度 `0.18~0.45` 渐隐。`BiomeAdditionProbe` 实测 `swampHeight: n=94 avg=83.9 max=101.2 high(>120)=0`（修改前 avg=93.1 max=122.3），并新增 `check(highWet==0)` 守门。
+- **风蚀高度暴露**（`WindErosion.applyWindExposure`）：在 `fill` 末尾按迎风 `up2/up4` 高差 + 局部脊线 `crest` 计算暴露度，`erodible[i] *= 0.55 + 0.90*exposure`——迎风坡/山脊加强、背风坡遮蔽；`groundAt` 处理 halo 越界。降雨侵蚀审计确认原本已有 `PrecipField` 迎风抬升/雨影与坡度出生门，非“无高度影响”。
+- **运行时门禁结构口径**（`RuntimeChainAcceptance`）：主窗口按 seed 42 历史沼泽小屋锚定，湿地判据更新后该小屋不再生成 ⇒ `structureStarts=0`。门禁改为向窗口周边 9×9 区块扫到 `STRUCTURE_STARTS`（`nearbyStarts=90 / validNonEmpty=90`）；结构 piece 覆盖水顶的列单列 `waterTopStructure`（本次 7 列，均为村庄道路 `dirt_path`），只有未被结构覆盖且顶块为空/非水的列才计 `waterTopBad`。`runMcRuntimeGate` PASS：`waterPlanned=66 waterTopOk=59 waterTopBad=0 waterTopStructure=7`，两个湖岸附加窗 `lakeCells=902/408`、`lakeShore waterBlocks=2000 exposedSides=0`。
+- **验证**：`runBiomeAdditionProbe`（含 `highWet==0`）/`runBiomeFormProbe`/`runSurfaceBlockProjectorProbe`/`runTreeConnectivityProbe`/`runLakeShoreWallProbe` PASS；`runMcRuntimeGate` PASS（5m37s）。`PreviewCacheKeys.SCHEMA_VERSION=247`。旧存档已生成区块不重算，需新世界/未探索区块。
+
+#### 8.22 2026-12-28 群系气候两极化、沼泽水潭同源与湖泊可见深度（SCHEMA 248）
+
+- **用户实机反馈**：① 群系分布仍不合理，怀疑温度/湿度没有“两极变化分布”；② 沼泽的水潭不跟着沼泽群系；③ 部分四周几十格地形的最低谷没有湖。
+- **气候两极化实测与修复**：
+  - `ClimateBiomeProbe` 旧默认窗（±1536 blocks）实测：温度十分位图整片为 9（`temp≥0.8`）、湿度 7~9，群系标签全是 `j/J/s`（热带雨林/季雨林/热带草原）；温度纬向剖面到 `z≈8000 wu` 才 `temp≈-0.77`。根因：物理气候 `latitudeScale=6000 wu`（极地约 18850 blocks 外）在出生点周边恒为赤道热区；湿度本身不含纬向降水廓线（只有降水含 `LatPrecipProfile`），且赤道 ×1.4 后被 0.70 归一饱和。
+  - ★ **解耦设计**：直接把物理 `latitudeScale/humidity` 改掉会连带改变降水→风化→侵蚀→河道（实测 `runMcRuntimeGate` seed42 主窗 `waterPlanned=0`、中心线探针 ⑦ 孤立团 0→2）。最终采用 **`BaseWorldSampler.applyBiomeClimateOverlay(BaseColumn,x,z)`**：只在 `CellGenerator.sample` 生成 `Cell`（群系/预览/地表分类/群系源）时用独立 `BIOME_LATITUDE_SCALE=1000 wu` 重算 `temperature/humidity/precipitation/biomeType/snowLineE/snow`，并在 `humidity` 叠加 `1.25*(LatPrecipProfile.at(lat)-0.75)`（ITCZ 湿→副热带干→中纬湿→极地干）；**侵蚀/水文消费的 `BaseWorldSampler.sample` 仍保持原 6000 wu 物理气候与降水/风化/regolith** ⇒ 地形、水文、旧资产逐位不变。
+  - 结果：新默认窗群系标签从全热带变为 `f / , / D / j / J` 混合；`runBiomeAdditionProbe` 扫描同 seed 群系 top 出现 `snowy_plains(1439) / desert(483) / sparse_jungle(428) / grove(263) / jungle(225) / badlands(206) / windswept_hills / savanna / dark_forest / bamboo_jungle / beach / meadow`，**BIOME ADDITION PASS**。
+- **沼泽水潭与沼泽群系同源**：旧 `wetlandPoolGate` 用 `smoothstep(0.05,0.30,wetland)`，而沼泽群系阈值是 `wetland>=0.03`，且闸门按 16wu 粗格双线性二次采样 ⇒ 群系是沼泽但无水潭/边界错位。现抽出 `BaseWorldSampler.WETLAND_BIOME_THRESHOLD=0.03`，`BiomeClassifier` 与 `BaseWorldSampler.wetlandPoolGate` 共用（闸门 `0.03→0.15` 平滑满幅）。`WetlandPoolProbe` 实测湿地窗 `wetland>=0.03` 66.7% 格、湖/坑随新闸门产出（图见 `build/wetland-probe/`）。
+- **湖泊缺失诊断与最小可见深度**：
+  - `LakeWaterBalance.Result` 增加 `dryDepth/dryArea/dryBalance/dryPlaya` 细分计数，`[HYDRO-MODEL]` 日志追加 `dryWhy=[depth=… area=… balance=… playa=…]`。
+  - 已知坐标窗 `(-1023,982)` 周边实测 `dry` 全部为 `depth`（`area/balance/playa = 0`）：33 个封闭洼地只有 2 个有湖；2 个“深度≥1 且面积≥11 但无湖”的洼地都在河道上（`riverType=1`），其余为深度 0.05~0.8 blocks 的浅洼。
+  - 新增 `runMissingLakeAuditProbe`（生产 Cell + priority-flood，列出无湖洼地中心/面积/深度/`riverType`）供坐标核实。
+  - ~~实际湖深不足 1 block 时抬到最低可见深度~~：该兜底已在 SCHEMA 249 撤回（绕过水量平衡、违背河流来水规则），见 §8.23。
+- **验证（2026-12-28 最终）**：`runBiomeAdditionProbe`/`runBiomeFormProbe`/`runCenterlineCrossSectionProbe`（验证窗 `(-140,137)` 恢复 ALL PASS，旧/新河格 29→31、孤立团 0→0、断口 0）/`runP1CellRenderProbe`（高度 SHA 不变）/`runConfigPanelCoverageProbe`/`runMcRuntimeGate`（`waterPlanned=66 waterTopOk=63 waterTopBad=0 waterTopStructure=3`，extraWindow + lakeShore PASS）PASS；`runWorldgenGate` + `runConfigEffectProbeAll` 全量 PASS（36m46s）。`PreviewCacheKeys.SCHEMA_VERSION=248`。旧存档已生成区块不重算。
+
+
+#### 8.23 2026-12-28 湖泊规则纠偏：必须有河流汇入（SCHEMA 249）
+
+- **用户实机纠正**：湖泊不能随便判定，必须要有河流汇入，并按河流大小/条数决定湖泊填水区域；实机看到湖泊与河流脱离，质疑是否另造独立湖。核对确认旧口径确实违反规则，且 SCHEMA 248 加的最低可见深度兜底也违背水量平衡。
+- **根因**：① `HydrologyPipeline.buildDischarge` 入湖账本 `capture` 给盆地内每格计入 `localRunoff` ⇒ 无河盆地也有 inflow 并算出湖面；② `LakeWaterBalance.assumeFullWhenUnfed` 默认 true ⇒ 无来水盆地按满湖发布；③ 248 的 `lowest + MIN_VISIBLE_DEPTH` 抬水位兜底绕过水量平衡。
+- **改法**：① 撤回最低可见深度兜底；② `capture` 只计盆地外河道格（`res.channel()`）流入盆地的 `res.discharge()`，不再计盆地内本地径流；无河道来水 ⇒ `inflow=0` ⇒ 干涸；③ 生产 `HydrologyPipeline` 构造 `LakeWaterBalance` 时 `.assumeFullWhenUnfed(false)`；④ 有河道来水时仍走 `solveLevel`：`requiredArea = inflow/(evaporation*cellArea)`，流量越大/来水河道越多 ⇒ 湖面越大。
+- **验证**：截图坐标附近（seed `9139912035078620160`，center `(-920,1000)`，192² blocks）改后仍有 2 个湖（66 格、38 格），各有 8/5 个相邻河道格且河面同层；区域日志新增 `dryWhy.balance` 干盆地，确认无河来水洼地不再成湖。`PreviewCacheKeys.SCHEMA_VERSION=249`。

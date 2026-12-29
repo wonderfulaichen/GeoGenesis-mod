@@ -61,7 +61,12 @@ public final class BiomeAdditionProbe {
                 "extreme cold snowy plains -> ice_spikes");
         Cell lake = cell(TerrainClass.LAKE, TerrainClass.LAKE, WhittakerType.TROPICAL_RAINFOREST,
                 0.4, 0.8, 0.7, -1, 0.0, 0.0);
-        checkKey(Biomes.MANGROVE_SWAMP, lake, "hot lake -> mangrove_swamp");
+        lake.e = 0.03;
+        checkKey(Biomes.MANGROVE_SWAMP, lake, "coastal hot lake -> mangrove_swamp");
+        Cell inlandLake = cell(TerrainClass.LAKE, TerrainClass.LAKE, WhittakerType.TROPICAL_RAINFOREST,
+                0.4, 0.8, 0.7, -1, 0.0, 0.0);
+        inlandLake.e = 0.20;
+        checkKey(Biomes.SWAMP, inlandLake, "inland hot lake -> swamp");
         checkKey(Biomes.OLD_GROWTH_BIRCH_FOREST, cell(TerrainClass.PLAIN, TerrainClass.PLATEAU,
                 WhittakerType.TEMPERATE_FOREST, 0.0, 0.2, 0.7, -1, 0.0, 0.0),
                 "plateau temperate forest -> old_growth_birch_forest");
@@ -91,7 +96,13 @@ public final class BiomeAdditionProbe {
         Cell mangrove = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.TROPICAL_RAINFOREST,
                 0.5, 0.7, 0.7, -1, 0.0, 0.0);
         mangrove.wetland = 0.9;
-        checkKey(Biomes.MANGROVE_SWAMP, mangrove, "wetland (hot) -> mangrove_swamp");
+        mangrove.e = 0.06;   // > BEACH_MAX_E(0.03)、≤ COASTAL_WETLAND_MAX_E(0.08)：非海滩的滨海湿地
+        checkKey(Biomes.MANGROVE_SWAMP, mangrove, "coastal wetland (hot) -> mangrove_swamp");
+        Cell inlandMangrove = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.TROPICAL_RAINFOREST,
+                0.5, 0.7, 0.7, -1, 0.0, 0.0);
+        inlandMangrove.wetland = 0.9;
+        inlandMangrove.e = 0.20;
+        checkKey(Biomes.SWAMP, inlandMangrove, "inland wetland (hot) -> swamp");
         Cell dryPlain = cell(TerrainClass.PLAIN, TerrainClass.PLAIN, WhittakerType.GRASSLAND,
                 0.0, 0.2, 0.7, -1, 0.0, 0.0);
         dryPlain.wetland = 0.0;
@@ -117,11 +128,13 @@ public final class BiomeAdditionProbe {
         TerrainParams tp = TerrainParams.defaults();
         CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
         gen.seed(42L);
-        int land = 0, dark = 0, forest = 0, windsweptForest = 0, swampCount = 0, mangroveCount = 0;
-        int beachCount = 0, snowyBeachCount = 0, stonyShoreCount = 0;
-        int pool45 = 0, pool65 = 0, pool85 = 0;
-        double maxWetland = 0.0;
-        java.util.Map<String, Integer> keyCounts = new java.util.HashMap<>();
+            int land = 0, dark = 0, forest = 0, windsweptForest = 0, swampCount = 0, mangroveCount = 0;
+            int beachCount = 0, snowyBeachCount = 0, stonyShoreCount = 0;
+            int pool45 = 0, pool65 = 0, pool85 = 0;
+            double maxWetland = 0.0;
+            double wetHSum = 0, wetHMax = -1e9; int wetHN = 0, highWet = 0;
+            String highWetExample = "";
+            java.util.Map<String, Integer> keyCounts = new java.util.HashMap<>();
         for (int wz = -8000; wz <= 12000; wz += 200) {
             for (int wx = -8000; wx <= 8000; wx += 200) {
                 Cell c = gen.sample(wx, wz);
@@ -138,6 +151,17 @@ public final class BiomeAdditionProbe {
                 if (Biomes.WINDSWEPT_FOREST.equals(k)) windsweptForest++;
                 if (Biomes.SWAMP.equals(k)) swampCount++;
                 if (Biomes.MANGROVE_SWAMP.equals(k)) mangroveCount++;
+                if (Biomes.SWAMP.equals(k) || Biomes.MANGROVE_SWAMP.equals(k)) {
+                    wetHN++; wetHSum += c.height; wetHMax = Math.max(wetHMax, c.height);
+                    if (c.height > 120) {
+                        highWet++;
+                        if (highWetExample.isEmpty()) {
+                            highWetExample = String.format(java.util.Locale.ROOT,
+                                    "(%d,%d) h=%.1f e=%.3f wetland=%.3f temp=%.2f", wx, wz,
+                                    c.height, c.e, c.wetland, c.temperature);
+                        }
+                    }
+                }
                 if (Biomes.BEACH.equals(k)) beachCount++;
                 if (Biomes.SNOWY_BEACH.equals(k)) snowyBeachCount++;
                 if (Biomes.STONY_SHORE.equals(k)) stonyShoreCount++;
@@ -150,10 +174,13 @@ public final class BiomeAdditionProbe {
                 beachCount, snowyBeachCount, stonyShoreCount);
         System.out.printf("  wetlandPool: >=.45=%d >=.65=%d >=.85=%d%n",
                 pool45, pool65, pool85);
+        System.out.printf("  swampHeight: n=%d avg=%.1f max=%.1f high(>120)=%d example=%s%n",
+                wetHN, wetHN == 0 ? 0 : wetHSum / wetHN, wetHMax, highWet, highWetExample);
         System.out.println("  biomes(top): " + top(keyCounts));
         check(dark > 0, "dark_forest appears in world climate scan");
         check(forest + windsweptForest > 0,
                 "ordinary forest family still appears after dark_forest variant");
+        check(highWet == 0, "swamp/mangrove not on high hillside (Y>120)");
         check(swampCount + mangroveCount > 0, "swamp family appears in world climate scan");
         check(swampCount + mangroveCount < Math.max(1, land / 5),
                 "swamp family does not flood the land (" + (swampCount + mangroveCount) + "/" + land + ")");

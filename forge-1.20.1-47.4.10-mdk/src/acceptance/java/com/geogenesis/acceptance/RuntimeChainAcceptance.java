@@ -27,6 +27,8 @@ import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -49,6 +51,11 @@ import org.apache.logging.log4j.Logger;
  * <p>Enabled by {@code -Dgeogenesis.runtimeGate=true}; exits non-zero on failure.
  * {@code -Dgeogenesis.runtimeGate.extraWindows="cx,cz;cx,cz"} 追加只做湖岸水墙检查的 3×3 窗口
  * （2026-12-26：湖列计划水块的 4 邻同 Y 不得是可穿透且不含流体的方块；海草等含水植物不算外露）。</p>
+ *
+ * <p>结构检查：主窗口只加载 3×3，jigsaw piece 可从邻近区块伸入，因此结构起点/包围盒按
+ * 窗口周边 {@value #STRUCTURE_SCAN_RADIUS}×2+1 个区块扫到 {@link ChunkStatus#STRUCTURE_STARTS}。
+ * 结构在 terrain 之后生成，村庄道路等覆盖水顶属预期覆盖（计入 {@code waterTopStructure}）；
+ * 只有未被结构覆盖、且顶块为空或非水的列才计入 {@code waterTopBad}。</p>
  */
 @Mod.EventBusSubscriber(modid = GeoGenesisMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class RuntimeChainAcceptance {
@@ -60,9 +67,15 @@ public final class RuntimeChainAcceptance {
             Long.getLong("geogenesis.runtimeGate.timeoutMs", 900_000L);
     private static final long EXPECTED_SEED =
             Long.getLong("geogenesis.runtimeGate.seed", 42L);
-    /** 结构检查锚点：seed 42 的已知沼泽小屋 chunk（历史实机报告）。 */
+    /** 结构检查锚点：历史上按 seed 42 的沼泽小屋 chunk 选定；湿地群系判据更新后该小屋可能不再生成，
+     *  结构覆盖由 {@link #scanNearbyStructures()} 在周边窗口兜底。 */
     private static final int CENTER_CX = Integer.getInteger("geogenesis.runtimeGate.centerCx", -522);
     private static final int CENTER_CZ = Integer.getInteger("geogenesis.runtimeGate.centerCz", -668);
+    /**
+     * 结构起点扫描半径（chunk）：主窗口只加载 3×3，村庄等 jigsaw 结构的 piece 可从邻近区块
+     * 伸进窗口。只生成到 {@link ChunkStatus#STRUCTURE_STARTS}，代价很低。
+     */
+    private static final int STRUCTURE_SCAN_RADIUS = 4;
     /**
      * 追加窗口（2026-12-26）：{@code "cx,cz;cx,cz"}，每个再加载一个 3×3 chunk 窗口，只做
      * 湖岸水墙检查（主窗口之后依次执行）。用于把"含湖岸的窗口"纳入方块级读回。
@@ -232,9 +245,11 @@ public final class RuntimeChainAcceptance {
         long waterPlanned = 0;
         long waterTopOk = 0;
         long waterTopBad = 0;
+        long waterTopStructure = 0;
         long structureStarts = 0;
         long validStarts = 0;
         long sedimentWaterColumns = 0;
+        StructureScan scan = scanNearbyStructures();
 
         int minY = level.getMinBuildHeight();
         int maxY = level.getMaxBuildHeight();
@@ -272,6 +287,10 @@ public final class RuntimeChainAcceptance {
                         BlockState wt = chunk.getBlockState(new BlockPos(x, plan.waterTopY(), z));
                         if (AcceptanceProbe.isWaterBody(wt) || AcceptanceProbe.isWaterlogged(wt)) {
                             waterTopOk++;
+                        } else if (!wt.isAir() && insideStructureXZ(scan.boxes(), x, z)) {
+                            // 结构在 terrain 之后生成，村庄道路等会覆盖水顶；这是结构覆盖，
+                            // 不是“水没填上”。要求顶块非空气：结构包围盒内的空缺口仍算坏列。
+                            waterTopStructure++;
                         } else {
                             waterTopBad++;
                             if (waterTopBad <= 12) {
@@ -324,8 +343,12 @@ public final class RuntimeChainAcceptance {
                 + " plants=" + plants);
         report.add("caveAirBelowSurfaceMinus8=" + caveAir);
         report.add("waterPlanned=" + waterPlanned + " waterTopOk=" + waterTopOk
-                + " waterTopBad=" + waterTopBad + " sedimentWaterColumns=" + sedimentWaterColumns);
-        report.add("structureStarts=" + structureStarts + " validNonEmptyStarts=" + validStarts);
+                + " waterTopBad=" + waterTopBad + " waterTopStructure=" + waterTopStructure
+                + " sedimentWaterColumns=" + sedimentWaterColumns);
+        report.add("structureStarts=" + structureStarts + " validNonEmptyStarts=" + validStarts
+                + " nearbyStarts=" + scan.starts() + " nearbyValidNonEmptyStarts=" + scan.valid());
+        LOG.info("[runtime-gate] nearby structures (chunks +/-{}): starts={} validNonEmpty={} pieces={}",
+                STRUCTURE_SCAN_RADIUS, scan.starts(), scan.valid(), scan.boxes().size());
 
         boolean pass = chunkFailures == 0 && chunkDone == 9
                 && columns == 9 * 256 && finite == columns && outOfBounds == 0
@@ -333,14 +356,52 @@ public final class RuntimeChainAcceptance {
                 && aboveNonAir > 0 && (logs + leaves) > 0 && plants > 0
                 && caveAir > 0
                 && waterPlanned > 0 && waterTopBad == 0
-                && validStarts > 0;
+                && scan.valid() > 0;
         report.add("mainWindowPass=" + pass
                 + " tags=fillTerrainColumn,decoration,carvers,structures,water/sediment");
         LOG.info("[runtime-gate] main window {} (chunks={}, columns={}, above={}, logs={}, leaves={}, plants={}, caveAir={}, water={}/{}, starts={})",
                 pass ? "PASS" : "FAIL",
                 loaded.size(), columns, aboveNonAir, logs, leaves, plants, caveAir,
-                waterTopOk, waterPlanned, validStarts);
+                waterTopOk, waterPlanned, scan.valid());
         return pass;
+    }
+
+    /** 窗口周边结构起点/包围盒（只生成到 STRUCTURE_STARTS；用于结构覆盖水顶的归属判定）。 */
+    private static StructureScan scanNearbyStructures() {
+        long starts = 0;
+        long valid = 0;
+        List<BoundingBox> boxes = new ArrayList<>();
+        for (int dz = -STRUCTURE_SCAN_RADIUS; dz <= STRUCTURE_SCAN_RADIUS; dz++) {
+            for (int dx = -STRUCTURE_SCAN_RADIUS; dx <= STRUCTURE_SCAN_RADIUS; dx++) {
+                ChunkPos cp = new ChunkPos(CENTER_CX + dx, CENTER_CZ + dz);
+                try {
+                    level.getChunkSource().getChunk(cp.x, cp.z, ChunkStatus.STRUCTURE_STARTS, true);
+                } catch (Throwable t) {
+                    LOG.warn("[runtime-gate] structure-start scan failed at ({},{})", cp.x, cp.z, t);
+                    continue;
+                }
+                for (StructureStart start : level.structureManager()
+                        .startsForStructure(cp, s -> true)) {
+                    starts++;
+                    if (!start.isValid() || start.getPieces().isEmpty()) continue;
+                    valid++;
+                    for (StructurePiece piece : start.getPieces()) {
+                        boxes.add(piece.getBoundingBox());
+                    }
+                }
+            }
+        }
+        return new StructureScan(starts, valid, boxes);
+    }
+
+    private record StructureScan(long starts, long valid, List<BoundingBox> boxes) {
+    }
+
+    private static boolean insideStructureXZ(List<BoundingBox> boxes, int x, int z) {
+        for (BoundingBox box : boxes) {
+            if (x >= box.minX() && x <= box.maxX() && z >= box.minZ() && z <= box.maxZ()) return true;
+        }
+        return false;
     }
 
     /** 追加窗口：chunk 全部就绪 + 列有效 + 累计湖岸水墙（判据统一在 {@link #lakeShoreSummary}）。 */

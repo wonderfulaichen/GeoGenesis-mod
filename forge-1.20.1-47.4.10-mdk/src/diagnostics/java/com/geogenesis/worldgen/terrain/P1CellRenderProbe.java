@@ -140,8 +140,15 @@ public final class P1CellRenderProbe {
      * 同轮把火山陆门控对齐 V2 landWeight（VOLCANO_MIN_LAND 0.004→0.06，移除了
      * 沉水的假火山 `(3700,150)`）；本锚只证当前唯一生产链（V2）的 Cell 高度产出。
      */
+    /**
+     * ★ 第 9 次锚重立（2026-12-29，schema 251）：格点缓存键去碰撞（ContinentField /
+     * V2ContinentLobeFields / V2ArcIslandFields / V2HotspotIslandFields / V2HotspotChainField）——
+     * 旧键异或哈希非单射（(-a,b) 与 (a,-b) 同 key），缓存命中返回镜像格内容，地形随采样顺序
+     * 与预热漂移。键改一一打包后 B/P 产出整体变化：landCells 621353→709027。
+     * 250 基准留档 0ad9bb05…/5bf33113…。
+     */
     private static final String EXPECTED =
-            "0ad9bb05f0e547cce75f1d25931e38573c42d710dd0477106ad67fb200d15053";
+            "14c013cb3704fdf2177173c58d1415b335750df939f0e62f52b7f9f7a5e6d763";
 
     /**
      * ★ 第 6 次锚重立（2026-11-19，schema155）：修 ContinentField 深海哨兵回退 bug
@@ -170,7 +177,7 @@ public final class P1CellRenderProbe {
      * = 用户两轮圈出的"陆地与海洋的边被切掉/泡水"。landCells 611397→621353
      * （岸坡收窄 ⇒ 原浅海平台变陆地/深水）。159 留档 a8add98c…/85591538…。
      */
-    private static final String EXPECTED_LAND = "5bf33113f01879b0c6a55ebb35c20759afc47ad9d90e651dd249416eabaa417b";
+    private static final String EXPECTED_LAND = "1b7ac7256636a2a61579fb5b02f725f40138ff5b8373cef7f22b10747878a917";
 
     public static void main(String[] args) throws Exception {
         // ★ 2026-12-03 安全加固：输出目录**不再读外部参数**，固定为仓库内 build/p1-gate。

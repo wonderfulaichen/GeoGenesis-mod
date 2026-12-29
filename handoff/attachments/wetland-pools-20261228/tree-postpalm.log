@@ -1,0 +1,116 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :
+MixinGradle did not locate the diffplug APT plugin, skipping eclipse task configuration
+Java: 21.0.11, JVM: 21.0.11+10-LTS (Eclipse Adoptium), Arch: amd64
+
+> Task :downloadMcpConfig
+> Task :extractSrg UP-TO-DATE
+> Task :createMcpToSrg UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileV2PreviewJava UP-TO-DATE
+> Task :processV2PreviewResources NO-SOURCE
+> Task :v2PreviewClasses UP-TO-DATE
+> Task :compileDiagnosticsJava UP-TO-DATE
+> Task :processDiagnosticsResources NO-SOURCE
+> Task :diagnosticsClasses UP-TO-DATE
+
+> Task :runTreeConnectivityProbe
+trees=384 isolatedBlocks=0 badLeafDistance=0
+TREE CONNECTIVITY PASS
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.8/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 11s
+8 actionable tasks: 2 executed, 6 up-to-date
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :
+MixinGradle did not locate the diffplug APT plugin, skipping eclipse task configuration
+Java: 21.0.11, JVM: 21.0.11+10-LTS (Eclipse Adoptium), Arch: amd64
+
+> Task :downloadMcpConfig
+> Task :extractSrg UP-TO-DATE
+> Task :createMcpToSrg UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileV2PreviewJava UP-TO-DATE
+> Task :processV2PreviewResources NO-SOURCE
+> Task :v2PreviewClasses UP-TO-DATE
+> Task :compileDiagnosticsJava UP-TO-DATE
+> Task :processDiagnosticsResources NO-SOURCE
+> Task :diagnosticsClasses UP-TO-DATE
+
+> Task :runTree3DProbe
+oak_mature view=0 blocks=653 faces=562 tris=1124
+oak_mature view=1 blocks=653 faces=566 tris=1132
+oak_mature view=2 blocks=653 faces=564 tris=1128
+oak_mature view=3 blocks=653 faces=562 tris=1124
+oak_mature stage=MATURE height=19 canopy=6.0 log=48 leaf=230
+birch_mature view=0 blocks=339 faces=276 tris=552
+birch_mature view=1 blocks=339 faces=276 tris=552
+birch_mature view=2 blocks=339 faces=276 tris=552
+birch_mature view=3 blocks=339 faces=276 tris=552
+birch_mature stage=MATURE height=22 canopy=4.8 log=35 leaf=79
+spruce_mature view=0 blocks=631 faces=460 tris=920
+spruce_mature view=1 blocks=631 faces=460 tris=920
+spruce_mature view=2 blocks=631 faces=460 tris=920
+spruce_mature view=3 blocks=631 faces=460 tris=920
+spruce_mature stage=MATURE height=23 canopy=4.7 log=19 leaf=387
+jungle_mature view=0 blocks=1096 faces=1156 tris=2312
+jungle_mature view=1 blocks=1096 faces=1156 tris=2312
+jungle_mature view=2 blocks=1096 faces=1156 tris=2312
+jungle_mature view=3 blocks=1096 faces=1156 tris=2312
+jungle_mature stage=MATURE height=27 canopy=7.2 log=199 leaf=350
+acacia_mature view=0 blocks=607 faces=256 tris=512
+acacia_mature view=1 blocks=607 faces=268 tris=536
+acacia_mature view=2 blocks=607 faces=274 tris=548
+acacia_mature view=3 blocks=607 faces=276 tris=552
+acacia_mature stage=MATURE height=11 canopy=6.5 log=25 leaf=208
+dark_oak_mature view=0 blocks=823 faces=776 tris=1552
+dark_oak_mature view=1 blocks=823 faces=789 tris=1578
+dark_oak_mature view=2 blocks=823 faces=795 tris=1590
+dark_oak_mature view=3 blocks=823 faces=785 tris=1570
+dark_oak_mature stage=MATURE height=17 canopy=7.5 log=132 leaf=213
+mangrove_mature view=0 blocks=510 faces=495 tris=990
+mangrove_mature view=1 blocks=510 faces=495 tris=990
+mangrove_mature view=2 blocks=510 faces=495 tris=990
+mangrove_mature view=3 blocks=510 faces=495 tris=990
+mangrove_mature stage=MATURE height=16 canopy=6.0 log=50 leaf=158
+cherry_mature view=0 blocks=457 faces=629 tris=1258
+cherry_mature view=1 blocks=457 faces=635 tris=1270
+cherry_mature view=2 blocks=457 faces=635 tris=1270
+cherry_mature view=3 blocks=457 faces=635 tris=1270
+cherry_mature stage=MATURE height=14 canopy=4.7 log=46 leaf=142
+oak_stage_sapling view=0 blocks=88 faces=55 tris=110
+oak_stage_sapling stage=SAPLING height=2 canopy=1.2 log=1 leaf=6
+oak_stage_young view=0 blocks=188 faces=166 tris=332
+oak_stage_young stage=YOUNG height=5 canopy=2.5 log=12 leaf=51
+oak_stage_mature view=0 blocks=653 faces=562 tris=1124
+oak_stage_mature stage=MATURE height=19 canopy=6.0 log=48 leaf=230
+oak_stage_old view=0 blocks=305 faces=328 tris=656
+oak_stage_old stage=OLD height=21 canopy=3.7 log=38 leaf=86
+pickCenter=MISS
+pickGridHits=13/25
+clip fullFaces=562 cutFaces=301
+orthoFaces=562
+totalFaces=5756
+TREE 3D PASS
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.8/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 10s
+8 actionable tasks: 2 executed, 6 up-to-date

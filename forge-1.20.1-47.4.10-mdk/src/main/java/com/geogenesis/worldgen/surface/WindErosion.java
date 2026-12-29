@@ -285,6 +285,38 @@ public final class WindErosion {
                     beforeFine[i] = fine(i);
                 }
             }
+            applyWindExposure();
+        }
+
+        /**
+         * 风蚀的高度/地形暴露因子：迎风面高于上风地面、或位于局部脊线时更易起沙；
+         * 背风洼地/谷底受地形遮蔽，起沙减弱。ground 数组已是 wu 高度当量，差分即坡度尺度。
+         */
+        private void applyWindExposure() {
+            for (int z = halo; z < halo + side; z++) {
+                for (int x = halo; x < halo + side; x++) {
+                    int i = z * n + x;
+                    if (!has[i] || water[i] || erodible[i] <= 0.0) continue;
+                    double speed = Math.hypot(windX[i], windZ[i]);
+                    if (speed < 1e-9) continue;
+                    double ux = windX[i] / speed, uz = windZ[i] / speed;
+                    double up2 = groundAt(x - (int) Math.round(ux * 2.0), z - (int) Math.round(uz * 2.0), i);
+                    double up4 = groundAt(x - (int) Math.round(ux * 4.0), z - (int) Math.round(uz * 4.0), i);
+                    double up = 0.65 * up2 + 0.35 * up4;
+                    double avg4 = 0.25 * (ground[i - 1] + ground[i + 1]
+                            + ground[i - n] + ground[i + n]);
+                    double rise = ground[i] - up;
+                    double crest = ground[i] - avg4;
+                    double exposure = smoothstep(-0.35, 0.45, 0.65 * rise + 0.35 * crest);
+                    erodible[i] *= 0.55 + 0.90 * exposure;
+                }
+            }
+        }
+
+        private double groundAt(int x, int z, int fallback) {
+            if (x < 0 || z < 0 || x >= n || z >= n) return ground[fallback];
+            int i = z * n + x;
+            return has[i] ? ground[i] : ground[fallback];
         }
 
         /** 干燥度 × 风速，各自 smoothstep；两者都低才可蚀。 */

@@ -188,6 +188,13 @@ static String probeRelPath(String mainClass) {
 }
 
 tasks.withType(JavaExec).configureEach {
+    // ★ 2026-12-29：探针/门禁必须用与实机相同的 JDK（Forge runClient 用 Java 17 toolchain）。
+    //   此前只给 compileJava 配了 Java 17，JavaExec 默认跑 Gradle 的 Java 21 ⇒ 同一坐标
+    //   游戏（JDK17）判湖、探针（JDK21）判干地：Math 的 ULP 差异经侵蚀/汇流放大后
+    //   产出完全不同的地形，所有门禁 PASS 都不能证明实机正确。
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
     // ★ 透传 geogenesis.* 系统属性（2026-11-15）：命令行 `-Dgeogenesis.xxx=false`
     //   只进 daemon，不会自动到 JavaExec 的 JVM ⇒ 探针的回退开关（如
     //   continentCores/oceanPlateauModel）静默失效。这里统一透传。
@@ -2678,6 +2685,8 @@ task runWorldgenGate {
     dependsOn 'verifyTerrainScale'
     // R007 §2.5 群系/气候 → 树态解析守门（2026-12-21）：swamp → swamp_oak 等。
     dependsOn 'runBiomeFormProbe'
+    // R004 block 投影守门（2026-12-28）：wu 场 → MC block 必须逐块连续采样，禁止 2×2 复制。
+    dependsOn 'runSurfaceBlockProjectorProbe'
     // R008 P2 结构放置门控 + 缺失群系补齐守门（2026-12-21）。
     dependsOn 'runStructurePlacementGateProbe'
     dependsOn 'runBiomeAdditionProbe'
@@ -3331,7 +3340,7 @@ task runCenterlineCrossSectionProbe(type: JavaExec) {
     //   ③ 拆分数=1、⑦ 孤立块 2→5（对照的 legacy RiverCenterlines.build 已退出生产；旧中心窗同参 ALL PASS）。
     //   窗口相关的旧算法边界，不是生产回归 ⇒ 门禁固定到验证窗 (-140,137)，不加/放宽任何判据。
     if (project.hasProperty('probeArgs')) {
-        setArgs(probeArgs.split(' ') as List)
+        setArgs(probeArgs.split(/[,\s]+/) as List)
     } else {
         args '9139912035078620160', '-140', '137', '400'
     }
@@ -3616,13 +3625,14 @@ minecraft {
             workingDirectory project.file('build/runtime-gate')
             property 'forge.logging.console.level', 'info'
             // extraWindows（2026-12-26，中心 chunk 坐标，每个再加载一个 3×3 只做湖岸水墙读回）：
-            //   (-528,-663) = seed 42 右湖北端含河口；(-539,-672) = 跨 region 北边界（z = -10752）的湖岸。
-            //   坐标用 runLakeShoreWallProbe 多窗口实测选定（两者水墙均为 0）。
+            //   (-510,-642) / (-492,-642) = seed 42 region (-16,-21) 当前湖区（schema 251 格点缓存键
+            //   去碰撞后地形产出变化，旧窗口 (-528,-663)/(-539,-672) 位于已干涸的 region (-17,-21)）。
+            //   坐标用 runLakeShoreWallProbe 多窗口实测选定（两者水墙均为 0：湖格 2266/2260）。
             // lakeShoreFlood 只在命令行显式给出时透传：`gradlew runMcRuntimeGate -Dgeogenesis.lakeShoreFlood=false`
             //   跑关闭臂，验证湖岸读回检查会红（默认值只在 ModelHydrologyProvider.LAKE_SHORE_FLOOD 一处定义）。
             def shoreFloodArg = System.getProperty('geogenesis.lakeShoreFlood')
             jvmArgs(['-Xmx4G', '-Dgeogenesis.runtimeGate=true', '-Dgeogenesis.runtimeGate.seed=42',
-                     '-Dgeogenesis.runtimeGate.extraWindows=-528,-663;-539,-672']
+                     '-Dgeogenesis.runtimeGate.extraWindows=-510,-642;-492,-642']
                     + (shoreFloodArg == null ? [] : "-Dgeogenesis.lakeShoreFlood=".concat(shoreFloodArg)))
             mods {
                 geogenesis { source sourceSets.acceptance }
@@ -3992,6 +4002,26 @@ tasks.register('runBiomeFormProbe', JavaExec) {
     maxHeapSize = '2g'
 }
 
+// R004 地表投影守门（2026-12-28）：wu 场 → block 必须逐块连续采样，禁止 2×2 整格复制。
+//   gradlew runSurfaceBlockProjectorProbe
+tasks.register('runSurfaceBlockProjectorProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.SurfaceBlockProjectorProbe'
+    maxHeapSize = '2g'
+}
+
+// 完整生产链 block 级地表分类统计（走 getChunkCells + 水文 + SurfaceColumnWater + SurfaceBlockProjector）。
+//   gradlew runProductionSurfaceProbe -PprobeArgs="seed,cx,cz,size"
+tasks.register('runProductionSurfaceProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.process.ProductionSurfaceProbe'
+    maxHeapSize = '6g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // R007 结构放置盘点（只读）：统计原版结构集候选点 + 群系/地形画像。
 //   gradlew runStructureAuditProbe -PprobeArgs="12345 2048"
 tasks.register('runStructureAuditProbe', JavaExec) {
@@ -4071,6 +4101,36 @@ tasks.register('runHydroVisualBaselineProbe', JavaExec) {
     mainClass = 'com.geogenesis.worldgen.hydrology.HydroVisualBaselineProbe'
     maxHeapSize = '4g'
     systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 湿地积水坑取证（只读生产 getChunkCells）：湿地分布 / 天然洼地 / 湖坑分量大小深度。
+//   gradlew runWetlandPoolProbe -PprobeArgs="seed,cx,cz,size"
+//   gradlew runWetlandPoolProbe -PprobeArgs="seed,scanHalf,scanStep"   # 先找湿地中心
+//   gradlew runWetlandPoolProbe -PprobeArgs="seed,cx,cz,size,hollow"   # 直测洼深场
+tasks.register('runWetlandPoolProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.WetlandPoolProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 湖泊缺失取证：生产 Cell + priority-flood 找封闭洼地，列出无湖洼地深度/面积与坐标。
+//   gradlew runMissingLakeAuditProbe -PprobeArgs="seed,cx,cz,size"
+tasks.register('runMissingLakeAuditProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.MissingLakeAuditProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll {
+        it.key.startsWith('geogenesis.') || it.key.startsWith('hydro.')
+    }
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }

@@ -49,7 +49,7 @@ worldgenProfilerEveryChunks = 200   # 每 200 块打一次滚动汇总
 打印 B 输入 / 侵蚀核 / 表面装配三段耗时。2026-12-13 实测：单 tile 5.56s → 2.40s，
 B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `Long` 装箱，
 换 `LongObjectCache`；`cellConst` 对称坐标哈希冲突造成 918 万 miss，修后构造期 19.4s→5.5s；
-单 tile 分配首块 392MB→137MB、后续 111MB→28–30MB。`deltaSha=1cee464e…` 逐位不变。
+单 tile 分配首块 392MB→137MB、后续 111MB→28–30MB。`deltaSha=1cee464e…` 逐位不变（当时基线；schema 251 后当前值 `53295cd9…`）。
 
 **并发口径**：`gradlew runRegionCpuProbe -PprobeArgs="cx cz size [workers]"` 打印
 提交 tile / 进程 CPU / 墙钟 / 并行度。实测 16 worker 已过收益拐点（768²：8 worker 93s CPU、
@@ -67,7 +67,7 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 
 ⚠ `V2InfiniteCrustField` 构造期分位标定仍约 5–6s（原 18–19s）；**不能直接 `parallel()`**：
 曾实测 19.4s→4.5s 但 `deltaSha` 改变（共享缓存竞态未审计），已撤回；动它必须先做
-大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住 `deltaSha=1cee464e…`。
+大陆/构造场线程安全审计，并以 `runErosionDeltaHashProbe` 守住当前 `deltaSha`（schema 251 = `53295cd9…`）。
 
 **整链口径（2026-12-14，详见 R005/R006）**：
 - `gradlew runFullChainProbe -PprobeArgs="seed cx cz n"` 汇总生产 `getChunkCells` 的
@@ -105,7 +105,7 @@ B 输入 4.18s → 1.08s。2026-12-14 CPU 效率轮：JFR 分配 92.8% 来自 `L
 
 **守护方式：`gradlew verifyBaseCore`（已纳入 `runWorldgenGate`）。**
 不拆 Gradle 多模块；用「自动扫描 worldgen/ + 应用层白名单 + 真实编译」守边界。
-2026-12-25 实测（legacy-320 分支移除后）：核心 164 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
+2026-12-28 实测（legacy-320 分支移除 + `SurfaceBlockProjector`/`ColumnFacts` 后）：核心 167 文件可仅用普通 Java 库独立编译通过，白名单 62 个。
 
 ⚠ **已登记技术债**（白名单里标「⚠」的项，迁完应删除）：
 `Cell → Climate → ForgeConfigSpec` 链已于 2026-12-25 解耦——`Climate`/`ClimateZone` 改读纯 Java
@@ -296,7 +296,10 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
    对拍必须与"用户认可的标准图"比，不能拿自己上一次的产出当基准。
 
 ### ★ 出图对照的正确口径（2026-12-26 重立：用户选定 A）
-- **现行标准图**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
+> ⚠ **schema 251（2026-12-29 格点缓存键去碰撞）后地形产出已变化**，以下 schema 238 标准图数字/PNG 仅作历史基线；
+> 已同口径重出 **schema 251 候选图（待用户认可）**：中心 `(-540, 1137)`、PNG `c7896aed…`、
+> 湖格 49333 (2.51%) / 河道格 59398 (3.03%)（chunks 8190 / 716.3s；湖数下降含 schema 249 湖泊规则改动）。
+- **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。
   口径：`gradlew runCanonicalViewProbe -Dhydro.viaProvider=true`（**只有这一个 `-D`**，不带 probeArgs = 默认中心），
@@ -402,7 +405,9 @@ Gradle 任务（`runBench` / `runDiag` / `runHydroPhysicsAudit` / `runLakeDomain
   - `runWorldgenGate`：纯 Java 核心/流式层门禁（~22min，51 tasks；含 `runLakeShoreWallProbe` 四窗口湖/河判）；
   - `runMcRuntimeGate`：headless dedicated server 运行时整链门禁（`level-type=geogenesis:geogenesis`，
     seed 42，主窗口 9 个 chunk 强制 FULL，检查 `fillTerrainColumn` / decoration / carvers / structures /
-    最终水位与沉积后的 Cell 高度对齐；**另加湖岸窗口做方块级读回**（`geogenesis.runtimeGate.extraWindows`，
+    最终水位与沉积后的 Cell 高度对齐；结构起点扫窗口周边 9×9 区块（`STRUCTURE_STARTS` 即可），
+    **结构 piece 覆盖水顶的列单列 `waterTopStructure`**（原版结构在 terrain 之后生成，村庄道路会合法覆盖水顶），
+    只有非结构覆盖的水顶缺口计 `waterTopBad`；**另加湖岸窗口做方块级读回**（`geogenesis.runtimeGate.extraWindows`，
     坐标以 `build.gradle` 的 `mcRuntimeGate` 为准：湖列计划水块的 4 邻同 Y 不得是可穿透且**不含流体**的方块
     ——海草等含水植物不是液体方块但里面是水，不算外露）；
     报告 `build/runtime-gate/runtime-gate-report.txt`；冻结 randomTick/生物/昼夜/天气；

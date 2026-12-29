@@ -7,16 +7,18 @@ import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 import com.geogenesis.worldgen.terrain.TerrainProbeConfig;
 
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Locale;
 
 /**
- * 湿地（沼泽）水潭取证（2026-12-27）：现状水膜 = applyWetlandWater 逐列下挖 1~2 格 + 水面 = floor(地)+0.9。
- * 本探针只读生产 Cell（getChunkCells），量三件事，供"按地形凹陷 + 逃逸高程蓄水"的方案定尺度：
+ * 湿地积水坑取证（2026-12-27 起；2026-12-28 加形态指标/图）：只读生产 Cell（getChunkCells），量：
  * <ol>
- *   <li>湿地分布：wetland≥0.03（群系阈值）/ ≥0.45（旧水膜阈值）的格数、其中湖/河/干占比；</li>
- *   <li>天然小洼地：干湿地格里 {@code gap = riverSurfaceY(逃逸高程) − height} 的分布（≥0.25/0.5/1.0 块占比）；</li>
- *   <li>这些洼地的连通分量（大小分布、最深的平均/最大深度）—— 即"不靠人工挖、只靠地形能出多少坑"。</li>
+ *   <li>湿地分布：wetland≥0.03 / ≥0.45 的格数、其中湖/河/干占比；</li>
+ *   <li>湖/坑连通分量的大小、深浅、面积直方图，以及湖/河与干地的坡度分布
+ *       （确认"大小深浅不一"且不冒 1~2 格单点噪点）；</li>
+ *   <li>湿地天然洼地 gap 分档；</li>
+ *   <li>输出 4× 块级 PNG（灰=干地高度、蓝=湖/坑、青=河）到 {@code build/wetland-probe/}。</li>
  * </ol>
  *
  * <pre>{@code
@@ -173,6 +175,103 @@ public final class WetlandPoolProbe {
         summary("wetland>=0.45 天然洼地(gap>=0.5)", hole45, size, g, 0.5);
         poolStats("全窗", g, size, g, null);
         poolStats("wetland>=0.03", g, size, g, 0.03);
+        gradientStats(g, size);
+        poolSizeHistogram(g, size);
+        writeMap(g, size, ox, oz);
+    }
+
+    /** 生产 Cell → 192² 块级图（4x 放大）：灰=干地高度，蓝=湖/坑（深浅），青=河。 */
+    private static void writeMap(Cell[][] g, int size, int ox, int oz) throws Exception {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                size * 4, size * 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        double lo = 1e9, hi = -1e9;
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) {
+            Cell c = g[x][z];
+            if (c == null) continue;
+            lo = Math.min(lo, c.height); hi = Math.max(hi, c.height);
+        }
+        double span = Math.max(1.0, hi - lo);
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) {
+            Cell c = g[x][z];
+            int rgb;
+            if (c == null) rgb = 0x202020;
+            else if (c.lakeMask) {
+                double d = Math.max(0.0, c.riverSurfaceY - c.height);
+                int b = (int) Math.max(80, 230 - 35 * d);
+                rgb = (40 << 16) | (110 << 8) | b;
+            } else if (LakeShoreWallMetrics.wet(c)) {
+                rgb = (0 << 16) | (200 << 8) | 200;
+            } else {
+                int v = (int) (40 + 190 * (c.height - lo) / span);
+                rgb = (v << 16) | (v << 8) | v;
+            }
+            for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) {
+                img.setRGB(x * 4 + dx, z * 4 + dy, rgb);
+            }
+        }
+        Path out = Path.of("build", "wetland-probe");
+        java.nio.file.Files.createDirectories(out);
+        Path file = out.resolve("map-" + ox + "_" + oz + "-" + size + ".png");
+        javax.imageio.ImageIO.write(img, "png", file.toFile());
+        System.out.println("  MAP=" + file.toAbsolutePath());
+    }
+
+    /** 坡度分布：湖格 vs 湿地干格（gradient 为无量纲每块抬升）。 */
+    private static void gradientStats(Cell[][] g, int size) {
+        java.util.List<Double> wet = new java.util.ArrayList<>();
+        java.util.List<Double> dry = new java.util.ArrayList<>();
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) {
+            Cell c = g[x][z];
+            if (c == null || c.wetland < 0.03) continue;
+            if (c.lakeMask || LakeShoreWallMetrics.wet(c)) wet.add((double) c.gradient);
+            else dry.add((double) c.gradient);
+        }
+        printQuantiles("湿地水格(湖/河) gradient", wet);
+        printQuantiles("湿地干格 gradient", dry);
+    }
+
+    private static void printQuantiles(String name, java.util.List<Double> vals) {
+        if (vals.isEmpty()) { System.out.println("  " + name + ": 无"); return; }
+        java.util.Collections.sort(vals);
+        System.out.printf(Locale.ROOT, "  %s: n=%d P10=%.3f P50=%.3f P90=%.3f max=%.3f%n",
+                name, vals.size(), pct(vals, 0.10), pct(vals, 0.50), pct(vals, 0.90),
+                vals.get(vals.size() - 1));
+    }
+
+    private static double pct(java.util.List<Double> sorted, double q) {
+        return sorted.get(Math.min(sorted.size() - 1, (int) Math.floor(q * sorted.size())));
+    }
+
+    /** 全部湖/坑分量面积直方图（确认"密集且大小不一"而不是单格噪点）。 */
+    private static void poolSizeHistogram(Cell[][] g, int size) {
+        boolean[][] mask = new boolean[size][size];
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) {
+            Cell c = g[x][z];
+            if (c != null && c.lakeMask) mask[x][z] = true;
+        }
+        int[] bins = new int[8];
+        int[] dx = {1, -1, 0, 0}, dz = {0, 0, 1, -1};
+        boolean[][] seen = new boolean[size][size];
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) {
+            if (!mask[x][z] || seen[x][z]) continue;
+            int n = 0;
+            ArrayDeque<int[]> q = new ArrayDeque<>();
+            q.add(new int[]{x, z}); seen[x][z] = true;
+            while (!q.isEmpty()) {
+                int[] p = q.poll(); n++;
+                for (int d = 0; d < 4; d++) {
+                    int nx = p[0] + dx[d], nz = p[1] + dz[d];
+                    if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+                    if (mask[nx][nz] && !seen[nx][nz]) { seen[nx][nz] = true; q.add(new int[]{nx, nz}); }
+                }
+            }
+            int b = n == 1 ? 0 : n == 2 ? 1 : n <= 5 ? 2 : n <= 15 ? 3
+                    : n <= 31 ? 4 : n <= 63 ? 5 : n <= 255 ? 6 : 7;
+            bins[b]++;
+        }
+        System.out.printf(Locale.ROOT,
+                "  湖/坑分量面积直方图 1/2/3-5/6-15/16-31/32-63/64-255/>=256: %d %d %d %d %d %d %d %d%n",
+                bins[0], bins[1], bins[2], bins[3], bins[4], bins[5], bins[6], bins[7]);
     }
 
     /** 湖（含湿地小湖/坑）统计：湖格数、4 邻连通分量大小、深度、单独散点。 */

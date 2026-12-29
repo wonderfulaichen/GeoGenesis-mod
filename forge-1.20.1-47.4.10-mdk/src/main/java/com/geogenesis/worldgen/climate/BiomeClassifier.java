@@ -1,5 +1,6 @@
 package com.geogenesis.worldgen.climate;
 
+import com.geogenesis.worldgen.core.BaseWorldSampler;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.RockType;
 import com.geogenesis.worldgen.terrain.TerrainClass;
@@ -133,7 +134,7 @@ public final class BiomeClassifier {
                 yield Biomes.DEEP_LUKEWARM_OCEAN;
             }
             case LAKE  -> climate.isFrozen() ? Biomes.FROZEN_RIVER
-                : (climate.isHot() ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP);
+                : ((climate.isHot() && isCoastalWetland(cell)) ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP);
             // 河流不按 terrainType 分类：由 GeoGenesisGenerator 按 riverSurfaceY/riverType 灌水表现，
             // TerrainClass.RIVER 全工程从未赋值 → 此分支为死代码，已移除（2026-09-11）。
             case BEACH -> climate.temperature() < -0.6 ? Biomes.SNOWY_BEACH
@@ -396,13 +397,20 @@ public final class BiomeClassifier {
      * 切到原版 {@code swamp}/{@code mangrove_swamp}。这是让原版沼泽群系与其结构/树/化石
      * 真正可达的入口；不带地形高度改变。
      */
-    private static final double WETLAND_THRESHOLD = 0.03;
+    /** 与湿地积水坑闸门共用同一阈值（见 {@link BaseWorldSampler#WETLAND_BIOME_THRESHOLD}）。 */
+    private static final double WETLAND_THRESHOLD = BaseWorldSampler.WETLAND_BIOME_THRESHOLD;
 
     private static ResourceKey<Biome> wetlandVariant(Cell cell, ResourceKey<Biome> base) {
         if (cell.wetland < WETLAND_THRESHOLD) return base;
-        // 常温带 → swamp，热带（温度 > 0.50）→ mangrove_swamp。
+        // 常温带 → swamp；热带 + 真正滨海低地（海平面附近 e ≤ COASTAL_WETLAND_MAX_E）→ mangrove_swamp。
+        // 内陆热带湿地（如海拔百格以上的高地沼泽）不再叫红树林沼泽（2026-12-28 实机）。
         double temp = cell.climate != null ? cell.climate.temperature() : cell.temperature;
-        return temp > 0.50 ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP;
+        return (temp > 0.50 && isCoastalWetland(cell)) ? Biomes.MANGROVE_SWAMP : Biomes.SWAMP;
+    }
+
+    /** 滨海低地：仅海平面附近的正海拔（e ∈ (0, COASTAL_WETLAND_MAX_E]）；内陆高地返回 false。 */
+    private static boolean isCoastalWetland(Cell cell) {
+        return cell != null && cell.e > 0.0 && cell.e <= TerrainScale.COASTAL_WETLAND_MAX_E;
     }
 
     /**

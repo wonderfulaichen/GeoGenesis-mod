@@ -62,8 +62,53 @@ public final class PreviewCacheKeys {
      * 为 A/B 关闭臂）——湿地平坦低地叠加多尺度洼坑（BaseWorldSampler.wetlandHollow），
      * 由块级逃逸高程 minimax 积水（ShoreFloodBuilder#buildWetlandPools → ColumnPlan.pool/plain drop）
      * 蓄水；河/湖基线几何不吃洼深；删除旧"湿地水膜"补丁（applyWetlandWater/writeWetlandSurface）。</p>
+     * <p>241（2026-12-28）：湿地积水坑形态修正——洼坑改大/中/小三尺度 40/20/10 blocks（去掉
+     * 3 wu 高频小坑）；积水种子洼深下限 0.5 blocks、连通面积下限 4 blocks（消除 1~2 格水点噪点）。
+     * 产出（湖/坑格）变化：清预览磁盘缓存。</p>
+     * <p>242（2026-12-28）：地表投影改按 MC block 坐标逐块连续采样（SurfaceVisualAdapter.sampleBlock /
+     * SurfaceBlockClassifier.classifyAtBlock / CellGenerator 材料双线性）——消除 1wu=2方块时的
+     * 2×2 材质方格；树群系采样改读地表高度、palm 仅沿海、热带湿地仅滨海低地才 mangrove_swamp、
+     * 树锚点块级化。地表材质/树分布/群系变化，清预览磁盘缓存。</p>
+     * <p>243（2026-12-28）：修复 242 引入的新网格伪影——坡度改为先整数 wu 节点差分再插值坡度值
+     * （去掉对分段线性 groundY 直接差分造成的锯齿坡度），连续材料跨 tile 双线性；
+     * 水下/水深改由本列实际落块水柱（ColumnFacts）决定，不再用 wu 聚合掩膜 2×2 扩水；
+     * 湿地池水床改 mud/clay。地表材质/雪面变化，清预览磁盘缓存。</p>
+     * <p>244（2026-12-28）：地表材质物理分类升级 + 沼泽浅水生态——坡度保持阈值（碎石坡/陡崖回归陡坡，
+     * 土壤随坡度缓降，冲积限定近水/低洼，零材料兜底 dirt 而非 gravel），wetland 场进入材质分类产出
+     * mud/clay/moss；树态增加浅水深度上限（swamp_oak 1.6 / mangrove 4.0 blocks，按原版量级），树锚点
+     * 取 OCEAN_FLOOR 实地并按真实连续水柱复核水深，树干/气根可穿水，红树支柱根改 mangrove_roots。
+     * 地表材质与树分布变化，清预览磁盘缓存。</p>
+     * <p>245（2026-12-28）：修填水缺口 + 树距/防叠罗汉/根系 + 材质取色与岩层条带——河 fillWater 列同整数层
+     * 压到水面层之下（修 0 水块干梁）；树候选改确定性优先级最小树距竞争、自然地表块根点过滤、
+     * 拒绝邻域已有树干，沼泽树根盘、红树气根用 mangrove_roots；裸岩读 rockSeqPacked 岩层序列随海拔分带，
+     * 页岩改 stone、灰岩用 calcite，碎石坡多岩块同色混配 + 类别软过渡。地表/树产出变化，清预览缓存。</p>
+     * <p>246（2026-12-28）：灌水列整数水块对齐移到盆地沉积之后（alignFloodedWaterColumns）——修掉
+     * 沉积把 lake/pool 床抬回水面整数层导致 0 水块干梁（截图 (-1023,982) 窗 787 列 → 0）。床高变化。</p>
+     * <p>247（2026-12-28）：坡度阈值按 MC 可玩尺度放宽（碎石坡 0.38→0.55、裸岩 0.65→0.85，土被随坡缓降），
+     * 湿地群系加“近海低地/局部洼地 + 坡度”门槛（不再按绝对 e<0.28 把 Y≈121 山腰算低地），
+     * 材质加雪线高度带，风蚀加迎风/脊线暴露与背风遮蔽因子。群系/地表/风蚀产出变化，清预览缓存。</p>
+     * <p>248（2026-12-28）：群系气候两极化 + 沼泽水潭同源门控——
+     * ① `BaseWorldSampler.applyBiomeClimateOverlay`（仅 Cell/群系/展示，独立纬度尺度
+     * `BIOME_LATITUDE_SCALE=1000 wu`，不改物理降水/侵蚀 6000 wu 周期）重算 temperature/humidity/
+     * biomeType/snowLine，并在 humidity 上叠加纬向降水廓线项形成干/湿两极；② 湿地积水坑闸门与
+     * 沼泽群系共用 `WETLAND_BIOME_THRESHOLD=0.03`（0.03→0.15 平滑满幅），不再出现群系是沼泽但无水潭。
+     * 群系/水产出变化。</p>
+     * <p>249（2026-12-28）：湖泊规则修正（用户口径：湖泊必须有河流汇入，湖面由河流大小/条数决定）——
+     * ① 撤回 248 的“实际湖深不足 1 block 抬到最低可见深度”兜底（违反水量平衡）；
+     * ② `HydrologyPipeline.buildDischarge` 入湖账本只计盆地外河道格流量（`res.channel()`），
+     * 不再给盆地内每格记本地径流；无河道来水 ⇒ inflow=0 ⇒ 干涸；
+     * ③ 生产湖求解 `assumeFullWhenUnfed(false)`，取消无来水按满湖发布。湖泊/水量产出变化。</p>
+     * <p>250（2026-12-29）：河湖一体 + 边界带借表——`ShoreFloodBuilder.flood` 允许低于湖面的河列并入
+     * 湖面（河湖一体，消除湖内河槽沟与 1~3 块直立落差墙）；`decideColumn` 邻区并集不再因本区已有
+     * 河命中（half > 0）而跳过借表，借来的邻区湖也按本地地形做块级湖缘精修；`capRiverTops` 跳过已
+     * 并入湖的河格。湖/河掩码与水面产出变化。</p>
+     * <p>251（2026-12-29）：核心缓存键去碰撞——`ContinentField`/`V2ContinentLobeFields`/
+     * `V2ArcIslandFields`/`V2HotspotIslandFields`/`V2HotspotChainField` 的格点缓存键原为异或哈希
+     * （如 `mix64(gx*C1 ^ gz*C2 ^ seed)`），非单射：`(-a,b)` 与 `(a,-b)` 等不同格常同 key，
+     * 缓存命中会返回镜像/邻格内容，地形随采样顺序与预热漂移（同种子冷/热启动不一致）。
+     * 键改为坐标一一打包后地形 B/P 与水文产出整体变化。</p>
      */
-    public static final int SCHEMA_VERSION = 240;
+    public static final int SCHEMA_VERSION = 251;
 
     private PreviewCacheKeys() { }
 

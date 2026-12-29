@@ -225,7 +225,9 @@ final class V2ArcIslandFields implements V2ContinentLobeFields.WorldLobeSource {
     }
 
     private long key(long gx, long gz) {
-        return mix64(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ seed ^ 0x5A17L);
+        // ★ 2026-12-29：缓存键必须一一映射；原 mix64(gx*C1 ^ gz*C2 ^ seed) 有系统性碰撞
+        //   （(-a,b) 与 (a,-b) 同 key）⇒ 缓存命中会返回邻格/镜像格的瓣，产出随采样顺序漂移。
+        return V2ContinentLobeFields.cacheCellKey(gx, gz);
     }
 
     private static double smoothstep(double e0, double e1, double x) {

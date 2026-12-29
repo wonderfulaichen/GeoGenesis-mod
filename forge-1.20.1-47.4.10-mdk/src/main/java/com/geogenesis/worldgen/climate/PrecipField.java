@@ -3,6 +3,7 @@ package com.geogenesis.worldgen.climate;
 import com.geogenesis.worldgen.terrain.CacheStats;
 
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * 降水的地形调制场（★ 2026-09-11 Phase B）：<b>地形雨 / 雨影 / 焚风</b>。
@@ -101,9 +102,17 @@ public final class PrecipField {
      */
     private final double seaY;
 
-    /** 无锁有损直接映射缓存（命中/未命中仅作诊断，覆盖写不回退）。 */
-    private final long[] keys = new long[CACHE_SIZE];
-    private final Mod[] vals = new Mod[CACHE_SIZE];
+    /**
+     * 无锁有损直接映射缓存（命中/未命中仅作诊断，覆盖写不回退）。
+     *
+     * <p>★ 2026-12-29：key+value 必须原子发布。原实现先写 {@code vals[slot]} 再写
+     * {@code keys[slot]}，多线程（侵蚀 tile worker + 水文 region 求解）同时读写同一槽时
+     * 可能读到「新 key + 别的 key 的 val」⇒ 地形/侵蚀/产流跨进程、跨运行不稳定
+     * （实机与纯 Java 探针同一身份却算出不同湖盆）。Entry 整体 set 消除该竞态。</p>
+     */
+    private record Entry(long key, Mod val) { }
+
+    private final AtomicReferenceArray<Entry> cache = new AtomicReferenceArray<>(CACHE_SIZE);
     private final CacheStats stats = new CacheStats("precipNode");
     private final AtomicLong slotCollisions = new AtomicLong();
 
@@ -124,7 +133,6 @@ public final class PrecipField {
         this.p = p;
         this.wind = wind;
         this.seaY = seaY;
-        java.util.Arrays.fill(keys, EMPTY);
     }
 
     /** 与降水同一风场参数的风向量（S2.5c 风蚀用；只读）。 */
@@ -135,7 +143,7 @@ public final class PrecipField {
     /** 换种子（清空节点缓存与埋点）。 */
     public void setSeed(long worldSeed) {
         this.seed = worldSeed;
-        java.util.Arrays.fill(keys, EMPTY);
+        for (int i = 0; i < CACHE_SIZE; i++) cache.set(i, null);
         stats.reset();
         slotCollisions.set(0);
     }
@@ -165,15 +173,15 @@ public final class PrecipField {
     private Mod node(int ix, int iz) {
         long key = pack(ix, iz);
         int slot = slot(key);
-        if (keys[slot] == key) {
+        Entry hit = cache.get(slot);
+        if (hit != null && hit.key() == key) {
             stats.hit();
-            return vals[slot];
+            return hit.val();
         }
         stats.miss();
         Mod v = computeNode(ix, iz);
-        if (keys[slot] != EMPTY) slotCollisions.incrementAndGet();
-        vals[slot] = v;
-        keys[slot] = key;
+        if (cache.get(slot) != null) slotCollisions.incrementAndGet();
+        cache.set(slot, new Entry(key, v));
         return v;
     }
 

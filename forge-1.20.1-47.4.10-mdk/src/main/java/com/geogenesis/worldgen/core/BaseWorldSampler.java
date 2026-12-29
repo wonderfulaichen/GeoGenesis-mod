@@ -68,9 +68,9 @@ public final class BaseWorldSampler {
         wetlandNoise = new Frequency(new Simplex(505), 1.0 / Math.max(64.0, regionSize * 0.60));
         wetlandDetailNoise = new Frequency(new Simplex(506), 1.0 / Math.max(32.0, regionSize * 0.22));
         // 湿地丘-洼（WETLAND_POOLS）：多尺度碗形坑（波长单位 wu；1 wu = hs blocks）
-        poolBig = new Frequency(new Simplex(507), 1.0 / 16.0);
-        poolMid = new Frequency(new Simplex(508), 1.0 / 8.0);
-        poolSmall = new Frequency(new Simplex(509), 1.0 / 3.0);
+        poolBig = new Frequency(new Simplex(507), 1.0 / 20.0);
+        poolMid = new Frequency(new Simplex(508), 1.0 / 10.0);
+        poolSmall = new Frequency(new Simplex(509), 1.0 / 5.0);
         Noises.seedAll(tempWarp, seed, 0);
         Noises.seedAll(humidityNoise, seed, 0);
         Noises.seedAll(regionWarp, seed, 0);
@@ -244,6 +244,68 @@ public final class BaseWorldSampler {
         return c;
     }
 
+    /**
+     * ★ 2026-12-28：群系/展示气候的两极叠加（<b>只在 CellGenerator.sample 生成 Cell 时调用</b>；
+     * 不参与 {#sample} 的物理降水/风化/侵蚀输入，保住地形、水文与既有资产逐位不变）。
+     *
+     * <p>物理气候的纬度周期 6000 wu（极地约 1.88 万 blocks）对 MC 探索尺度过大，Observations 显示
+     * 出生点周边温度十分位整片 9、群系全是热带；这里用独立 {@link #BIOME_LATITUDE_SCALE}=1000 wu
+     * 重算 temperature/humidity/biomeType/snowLine，并给 humidity 叠加纬向降水廓线
+     * （ITCZ 湿→副热带干→中纬湿→极地干），得到冷/热、干/湿两极明显的群系分布。</p>
+     */
+    public void applyBiomeClimateOverlay(BaseColumn c, double x, double z) {
+        final double scale = BIOME_LATITUDE_SCALE;
+        double lat01 = Latitude.latitude01(z, scale);
+        double latPrecip = LatPrecipProfile.at(lat01);
+        ClimateRegion.Sample reg = regions.sample(x + warpOffset(x, z), z + warpOffset(z, x));
+        double moist01 = clamp(regionMoisture(reg) * 0.5 + 0.5, 0.0, 1.0);
+        double regionTemp;
+        if (reg.blend() <= 0.0) {
+            regionTemp = temperatureAtScale(reg.centerX(), reg.centerZ(), scale);
+        } else {
+            double t1 = temperatureAtScale(reg.centerX(), reg.centerZ(), scale);
+            double t2 = temperatureAtScale(reg.centerX2(), reg.centerZ2(), scale);
+            regionTemp = t1 + (t2 - t1) * reg.blend();
+        }
+        double regionTemp01 = clamp(regionTemp * 0.5 + 0.5, 0.0, 1.0);
+        double regionPrecip = clamp(moist01 * latPrecip / 0.70, 0.0, 1.0);
+
+        double temp = temperatureAtScale(x, z, scale);
+        temp *= 0.85 + 0.15 * clamp(c.continent * 1.5, 0.0, 1.0);
+        temp -= elevationTempDrop(c.e);
+        PrecipField.Mod pm = precipitation.at(x, z);
+        temp += pm.foehnWarm() / 40.0;
+        temp = clamp(temp, -1.0, 1.0);
+        double hum = humidityNoise.compute(x, z) * 0.60;
+        hum = continentMoisture(hum, c.continent);
+        hum -= elevationMoistureDrop(c.e);
+        hum += pm.waterMoist();
+        // 湿度本身吃纬向降水廓线（干/湿两极）：此前只有降水含此因子，HUMIDITY 图层恒偏高。
+        hum += 1.25 * (latPrecip - 0.75);
+        hum = clamp(hum, -1.0, 1.0);
+        c.temperature = clamp(temp * settings.temperatureInfluence(), -1.0, 1.0);
+        c.humidity = clamp(hum * settings.humidityInfluence(), -1.0, 1.0);
+        c.precipitation = precipitationFrom(c.humidity, c.temperature, lat01, pm);
+        double localTemp01 = clamp(c.temperature * 0.5 + 0.5, 0.0, 1.0);
+        double localMoist01 = clamp(c.precipitation / 1.5, 0.0, 1.0);
+        double localW = clamp(settings.biomeLocalWeight(), 0.0, 0.9);
+        double regionW = 1.0 - localW;
+        double biomeTemp01 = clamp(regionW * regionTemp01 + localW * localTemp01, 0.0, 1.0);
+        double biomeMoist01 = clamp(regionW * regionPrecip + localW * localMoist01, 0.0, 1.0);
+        c.biomeType = WhittakerType.classify(biomeTemp01, biomeMoist01);
+        c.snowLineE = snowLineE(c.temperature, c.humidity);
+        c.snow = isSnow(c.e, c.snowLineE, c.temperature);
+    }
+
+    /** 群系气候的独立纬度尺度（wu；2026-12-28 两极化：极地约 3140 blocks）。
+     *  只影响 Cell 群系展示，不改变物理降水/侵蚀的 6000 wu 纬度周期。 */
+    public static final double BIOME_LATITUDE_SCALE = 1000.0;
+
+    private double temperatureAtScale(double x, double z, double latScale) {
+        double lat = Latitude.latitude01(z, latScale);
+        return (1.0 - 2.0 * lat) + tempWarp.compute(x, z) * 0.15;
+    }
+
     /** 雪线 e（随温度/湿度移动）。{@link #sample} 与共享环境的格子化采样共用这一份。 */
     public double snowLineE(double temperature, double humidity) {
         return params.snowLine() + params.snowLatitudeInfluence() * temperature
@@ -348,6 +410,26 @@ public final class BaseWorldSampler {
             plain = c.terrainType == TerrainClass.PLAIN ? 1.0 : 0.0;
         }
         if (plain <= 0.0) return 0.0;
+        // ★ 2026-12-28：湿地必须看地形高度/相对低洼，不能只用绝对 e。
+        //   V2 下 e=0.25 ≈ 海平面以上 50+ blocks（实机 Y≈121），绝对 e<0.28 的“低地”在山腰也成立。
+        //   现实沼泽 = 近海低地或局部洼地 + 排水不畅的平缓地面；山坡/台地不当湿地。
+        double h0 = height(x, z);
+        double sea = terrain.heightCurve().seaLevelY();
+        double aboveSea = h0 - sea;
+        // 近海低地：海平面以上 ~25 blocks 内满幅，40 blocks 以上不再算湿地。
+        double lowland = 1.0 - smoothstep(25.0, 40.0, aboveSea);
+        double avg16 = (height(x + 16.0, z) + height(x - 16.0, z)
+                + height(x, z + 16.0) + height(x, z - 16.0)) * 0.25;
+        // 高地湿地只允许明显低于周边的谷底（洼深 2 blocks 起、6 blocks 满幅），且距海 30~45 blocks 以上不再算。
+        double depression = smoothstep(2.0, 6.0, avg16 - h0);
+        double highValley = depression * (1.0 - smoothstep(30.0, 45.0, aboveSea));
+        lowland = Math.max(lowland, highValley);
+        if (lowland <= 0.0) return 0.0;
+        double slope = Math.hypot(
+                height(x + 2.0, z) - height(x - 2.0, z),
+                height(x, z + 2.0) - height(x, z - 2.0)) / (4.0 * params.horizontalScale());
+        double flat = 1.0 - smoothstep(0.18, 0.45, slope);
+        if (flat <= 0.0) return 0.0;
         double elev = 1.0 - smoothstep(0.12, 0.28, c.e);
         double humid = smoothstep(-0.40, 0.05, c.humidity)
                 * smoothstep(0.10, 0.45, c.precipitation);
@@ -359,7 +441,7 @@ public final class BaseWorldSampler {
         double wz = z + regionWarp.compute(x * 0.9 - 53.0, z * 0.9 + 71.0) * 55.0;
         double raw = wetlandNoise.compute(wx, wz) * 0.75 + wetlandDetailNoise.compute(x, z) * 0.25;
         double patch = smoothstep(0.10, 0.55, raw);
-        return elev * plain * humid * warm * patch;
+        return elev * plain * humid * warm * patch * lowland * flat;
     }
 
     // ====================================================================
@@ -380,6 +462,12 @@ public final class BaseWorldSampler {
      */
     public static final boolean WETLAND_POOLS =
             !"false".equals(System.getProperty("geogenesis.wetlandPools"));
+    /**
+     * 沼泽群系门槛（{@code cell.wetland >= 此值} ⇒ swamp / mangrove_swamp）。
+     * ★ 2026-12-28：积水坑闸门与群系必须同源；{@code BiomeClassifier} 与
+     * {@link #wetlandPoolGate} 都引用本常量，避免群系与潭水各用一套阈值而错位。
+     */
+    public static final double WETLAND_BIOME_THRESHOLD = 0.03;
     /** 湿地闸门粗格（wu）：wetland 场斑块尺度数十~上百 wu，粗格双线性足够（16 wu = 32 blocks）。 */
     private static final double POOL_GATE_LATTICE = 16.0;
 
@@ -389,8 +477,9 @@ public final class BaseWorldSampler {
 
     /**
      * 湿地洼地深度（blocks，≥0）。{@code x,z} 为 wu 坐标。
-     * 多尺度碗形坑：大坑（波长 16 wu = 32 blocks）· 中坑（8 wu = 16 blocks）· 小坑（3 wu = 6 blocks），
+     * 三尺度碗形坑：大坑（波长 20 wu = 40 blocks）· 中坑（10 wu = 20 blocks）· 小坑（5 wu = 10 blocks），
      * 边缘 smoothstep 收 0（坑缘清晰、坑间留木丘干地）；深度叠加使大小深浅不一。
+     * 不用 3 wu 高频小坑（天然尺度仅 1~2 blocks，会在侵蚀微起伏上产单格水点）；小坑最低 5 wu（10 blocks）。
      */
     public double wetlandHollow(double x, double z) {
         if (!WETLAND_POOLS) return 0.0;
@@ -398,9 +487,9 @@ public final class BaseWorldSampler {
         if (gate <= 0.0) return 0.0;
         double flat = wetlandFlatness(x, z);
         if (flat <= 0.0) return 0.0;
-        double depth = 3.2 * poolBowl(poolBig.compute(x, z), -0.35, 0.25)
-                + 2.2 * poolBowl(poolMid.compute(x, z), -0.50, 0.22)
-                + 1.6 * poolBowl(poolSmall.compute(x, z), -0.60, 0.20);
+        double depth = 4.2 * poolBowl(poolBig.compute(x, z), -0.10, 0.32)
+                + 2.4 * poolBowl(poolMid.compute(x, z), -0.25, 0.30)
+                + 1.5 * poolBowl(poolSmall.compute(x, z), -0.25, 0.30);
         // 坑底不得挖到海平面以下（留 1.5 块余量）：沿海湿地洼坑由海面/水位机制接管，
         // 不让洼深把陆地直接压成"海床洞"（会与海面/河面判据打架）。
         double room = height(x, z) - terrain.heightCurve().seaLevelY() - 1.5;
@@ -428,7 +517,11 @@ public final class BaseWorldSampler {
         return s * s * (3.0 - 2.0 * s);
     }
 
-    /** 湿地闸门 0..1：粗格双线性 wetland 场 + smoothstep（湿地边缘开始、湿斑核心满幅）。 */
+    /**
+     * 湿地闸门 0..1：粗格双线性 wetland 场 + smoothstep。
+     * 与沼泽群系同阈值起算（{@link #WETLAND_BIOME_THRESHOLD}），群系核心区内平滑到满幅
+     * （+0.12）：沼泽群系边缘即开始有浅坑、核心区满幅成潭，不再出现"群系是沼泽但闸门为 0"。
+     */
     private double wetlandPoolGate(double x, double z) {
         double fx = x / POOL_GATE_LATTICE, fz = z / POOL_GATE_LATTICE;
         int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz);
@@ -437,7 +530,7 @@ public final class BaseWorldSampler {
         double w01 = poolGateLattice(ix, iz + 1), w11 = poolGateLattice(ix + 1, iz + 1);
         double w = (w00 * (1.0 - tx) + w10 * tx) * (1.0 - tz)
                 + (w01 * (1.0 - tx) + w11 * tx) * tz;
-        return smoothstep(0.05, 0.30, w);
+        return smoothstep(WETLAND_BIOME_THRESHOLD, WETLAND_BIOME_THRESHOLD + 0.12, w);
     }
 
     private double poolGateLattice(int ix, int iz) {

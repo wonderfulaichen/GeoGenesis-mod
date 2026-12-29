@@ -50,7 +50,13 @@ public record SurfaceVisualInput(
         boolean lake,
         boolean sea,
         /** 8 邻域内是否有水（河岸/湖岸/海岸带）。 */
-        boolean nearWater) {
+        boolean nearWater,
+        /** 8 邻域内是否有海水（真正的海岸带；内陆河/湖/沼泽不置位）。 */
+        boolean nearSea,
+        /** 湿地潜力 [0,1]（B 场 `Cell.wetland`）；用于湿地土壤/泥面材料归属，不进入高度公式。 */
+        double wetland,
+        /** 该列打包岩层序列（`StratumField` 4 层）；0 = 未知，裸岩回退用 `rockTypeId`。 */
+        int rockSeqPacked) {
 
     /** 细粒份额（sand+silt+clay）。 */
     public double fines() {
@@ -77,6 +83,14 @@ public record SurfaceVisualInput(
         return new SurfaceVisualInput(x, z, cellBlocks, groundE, groundY, slope, aspectX, aspectZ,
                 regolithBlocks, sand, silt, clay, gravel, rockTypeId, rockLayer,
                 temperature, humidity, precipitation, snowLineE, waterDepth,
-                waterKind, channel, lake, sea, value);
+                waterKind, channel, lake, sea, value, nearSea, wetland, rockSeqPacked);
+    }
+
+    /** 显式指定 nearSea 的副本（跨 tile 复核海岸带时用）。 */
+    public SurfaceVisualInput withNearSea(boolean value) {
+        return new SurfaceVisualInput(x, z, cellBlocks, groundE, groundY, slope, aspectX, aspectZ,
+                regolithBlocks, sand, silt, clay, gravel, rockTypeId, rockLayer,
+                temperature, humidity, precipitation, snowLineE, waterDepth,
+                waterKind, channel, lake, sea, nearWater, value, wetland, rockSeqPacked);
     }
 }

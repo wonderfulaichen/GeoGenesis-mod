@@ -35,8 +35,10 @@ import java.util.Locale;
  * {@code geogenesis.riverTopCap} 默认开启；③ 窗口内湖格 ≥ {@value #MIN_LAKE_CELLS} 或河格 ≥
  * {@value #MIN_RIVER_CELLS}（防"窗口没水"空过），且**两类外露对数都必须是 0**。</p>
  *
- * <p>默认窗口（不带参数时）：seed 12345 大湖窗、seed 42 边界带窗（"借来的湖"）、seed 42 跨缝窗、
- * 标准图 A 河道窗（中心 (-184,1013)，河道最密处）。</p>
+ * <p>默认窗口（不带参数时）：seed 9139912035078620160 大湖/河湖交界/跨区边界窗（中心 (-980,920)，256 块）、
+ * 同 seed 大湖内流窗（中心 (-300,850)，192 块）、seed 42 跨缝窗（96 块）、
+ * 标准图 A 河道窗（中心 (-184,1013)，192 块）。2026-12-29 替换旧 lake-12345 / border-42：
+ * schema 249「湖泊必须有河流汇入」后那两窗已干涸（6 / 0 格），覆盖判据会空过。</p>
  *
  * <pre>{@code
  * gradlew runLakeShoreWallProbe                                   // 默认四窗口
@@ -50,11 +52,16 @@ public final class LakeShoreWallProbe {
     private static final int MIN_LAKE_CELLS = 200;
     /** 判据：窗口内河格下限（达到才判河）。 */
     private static final int MIN_RIVER_CELLS = 200;
-    /** 默认窗口：大湖窗 · region 边界带窗 · 跨 region 北缝窗 · 标准图 A 河道窗。 */
+    /**
+     * 默认窗口：大湖+河湖交界+跨区边界窗 · 大湖内流窗 · 跨 region 北缝窗 · 标准图 A 河道窗。
+     * 旧 lake-12345 / border-42 在 schema 249 后干涸，已由两个当前有湖有河的窗口替换。
+     * 旧 seam-42（42,-8616,-10752）在 schema 251（格点缓存键去碰撞，地形产出变化）后
+     * 该窗口 0 湖 0 河 < 200 下限，改为同为跨 region 北缝（z=1024）且有河的 seam-9139。
+     */
     private static final String DEFAULT_WINDOWS =
-            "12345,-20096,-40096,192,lake-12345;"
-                    + "42,-8250,-10340,96,border-42;"
-                    + "42,-8616,-10752,96,seam-42;"
+            "9139912035078620160,-980,920,256,lake-9139;"
+                    + "9139912035078620160,-300,850,192,lake-9139-int;"
+                    + "9139912035078620160,-900,1068,100,seam-9139;"
                     + "9139912035078620160,-184,1013,192,stdA-riv";
 
     private LakeShoreWallProbe() {

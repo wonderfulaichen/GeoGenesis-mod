@@ -44,6 +44,7 @@ public final class HydrologyEvidenceProbe {
     private static final int ASCII_STEP_BLOCKS = 4;
 
     public static void main(String[] args) throws Exception {
+        System.out.println("PROBE_JAVA=" + System.getProperty("java.version"));
         String[] a = args.length == 1 && args[0].contains(",") ? args[0].split(",") : args;
         long seed = a.length > 0 ? Long.parseLong(a[0]) : 9139912035078620160L;
         int cx = a.length > 1 ? Integer.parseInt(a[1]) : -34150;
@@ -61,6 +62,18 @@ public final class HydrologyEvidenceProbe {
             CellGenerator gen = new CellGenerator(params, HeightProfile.v2(), true);
             GeoGenesisTerrain terrain = new GeoGenesisTerrain(gen);
             terrain.seed(seed);
+            String warm = System.getProperty("geogenesis.probeWarmChunk");
+            if (warm != null && warm.contains(",")) {
+                String[] wc = warm.split(",");
+                terrain.getChunkCells(Integer.parseInt(wc[0]), Integer.parseInt(wc[1]));
+            }
+            String warmSamples = System.getProperty("geogenesis.probeWarmSamples");
+            if (warmSamples != null) {
+                int cnt = Integer.parseInt(warmSamples);
+                for (int i = 0; i < cnt; i++) {
+                    terrain.sampleHeight(3200 + (i % 97) * 0.25, 3200 + (i / 97) * 0.25);
+                }
+            }
             Cell[][] grid = LakeShoreWallMetrics.sampleCells(terrain, ox, oz, size);
             try (ProcessModelTerrainInput input = ProcessModelTerrainInput.borrow(gen);
                  ModelHydrologyProvider prov = new ModelHydrologyProvider(input, seed)) {
@@ -266,12 +279,21 @@ public final class HydrologyEvidenceProbe {
             seen[x][z] = true;
             queue.add(new int[]{x, z});
             int area = 0;
+            int minX = size, maxX = -1, minZ = size, maxZ = -1;
+            java.util.Set<Long> adjRiver = new java.util.HashSet<>();
             while (!queue.isEmpty()) {
                 int[] c = queue.poll();
                 area++;
+                minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]);
+                minZ = Math.min(minZ, c[1]); maxZ = Math.max(maxZ, c[1]);
                 double key = levelKey(g[c[0]][c[1]].riverSurfaceY);
                 hist.merge(key, 1, Integer::sum);
                 levels.merge(key, 1, Integer::sum);
+                for (int d = 0; d < 8; d++) {
+                    int nx = c[0] + DX8[d], nz = c[1] + DZ8[d];
+                    if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+                    if (classify(g[nx][nz]) == 2) adjRiver.add(((long) nx << 32) ^ (nz & 0xffffffffL));
+                }
                 for (int d = 0; d < 4; d++) {
                     int nx = c[0] + DX8[d], nz = c[1] + DZ8[d];
                     if (nx < 0 || nz < 0 || nx >= size || nz >= size || seen[nx][nz]) continue;
@@ -285,8 +307,19 @@ public final class HydrologyEvidenceProbe {
             for (var e : hist.entrySet()) {
                 lv.append(String.format(Locale.ROOT, " %.2f(%d格)", e.getKey(), e.getValue()));
             }
-            out.append(String.format(Locale.ROOT, "  湖#%d 面积=%d格 水位:%s%s%n", ++comps, area, lv,
-                    hist.size() > 1 ? "（★多水位相连）" : ""));
+            double lakeLevel = hist.isEmpty() ? Double.NaN : hist.firstKey();
+            int riverN = 0;
+            boolean sameLevel = false;
+            for (long key : adjRiver) {
+                int rx = (int) (key >> 32), rz = (int) (key & 0xffffffffL);
+                riverN++;
+                Cell rc = g[rx][rz];
+                if (rc != null && Math.abs(rc.riverSurfaceY - lakeLevel) <= 0.5) sameLevel = true;
+            }
+            out.append(String.format(Locale.ROOT,
+                    "  湖#%d 面积=%d格 中心=(%d,%d) 邻河格=%d 河面同层=%b 水位:%s%s%n",
+                    ++comps, area, ox + (minX + maxX) / 2, oz + (minZ + maxZ) / 2,
+                    riverN, sameLevel, lv, hist.size() > 1 ? "（★多水位相连）" : ""));
         }
         out.append(String.format(Locale.ROOT,
                 "%n[水墙汇总] 湖格水块侧面外露于空气（4 邻，落块口径；每个湖格用自己的水面）%n"));
@@ -342,6 +375,9 @@ public final class HydrologyEvidenceProbe {
         int wx = ox + x, wz = oz + z;
         Cell c = g[x][z];
         HydrologyBlockCarvedColumn col = cache.at(wx, wz);
+        System.out.println("FOCUS_EXACT base=" + input.baseHeightAtBlock(wx, wz)
+                + " eroded=" + input.processHeightAtBlock(wx, wz)
+                + " carved=" + col.carvedGroundY() + " depth=" + col.erosion());
         out.append(String.format(Locale.ROOT,
                 "%n[焦点(%d,%d)] 地面=%.3f 水面=%.3f riverType=%d isLake=%b lakeMask=%b 湿=%b"
                         + " | eroded=%.3f base=%.3f | planLake=%b fill=%b planSurf=%.3f carved=%.3f%n",

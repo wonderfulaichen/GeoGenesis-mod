@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.process;
 
 import com.geogenesis.client.preview.tree3d.TreeSceneFactory;
+import com.geogenesis.worldgen.surface.SurfaceTile;
 import com.geogenesis.worldgen.surface.visual.BiomeFormResolver;
 import com.geogenesis.worldgen.surface.visual.SurfaceVisualInput;
 import com.geogenesis.worldgen.surface.visual.TreeForm;
@@ -46,6 +47,60 @@ public final class BiomeFormProbe {
         var climate = BiomeFormResolver.resolveDetailed("example:plains", Set.of(), g, tl);
         check(climate.source().startsWith("climate:"),
                 "unknown biome fallback climate got " + climate.source());
+
+        // 棕榈只认真正的海岸带（nearSea）：内陆河/湖/沼泽水边不能落到 palm（2026-12-28 实机回归）。
+        SurfaceVisualInput inlandWater = new SurfaceVisualInput(0, 0, 1.0, 0.10, 64.0, 0.0, 0.0, 0.0,
+                1.0, 0.60, 0.30, 0.10, 0.0, 2, 0,
+                0.70, 0.20, 0.80, 0.90, 0.0,
+                SurfaceTile.WATER_NONE, false, false, false, true, false, 0.0, 0);
+        var inland = BiomeFormResolver.resolveDetailed("example:inland_swamp", Set.of(), inlandWater, tl);
+        check(!"palm".equals(inland.form().id()),
+                "inland near-water does not resolve palm -> " + inland.form().id());
+        var coast = BiomeFormResolver.resolveDetailed("example:beach", Set.of(),
+                inlandWater.withNearSea(true), tl);
+        // 树距/跨 chunk 一致性（2026-12-28）：整窗扫描锚点 == 拆成子窗口扫描并集，且最小中心距 >= 4 blocks。
+        SurfaceVisualInput forestGround = new SurfaceVisualInput(0, 0, 2.0, 0.12, 70.0, 0.08, 0.0, 0.0,
+                2.0, 0.2, 0.3, 0.4, 0.1, 2, 0,
+                0.3, 0.65, 0.8, 0.9, 0.0,
+                SurfaceTile.WATER_NONE, false, false, false, false, false, 0.0, 0);
+        var layout = TreeLayouts.defaultLayout();
+        var whole = layout instanceof com.geogenesis.worldgen.surface.visual.GrowthTreeLayout
+                ? com.geogenesis.worldgen.surface.visual.TreePlacementScanner.scan(0, 0, 64, 64, 2.0, 0,
+                        (wx, wz) -> new SurfaceVisualInput(wx, wz, 2.0, 0.12, 70.0, 0.08, 0.0, 0.0,
+                                2.0, 0.2, 0.3, 0.4, 0.1, 2, 0, 0.3, 0.65, 0.8, 0.9, 0.0,
+                                SurfaceTile.WATER_NONE, false, false, false, false, false, 0.0, 0),
+                        (wx, wz) -> "minecraft:swamp", layout)
+                : java.util.List.<com.geogenesis.worldgen.surface.visual.TreePlacement>of();
+        java.util.Set<String> wholeKeys = new java.util.TreeSet<>();
+        for (var t : whole) wholeKeys.add(t.anchorBlockX() + ":" + t.anchorBlockZ());
+        java.util.Set<String> splitKeys = new java.util.TreeSet<>();
+        for (int qz = 0; qz < 2; qz++) {
+            for (int qx = 0; qx < 2; qx++) {
+                var part = com.geogenesis.worldgen.surface.visual.TreePlacementScanner.scan(
+                        qx * 32, qz * 32, 32, 32, 2.0, 0,
+                        (wx, wz) -> new SurfaceVisualInput(wx, wz, 2.0, 0.12, 70.0, 0.08, 0.0, 0.0,
+                                2.0, 0.2, 0.3, 0.4, 0.1, 2, 0, 0.3, 0.65, 0.8, 0.9, 0.0,
+                                SurfaceTile.WATER_NONE, false, false, false, false, false, 0.0, 0),
+                        (wx, wz) -> "minecraft:swamp", layout);
+                for (var t : part) {
+                    int bx = t.anchorBlockX(), bz = t.anchorBlockZ();
+                    if (bx >= qx * 64 && bx < (qx + 1) * 64 && bz >= qz * 64 && bz < (qz + 1) * 64) {
+                        if (!splitKeys.add(bx + ":" + bz)) fails++;
+                    }
+                }
+            }
+        }
+        check(wholeKeys.equals(splitKeys) && wholeKeys.size() > 10,
+                "tree scanner cross-chunk identical (whole=" + wholeKeys.size() + " split=" + splitKeys.size() + ")");
+        double minPairDist = Double.MAX_VALUE;
+        for (var a : whole) {
+            for (var b : whole) {
+                if (a == b) continue;
+                double d = Math.hypot(a.anchorBlockX() - b.anchorBlockX(), a.anchorBlockZ() - b.anchorBlockZ());
+                minPairDist = Math.min(minPairDist, d);
+            }
+        }
+        check(minPairDist >= 4.4, "tree scanner min trunk spacing >= 4.4 blocks (actual " + minPairDist + ")");
 
         TreeForm swamp = TreeFormRegistry.byId("swamp_oak");
         TreeForm oak = TreeFormRegistry.byId("oak");

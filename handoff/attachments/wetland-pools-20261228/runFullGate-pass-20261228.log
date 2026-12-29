@@ -1,0 +1,2036 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :
+MixinGradle did not locate the diffplug APT plugin, skipping eclipse task configuration
+Java: 21.0.11, JVM: 21.0.11+10-LTS (Eclipse Adoptium), Arch: amd64
+
+> Task :downloadMcpConfig
+> Task :extractSrg UP-TO-DATE
+> Task :createMcpToSrg UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileV2PreviewJava UP-TO-DATE
+> Task :processV2PreviewResources NO-SOURCE
+> Task :v2PreviewClasses UP-TO-DATE
+> Task :compileDiagnosticsJava UP-TO-DATE
+> Task :processDiagnosticsResources NO-SOURCE
+> Task :diagnosticsClasses UP-TO-DATE
+
+> Task :runConfigEffectProbeAll
+[config-effect-batches] started batch 1/8
+[config-effect-batches] started batch 2/8
+[config-effect-batches] started batch 3/8
+[config-effect-batches] started batch 4/8
+[config-effect-batches] started batch 5/8
+[config-effect-batches] started batch 6/8
+[config-effect-batches] started batch 7/8
+[config-effect-batches] started batch 8/8
+?????ü????? 1/8??
+?????ü????? 2/8??
+?????ü????? 5/8??
+?????ü????? 4/8??
+?????ü????? 3/8??
+?????ü????? 7/8??
+?????ü????? 6/8??
+?????ü????? 8/8??
+2026-12-28 01:01:17,349 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,892 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,897 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,896 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,911 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,913 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,913 main WARN Advanced terminal features are not available in this environment
+2026-12-28 01:01:17,947 main WARN Advanced terminal features are not available in this environment
+[01:01:26] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:27] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:27] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:27] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:27] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:28] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:49] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:51] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:01:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:01:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:06] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:06] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:07] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:07] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:07] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:12] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:12] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:14] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:14] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:21] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:23] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:30] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:30] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:30] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:30] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:30] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:30] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:30] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:30] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:31] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:31] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:31] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:31] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:38] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:38] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:39] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:39] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:40] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:41] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:41] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:43] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:02:43] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:02:50] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:02:52] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:00] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:00] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:00] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:00] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:00] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:00] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:01] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:01] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:01] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:01] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:09] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:10] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:10] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:11] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:11] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:16] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:27] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:27] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:28] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:28] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:28] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:28] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:35] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:35] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:35] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:36] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:43] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:45] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:52] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:54] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:03:54] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:54] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:03:55] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:03:55] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:02] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:03] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:03] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:03] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:04] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:04] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:04] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:12] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:12] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:14] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:14] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:14] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:21] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:22] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:22] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:22] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=OFF??erosionEnabled=false??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:23] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:23] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:23] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:23] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:24] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:24] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:28] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:30] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:33] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:33] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:33] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:36] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:36] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:47] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:47] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:48] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:49] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:49] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:52] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:04:52] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:04:54] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:04:59] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:06] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:06] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:06] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:08] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:08] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:13] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:17] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:17] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:17] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:25] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:25] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:26] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:32] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:32] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 11
+  ?????б仯      : 9
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 0
+  MC ???????????????????: 0
+  ????????λ?л?????    : 0
+  ??????/????????    : 2 -> [maxY, structureOceanMinDepth]
+  ????            : 0
+CONFIG EFFECT PASS
+[01:05:33] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:34] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:36] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:36] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:44] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:44] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:05:44] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:51] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:51] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:52] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:05:52] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:05:59] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:06:01] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:01] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:06:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:06:16] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:16] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 11
+  ?????б仯      : 9
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 1 -> [hydroSolveThreads]
+  MC ???????????????????: 0
+  ????????λ?л?????    : 0
+  ??????/????????    : 1 -> [seaLevel]
+  ????            : 0
+CONFIG EFFECT PASS
+[01:06:24] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:24] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:06:28] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 12
+  ?????б仯      : 10
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 0
+  MC ???????????????????: 0
+  ????????λ?л?????    : 0
+  ??????/????????    : 2 -> [minY, structurePlacementGateEnabled]
+  ????            : 0
+CONFIG EFFECT PASS
+[01:06:30] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:06:39] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 11
+  ?????б仯      : 11
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 0
+  MC ???????????????????: 0
+  ????????λ?л?????    : 0
+  ??????/????????    : 0
+  ????            : 0
+CONFIG EFFECT PASS
+[01:06:43] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:43] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:06:44] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:44] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:06:49] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:06:52] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:06:52] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:06:55] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:06:58] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:07:02] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:07:02] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=false hs=2.0
+[01:07:09] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:07:09] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:07:11] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:07:11] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:07:14] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 12
+  ?????б仯      : 8
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 1 -> [previewChunksPerScan]
+  MC ???????????????????: 2 -> [caveLithoGating, oreOverrideVanilla]
+  ????????λ?л?????    : 0
+  ??????/????????    : 1 -> [structureSlopeTolerance]
+  ????            : 0
+CONFIG EFFECT PASS
+[01:07:26] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:07:26] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 11
+  ?????б仯      : 11
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 0
+  MC ???????????????????: 0
+  ????????λ?л?????    : 0
+  ??????/????????    : 0
+  ????            : 0
+CONFIG EFFECT PASS
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 12
+  ?????б仯      : 8
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 2 -> [previewWorkers, worldgenProfilerEnabled]
+  MC ???????????????????: 1 -> [caveBiomesEnabled]
+  ????????λ?л?????    : 1 -> [cavePreset(4 ??)]
+  ??????/????????    : 0
+  ????            : 0
+CONFIG EFFECT PASS
+
+=== CONFIG EFFECT PROBE ===
+  ??????        : 12
+  ?????б仯      : 9
+  PREVIEW_ONLY/DIAGNOSTIC ??仯 : 2 -> [processWorkers, worldgenProfilerEveryChunks]
+  MC ???????????????????: 1 -> [customTreesEnabled]
+  ????????λ?л?????    : 0
+  ??????/????????    : 0
+  ????            : 0
+CONFIG EFFECT PASS
+CONFIG EFFECT ALL PASS (8 parallel batches)
+
+> Task :compileAcceptanceJava UP-TO-DATE
+> Task :processAcceptanceResources NO-SOURCE
+> Task :acceptanceClasses UP-TO-DATE
+> Task :createSrgToMcp UP-TO-DATE
+> Task :downloadMCMeta UP-TO-DATE
+> Task :downloadAssets UP-TO-DATE
+> Task :extractNatives UP-TO-DATE
+> Task :makeSrcDirs
+> Task :prepareRuns
+> Task :prepareRunMcRuntimeGate
+> Task :prepareRunMcRuntimeGateCompile UP-TO-DATE
+> Task :prepareRuntimeGateDir
+
+> Task :runMcRuntimeGate
+2026-12-28 01:08:27,094 main WARN Advanced terminal features are not available in this environment
+[01:08:27] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHER]: ModLauncher running: args [--launchTarget, forgeserveruserdev, --gameDir, ., --fml.forgeVersion, 47.4.10, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412, --nogui, --mixin.config, geogenesis.mixins.json, --mixin.config, geogenesis.mixins.json]
+[01:08:27] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHER]: ModLauncher 10.0.9+10.0.9+main.dcd20f30 starting: java version 17.0.17 by Microsoft; OS Windows 11 arch amd64 version 10.0
+[01:08:27] [main/WARN] [ne.mi.fm.lo.FMLConfig/CORE]: Configuration file D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\runtime-gate\config\fml.toml is not correct. Correcting
+[01:08:27] [main/INFO] [ne.mi.fm.lo.FMLConfig/CORE]: Incorrect key [earlyWindowSkipGLVersions] was corrected from null to []
+[01:08:27] [main/INFO] [ne.mi.fm.lo.FMLConfig/CORE]: Incorrect key [earlyWindowLogHelpMessage] was corrected from null to true
+[01:08:27] [main/INFO] [ne.mi.fm.lo.FMLConfig/CORE]: Incorrect key [earlyWindowSquir] was corrected from null to false
+[01:08:27] [main/INFO] [ne.mi.fm.lo.FMLConfig/CORE]: Incorrect key [earlyWindowShowCPU] was corrected from null to false
+[01:08:27] [main/INFO] [ne.mi.fm.lo.ImmediateWindowHandler/]: ImmediateWindowProvider not loading because launch target is forgeserveruserdev
+[01:08:27] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.5 Source=union:/D:/.gradle/caches/modules-2/files-2.1/org.spongepowered/mixin/0.8.5/9d1c0c3a304ae6697ecd477218fa61b850bf57fc/mixin-0.8.5.jar%23128!/ Service=ModLauncher Env=SERVER
+[01:08:27] [main/WARN] [ne.mi.fm.lo.mo.ModFileParser/LOADING]: Mod file D:\.gradle\caches\modules-2\files-2.1\net.minecraftforge\javafmllanguage\1.20.1-47.4.10\ccc533c7dd67e0983217197d7549c8b49e7ab453\javafmllanguage-1.20.1-47.4.10.jar is missing mods.toml file
+[01:08:27] [main/WARN] [ne.mi.fm.lo.mo.ModFileParser/LOADING]: Mod file D:\.gradle\caches\modules-2\files-2.1\net.minecraftforge\lowcodelanguage\1.20.1-47.4.10\e9a2879fe3612ea34b9728ec2633304a1e67d480\lowcodelanguage-1.20.1-47.4.10.jar is missing mods.toml file
+[01:08:27] [main/WARN] [ne.mi.fm.lo.mo.ModFileParser/LOADING]: Mod file D:\.gradle\caches\modules-2\files-2.1\net.minecraftforge\mclanguage\1.20.1-47.4.10\ec5cefbbc65c67302b8fac317010faab85fa14b9\mclanguage-1.20.1-47.4.10.jar is missing mods.toml file
+[01:08:27] [main/WARN] [ne.mi.fm.lo.mo.ModFileParser/LOADING]: Mod file D:\.gradle\caches\modules-2\files-2.1\net.minecraftforge\fmlcore\1.20.1-47.4.10\94dae566be650566ea9115a1414ab76bfcf5a804\fmlcore-1.20.1-47.4.10.jar is missing mods.toml file
+[01:08:27] [main/INFO] [ne.mi.fm.lo.mo.JarInJarDependencyLocator/]: No dependencies to load found. Skipping!
+[01:08:29] [main/INFO] [mixin/]: Compatibility level set to JAVA_17
+[01:08:29] [main/INFO] [cp.mo.mo.LaunchServiceHandler/MODLAUNCHER]: Launching target 'forgeserveruserdev' with arguments [--gameDir, ., --nogui]
+[01:08:34] [modloading-worker-0/INFO] [geogenesis/]: GeoGenesis initializing...
+[01:08:34] [modloading-worker-0/INFO] [ne.mi.co.ForgeMod/FORGEMOD]: Forge mod loading, version 47.4.10, for MC 1.20.1 with MCP 20230612.114412
+[01:08:34] [modloading-worker-0/INFO] [ne.mi.co.MinecraftForge/FORGE]: MinecraftForge v47.4.10 Initialized
+[01:08:34] [modloading-worker-0/INFO] [geogenesis/]: GeoGenesis codecs registered (generator=geogenesis:generator, biomesource=geogenesis:biomesource)
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Configuration file D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\runtime-gate\config\geogenesis-common.toml is not correct. Correcting
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field.continentScale was corrected from null to its default, 4000.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field.continentWarp was corrected from null to its default, 0.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field.continentFbmOctaves was corrected from null to its default, 6. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field.continentFbmLacunarity was corrected from null to its default, 2.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Continent Field.continentFbmPersistence was corrected from null to its default, 0.6. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.deepOceanLoc was corrected from null to its default, -0.8. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shelfLoc was corrected from null to its default, -0.5. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shallowLoc was corrected from null to its default, -0.16. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.deepOceanDepth was corrected from null to its default, -0.35. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shelfDepth was corrected from null to its default, -0.25. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shallowDepth was corrected from null to its default, -0.14. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.deepOceanDeriv was corrected from null to its default, 0.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shelfDeriv was corrected from null to its default, 0.8. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.shallowDeriv was corrected from null to its default, 0.5. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ocean Spline Control Points.coastDeriv was corrected from null to its default, 0.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.River Network was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.River Network.riverEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Classification & Snow was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Classification & Snow.snowLine was corrected from null to its default, 0.7. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Classification & Snow.snowLatitudeInfluence was corrected from null to its default, 0.25. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Classification & Snow.snowHumidityInfluence was corrected from null to its default, 0.15. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempFrozenThreshold was corrected from null to its default, -0.6. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempColdThreshold was corrected from null to its default, -0.2. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempWarmThreshold was corrected from null to its default, 0.2. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempHotThreshold was corrected from null to its default, 0.5. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.humidityDryThreshold was corrected from null to its default, -0.3. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.humiditySemiThreshold was corrected from null to its default, 0.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.humidityWetThreshold was corrected from null to its default, 0.3. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentDeepOceanThreshold was corrected from null to its default, -0.6. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentNearOceanThreshold was corrected from null to its default, -0.3. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentCoastThreshold was corrected from null to its default, -0.1. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentTransitionalThreshold was corrected from null to its default, 0.1. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentNearInlandThreshold was corrected from null to its default, 0.35. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentInlandThreshold was corrected from null to its default, 0.65. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempInfluence was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.humidityInfluence was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.continentInfluence was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.latitudeScale was corrected from null to its default, 6000.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.tempWarpScale was corrected from null to its default, 1500.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.humidityScale was corrected from null to its default, 800.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Climate Thresholds.climateRegionSize was corrected from null to its default, 256.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windCoriolisF was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windFrictionAngleDeg was corrected from null to its default, 25.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windSpeedGain was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windItczHalfWidth was corrected from null to its default, 0.12. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windAnomalyAmp was corrected from null to its default, 0.15. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Wind.windAnomalyScale was corrected from null to its default, 900.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation.precipOroGain was corrected from null to its default, 0.85. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation.precipShadowLoss was corrected from null to its default, 0.7. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation.precipFoehnWarm was corrected from null to its default, 3.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation.precipSeaMoisture was corrected from null to its default, 0.25. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Precipitation.precipCellSize was corrected from null to its default, 96.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Biomes was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Biomes.biomeLocalWeight was corrected from null to its default, 0.45. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Biomes.biomeWindVariantThreshold was corrected from null to its default, 0.62. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.World Height was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.World Height.seaLevel was corrected from null to its default, 63. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.World Height.minY was corrected from null to its default, -64. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.World Height.maxY was corrected from null to its default, 512. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.World Height.peakHeightFraction was corrected from null to its default, 0.92. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Scale was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Scale.horizontalScale was corrected from null to its default, 2.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Scale.verticalScale was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionStrength was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionDropsMul was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionErodeMul was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionCascadeStrength was corrected from null to its default, 0.5. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionMomentumTransfer was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionIterations was corrected from null to its default, 2. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Erosion.erosionLrate was corrected from null to its default, 0.1. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.cavePreset was corrected from null to its default, REALISTIC. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveTunnelEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveChamberEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveLayerEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveDensityMul was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveSurfaceLid was corrected from null to its default, 6. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveDepthMin was corrected from null to its default, 8. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveDepthMax was corrected from null to its default, 120. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveLithoGating was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Caves.caveBiomesEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ores was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ores.oreVeinsEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Ores.oreOverrideVanilla was corrected from null to its default, false. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Trees was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Trees.customTreesEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Trees.treeDensityMul was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Trees.treeLineOffsetE was corrected from null to its default, 0.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Trees.treeSlopeLimit was corrected from null to its default, 0.55. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Structures was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Structures.structurePlacementGateEnabled was corrected from null to its default, true. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Structures.structureSlopeTolerance was corrected from null to its default, 1.0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Structures.structureOceanMinDepth was corrected from null to its default, 1.5. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Diagnostics was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Diagnostics.worldgenProfilerEnabled was corrected from null to its default, false. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Diagnostics.worldgenProfilerEveryChunks was corrected from null to its default, 200. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Performance was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Performance.previewWorkers was corrected from null to its default, 0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Performance.hydroSolveThreads was corrected from null to its default, 0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Performance.processWorkers was corrected from null to its default, 0. 
+[01:08:35] [main/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key GeoGenesis Terrain Generation.Performance.previewChunksPerScan was corrected from null to its default, 128. 
+[01:08:35] [Forge Version Check/INFO] [ne.mi.fm.VersionChecker/]: [forge] Starting version check at https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json
+[01:08:36] [main/INFO] [mojang/YggdrasilAuthenticationService]: Environment: authHost='https://authserver.mojang.com', accountsHost='https://api.mojang.com', sessionHost='https://sessionserver.mojang.com', servicesHost='https://api.minecraftservices.com', name='PROD'
+[01:08:36] [main/WARN] [minecraft/VanillaPackResourcesBuilder]: Assets URL 'union:/D:/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.4.10_mapped_official_1.20.1/forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/assets/.mcassetsroot' uses unexpected schema
+[01:08:36] [main/WARN] [minecraft/VanillaPackResourcesBuilder]: Assets URL 'union:/D:/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.4.10_mapped_official_1.20.1/forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/data/.mcassetsroot' uses unexpected schema
+[01:08:36] [Forge Version Check/INFO] [ne.mi.fm.VersionChecker/]: [forge] Found status: OUTDATED Current: 47.4.10 Target: 47.4.32
+[01:08:38] [main/INFO] [minecraft/RecipeManager]: Loaded 7 recipes
+[01:08:38] [main/INFO] [minecraft/AdvancementList]: Loaded 1271 advancements
+[01:08:38] [Server thread/INFO] [minecraft/DedicatedServer]: Starting minecraft server version 1.20.1
+[01:08:38] [Server thread/INFO] [minecraft/DedicatedServer]: Loading properties
+[01:08:38] [Server thread/INFO] [minecraft/DedicatedServer]: Default game type: CREATIVE
+[01:08:38] [Server thread/INFO] [minecraft/MinecraftServer]: Generating keypair
+[01:08:38] [Server thread/INFO] [minecraft/DedicatedServer]: Starting Minecraft server on *:25565
+[01:08:38] [Server thread/INFO] [minecraft/ServerConnectionListener]: Using default channel type
+[01:08:38] [Server thread/WARN] [minecraft/DedicatedServer]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[01:08:38] [Server thread/WARN] [minecraft/DedicatedServer]: The server will make no attempt to authenticate usernames. Beware.
+[01:08:38] [Server thread/WARN] [minecraft/DedicatedServer]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[01:08:38] [Server thread/WARN] [minecraft/DedicatedServer]: To change this, set "online-mode" to "true" in the server.properties file.
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Configuration file .\world\serverconfig\forge-server.toml is not correct. Correcting
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server was corrected from null to its default, SimpleCommentedConfig:{}. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.removeErroringBlockEntities was corrected from null to its default, false. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.removeErroringEntities was corrected from null to its default, false. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.fullBoundingBoxLadders was corrected from null to its default, false. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.zombieBaseSummonChance was corrected from null to its default, 0.1. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.zombieBabyChance was corrected from null to its default, 0.05. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.permissionHandler was corrected from null to its default, forge:default_handler. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.advertiseDedicatedServerToLan was corrected from null to its default, true. 
+[01:08:38] [Server thread/WARN] [ne.mi.co.ForgeConfigSpec/CORE]: Incorrect key server.useItemWithDurationZero was corrected from null to its default, false. 
+[01:08:38] [Server thread/INFO] [minecraft/DedicatedServer]: Preparing level "world"
+[01:08:38] [Server thread/INFO] [geogenesis:generator/]: GeoGenesis world seed set to 42 (terrain singleton invalidated)
+[01:08:39] [Server thread/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:08:39] [Server thread/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:08:43] [Server thread/INFO] [geogenesis/]: [PROCESS] 物理侵蚀运行时就绪 mode=PARTICLE（erosionEnabled=true）identity 前缀=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+[01:08:43] [Server thread/INFO] [geogenesis:generator/]: GeoGenesis terrain built: runtime.seed=42
+[01:08:51] [Worker-Main-4/INFO] [geogenesis/]: [TERRAIN] spawn preload 已停用（2026-11-06）：与需求线程并行求解造成 region 重复计算（见 [HYDRO-TIME]）
+[01:08:51] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO] provider 绑定新 B/P（ProcessModelTerrainInput）seed=42
+[01:08:57] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:09:09] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,0) solved in 17193 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124558/124609 basins=0 dry=0)
+[01:09:09] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-TIME] region (0,0) wall=17193ms (includes downstream work and waits; CPU unmeasured)
+[01:09:12] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:09:26] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,-1) solved in 17696 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124586/124609 basins=0 dry=0)
+[01:09:26] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,-1) wall=17696ms (includes downstream work and waits; CPU unmeasured)
+[01:09:28] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:09:41] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,-1) solved in 14382 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124589/124609 basins=0 dry=0)
+[01:09:41] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-TIME] region (0,-1) wall=14382ms (includes downstream work and waits; CPU unmeasured)
+[01:09:42] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:09:55] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,0) solved in 14482 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124571/124609 basins=0 dry=0)
+[01:09:55] [Worker-Main-4/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,0) wall=14482ms (includes downstream work and waits; CPU unmeasured)
+[01:09:55] [Worker-Main-4/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(0,0): sample=11ms extract=612ms hydro=63781ms total=64405ms
+[01:09:55] [Worker-Main-4/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(0,0): ensure=0ms cells=64414ms place=34ms cave=1ms total=64449ms
+[01:10:03] [Server thread/INFO] [minecraft/MinecraftServer]: Preparing start region for dimension minecraft:overworld
+[01:10:03] [Worker-Main-19/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 22%
+[01:10:03] [Worker-Main-1/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 23%
+[01:10:04] [Worker-Main-2/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 25%
+[01:10:04] [Worker-Main-16/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-5,8): sample=11ms extract=11ms hydro=193ms total=215ms
+[01:10:04] [Worker-Main-16/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-5,8): ensure=0ms cells=215ms place=2ms cave=0ms total=218ms
+[01:10:04] [Worker-Main-4/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 26%
+[01:10:05] [Worker-Main-11/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 29%
+[01:10:05] [Worker-Main-8/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 32%
+[01:10:06] [Worker-Main-19/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 33%
+[01:10:06] [Worker-Main-5/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 37%
+[01:10:07] [Worker-Main-10/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 38%
+[01:10:07] [Worker-Main-9/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 42%
+[01:10:08] [Worker-Main-9/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 44%
+[01:10:08] [Worker-Main-17/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 45%
+[01:10:09] [Worker-Main-10/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 49%
+[01:10:09] [Worker-Main-2/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 50%
+[01:10:10] [Worker-Main-7/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 55%
+[01:10:10] [Worker-Main-12/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 58%
+[01:10:11] [Worker-Main-7/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 59%
+[01:10:11] [Worker-Main-16/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 62%
+[01:10:12] [Worker-Main-15/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-11,-11): sample=9ms extract=12ms hydro=507ms total=530ms
+[01:10:12] [Worker-Main-15/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-11,-11): ensure=0ms cells=530ms place=2ms cave=0ms total=532ms
+[01:10:12] [Worker-Main-15/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 62%
+[01:10:12] [Worker-Main-14/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 66%
+[01:10:13] [Worker-Main-13/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 68%
+[01:10:13] [Worker-Main-19/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 72%
+[01:10:14] [Worker-Main-18/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 75%
+[01:10:14] [Worker-Main-15/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 77%
+[01:10:15] [Worker-Main-4/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 80%
+[01:10:15] [Worker-Main-4/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 83%
+[01:10:16] [Worker-Main-3/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 85%
+[01:10:16] [Worker-Main-7/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 88%
+[01:10:17] [Worker-Main-10/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 92%
+[01:10:17] [Worker-Main-10/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 92%
+[01:10:18] [Worker-Main-15/INFO] [minecraft/LoggerChunkProgressListener]: Preparing spawn area: 97%
+[01:10:18] [Server thread/INFO] [minecraft/LoggerChunkProgressListener]: Time elapsed: 15173 ms
+[01:10:18] [Server thread/INFO] [minecraft/DedicatedServer]: Done (99.765s)! For help, type "help"
+[01:10:18] [Server thread/INFO] [ne.mi.ga.ForgeGameTestHooks/]: Enabled Gametest Namespaces: [geogenesis]
+[01:10:18] [Server thread/INFO] [ne.mi.se.pe.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[01:10:18] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] server ready seed=42 profile=v2-512 windows=3
+[01:10:38] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:10:38] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=0 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:10:38] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=3202 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=28 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=1 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8608,-10734@LAKE:MOUTH_LAKE:0:mouth=-8608,-10734
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8528,-10656@LAKE:MOUTH_LAKE:0:mouth=-8528,-10656
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@HANDOFF_DISABLED_TYPED:null:0:mouth=-8256,-10656
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@ACCEPTED:UNRESOLVED:216:mouth=-8118,-10244
+[01:10:39] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8256,-10656
+[01:10:54] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-21) solved in 34203 ms (model=D8, hier=false, grid=353x353, reaches=28, lake=5193, channel=2515, margin=0ms, resolved=90739/124609 basins=6 dry=69)
+[01:10:54] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-21) wall=34203ms (includes downstream work and waits; CPU unmeasured)
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=6404 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=10017 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=33 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=16 sea=0 join=14 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:11:03] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:11:16] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-22) solved in 22266 ms (model=D8, hier=false, grid=353x353, reaches=33, lake=3950, channel=1309, margin=0ms, resolved=119946/124609 basins=9 dry=113)
+[01:11:16] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-22) wall=22266ms (includes downstream work and waits; CPU unmeasured)
+[01:11:16] [Worker-Main-6/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-523,-669): sample=8ms extract=1339ms hydro=56481ms total=57829ms
+[01:11:16] [Worker-Main-6/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-523,-669): ensure=0ms cells=57829ms place=15ms cave=4ms total=57845ms
+[01:11:17] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-523,-669) 58685ms [1 ok failed=0 left=8]
+[01:11:17] [Server thread/WARN] [minecraft/MinecraftServer]: Can't keep up! Is the server overloaded? Running 58709ms or 1174 ticks behind
+[01:11:18] [Worker-Main-19/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-523,-672): sample=7ms extract=2ms hydro=704ms total=714ms
+[01:11:18] [Worker-Main-19/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-523,-672): ensure=0ms cells=715ms place=8ms cave=3ms total=723ms
+[01:11:18] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-522,-669) 1446ms [2 ok failed=0 left=7]
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=25 bridges=11 gap=3
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=13630 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-11360) role=PRIMARY roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=26 bridges=13 gap=3
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=17511 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=26 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=3 join=11 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=1 exitSeeds=1 ports=1 pending=0 mergedIncoming=0
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-11360) role=SECOND_PASS roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=1 wireRejects=3 mergedIncoming=0 mergeEvidence=2 unsatisfied=2
+[01:11:31] [Worker-Main-6/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=34082 anchor=(-8096,-10972)]
+[01:11:31] [Worker-Main-6/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[BASE_SUCCESSOR_MISMATCH cell=34088 anchor=(-8096,-10960)]
+[01:11:31] [Worker-Main-6/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[BASE_SUCCESSOR_MISMATCH cell=90423 anchor=(-7776,-11250)]
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-WIRE-MERGE] anchor=34088 next=34440 RESOLVED:WATER_LAKE steps=31 path=34440>34794>35147>35501>35855>36208>36561>36914>37267>37619>37266>37265>37617>37616>37969>38322>38676>39029>39383>39736>40090>40443>40796>41149>41503>41856>42210>42563>42917>43270>43623
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-WIRE-MERGE] anchor=90423 next=90069 RESOLVED:WATER_SEA steps=96 path=90069>89716>89363>89010>88657>88304>87951>87599>87246>86893>86541>86188>85836>85482>85128>84774>84420>84067>83714>83713>83359>83005>83357>83356>83002>82648>82294>81940>81941>81589>81236>80883>80530>80177>79824>79472>79119>78765>78411>78057>77703>77351>77704>77352>76998>76644>76290>75936>75582>75229>74876>74523>74170>73816>73462>73108>72755>72402>72049>71696>71342>70989>70636>70283>69929>69576>69223>68870>68517>68164>67811>67458>67105>66751>66397>66043>65690>65337>64984>64631>64277>63924>63571>63218>62864>62511>62158>61805>61452>61099>60746>60393>60041>59689>59690>59691
+[01:11:31] [Worker-Main-6/WARN] [geogenesis/]: [HYDRO-WIRE-UNSATISFIED] anchor=34088 next=34440 RESOLVED:WATER_LAKE steps=31
+[01:11:31] [Worker-Main-6/WARN] [geogenesis/]: [HYDRO-WIRE-UNSATISFIED] anchor=90423 next=90069 RESOLVED:WATER_SEA steps=96
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -8096,-10972@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-8096,-10972
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -8096,-10960@BASE_SUCCESSOR_MISMATCH:DEAD_END:0:mouth=-8096,-10960
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -7776,-11250@BASE_SUCCESSOR_MISMATCH:DEAD_END:0:mouth=-7776,-11250
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -7776,-11120@HANDOFF_DISABLED_TYPED:null:0:mouth=-7776,-11120
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -7776,-11120@ACCEPTED:JOIN:3:mouth=-7782,-11122
+[01:11:31] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-22) -8096,-10972@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8096,-10972
+[01:11:45] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-22) solved in 26178 ms (model=D8, hier=false, grid=353x353, reaches=26, lake=4093, channel=1056, margin=0ms, resolved=118460/124609 basins=14 dry=93)
+[01:11:45] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-22) wall=26178ms (includes downstream work and waits; CPU unmeasured)
+[01:11:53] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=46 bridges=22 gap=3
+[01:11:53] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=21400 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:53] [Worker-Main-6/INFO] [geogenesis/]: [SEW] polys=47 bridges=22 gap=3
+[01:11:53] [Worker-Main-6/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=25236 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:11:53] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=31 sea=0 join=16 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:12:11] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-21) solved in 25911 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=7766, channel=2369, margin=0ms, resolved=120356/124609 basins=25 dry=117)
+[01:12:11] [Worker-Main-6/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-21) wall=25911ms (includes downstream work and waits; CPU unmeasured)
+[01:12:11] [Worker-Main-6/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-519,-671): sample=8ms extract=2ms hydro=52096ms total=52108ms
+[01:12:11] [Worker-Main-6/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-519,-671): ensure=0ms cells=52108ms place=15ms cave=3ms total=52123ms
+[01:12:11] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-521,-669) 52561ms [3 ok failed=0 left=6]
+[01:12:11] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-523,-668) 0ms [4 ok failed=0 left=5]
+[01:12:11] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-522,-668) 0ms [5 ok failed=0 left=4]
+[01:12:11] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-521,-668) 24ms [6 ok failed=0 left=3]
+[01:12:12] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-523,-667) 535ms [7 ok failed=0 left=2]
+[01:12:12] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-522,-667) 50ms [8 ok failed=0 left=1]
+[01:12:12] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-521,-667) 0ms [9 ok failed=0 left=0]
+[01:12:12] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] main window PASS (chunks=9, columns=2304, above=2477, logs=184, leaves=1937, plants=239, caveAir=1772, water=104/104, starts=1)
+[01:12:12] [Worker-Main-16/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-528,-664): sample=7ms extract=5ms hydro=233ms total=246ms
+[01:12:12] [Worker-Main-16/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-528,-664): ensure=0ms cells=246ms place=7ms cave=2ms total=254ms
+[01:12:14] [Worker-Main-9/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-531,-665): sample=9ms extract=5ms hydro=218ms total=233ms
+[01:12:14] [Worker-Main-9/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-531,-665): ensure=0ms cells=233ms place=8ms cave=2ms total=241ms
+[01:12:14] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-529,-664) 2505ms [10 ok failed=0 left=8]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-528,-664) 422ms [11 ok failed=0 left=7]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-527,-664) 154ms [12 ok failed=0 left=6]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-529,-663) 0ms [13 ok failed=0 left=5]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-528,-663) 0ms [14 ok failed=0 left=4]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-527,-663) 23ms [15 ok failed=0 left=3]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-529,-662) 259ms [16 ok failed=0 left=2]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-528,-662) 0ms [17 ok failed=0 left=1]
+[01:12:15] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-527,-662) 25ms [18 ok failed=0 left=0]
+[01:12:15] [Worker-Main-15/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-529,-668): sample=10ms extract=6ms hydro=123ms total=140ms
+[01:12:15] [Worker-Main-15/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-529,-668): ensure=0ms cells=141ms place=8ms cave=3ms total=149ms
+[01:12:26] [Worker-Main-19/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[01:12:26] [Worker-Main-19/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=29082 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:12:26] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=33403 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=36 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=7 sea=12 join=13 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=1 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:12:27] [Worker-Main-19/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=90571 anchor=(-8800,-10954)]
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-8800,-10954
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@HANDOFF_DISABLED_TYPED:null:0:mouth=-8728,-11168
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@ORPHAN_DEAD_END:DEAD_END:103:mouth=-8708,-11028
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8800,-10954
+[01:12:27] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8728,-11168
+[01:12:40] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-22) solved in 24675 ms (model=D8, hier=false, grid=353x353, reaches=36, lake=5244, channel=2009, margin=0ms, resolved=96629/124609 basins=3 dry=35)
+[01:12:40] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-22) wall=24675ms (includes downstream work and waits; CPU unmeasured)
+[01:12:42] [Worker-Main-19/INFO] [geogenesis/]: [SEW] polys=43 bridges=28 gap=3
+[01:12:42] [Worker-Main-19/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=37724 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:12:42] [Worker-Main-19/INFO] [geogenesis/]: [SEW] polys=47 bridges=34 gap=3
+[01:12:42] [Worker-Main-19/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=43325 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:12:42] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=4 ends: lake=1 sea=22 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:12:55] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-21) solved in 15137 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=4, channel=2517, margin=0ms, resolved=123891/124609 basins=1 dry=15)
+[01:12:55] [Worker-Main-19/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-21) wall=15137ms (includes downstream work and waits; CPU unmeasured)
+[01:12:55] [Worker-Main-19/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-540,-673): sample=8ms extract=10ms hydro=39817ms total=39836ms
+[01:12:55] [Worker-Main-19/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-540,-673): ensure=0ms cells=39836ms place=8ms cave=2ms total=39844ms
+[01:12:56] [Worker-Main-12/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-539,-672): sample=7ms extract=1ms hydro=345ms total=354ms
+[01:12:56] [Worker-Main-12/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-539,-672): ensure=0ms cells=355ms place=8ms cave=3ms total=363ms
+[01:12:57] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-540,-673) 42270ms [19 ok failed=0 left=8]
+[01:12:58] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-539,-673) 555ms [20 ok failed=0 left=7]
+[01:12:58] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-538,-673) 356ms [21 ok failed=0 left=6]
+[01:12:58] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-540,-672) 0ms [22 ok failed=0 left=5]
+[01:12:58] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-539,-672) 0ms [23 ok failed=0 left=4]
+[01:12:58] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-538,-672) 0ms [24 ok failed=0 left=3]
+[01:12:59] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-540,-671) 282ms [25 ok failed=0 left=2]
+[01:12:59] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-539,-671) 0ms [26 ok failed=0 left=1]
+[01:12:59] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] FULL (-538,-671) 0ms [27 ok failed=0 left=0]
+[runtime-gate]
+# geogenesis runtime chain acceptance
+seed=42
+heightProfile=v2-512
+generator=com.geogenesis.worldgen.generator.GeoGenesisGenerator
+window=3x3 centerChunk=(-522,-668)
+extraWindows=-528,-663;-539,-672
+terrain.riversEnabled=true basinSedimentDefault=true
+chunks=9 failed=0
+columns=2304 finite=2304 outOfBounds=0
+surfaceNonAir=2304 surfaceAir=0
+aboveNonAir=2477 logs=184 leaves=1937 plants=239
+caveAirBelowSurfaceMinus8=1772
+waterPlanned=104 waterTopOk=104 waterTopBad=0 sedimentWaterColumns=104
+structureStarts=1 validNonEmptyStarts=1
+mainWindowPass=true tags=fillTerrainColumn,decoration,carvers,structures,water/sediment
+extraWindow(-528,-663) chunks=9 lakeCells=898 pass=true
+extraWindow(-539,-672) chunks=9 lakeCells=405 pass=true
+lakeShore waterBlocks=2040 exposedSides=0 minWaterBlocks=200
+pass=true tags=fillTerrainColumn,decoration,carvers,structures,water/sediment,lakeShore
+[01:12:59] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] RUNTIME GATE PASS (lakeShore water=2040 exposed=0, chunks failed=0)
+[01:12:59] [Server thread/INFO] [geogenesis-runtime-gate/]: [runtime-gate] finish code=0 message=ALL CHECKS PASS
+RUNTIME GATE PASS code=0 ALL CHECKS PASS
+[01:12:59] [Server thread/INFO] [minecraft/MinecraftServer]: Stopping server
+[01:12:59] [Server thread/INFO] [minecraft/MinecraftServer]: Saving players
+[01:12:59] [Server thread/INFO] [minecraft/MinecraftServer]: Saving worlds
+[01:13:01] [Worker-Main-17/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-543,-668): sample=15ms extract=3ms hydro=1460ms total=1479ms
+[01:13:01] [Worker-Main-17/INFO] [geogenesis:generator/]: [PERF] fillFromNoise chunk(-543,-668): ensure=0ms cells=1479ms place=7ms cave=2ms total=1487ms
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: ThreadedAnvilChunkStorage (world): All chunks are saved
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[01:13:02] [Server thread/INFO] [minecraft/MinecraftServer]: ThreadedAnvilChunkStorage: All dimensions are saved
+[01:13:02] [Server thread/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+[01:13:02] [Server thread/ERROR] [ne.mi.ev.EventBus/EVENTBUS]: Exception caught during firing event: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+	Index: 3
+	Listeners:
+		0: HIGHEST
+		1: ASM: net.minecraftforge.common.ForgeInternalHandler@637ab245 onDimensionUnload(Lnet/minecraftforge/event/level/LevelEvent$Unload;)V
+		2: NORMAL
+		3: ASM: class com.geogenesis.GeoGenesisServerEvents onLevelUnload(Lnet/minecraftforge/event/level/LevelEvent$Unload;)V
+java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+	at MC-BOOTSTRAP/fmlloader@1.20.1-47.4.10/net.minecraftforge.fml.loading.RuntimeDistCleaner.processClassWithFlags(RuntimeDistCleaner.java:57)
+	at MC-BOOTSTRAP/cpw.mods.modlauncher@10.0.9/cpw.mods.modlauncher.LaunchPluginHandler.offerClassNodeToPlugins(LaunchPluginHandler.java:88)
+	at MC-BOOTSTRAP/cpw.mods.modlauncher@10.0.9/cpw.mods.modlauncher.ClassTransformer.transform(ClassTransformer.java:120)
+	at MC-BOOTSTRAP/cpw.mods.modlauncher@10.0.9/cpw.mods.modlauncher.TransformingClassLoader.maybeTransformClassBytes(TransformingClassLoader.java:50)
+	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.readerToClass(ModuleClassLoader.java:113)
+	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.lambda$findClass$15(ModuleClassLoader.java:219)
+	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.loadFromModule(ModuleClassLoader.java:229)
+	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.findClass(ModuleClassLoader.java:219)
+	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.loadClass(ModuleClassLoader.java:135)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:525)
+	at TRANSFORMER/geogenesis@0.0.2/com.geogenesis.GeoGenesisServerEvents.onLevelUnload(GeoGenesisServerEvents.java:87)
+	at TRANSFORMER/geogenesis@0.0.2/com.geogenesis.__GeoGenesisServerEvents_onLevelUnload_Unload.invoke(.dynamic)
+	at MC-BOOTSTRAP/net.minecraftforge.eventbus/net.minecraftforge.eventbus.ASMEventHandler.invoke(ASMEventHandler.java:73)
+	at MC-BOOTSTRAP/net.minecraftforge.eventbus/net.minecraftforge.eventbus.EventBus.post(EventBus.java:315)
+	at MC-BOOTSTRAP/net.minecraftforge.eventbus/net.minecraftforge.eventbus.EventBus.post(EventBus.java:296)
+	at TRANSFORMER/minecraft@1.20.1/net.minecraft.server.MinecraftServer.stopServer(MinecraftServer.java:589)
+	at TRANSFORMER/minecraft@1.20.1/net.minecraft.server.dedicated.DedicatedServer.stopServer(DedicatedServer.java:510)
+	at TRANSFORMER/minecraft@1.20.1/net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:689)
+	at TRANSFORMER/minecraft@1.20.1/net.minecraft.server.MinecraftServer.lambda$spin$2(MinecraftServer.java:251)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+
+[01:13:02] [Server thread/ERROR] [minecraft/MinecraftServer]: Exception stopping the server
+java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+	at net.minecraftforge.fml.loading.RuntimeDistCleaner.processClassWithFlags(RuntimeDistCleaner.java:57) ~[fmlloader-1.20.1-47.4.10.jar:1.0] {}
+	at cpw.mods.modlauncher.LaunchPluginHandler.offerClassNodeToPlugins(LaunchPluginHandler.java:88) ~[modlauncher-10.0.9.jar:?] {}
+	at cpw.mods.modlauncher.ClassTransformer.transform(ClassTransformer.java:120) ~[modlauncher-10.0.9.jar:?] {}
+	at cpw.mods.modlauncher.TransformingClassLoader.maybeTransformClassBytes(TransformingClassLoader.java:50) ~[modlauncher-10.0.9.jar:?] {}
+	at cpw.mods.cl.ModuleClassLoader.readerToClass(ModuleClassLoader.java:113) ~[securejarhandler-2.1.10.jar:?] {}
+	at cpw.mods.cl.ModuleClassLoader.lambda$findClass$15(ModuleClassLoader.java:219) ~[securejarhandler-2.1.10.jar:?] {}
+	at cpw.mods.cl.ModuleClassLoader.loadFromModule(ModuleClassLoader.java:229) ~[securejarhandler-2.1.10.jar:?] {}
+	at cpw.mods.cl.ModuleClassLoader.findClass(ModuleClassLoader.java:219) ~[securejarhandler-2.1.10.jar:?] {}
+	at cpw.mods.cl.ModuleClassLoader.loadClass(ModuleClassLoader.java:135) ~[securejarhandler-2.1.10.jar:?] {}
+	at java.lang.ClassLoader.loadClass(ClassLoader.java:525) ~[?:?] {}
+	at com.geogenesis.GeoGenesisServerEvents.onLevelUnload(GeoGenesisServerEvents.java:87) ~[%23196!/:?] {re:classloading}
+	at com.geogenesis.__GeoGenesisServerEvents_onLevelUnload_Unload.invoke(.dynamic) ~[%23196!/:?] {re:classloading,pl:eventbus:B}
+	at net.minecraftforge.eventbus.ASMEventHandler.invoke(ASMEventHandler.java:73) ~[eventbus-6.0.5.jar%23114!/:?] {}
+	at net.minecraftforge.eventbus.EventBus.post(EventBus.java:315) ~[eventbus-6.0.5.jar%23114!/:?] {}
+	at net.minecraftforge.eventbus.EventBus.post(EventBus.java:296) ~[eventbus-6.0.5.jar%23114!/:?] {}
+	at net.minecraft.server.MinecraftServer.stopServer(MinecraftServer.java:589) ~[forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/:?] {re:classloading,pl:accesstransformer:B}
+	at net.minecraft.server.dedicated.DedicatedServer.stopServer(DedicatedServer.java:510) ~[forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/:?] {re:classloading,pl:accesstransformer:B}
+	at net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:689) ~[forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/:?] {re:classloading,pl:accesstransformer:B}
+	at net.minecraft.server.MinecraftServer.lambda$spin$2(MinecraftServer.java:251) ~[forge-1.20.1-47.4.10_mapped_official_1.20.1-recomp.jar%23191!/:?] {re:classloading,pl:accesstransformer:B}
+	at java.lang.Thread.run(Thread.java:840) ~[?:?] {}
+
+> Task :runBiomeAdditionProbe
+2026-12-28 01:13:04,294 main WARN Advanced terminal features are not available in this environment
+  OK   wet temperate forest -> dark_forest (minecraft:dark_forest)
+  OK   ordinary temperate forest -> forest (minecraft:forest)
+  OK   deep_dark zone covers ancient city y=-27
+  OK   deep_dark zone does not start at y=0
+  OK   deep_dark zone not at shallow 40 depth
+  OK   HILLS + tropical rainforest -> bamboo_jungle -> minecraft:bamboo_jungle
+  OK   SUBALPINE temperate forest -> cherry_grove -> minecraft:cherry_grove
+  OK   HILLS + desert + noise -> eroded_badlands -> minecraft:eroded_badlands
+  OK   calcareous temperate forest -> flower_forest -> minecraft:flower_forest
+  OK   extreme cold snowy plains -> ice_spikes -> minecraft:ice_spikes
+  OK   hot lake -> mangrove_swamp -> minecraft:mangrove_swamp
+  OK   plateau temperate forest -> old_growth_birch_forest -> minecraft:old_growth_birch_forest
+  OK   plateau taiga -> old_growth_pine_taiga -> minecraft:old_growth_pine_taiga
+  OK   hills taiga -> old_growth_spruce_taiga -> minecraft:old_growth_spruce_taiga
+  OK   cold non-frozen beach -> stony_shore -> minecraft:stony_shore
+  OK   calcareous plains -> sunflower_plains -> minecraft:sunflower_plains
+  OK   windswept + noise -> windswept_gravelly_hills -> minecraft:windswept_gravelly_hills
+  OK   badlands + noise -> wooded_badlands -> minecraft:wooded_badlands
+  OK   wetland (temperate) -> swamp -> minecraft:swamp
+  OK   wetland (hot) -> mangrove_swamp -> minecraft:mangrove_swamp
+  OK   non-wetland plain stays plains -> minecraft:plains
+  OK   coastal lowland plain -> beach -> minecraft:beach
+  OK   cold coastal lowland -> snowy_beach -> minecraft:snowy_beach
+  OK   cold non-frozen coast -> stony_shore -> minecraft:stony_shore
+  OK   inland plain (e=0.05) is not beach -> minecraft:plains
+[01:13:11] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+  scan: land=4311 forest=0 windswept_forest=9 dark_forest=69 swamp=120 mangrove_swamp=63 maxWetland=1.000
+  beachScan: beach=63 snowy_beach=55 stony_shore=28
+  wetlandPool: >=.45=51 >=.65=29 >=.85=13
+  biomes(top): minecraft:snowy_plains=1410, minecraft:grove=655, minecraft:desert=505, minecraft:sparse_jungle=323, minecraft:badlands=152, minecraft:swamp=120, minecraft:windswept_hills=104, minecraft:savanna_plateau=94, minecraft:savanna=94, minecraft:snowy_slopes=83, minecraft:dark_forest=69, minecraft:beach=63
+  OK   dark_forest appears in world climate scan
+  OK   ordinary forest family still appears after dark_forest variant
+  OK   swamp family appears in world climate scan
+  OK   swamp family does not flood the land (183/4311)
+  OK   beach family appears in world climate scan
+  OK   beach family stays coastal (146/4311)
+  OK   default cave biomes enabled
+  OK   default CaveConfig caveBiomes=true
+BIOME ADDITION PASS
+
+> Task :runBiomeFormProbe
+  OK   minecraft:swamp -> swamp_oak [biome:minecraft:swamp]
+  OK   minecraft:mangrove_swamp -> mangrove [biome:minecraft:mangrove_swamp]
+  OK   minecraft:birch_forest -> birch [biome:minecraft:birch_forest]
+  OK   minecraft:dark_forest -> dark_oak [biome:minecraft:dark_forest]
+  OK   minecraft:jungle -> jungle [biome:minecraft:jungle]
+  OK   minecraft:sparse_jungle -> banyan [biome:minecraft:sparse_jungle]
+  OK   minecraft:cherry_grove -> cherry [biome:minecraft:cherry_grove]
+  OK   minecraft:taiga -> spruce [biome:minecraft:taiga]
+  OK   minecraft:old_growth_pine_taiga -> pine [biome:minecraft:old_growth_pine_taiga]
+  OK   minecraft:savanna -> acacia [biome:minecraft:savanna]
+  OK   tag c:swamp -> swamp_oak [tag:c:swamp]
+  OK   unknown biome fallback climate got climate:oak
+  OK   swamp_oak palette is OAK
+  OK   swamp_oak must be lower and wider than oak
+  OK   registry has default form oak
+  OK   registry has default form birch
+  OK   registry has default form spruce
+  OK   registry has default form jungle
+  OK   registry has default form acacia
+  OK   registry has default form dark_oak
+  OK   registry has default form mangrove
+  OK   registry has default form cherry
+  OK   registry has specialized form willow
+  OK   willow layout non-empty: TreeStats[height=17, canopyRadius=5.277275023853368, logBlocks=42, leafBlocks=96]
+  OK   registry has specialized form banyan
+  OK   banyan layout non-empty: TreeStats[height=12, canopyRadius=8.695782949146578, logBlocks=127, leafBlocks=564]
+  OK   registry has specialized form cypress
+  OK   cypress layout non-empty: TreeStats[height=24, canopyRadius=3.275321837262895, logBlocks=20, leafBlocks=284]
+  OK   registry has specialized form pine
+  OK   pine layout non-empty: TreeStats[height=24, canopyRadius=4.743569557415228, logBlocks=53, leafBlocks=130]
+  OK   registry has specialized form baobab
+  OK   baobab layout non-empty: TreeStats[height=14, canopyRadius=7.766763623688275, logBlocks=137, leafBlocks=244]
+  OK   registry has specialized form palm
+  OK   palm layout non-empty: TreeStats[height=10, canopyRadius=4.969018828083758, logBlocks=10, leafBlocks=39]
+  OK   withPalette keeps shape and swaps material
+  OK   swamp_oak layout non-empty: TreeStats[height=8, canopyRadius=7.256253157798381, logBlocks=106, leafBlocks=376]
+BIOME FORM PASS
+
+> Task :runCaveShapeProbe
+=== CaveShapeProbe seed=12345 spanXY=192 ===
+[0] ????: OK
+[1] ????: ???=310392 ????=6303744 ???=4.92%  ???=310392  ???ж?=27104/36864
+[2] ???????: ????=123  ???=58593(18.9%???)  ?3??=158641(51.1%)  ???=2523.5
+[3] ??????????: ???=4.1?? ???=53?? ?ж???=28008  ????(??20)???????=1.9%
+    ?? ???????????γ?С?????????飩????????????????????????γ??????????????????
+[3b] ????????Χ??: dx=102 dy=113 dz=116  ?? ??/????=1.03?????? >> 1??
+[3c] ???????: ???=0.26% ????=4.68% ???=0.00%????????????????=4.92%??
+    ???   ???= 0.26%  ????????=3.6 ???=53 ???????=9.2%  ??Χ?? dx=192 dy=113 dz=192 ??/????=1.70
+    ????   ???= 4.68%  ????????=4.1 ???=37 ???????=1.5%  ??Χ?? dx=192 dy=107 dz=192 ??/????=1.79
+    ???: ??
+[4] ??????: D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\cave??horiz_* ?? / vert_* ?????_tunnel/_cavern ???????
+[?о?1] ?????? ?? [0.5%, 8%]: PASS??4.92%??
+[?о?2] δ??????: PASS
+[?о?3] ???????У???????? 3~12 ??: PASS
+         ????Ρ?[3,12]: ?????? 4.1??| ????(??20)???<25%: ???1.9%??
+         ???????Χ?? dx=102 dy=113 dz=116 ??/????=1.03 ???? ???????????????????????????
+[?о?4] ?????????磨????????2000 ?? ?3???30%??: PASS?????=58593???3??? 51.1%??
+=== ALL PASS ===
+
+> Task :runCenterlineCrossSectionProbe
+2026-12-28 01:13:49,370 main WARN Advanced terminal features are not available in this environment
+[01:13:53] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+  [streams-samples] streams=150000 stops: edge=3678 sea=143081 lakeStill=3241 flatUnresolved=0 maxSteps=0 | recovered: pond=8148 stagnant=1108 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=1 streams=1 (budget=150000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=1 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=1 stops: edge=0 sea=1 lakeStill=0 flatUnresolved=0 maxSteps=0 | recovered: pond=2 stagnant=0 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=16.40 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=0????????????? ?????=0?????? | ????=1 ???=0
+  [propagate] ??????????: ??=0 ???=12 ??parent=0 ??????=0 ????????=981 ????????=2497 ?????=0
+  [streams-samples] streams=150000 stops: edge=3678 sea=143081 lakeStill=3241 flatUnresolved=0 maxSteps=0 | recovered: pond=8148 stagnant=1108 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=9 streams=3037 (budget=150000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=9 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=3037 stops: edge=0 sea=1566 lakeStill=1471 flatUnresolved=0 maxSteps=0 | recovered: pond=1189 stagnant=0 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=23.95 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=1471????????????? ?????=0?????? | ????=1566 ???=0
+  [propagate] ??????????: ??=0 ???=47 ??parent=0 ??????=0 ????????=1135 ????????=2974 ?????=0
+  [streams-samples] streams=150000 stops: edge=3678 sea=143081 lakeStill=3241 flatUnresolved=0 maxSteps=0 | recovered: pond=8148 stagnant=1108 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=9 streams=4510 (budget=150000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=9 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=4510 stops: edge=0 sea=3039 lakeStill=1471 flatUnresolved=0 maxSteps=0 | recovered: pond=2987 stagnant=0 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=23.95 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=1471????????????? ?????=0?????? | ????=3039 ???=0
+  [propagate] ??????????: ??=0 ???=47 ??parent=0 ??????=0 ????????=1179 ????????=3186 ?????=0
+  [streams-samples] streams=150000 stops: edge=3678 sea=143081 lakeStill=3241 flatUnresolved=0 maxSteps=0 | recovered: pond=8148 stagnant=1108 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=9 streams=4510 (budget=150000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=9 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=4510 stops: edge=0 sea=3039 lakeStill=1471 flatUnresolved=0 maxSteps=0 | recovered: pond=2987 stagnant=0 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=23.95 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=1471????????????? ?????=0?????? | ????=3039 ???=0
+  [propagate] ??????????: ??=0 ???=47 ??parent=0 ??????=0 ????????=1179 ????????=3186 ?????=0
+  [streams-samples] streams=150000 stops: edge=3678 sea=143081 lakeStill=3241 flatUnresolved=0 maxSteps=0 | recovered: pond=8148 stagnant=1108 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=9 streams=4510 (budget=150000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=9 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=4510 stops: edge=0 sea=3039 lakeStill=1471 flatUnresolved=0 maxSteps=0 | recovered: pond=2987 stagnant=0 failNoParent=0 failBudget=0
+  [propagate] ??????????: ??=0 ???=47 ??parent=0 ??????=0 ????????=1179 ????????=3186 ?????=0
+=== ?????? + ????? vs ???????????ζ????===
+seed=9139912035078620160 centre=(-140,137) r=400 samples=150000 ???????=0.50  801x801
+
+??????flux??????????????=4648 ????=31 ??????=16.67%
+????????????+??????????=2051 ????=29 ??????=0.68%
+  ?????=768  ??????=31  ???????(<2???)=2
+
+[?о?]
+  ?? ????????????? 31 ?? 29  PASS
+  ?? ??????????????? ??5.4 ?????о????16.67% ?? 0.68%
+  ?? ????桿????????????????????·????????????=0  PASS
+     [???] ??????(??2??) 0 ?? 0????10????? 2 ?? 7
+       ? ???????????о???????????÷?????????С????????С????????????????????δ??
+     [???] ?????? 805 ?? 348 ???????=31????????=31??
+  ?? ??? vs ???????????=1.09??n=114, >1.5 ?? 6, <0.5 ?? 0??  PASS
+  ?? ??????PASS????λ?????
+  ?? ???????????????????0  PASS???????
+     [???] ???ж????????????????????17 ?? 8???????о???????????????
+  ?? ???????飨??2?????????0 ?? 0  PASS
+  ?? ????????????????????????0  PASS???????
+
+?ж???ALL PASS
+
+?????????=??????????????飩 ??=????????????????
+???=2597 ????=0
+
+IMAGE=D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\centerline\new_br0.50.png
+IMAGE=D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\centerline\diff_br0.50.png
+
+> Task :runCoastalDriverProbe
+2026-12-28 01:14:16,768 main WARN Advanced terminal features are not available in this environment
+window owner=(-8160,-7200) tiles=2 cells=96x96 sea=4329 land=4887 spansCoast=true
+windSpeed min=0.419 mean=0.442 max=0.463
+waveEnergy  max=0.7309 mean=0.4278 >0.05 cells=6713
+shoreWetness max=1.0000 mean=0.0498 >0.05 cells=776
+land: wave(mean=0.1863 max=0.7076) wet(mean=0.0356 max=1.0000) marine(mean=0.0240 max=0.6987)
+wave  step: inner(p50=0.0002 p99=0.0746 max=0.1700) seam(p50=0.0010 p99=0.1665 max=0.1689)
+wet   step: inner(p50=0.0000 p99=0.3297 max=0.7404) seam(p50=0.0000 p99=0.2834 max=0.3001)
+determinism: wave=0.0e+00 wet=0.0e+00 synthetic=true seamOk=true
+COASTAL DRIVER PROBE PASS
+
+> Task :runConfigKeyGuardProbe
+=== CONFIG KEY GUARD ===
+  ?????              : src/main/java/com/geogenesis/config/GeoGenesisConfig.java
+  ??????              : 92
+  LIVE???????????    : 92
+  CLIENT_ONLY         : 0
+  CARRIER_ONLY        : 0???????????????? = ??????
+  CONFIG_ONLY?????棩  : 0
+  UNREAD              : 0
+  UNREACHABLE?????棩  : 0
+  ?????????          : 4 ????? -> MidSplineConfig.java, OceanSplineConfig.java, SplineConfig.java, TerrainParams.java
+  ??????              : 0
+
+  ??·?????LIVE ???????????棬???? FAIL??:
+    ??? morph ????    : 33
+    ????????????       : 59????????????????/??????????
+
+CONFIG KEY GUARD PASS
+
+> Task :runConfigPanelCoverageProbe
+=== CONFIG PANEL COVERAGE ===
+  ???ü???javadoc ????: 92
+  ?????              : 92
+  ??                  : 16????? 16 + ???? 0??
+
+  ???????:
+    MORPH_ONLY      3  ?????=NORMAL
+    LEGACY_ONLY     0  ?????=HIDDEN_LEGACY
+    BOTH           83  ?????=NORMAL
+    DIAGNOSTIC      2  ?????=COLLAPSED
+    RUNTIME         4  ?????=NORMAL
+    PREVIEW_ONLY    0  ?????=PREVIEW_SCALE
+  ?????????????:
+    WORLD_SCALE     11
+    CLIMATE         22
+    WIND            11
+    TERRAIN_SHAPE   13
+    EROSION          9
+    CAVE            11
+    ORE              2
+    TREES            4
+    STRUCTURE        3
+    DIAGNOSTIC       2
+    PERFORMANCE      4
+    DISPLAY          0
+    LEGACY           0
+
+CONFIG PANEL COVERAGE PASS
+
+> Task :runCoreCacheConsistencyProbe
+tectonic setSeed pairCache sameAsFresh=true differsFromOld=true
+longObjectCache clear atomic stale=0
+CORE CACHE CONSISTENCY PASS
+
+> Task :runErosionLedgerProbe
+2026-12-28 01:14:27,952 main WARN Advanced terminal features are not available in this environment
+=== W0 erosion ledger ===
+seed=9139912035078620160 profile=v2-512 sizeWu=144 center=22530.0,-1930.0 owners=9
+drops=255084 started=150475 (59.0%)
+eroded=157.969222 deposited=49.729376 netRemove=108.239846
+terminalSed=108.239846 (68.5% of eroded) [boundary 11.433163 / direction 0.000000 / speed 0.000000 / end 96.806682]
+cascadeMoved=0.000000 smoothing=[erosion 0.229402 / deposition 0.000000]
+bufferSum=[pre 5038.920770 / post 4930.910250] change=-108.010520 closure=-0.000077
+limit=[raw -106.098998 / applied -106.093926] delta=0.005071 (0.00%)
+failures=0
+W0 LEDGER PASS
+
+> Task :runErosionTerminalSettlementProbe
+2026-12-28 01:14:52,802 main WARN Advanced terminal features are not available in this environment
+=== W0.5 terminal settlement A/B ===
+seed=9139912035078620160 profile=v2-512 sizeWu=144 center=45000.0,-4100.0 owners=9
+deposited(interior)=1095.299784  terminal off/on=1374.419765/1239.057536  boundaryOut off/on=127.182805/139.424253  discardedOn=143.757751
+mapDelta(on-off)=1230.661163  closureOn=-0.000427  eroded off/on=1579.384189/1456.859087
+changedCells=20107/20736 (97.0%)  sumE=196.820264  maxAbsBlocks=19.031
+maxSingleCellDeposit=0.005372e (2.219 blocks at e=0.2)
+diff image: settlement-diff.png (final delta on-off; includes erosion feedback)
+W0.5 TERMINAL PASS
+
+> Task :runForkFeasibilityProbe
+2026-12-28 01:15:12,329 main WARN Advanced terminal features are not available in this environment
+[01:15:16] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+=== ForkFeasibilityProbe seed=9139912035078620160 region[-3,-2]..[1,2] ===
+[????] dry-run????????  mode=1?????η?? 3 ??  ???о?=2  ??????=1  lengthFrac=0.440  len=[24,200]wu  clearance=24wu  minParentLen=40wu
+[????] 25 region ?? 104 ???? ? ??? 4.2 ??/region?????????????
+
+[????] ???? 104 ???????????? 1 ????1.0%??
+       ????wu??p10=75  p50=138  p90=483  max=1727
+
+[????] ????? 368 ??????? 75 ????20.4%??
+       ?????? 293?????? 0 / ??δ???????? 101 / ?????? 0 / ????? 86 / ???? 47 / ?????? 36 / ??????? 23
+
+[???] ???(???/????) 21 / δ???????к? 0 / ????? 54
+       ???????? flowTo ·????????p50=4  p90=6  max=13  ???? <3 ?? = 4 ??
+       ???????·????? 4 / ?????????桤????? 17
+[?泤] ??????p50=4  p90=6  max=14  ???泤wu p50=NaN??
+       ???<3=0  3=22  4=12  5~8=16  9~15=4  >15=0
+
+[????] ? region ?????? = 2.2 ?? ? ??? 4.2 ?? 6.3 ??/region
+
+[?о?-1] ?????? > 0??????????????У?? PASS
+[?о?-2] ???????±????в?????wouldAccept > 0??? PASS??54 ????
+         ??dry-run ??? depth 0???????????????joined ????????磩
+
+> Task :runHeightProfileProbe
+PASS HeightProfileProbe
+
+> Task :runHydrologyDeterminismProbe
+=== HydrologyDeterminismProbe seed=12345 budgetTiles=24 ===
+
+[1] ProcessRuntime ??????? / ???????????? P ??λ?????
+2026-12-28 01:15:37,093 main WARN Advanced terminal features are not available in this environment
+    ????=144 ??λ???=144/144
+    metrics before=Metrics[builds=36, successful=36, failures=0, cancelled=0, completed=24, flights=0, queued=0, active=0, inlineFallbacks=0]
+    metrics after =Metrics[builds=56, successful=56, failures=0, cancelled=0, completed=24, flights=0, queued=0, active=0, inlineFallbacks=0]
+    tile ?????????=true?????/???/???/???/???м???=true
+    ?ж?: PASS
+
+[2] OFF ????????? tile ???? / ??????????????? / eP ??λ???? eB???? B??
+    modeFor(false)=OFF modeFor(true)=PARTICLE
+    OFF ?? eP!=eB ?????=0/144??????? 0??
+    metrics=Metrics[builds=0, successful=0, failures=0, cancelled=0, completed=0, flights=0, queued=0, active=0, inlineFallbacks=0]
+    ?ж?: PASS
+
+[3] ?????????1 worker / 1 ???? + 8 ?????? ? ???????????????????λ???
+    ??λ???=144/144  ???=0  ????????=80?????? >0??????????????????
+    ?ж?: PASS
+
+???ж?: ALL PASS?????????????? P ??λ????
+
+> Task :runLakeShoreWallProbe
+2026-12-28 01:16:09,882 main WARN Advanced terminal features are not available in this environment
+[01:16:10] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:16:10] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:16:15] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:16:18] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=12345
+[01:16:35] [main/INFO] [geogenesis/]: [SEW] polys=50 bridges=20 gap=3
+[01:16:35] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=0 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:16:35] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40544) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:16:37] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=20 gap=3
+[01:16:37] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=3837 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=51 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=39 sea=0 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40544) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=1 wireRejects=2 mergedIncoming=0 mergeEvidence=1 unsatisfied=1
+[01:16:37] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[BASE_SUCCESSOR_MISMATCH cell=59400 anchor=(-20240,-40352)]
+[01:16:37] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=85522 anchor=(-20092,-40352)]
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-WIRE-MERGE] anchor=59400 next=59048 RESOLVED:WATER_LAKE steps=21 path=59048>59049>59050>59404>59758>59759>59407>59054>58702>58350>57998>57999>58000>58001>58002>58003>58357>58711>59065>59419>59772
+[01:16:37] [main/WARN] [geogenesis/]: [HYDRO-WIRE-UNSATISFIED] anchor=59400 next=59048 RESOLVED:WATER_LAKE steps=21
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20372,-40352@HANDOFF_DISABLED_TYPED:null:0:mouth=-20372,-40352
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20372,-40352@ACCEPTED:MOUTH_LAKE:21:mouth=-20358,-40318
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20240,-40352@BASE_SUCCESSOR_MISMATCH:DEAD_END:0:mouth=-20240,-40352
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20092,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20092,-40352
+[01:16:37] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-79) -20064,-40208@LAKE:MOUTH_LAKE:0:mouth=-20064,-40208
+[01:16:53] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-40,-79) solved in 35121 ms (model=D8, hier=false, grid=353x353, reaches=51, lake=19273, channel=1601, margin=0ms, resolved=121156/124609 basins=20 dry=121)
+[01:16:53] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-40,-79) wall=35121ms (includes downstream work and waits; CPU unmeasured)
+[01:16:53] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1262,-2512): sample=152ms extract=2839ms hydro=35137ms total=38129ms
+[01:17:02] [main/INFO] [geogenesis/]: [SEW] polys=26 bridges=14 gap=3
+[01:17:02] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=7733 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:02] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40032) role=PRIMARY roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:03] [main/INFO] [geogenesis/]: [SEW] polys=26 bridges=14 gap=3
+[01:17:03] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=9665 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=26 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=16 sea=0 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=1 exitSeeds=1 ports=1 pending=0 mergedIncoming=0
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20576,-40032) role=SECOND_PASS roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=1 wireRejects=3 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:03] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=36455 anchor=(-20370,-39840)]
+[01:17:03] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=50928 anchor=(-20288,-39840)]
+[01:17:03] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=76344 anchor=(-20144,-39840)]
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20370,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20370,-39840
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20288,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20288,-39840
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20144,-39840@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-20144,-39840
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@HANDOFF_DISABLED_TYPED:null:0:mouth=-20016,-39520
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@ACCEPTED:UNRESOLVED:106:mouth=-19934,-39668
+[01:17:03] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-40,-78) -20016,-39520@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-20016,-39520
+[01:17:18] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-40,-78) solved in 24904 ms (model=D8, hier=false, grid=353x353, reaches=26, lake=10441, channel=2070, margin=0ms, resolved=112502/124609 basins=12 dry=101)
+[01:17:18] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-40,-78) wall=24904ms (includes downstream work and waits; CPU unmeasured)
+[01:17:28] [main/INFO] [geogenesis/]: [SEW] polys=66 bridges=35 gap=3
+[01:17:28] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=11597 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:28] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40544) role=PRIMARY roleConflict=false ports=2 anchorExact=2 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:29] [main/INFO] [geogenesis/]: [SEW] polys=66 bridges=35 gap=3
+[01:17:29] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=17303 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=66 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=40 sea=0 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=2 exitSeeds=2 ports=2 pending=0 mergedIncoming=0
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40544) role=SECOND_PASS roleConflict=false ports=2 anchorExact=2 pendingExits=0 wiredIncoming=1 wireRejects=2 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:29] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=57282 anchor=(-19740,-40352)]
+[01:17:29] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=94700 anchor=(-19528,-40352)]
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19740,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19740,-40352
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19528,-40352@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19528,-40352
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@HANDOFF_DISABLED_TYPED:null:0:mouth=-19520,-40352
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@ACCEPTED:UNRESOLVED:92:mouth=-19368,-40254
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19528,-40352@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19528,-40352
+[01:17:29] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-79) -19520,-40352@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19520,-40352
+[01:17:41] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-39,-79) solved in 22400 ms (model=D8, hier=false, grid=353x353, reaches=66, lake=7921, channel=3213, margin=0ms, resolved=123359/124609 basins=32 dry=181)
+[01:17:41] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-39,-79) wall=22400ms (includes downstream work and waits; CPU unmeasured)
+[01:17:41] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1259,-2512): sample=9ms extract=6ms hydro=47879ms total=47895ms
+[01:17:47] [main/INFO] [geogenesis/]: [SEW] polys=58 bridges=50 gap=3
+[01:17:47] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=23009 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40032) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:47] [main/INFO] [geogenesis/]: [SEW] polys=60 bridges=53 gap=3
+[01:17:47] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=30493 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=60 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=3 ends: lake=17 sea=0 join=40 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-20064,-40032) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=3 wireRejects=1 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:17:47] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=90575 anchor=(-19552,-39618)]
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@HANDOFF_DISABLED_TYPED:null:0:mouth=-19968,-39840
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@ACCEPTED:UNRESOLVED:102:mouth=-19934,-39668
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39662@HANDOFF_DISABLED_TYPED:null:0:mouth=-19552,-39662
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39662@ACCEPTED:JOIN:3:mouth=-19558,-39660
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39618@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-19552,-39618
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39504@HANDOFF_DISABLED_TYPED:null:0:mouth=-19552,-39504
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19552,-39504@ACCEPTED:JOIN:86:mouth=-19646,-39348
+[01:17:47] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-39,-78) -19968,-39840@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-19968,-39840
+[01:18:03] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-39,-78) solved in 21299 ms (model=D8, hier=false, grid=353x353, reaches=60, lake=1437, channel=4172, margin=0ms, resolved=117576/124609 basins=21 dry=174)
+[01:18:03] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-39,-78) wall=21299ms (includes downstream work and waits; CPU unmeasured)
+[01:18:03] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1254,-2511): sample=8ms extract=7ms hydro=21752ms total=21769ms
+[01:18:05] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-1262,-2502): sample=9ms extract=9ms hydro=93ms total=112ms
+[01:18:05] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:18:05] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:18:09] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+[01:18:12] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=42
+[01:18:29] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:18:29] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=38233 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:18:29] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:18:30] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:18:30] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=41435 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=28 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=1 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8608,-10734@LAKE:MOUTH_LAKE:0:mouth=-8608,-10734
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8528,-10656@LAKE:MOUTH_LAKE:0:mouth=-8528,-10656
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@HANDOFF_DISABLED_TYPED:null:0:mouth=-8256,-10656
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@ACCEPTED:UNRESOLVED:216:mouth=-8118,-10244
+[01:18:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8256,-10656
+[01:18:43] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-21) solved in 31845 ms (model=D8, hier=false, grid=353x353, reaches=28, lake=5193, channel=2515, margin=0ms, resolved=90739/124609 basins=6 dry=69)
+[01:18:43] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-21) wall=31845ms (includes downstream work and waits; CPU unmeasured)
+[01:18:43] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-519,-650): sample=58ms extract=2635ms hydro=31849ms total=34543ms
+[01:18:57] [main/INFO] [geogenesis/]: [SEW] polys=46 bridges=22 gap=3
+[01:18:57] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=44637 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:18:57] [main/INFO] [geogenesis/]: [SEW] polys=47 bridges=22 gap=3
+[01:18:57] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=48473 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:18:57] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=31 sea=0 join=16 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:19:13] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-21) solved in 29072 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=7766, channel=2369, margin=0ms, resolved=120356/124609 basins=25 dry=117)
+[01:19:13] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-21) wall=29072ms (includes downstream work and waits; CPU unmeasured)
+[01:19:13] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-518,-650): sample=7ms extract=4ms hydro=29078ms total=29090ms
+[01:19:23] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=19 gap=3
+[01:19:23] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=52319 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:19:24] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=19 gap=3
+[01:19:24] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=55413 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:19:24] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=36 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=21 sea=3 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=1
+[01:19:40] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-20) solved in 26795 ms (model=D8, hier=false, grid=353x353, reaches=36, lake=4043, channel=1580, margin=0ms, resolved=86874/124609 basins=24 dry=78)
+[01:19:40] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-20) wall=26795ms (includes downstream work and waits; CPU unmeasured)
+[01:19:40] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-519,-646): sample=8ms extract=8ms hydro=26798ms total=26815ms
+[01:19:48] [main/INFO] [geogenesis/]: [SEW] polys=113 bridges=51 gap=3
+[01:19:48] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=58507 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-10336) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:19:48] [main/INFO] [geogenesis/]: [SEW] polys=115 bridges=54 gap=3
+[01:19:48] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=64303 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=115 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=2 ends: lake=88 sea=0 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8288,-10336) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=2 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -8096,-10032@HANDOFF_DISABLED_TYPED:null:0:mouth=-8096,-10032
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -8096,-10032@ACCEPTED:JOIN:3:mouth=-8090,-10036
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -7776,-9902@HANDOFF_DISABLED_TYPED:null:0:mouth=-7776,-9902
+[01:19:48] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-16,-20) -7776,-9902@ACCEPTED:JOIN:3:mouth=-7774,-9898
+[01:20:04] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-16,-20) solved in 24668 ms (model=D8, hier=false, grid=353x353, reaches=115, lake=13140, channel=2527, margin=0ms, resolved=120564/124609 basins=85 dry=188)
+[01:20:04] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-16,-20) wall=24668ms (includes downstream work and waits; CPU unmeasured)
+[01:20:04] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-518,-646): sample=8ms extract=4ms hydro=24673ms total=24686ms
+[01:20:05] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:20:05] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:20:09] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|42|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentWarp
+[01:20:11] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=42
+[01:20:27] [main/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[01:20:27] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=70112 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:20:27] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:20:29] [main/INFO] [geogenesis/]: [SEW] polys=33 bridges=17 gap=3
+[01:20:29] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=73725 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:20:29] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=33 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=16 sea=0 join=14 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:20:29] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-11360) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:20:41] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-22) solved in 29768 ms (model=D8, hier=false, grid=353x353, reaches=33, lake=3950, channel=1309, margin=0ms, resolved=119946/124609 basins=9 dry=113)
+[01:20:41] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-22) wall=29768ms (includes downstream work and waits; CPU unmeasured)
+[01:20:52] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[01:20:52] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=77338 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:20:52] [main/INFO] [geogenesis/]: [SEW] polys=36 bridges=16 gap=3
+[01:20:52] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=81659 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=36 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=7 sea=12 join=13 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-9312,-11360) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=1 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:20:52] [main/WARN] [geogenesis/]: [HYDRO-WIRE-REJECT] reject[WIRE_NEXT_CLIMBS cell=90571 anchor=(-8800,-10954)]
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@WIRE_NEXT_CLIMBS:DEAD_END:0:mouth=-8800,-10954
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@HANDOFF_DISABLED_TYPED:null:0:mouth=-8728,-11168
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@ORPHAN_DEAD_END:DEAD_END:103:mouth=-8708,-11028
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8800,-10954@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8800,-10954
+[01:20:52] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-18,-22) -8728,-11168@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8728,-11168
+[01:21:05] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-22) solved in 23656 ms (model=D8, hier=false, grid=353x353, reaches=36, lake=5244, channel=2009, margin=0ms, resolved=96629/124609 basins=3 dry=35)
+[01:21:05] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-22) wall=23656ms (includes downstream work and waits; CPU unmeasured)
+[01:21:10] [main/INFO] [geogenesis/]: [SEW] polys=43 bridges=28 gap=3
+[01:21:10] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=85980 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:21:10] [main/INFO] [geogenesis/]: [SEW] polys=47 bridges=34 gap=3
+[01:21:10] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=91581 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:21:10] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=47 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=4 ends: lake=1 sea=22 join=24 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:21:23] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-18,-21) solved in 18595 ms (model=D8, hier=false, grid=353x353, reaches=47, lake=4, channel=2517, margin=0ms, resolved=123891/124609 basins=1 dry=15)
+[01:21:23] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-18,-21) wall=18595ms (includes downstream work and waits; CPU unmeasured)
+[01:21:30] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:21:30] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=97292 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=PRIMARY roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:21:30] [main/INFO] [geogenesis/]: [SEW] polys=28 bridges=12 gap=3
+[01:21:30] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=100494 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=28 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=11 sea=1 join=12 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=4 exitSeeds=4 ports=4 pending=0 mergedIncoming=0
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-8800,-10848) role=SECOND_PASS roleConflict=false ports=4 anchorExact=4 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8608,-10734@LAKE:MOUTH_LAKE:0:mouth=-8608,-10734
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8528,-10656@LAKE:MOUTH_LAKE:0:mouth=-8528,-10656
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@HANDOFF_DISABLED_TYPED:null:0:mouth=-8256,-10656
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@ACCEPTED:UNRESOLVED:216:mouth=-8118,-10244
+[01:21:30] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-17,-21) -8256,-10656@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=-8256,-10656
+[01:21:43] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-17,-21) solved in 19580 ms (model=D8, hier=false, grid=353x353, reaches=28, lake=5193, channel=2515, margin=0ms, resolved=90739/124609 basins=6 dry=69)
+[01:21:43] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-17,-21) wall=19580ms (includes downstream work and waits; CPU unmeasured)
+[01:21:43] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-542,-675): sample=26ms extract=2664ms hydro=91611ms total=94303ms
+[01:21:44] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-539,-672): sample=7ms extract=4ms hydro=264ms total=277ms
+[01:21:44] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:21:44] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:21:47] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+[01:21:49] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=9139912035078620160
+[01:22:03] [main/INFO] [geogenesis/]: [SEW] polys=72 bridges=43 gap=3
+[01:22:03] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=103696 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:03] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,416) role=PRIMARY roleConflict=false ports=5 anchorExact=5 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:05] [main/INFO] [geogenesis/]: [SEW] polys=73 bridges=44 gap=3
+[01:22:05] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=112458 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:05] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=73 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=26 sea=5 join=37 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=5 exitSeeds=5 ports=5 pending=0 mergedIncoming=0
+[01:22:05] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,416) role=SECOND_PASS roleConflict=false ports=5 anchorExact=5 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:05] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -264,928@HANDOFF_DISABLED_TYPED:null:0:mouth=-264,928
+[01:22:05] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -264,928@ACCEPTED:JOIN:3:mouth=-268,922
+[01:22:05] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(-1,1) -96,656@LAKE:MOUTH_LAKE:0:mouth=-96,656
+[01:22:21] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,1) solved in 32104 ms (model=D8, hier=false, grid=353x353, reaches=73, lake=8607, channel=2664, margin=0ms, resolved=114774/124609 basins=19 dry=100)
+[01:22:21] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,1) wall=32104ms (includes downstream work and waits; CPU unmeasured)
+[01:22:21] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-18,57): sample=36ms extract=1273ms hydro=32124ms total=33434ms
+[01:22:32] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=38 gap=3
+[01:22:32] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=121228 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:32] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,928) role=PRIMARY roleConflict=false ports=11 anchorExact=11 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:33] [main/INFO] [geogenesis/]: [SEW] polys=51 bridges=38 gap=3
+[01:22:33] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=127577 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:33] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=51 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=7 sea=0 join=33 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=11 exitSeeds=11 ports=11 pending=0 mergedIncoming=0
+[01:22:33] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-608,928) role=SECOND_PASS roleConflict=false ports=11 anchorExact=11 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:48] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (-1,2) solved in 26738 ms (model=D8, hier=false, grid=353x353, reaches=51, lake=2234, channel=5142, margin=0ms, resolved=123732/124609 basins=4 dry=84)
+[01:22:48] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (-1,2) wall=26738ms (includes downstream work and waits; CPU unmeasured)
+[01:22:48] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-17,57): sample=8ms extract=9ms hydro=26745ms total=26763ms
+[01:22:58] [main/INFO] [geogenesis/]: [SEW] polys=49 bridges=27 gap=3
+[01:22:58] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=133926 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:58] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,416) role=PRIMARY roleConflict=false ports=8 anchorExact=8 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:59] [main/INFO] [geogenesis/]: [SEW] polys=50 bridges=28 gap=3
+[01:22:59] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=139831 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:22:59] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=50 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=16 sea=0 join=26 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=8 exitSeeds=8 ports=8 pending=0 mergedIncoming=0
+[01:22:59] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,416) role=SECOND_PASS roleConflict=false ports=8 anchorExact=8 pendingExits=0 wiredIncoming=1 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:22:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,1) 480,928@HANDOFF_DISABLED_TYPED:null:0:mouth=480,928
+[01:22:59] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,1) 480,928@ACCEPTED:JOIN:4:mouth=484,920
+[01:23:12] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,1) solved in 24181 ms (model=D8, hier=false, grid=353x353, reaches=50, lake=3691, channel=3036, margin=0ms, resolved=99658/124609 basins=11 dry=115)
+[01:23:12] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,1) wall=24181ms (includes downstream work and waits; CPU unmeasured)
+[01:23:12] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-7,57): sample=8ms extract=8ms hydro=24184ms total=24200ms
+[01:23:20] [main/INFO] [geogenesis/]: [SEW] polys=89 bridges=64 gap=3
+[01:23:20] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=145747 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,928) role=PRIMARY roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:23:20] [main/INFO] [geogenesis/]: [SEW] polys=95 bridges=73 gap=3
+[01:23:20] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=155750 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=95 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=6 ends: lake=38 sea=0 join=54 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=3 exitSeeds=3 ports=3 pending=0 mergedIncoming=0
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(-96,928) role=SECOND_PASS roleConflict=false ports=3 anchorExact=3 pendingExits=0 wiredIncoming=6 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1116@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1116
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1116@ACCEPTED:JOIN:3:mouth=102,1114
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1170@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1170
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1170@ACCEPTED:JOIN:3:mouth=102,1168
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1376@HANDOFF_DISABLED_TYPED:null:0:mouth=96,1376
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 96,1376@ACCEPTED:JOIN:3:mouth=102,1378
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 98,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=98,1120
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 98,1120@ACCEPTED:JOIN:4:mouth=106,1118
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 224,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=224,1120
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 224,1120@ACCEPTED:JOIN:2:mouth=222,1122
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 270,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=270,1120
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 270,1120@ACCEPTED:JOIN:10:mouth=264,1140
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@HANDOFF_DISABLED_TYPED:null:0:mouth=344,1120
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@SHORT:DEAD_END:1:mouth=344,1120
+[01:23:20] [main/INFO] [geogenesis/]: [HYDRO-RECEIVER] region(0,2) 344,1120@PRUNED_NO_LAKE_OR_SEA:null:0:mouth=344,1120
+[01:23:35] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,2) solved in 22515 ms (model=D8, hier=false, grid=353x353, reaches=95, lake=5781, channel=3946, margin=0ms, resolved=124037/124609 basins=19 dry=112)
+[01:23:35] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,2) wall=22515ms (includes downstream work and waits; CPU unmeasured)
+[01:23:35] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(-6,58): sample=8ms extract=7ms hydro=22526ms total=22543ms
+    OK  ???[???????????] ???? ??8/4 ???0/0 ????0 | ??? ???=8??/32??(???4??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????????桤???] ???? ??0/0 ???0/0 ????0 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????] ???? ??0/0 ???8/3 ????0 | ??? ???=0??/0??(???0??) ????=8??/24??(???3??) ???????=0??
+    OK  ???[??????鲹?????] ???? ??0/0 ???0/0 ????4 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=4??
+    OK  ???[??????????] ???? ??8/2 ???0/0 ????0 | ??? ???=8??/16??(???2??) ????=0??/0??(???0??) ???????=0??
+    OK  ???[????????????????] ???? ??0/0 ???0/0 ????0 | ??? ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=12345 center=(-20096,-40096) size=192 chunks view=[-20192,-40192]..[-20001,-40001]
+  ??(13077 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(124 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=42 center=(-8250,-10340) size=96 chunks view=[-8298,-10388]..[-8203,-10293]
+  ??(1170 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(74 ??) ???=1??/1??(???1??) ????=0??/0??(???0??) ???????=0??
+  NOTE ???????????о???????????????????治?к?
+    [??] ???(-8267,-10383) ???115.002 | ????(-8266,-10383) ????114.685 | 1?? | ???? d114 ~114 ~113 d115
+    ?????????? = ????????
+    ??????????=???????? ?????±?(31,5)?????115.002?????1?飩
+      .....~~..............
+      ......~~.............
+      .......~.............
+      .......~~............
+      ........~~...........
+      .........~~#.........
+      ..........~~.........
+      ...........~~........
+      ............~~~......
+      ..............~~.....
+      ...............~~....
+    ?? row ????? x-10 ?? x+10??h=???? s=??????棬????? s????
+       125.739 124.845 123.762 122.670 121.416 120.155 118.790 117.417 116.366 112.369 113.300 114.685 114.803 114.901 115.066 115.212 115.265 115.285 115.029 114.741 114.226
+             -       -       -       -       -       -       -       -       -     114     115       -       -       -       -       -       -       -       -       -       -
+  OK  ???? seed=42 center=(-8616,-10752) size=96 chunks view=[-8664,-10800]..[-8569,-10705]
+  ??(782 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(115 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  OK  ???? seed=9139912035078620160 center=(-184,1013) size=192 chunks view=[-280,917]..[-89,1108]
+  ??(85 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+  ??(3725 ??) ???=0??/0??(???0??) ????=0??/0??(???0??) ???????=0??
+PASS LakeShoreWallProbe
+
+> Task :runLifecycleChainProbe
+2026-12-28 01:23:39,236 main WARN Advanced terminal features are not available in this environment
+[01:23:43] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [propagate] ??????????: ??=0 ???=399 ??parent=0 ??????=0 ????????=8869 ????????=6188 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=40740 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=40740 stops: edge=0 sea=19382 lakeStill=21358 flatUnresolved=0 maxSteps=0 | recovered: pond=23771 stagnant=4440 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=689.65 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=21358????????????? ?????=0?????? | ????=19382 ???=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9875 ????????=7630 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=53676 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=53676 stops: edge=0 sea=21146 lakeStill=32530 flatUnresolved=0 maxSteps=0 | recovered: pond=29483 stagnant=4440 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=831.95 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=32530????????????? ?????=0?????? | ????=21146 ???=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9902 ????????=7646 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=54454 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=54454 stops: edge=0 sea=21146 lakeStill=33308 flatUnresolved=0 maxSteps=0 | recovered: pond=29483 stagnant=4440 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=954.56 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=33308????????????? ?????=0?????? | ????=21146 ???=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9902 ????????=7646 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=54454 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=54454 stops: edge=0 sea=21146 lakeStill=33308 flatUnresolved=0 maxSteps=0 | recovered: pond=29483 stagnant=4440 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=1043.50 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=33308????????????? ?????=0?????? | ????=21146 ???=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9902 ????????=7646 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=54454 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=54454 stops: edge=0 sea=21146 lakeStill=33308 flatUnresolved=0 maxSteps=0 | recovered: pond=29483 stagnant=4440 failNoParent=0 failBudget=0
+    [ledger] ??ν??????=1055.69 | ???????: streams=0 ???=0.00
+    [ledger] ???????????(1,2,3,5,10,25,100,>100)=[0, 0, 0, 0, 0, 0, 0, 0]
+    [ledger] ???????????????????????=33308????????????? ?????=0?????? | ????=21146 ???=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9902 ????????=7646 ?????=0
+  [streams] maxSteps sample #1 at cell (1328,508) level=68.292 bed=68.272
+  [streams] maxSteps sample #2 at cell (1326,509) level=68.302 bed=68.302
+  [streams] maxSteps sample #3 at cell (395,988) level=65.614 bed=65.610
+  [streams] maxSteps sample #4 at cell (1337,267) level=65.004 bed=64.979
+  [streams] maxSteps sample #5 at cell (1316,276) level=64.842 bed=64.832
+  [streams-samples] streams=300000 stops: edge=7087 sea=226483 lakeStill=66382 flatUnresolved=0 maxSteps=46 | recovered: pond=132410 stagnant=43965 failNoParent=0 failBudget=0
+  [streams] overflow injection: outlets=21 streams=54454 (budget=300000)
+    [weighted] ?????????????? ? ?????? = ????????δ?????=0.0000??
+    [skip????] overflowAt????=21 | ?????=0 ???=0 ?????=0 outletExit???=0 (????: ?????=0 parent??=0 ?????=0) | n<=0(?????)=0
+  [streams-overflow] streams=54454 stops: edge=0 sea=21146 lakeStill=33308 flatUnresolved=0 maxSteps=0 | recovered: pond=29483 stagnant=4440 failNoParent=0 failBudget=0
+  [propagate] ??????????: ??=0 ???=477 ??parent=0 ??????=0 ????????=9902 ????????=7646 ?????=0
+=== ??????о???????????????????????й???? ===
+seed=9139912035078620160 centre=(-34600,-31000) radius=700  = 1401x1401
+??(???0??????) = 6089
+
+????Ρ?????????????????????????????????ο?????
+  ????=6050  ???=2438  ???=2438  ??й=2438  ??=6089
+
+?? ??????????? = 2399???????????????????????й??????
+???????
+  [???] ??????δ???? = 3690
+  [???] ?????????????????????????= 0
+  [???] ?????й?????????????????????= 0
+  [???] ???????磨?????????? ??5.1??= 0
+  [???] ?????????????????????? = 0
+  [???] ??????????δ?????δ?????δ??????= 0
+  ??????(237,182) ?? ???? ?? ??? ?? ??? ?? ??й ?? ??
+  ????????=21  ??????????=21  ????=909468
+  ????????????=6 ????=false ?в?=4.282e-01
+  ? δ????????δ?????? ????????/?????????????????????????м?????????????????
+%n[????????] ?????????????飨??????????????
+  ??????????=21
+  ??????????????? = 14
+  ???????????????????? = 20
+  ???????????????????     = 21
+  ???????μ?????????   = 0
+  ? ?? outletToCh ??? '??й' ?? ? ???????? bug??
+     ?? outletToCh ????? ? ???????????????????к????????
+  ??????????????: [1, 1, 2, 5, -1, 21, 1, 1]
+%n[???? parent ???]
+    ????(544,1163): sea=false lake=false channel=true parent=764709 
+    ????(1219,528): sea=false lake=false channel=true parent=1706946 
+    ????(641,822): sea=false lake=false channel=false parent=897461 
+    ????(496,153): sea=false lake=false channel=false parent=693649 
+    ????(689,65): sea=false lake=false channel=false parent=963952 
+    ????(683,119): sea=false lake=false channel=false parent=955601 
+  ?????????: ???=0 ???=0 ????=14
+  ????? parent: <0(??)=0  ???=0  ????=0  ????=21
+  ? ?? <0 ????? ???????????θ?????????????
+     ????????? D8 ?????????Σ???????鷺????????
+     ?? outletExit ?? parent ??????? ? ???????????????????
+  ????????????? 909468 ? ???????????=???????
+
+[?????о?]
+  ?? ???????????????????=21 ????????????(????) = 21 (100.0%)  ??? ?? 95%
+  ?? ??????????????? 6089?????? 3690 + ?????? 0 + ?????????????? 0 + ???? 0 + ?????? 2399?? / ?? 6089 = 100.0%  ??? ?? 95%
+  ?? ?????? = 0????????????? 0 + ?????? 0??
+  ?? ????????????????=1055.7 ??????=899.8 ??????=155.9 | ???澶??????=1161.6 ? ???=0.91???????? 10?????????η???
+?ж???PASS????????? + ?????????? + ??????δ???
+
+IMAGE=D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\lifecycle\chains.png
+???????=??????????? ??=?????? ??=?? ????=?? ??=???
+
+> Task :runOceanFeaturesProbe
+2026-12-28 01:25:17,888 main WARN Advanced terminal features are not available in this environment
+[?????] ???(????=1,???=0.04) ??? SUBMARINE_RIDGE????? SUBMARINE_RIDGE??
+[???] ????? 661???о? ??20??  ??? 0.153e???о? [0.08,0.16]??  ????? (6950,-7100)
+[???м?] ????? 5417???о? ??50??  ??? 0.083e  ????? (-7850,-4100)
+[????] SEAMOUNT ?? 335?????? e=-0.475??  SUBMARINE_RIDGE ?? 9827
+[???] SEAMOUNT ????????<0.90??335  [????] Υ??? 0
+[???] ?????У?? 65125 ???? 0???о? =0??  ??????? ok
+[????] ?????? 400wu ???? e ?? 0.029???о? <0.06 = ???????  ?????????? e ?? 0.164???о? >0.05 = ????????  ok
+=== ALL PASS ===
+?????躣???д???gradlew runFeatureCloseupProbe -PprobeArgs="700 600 6950 -7100"??
+
+> Task :runOreFilterBehaviorProbe
+=== OreFilterBehaviorProbe ???? ???????????????? ===
+?????????????????????????????????????????Ч
+
+[1] VANILLA ????override=false?????? ??????????????
+    ???????? = 0????? 0??
+    ???????? = 0????? 0?????????????????
+    ????????? = 0????? 0??
+    ?ж?: PASS???л????=VANILLA??
+
+[2] OVERRIDE ????override=true?????? ????????
+    ????????? = 0????? 0???? 18 ??
+    ???????? = 0????? 0??
+    ??????????? = 0????? 0??
+    ?ж?: PASS
+
+[3] ?? ???????? ???? ?? minecraft ?????????????????????????
+    [VANILLA ] ??? 72 ???????????8 ??????? ?? 9 ????? ??? 0
+    [OVERRIDE] ??? 72 ???????????8 ??????? ?? 9 ????? ??? 0
+    ??? 144 ?μ?飻??? = 0????? 0??
+    ?? ????????????????????somemod:ore_coal_upper / :ore_dirt?????? ??????????????
+    ?ж?: PASS
+
+[4] ???л?????Ч??????????д????????????
+    minecraft:ore_coal_upper ???? VANILLA ???=false / OVERRIDE ???=true???? false/true??
+    ?ж?: PASS
+
+
+???ж?: ALL PASS???????????????????????????????????????Ч??
+
+> Task :runOreOverrideProbe
+=== OreOverrideProbe ???? ?????????????? ===
+?о???? ??? ? ??????????????? ?????? ? ??壨????????? ??????
+
+[1] ??? ? ?????????????
+    ???? 18 ??????????? 18 ??
+    ?? = 0  ?
+    ?ж?: PASS
+
+[2] ?????? ? ??壨???????
+    ???????? = 0  ?
+    ?ж?: PASS
+
+[3] ????????????? / ?????? / ?????????
+    ???? = 0  ???disk_*/underwater_magma/??????/????????δ??????
+    ?ж?: PASS
+
+[4] ????????
+    ????????С = 18?????? 18??1.20.1 ?????
+    ?ж?: PASS
+
+
+???ж?: ALL PASS?????????? 1.20.1 ???????????????????????
+
+> Task :runOreVeinProbe
+=== OreVeinProbe seed=12345 spanXY=512 surface=260 veinMul=1.00 prosMul=1.00 ===
+[0] ????: OK
+[1] ??????: ????=58195968 ???=393339 ???=0.6759%  ??????=71228/262144(27.2%)
+    ???=816ms  ??????=0.0140 us?????м?????
+[?о?1] ??????? ?? [0.005%, 1.5%]??????????????: PASS????? 0.6759%??
+[2] ?????????: COAL=188245 COPPER=49145 IRON=109009 GOLD=13625 REDSTONE=18471 LAPIS=4382 EMERALD=6215 DIAMOND=4247 
+[?о?2] 8 ????????????????????: PASS
+[2b] ????? chunk ???????: COAL=183.8 COPPER=48.0 IRON=106.5 GOLD=13.3 REDSTONE=18.0 LAPIS=4.3 EMERALD=6.1 DIAMOND=4.1 
+     ??? = 384.1 ??/chunk????? chunk 222 ??? 0.676%??
+     ??????????????? count??size??????????ú850 ?480 ??940 ??108 ???96 ????42 ???168 ????300 ? ??? ~2984
+     ??????????Wiki ????: ??? ~3.7 ú ~185 ?? ~77 ??/chunk  ? ?????????? 10????????????о?
+[3] ?????????????????? rockOrd??:
+    ??????????=400
+    COAL      ??????(SANDSTONE)=3449  ????????(GNEISS)=0  OK
+    COPPER    ??????(GRANITE)=588  ????????(GNEISS)=0  OK
+    IRON      ??????(GNEISS)=1177  ????????(GRANITE)=0  OK
+    GOLD      ??????(GNEISS)=223  ????????(SANDSTONE)=0  OK
+    REDSTONE  ??????(GNEISS)=378  ????????(SANDSTONE)=0  OK
+    LAPIS     ??????(LIMESTONE)=170  ????????(GNEISS)=0  OK
+    EMERALD   ??????(GNEISS)=146  ????????(GRANITE)=0  OK
+    DIAMOND   ??????(GNEISS)=92  ????????(GRANITE)=0  OK
+[?о?3] ?????????Ч????????????>0 ?? ????????=0??: PASS
+[4] ???????????block??:
+    COAL      ???[6,70] ???36  ???[6,70]
+    COPPER    ???[20,90] ???54  ???[20,90]
+    IRON      ???[15,110] ???63  ???[15,110]
+    GOLD      ???[30,130] ???83  ???[30,130]
+    REDSTONE  ???[60,170] ???118  ???[60,170]
+    LAPIS     ???[40,130] ???85  ???[40,130]
+    EMERALD   ???[70,190] ???130  ???[70,190]
+    DIAMOND   ???[90,220] ???157  ???[90,220]
+[?о?4] ??????????Ч????????? ? ???????: PASS
+[6] ????????: D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\build\ore??vert_x*=????, horiz_y*=???Σ?
+[5] ???????=1602 ???=75851 ???=245.5 ????????=382(23.8%)
+[?о?5] ??????????????????4?? ?? ??????<40%??: PASS
+[6] ??????????????????? exposure??:
+    ?????????? = ????? [8, 120]????????????
+    ????=361600  ??????????=15017  ????????=33696  ????=2.24??
+    ??????: ????=15299 ???=562788 ????=19913
+    ?????У?飨????? + ???????: Υ??=0
+[?о?6] ?????????Ч????????1.3?? ????????????Υ????: PASS
+[?о?7] ????ê????230~538 ??/chunk??????????????????棩: PASS????? 384.1??
+[?о?7b] ????????????????(??? ú???????): PASS
+     ú=183.8 ??=106.5 ???=4.1  ú/??=1.73??????2.4???? [1.2,5.0]??  ????????=????
+     ????????????У?????????????? richness????per-ore??????????????? ???? ?? richness? ? ????? k ? richness ?? ??k
+[?о?8] ??????? ? ?????????????=0??????=0??????? 0??: PASS
+ALL PASS
+
+> Task :runP1CellRenderProbe
+2026-12-28 01:26:20,112 main WARN Advanced terminal features are not available in this environment
+frozenParams=TerrainParams[continentScale=4000.0, continentWarp=0.0, continentFbmOctaves=6, continentFbmLacunarity=2.0, continentFbmPersistence=0.6, continentThreshold=0.0, continentBias=0.31, deepOceanLoc=-0.8, shelfLoc=-0.5, shallowLoc=-0.16, coastLoc=-0.04, deepOceanDepth=-0.35, shelfDepth=-0.25, shallowDepth=-0.14, deepOceanDeriv=0.0, shelfDeriv=0.8, shallowDeriv=0.5, coastDeriv=0.0, oceanFadeStart=-0.13, landRampEnd=0.05, seabedDetail=0.03, oceanDepthFactor=1.0, basinBase=0.02, beltReliefAmp=0.35, snowLatitudeInfluence=0.25, snowHumidityInfluence=0.15, horizontalScale=2.0, seaLevel=63, snowLine=0.7, minY=-64, maxY=320, peakHeightFraction=0.92, mountainCap=288, verticalScale=1.0, cAffinityStrength=0.0, latitudeScale=6000.0, tempWarpScale=1500.0, humidityScale=800.0, climateRegionSize=256.0]
+[01:26:20] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:26:20] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=false hs=2.0
+[01:26:24] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=OFF??erosionEnabled=false??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+P1 row=0
+P1 row=200
+P1 row=400
+P1 row=600
+P1 row=800
+P1 row=1000
+P1 row=1200
+P1 row=1400
+productionCellSha=0ad9bb05f0e547cce75f1d25931e38573c42d710dd0477106ad67fb200d15053
+landCells=712396 landCellSha=5bf33113f01879b0c6a55ebb35c20759afc47ad9d90e651dd249416eabaa417b
+[01:27:44] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(0,0): sample=22ms extract=57ms hydro=0ms total=79ms
+completeChunkCells=1024 bitDifferent=0 maxSlope=2.120321
+cellMetadataSha=85de4959310a3f06c58c302121e8a73429676eadb062f6af1cf7d1f1144bffe0
+[01:27:49] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=OFF??erosionEnabled=false??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:27:54] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=OFF??erosionEnabled=false??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+P1 CELL PASS: HS=2, no external erosion/hydrology, markers roundtrip
+
+> Task :runPlateKinematicsGateProbe
+[??????] ??? 64 ????飬min=0.155 max=1.038????? min<0.25/max>0.9??FAIL=0
+[?????] 32 ???????????FAIL=0
+[???????] ??? 160801 ?????? 94879??FAIL=0
+[??????] ??? 144 ?????????У?FAIL=0
+[???????] 16 ?????????飬???????? FAIL=0
+=== PlateKinematicsGateProbe ALL PASS ===
+
+> Task :runPreviewSameSourceProbe
+2026-12-28 01:27:56,837 main WARN Advanced terminal features are not available in this environment
+[probe-config] path=D:\Office software\Development Project\GeoGenesis-mod\forge-1.20.1-47.4.10-mdk\run\config\geogenesis-common.toml
+[probe-config] sha256=e04136b9f0dd8962e7ab16aa452d83a91cff50a8fd9f88bdc458acf7a13d706e seed(s)=12345 terrain=morph base-B
+[probe-config] HS=2.000 continentScale=4000.0 FBM-persistence=0.600 peakFraction=0.920 snowLine=0.700 verticalScale=1.000
+[probe-config] config erosionEnabled=true riverEnabled=true; diagnostics sample base B only
+[probe-config] WARNING preview height values sea/min/max=63/-64/512; production generator uses compile-time sea/min/max=63/-64/320
+[01:27:57] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:27:57] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:28:02] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[same-source] warming 4 chunk(s) at 0,0 (seed=12345)
+[01:28:02] [main/INFO] [geogenesis/]: [DIAG Queue] queued 9 chunks in 1 batches (viewport 3x3 chunks, pending 9)
+[01:28:02] [GeoGenesis-TerrainPool/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(0,0): sample=170ms extract=556ms hydro=5ms total=732ms
+seed=12345 window=0,0 chunks=4 cells=1024 elapsed=878ms
+cacheKey=8992267064613980574 schema=241 firstMismatch=-
+PREVIEW SAME SOURCE PASS
+
+> Task :runPreviewUnifiedProbe
+=== ??????????????????? ?? ?????????===
+2026-12-28 01:28:03,579 main WARN Advanced terminal features are not available in this environment
+[01:28:08] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[01:28:08] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:28:08] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:28:09] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=12345
+[01:28:15] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:28:31] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,1) solved in 22091 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124543/124609 basins=0 dry=0)
+[01:28:31] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,1) wall=22091ms (includes downstream work and waits; CPU unmeasured)
+[01:28:34] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:28:48] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,2) solved in 16845 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124544/124609 basins=0 dry=0)
+[01:28:48] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,2) wall=16845ms (includes downstream work and waits; CPU unmeasured)
+[01:28:48] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(20,60): sample=101ms extract=782ms hydro=38963ms total=39847ms
+[01:28:52] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:29:06] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (0,3) solved in 16941 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124575/124609 basins=0 dry=0)
+[01:29:06] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (0,3) wall=16941ms (includes downstream work and waits; CPU unmeasured)
+[01:29:06] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(20,90): sample=12ms extract=17ms hydro=16949ms total=16979ms
+[01:29:12] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:29:25] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (1,1) solved in 16285 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124517/124609 basins=0 dry=0)
+[01:29:25] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (1,1) wall=16285ms (includes downstream work and waits; CPU unmeasured)
+[01:29:27] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:29:40] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (1,2) solved in 14582 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124531/124609 basins=0 dry=0)
+[01:29:40] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (1,2) wall=14582ms (includes downstream work and waits; CPU unmeasured)
+[01:29:40] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(26,60): sample=9ms extract=9ms hydro=30877ms total=30896ms
+[01:29:42] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=0 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=0 join=0 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:29:55] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (1,3) solved in 14663 ms (model=D8, hier=false, grid=353x353, reaches=0, lake=0, channel=0, margin=0ms, resolved=124561/124609 basins=0 dry=0)
+[01:29:55] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (1,3) wall=14663ms (includes downstream work and waits; CPU unmeasured)
+[01:29:55] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(26,90): sample=8ms extract=9ms hydro=14670ms total=14688ms
+?????com.geogenesis.client.preview.TerrainFieldData@33e398e1
+
+[1] ?????????????Ψ??????????????м??????
+    ???????? = TerrainFieldData??key=42??
+    OK??TerrainSnapshot / PreviewController / PreviewState ???????????????????? CellCache ???????????
+
+[2] ??????????????????
+    ?????? 512??512?????? 262144 ????
+    OK
+
+[3] ?? MC ????
+    ?????????? MC ??????????????????β?????????????????
+    OK
+
+[4] ??? ?? ??????????????????? hover ?????????????
+    ?????? (33,33) = ???? (600,1240)
+    ??? hover ?? (600:1224)
+    OK????? 0,16 ?? 16?????????
+
+[5] ??????????б?????
+    ????512 ?? ?? 32 ?? ?? 1 ?? = 16 ???
+    OK
+
+PASS
+
+> Task :runProcessRuntimeCheck
+2026-12-28 01:30:21,158 main WARN Advanced terminal features are not available in this environment
+PASS geometry/OFF/B/floor/cap/units
+PASS real146/hard121/independent kernel assembly/side and corner blend
+PASS HS1/2 material on/off effective; no F source
+real Metrics[builds=5, successful=5, failures=0, cancelled=0, completed=5, flights=0, queued=0, active=0, inlineFallbacks=0]
+PASS real/nonzero/cold/warm/reverse/concurrent/eviction/peek
+PASS surface follows exactP (eviction-independent main owner)
+expected java.util.concurrent.CancellationException
+PASS two subscribers/one cancelled
+expected java.util.concurrent.CancellationException
+PASS all-cancel/fresh-retry/late-flight/context isolation
+expected java.util.concurrent.ExecutionException: java.lang.IllegalStateException: input fault
+expected java.util.concurrent.ExecutionException: java.lang.IllegalStateException: validation fault
+PASS queue full inline outside gate/queued and running cancellation
+PASS input/validation failures/no cache/retry/inline backpressure
+PROCESS RUNTIME ALL PASS
+
+> Task :runProductionMaterialProbe
+2026-12-28 01:32:03,060 main WARN Advanced terminal features are not available in this environment
+[01:32:03] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:32:03] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:32:07] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+[01:32:08] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=9139912035078620160
+[01:32:21] [main/INFO] [geogenesis/]: [SEW] polys=34 bridges=26 gap=3
+[01:32:21] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=0 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:32:22] [main/INFO] [geogenesis/]: [SEW] polys=35 bridges=27 gap=3
+[01:32:22] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=3796 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:32:22] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=35 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=0 sea=9 join=26 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:32:37] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (87,-9) solved in 28484 ms (model=D8, hier=false, grid=353x353, reaches=35, lake=4, channel=1482, margin=0ms, resolved=121893/124609 basins=1 dry=14)
+[01:32:37] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (87,-9) wall=28484ms (includes downstream work and waits; CPU unmeasured)
+[01:32:46] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=3 gap=3
+[01:32:46] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=7599 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:32:47] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=3 gap=3
+[01:32:47] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=8768 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:32:47] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=17 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=4 sea=11 join=2 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:32:58] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (88,-9) solved in 21317 ms (model=D8, hier=false, grid=353x353, reaches=17, lake=3403, channel=438, margin=0ms, resolved=90085/124609 basins=1 dry=3)
+[01:32:58] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (88,-9) wall=21317ms (includes downstream work and waits; CPU unmeasured)
+[01:33:07] [main/INFO] [geogenesis/]: [SEW] polys=63 bridges=44 gap=3
+[01:33:07] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=9937 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:07] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(44448,-4192) role=PRIMARY roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:33:07] [main/INFO] [geogenesis/]: [SEW] polys=63 bridges=44 gap=3
+[01:33:07] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=16361 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:07] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=63 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=19 join=43 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=1 exitSeeds=1 ports=1 pending=0 mergedIncoming=0
+[01:33:07] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(44448,-4192) role=SECOND_PASS roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:33:23] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (87,-8) solved in 24632 ms (model=D8, hier=false, grid=353x353, reaches=63, lake=0, channel=2262, margin=0ms, resolved=117362/124609 basins=0 dry=45)
+[01:33:23] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (87,-8) wall=24632ms (includes downstream work and waits; CPU unmeasured)
+[01:33:25] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=9 gap=3
+[01:33:25] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=22785 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:25] [main/INFO] [geogenesis/]: [SEW] polys=18 bridges=10 gap=3
+[01:33:25] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=24667 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:25] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=18 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=3 sea=6 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:33:36] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (88,-8) solved in 13375 ms (model=D8, hier=false, grid=353x353, reaches=18, lake=991, channel=981, margin=0ms, resolved=108118/124609 basins=1 dry=24)
+[01:33:36] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (88,-8) wall=13375ms (includes downstream work and waits; CPU unmeasured)
+[01:33:36] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(2811,-258): sample=103ms extract=1168ms hydro=87841ms total=89114ms
+[01:33:36] [main/INFO] [geogenesis/]: [HYDRO] model pipeline is the ONLY line (legacy removed 2026-10-20)
+[01:33:36] [main/INFO] [geogenesis/]: [RIVER] terrain init: riversEnabled=true hs=2.0
+[01:33:40] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|9139912035078620160|morphBase+processRuntime|TerrainParams[continentScale=4000
+[01:33:42] [main/INFO] [geogenesis/]: [HYDRO] provider ???? B/P??ProcessModelTerrainInput??seed=9139912035078620160
+[01:33:53] [main/INFO] [geogenesis/]: [SEW] polys=34 bridges=26 gap=3
+[01:33:53] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=26554 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:54] [main/INFO] [geogenesis/]: [SEW] polys=35 bridges=27 gap=3
+[01:33:54] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=30350 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:33:54] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=35 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=0 sea=9 join=26 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:34:09] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (87,-9) solved in 26635 ms (model=D8, hier=false, grid=353x353, reaches=35, lake=4, channel=1482, margin=0ms, resolved=121893/124609 basins=1 dry=14)
+[01:34:09] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (87,-9) wall=26635ms (includes downstream work and waits; CPU unmeasured)
+[01:34:18] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=3 gap=3
+[01:34:18] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=34153 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:19] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=3 gap=3
+[01:34:19] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=35322 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:19] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=17 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=4 sea=11 join=2 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:34:30] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (88,-9) solved in 21245 ms (model=D8, hier=false, grid=353x353, reaches=17, lake=3403, channel=438, margin=0ms, resolved=90085/124609 basins=1 dry=3)
+[01:34:30] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (88,-9) wall=21245ms (includes downstream work and waits; CPU unmeasured)
+[01:34:39] [main/INFO] [geogenesis/]: [SEW] polys=63 bridges=44 gap=3
+[01:34:39] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=36491 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:39] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(44448,-4192) role=PRIMARY roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:34:39] [main/INFO] [geogenesis/]: [SEW] polys=63 bridges=44 gap=3
+[01:34:39] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=42915 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:39] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=63 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=0 ends: lake=0 sea=19 join=43 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=1 exitSeeds=1 ports=1 pending=0 mergedIncoming=0
+[01:34:39] [main/INFO] [geogenesis/]: [HYDRO-BOUNDARY] origin(44448,-4192) role=SECOND_PASS roleConflict=false ports=1 anchorExact=1 pendingExits=0 wiredIncoming=0 wireRejects=0 mergedIncoming=0 mergeEvidence=0 unsatisfied=0
+[01:34:55] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (87,-8) solved in 24826 ms (model=D8, hier=false, grid=353x353, reaches=63, lake=0, channel=2262, margin=0ms, resolved=117362/124609 basins=0 dry=45)
+[01:34:55] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (87,-8) wall=24826ms (includes downstream work and waits; CPU unmeasured)
+[01:34:57] [main/INFO] [geogenesis/]: [SEW] polys=17 bridges=9 gap=3
+[01:34:57] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=49339 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:57] [main/INFO] [geogenesis/]: [SEW] polys=18 bridges=10 gap=3
+[01:34:57] [main/INFO] [geogenesis/]: [WIDTH-COUNT] buildFromNodes segs=51221 unifyScan=0 unifyChanged=0 basinHit=0 basinRaised=0 blendApplied=0 noOodle0=0
+[01:34:57] [main/INFO] [geogenesis/]: [HYDRO-SKELETON] traces=18 sources=0 droppedBySpacing=0 outletStarts=0 incomingStarts=1 ends: lake=3 sea=6 join=9 unresolved=0 DEAD_END=0 BOUNDARY_EXIT=0 exitSeeds=0 ports=0 pending=0 mergedIncoming=0
+[01:35:08] [main/INFO] [geogenesis/]: [HYDRO-MODEL] region (88,-8) solved in 13632 ms (model=D8, hier=false, grid=353x353, reaches=18, lake=991, channel=981, margin=0ms, resolved=108118/124609 basins=1 dry=24)
+[01:35:08] [main/INFO] [geogenesis/]: [HYDRO-TIME] region (88,-8) wall=13632ms (includes downstream work and waits; CPU unmeasured)
+[01:35:08] [main/INFO] [geogenesis/]: [PERF-TERRAIN] chunk(2812,-258): sample=53ms extract=1849ms hydro=86349ms total=88252ms
+ProductionMaterialProbe cells=512 dry=512 sea=0 hydroWater=97 regolith>0=512 orderMismatch=0 packMismatch=0 placementPoints=64 placementMismatch=0 finalVsBaseDiff=64 genTime=186.5s
+PRODUCTION MATERIAL PASS
+
+> Task :runRockSequenceProbe
+[1-2] synthetic ok; ocean thickness level mean young=10.37 old=19.56 landMismatch=0
+[3] production n=1681 land=804 sea=877 packMismatch=0 landDiff=0 seaDiff=76 enabled=true
+[4] wide ocean (step=8000wu): nonConvSea=665 youngSea=69 (10.38%) convSea=125
+ROCK SEQUENCE PASS
+
+> Task :runRockWarpProbe
+RockWarpProbe seed=12345 grid=31x31 step=4000wu btypeDiff=59 rockDiff=27 (land=9 sea=18)
+firstDiff(x=52000wu, z=-56000wu) chunk=(6500,-7000)
+ROCK WARP PASS
+
+> Task :runStratumProbe
+=== StratumProbe seed=12345 ===
+[1] ??? ????????????????(??? n=16): ???=0 PASS
+    ???: ??????????????????????????(??????????????)
+[2] ???? ????????????????(??? n=16): ???=0 PASS
+    ???: ???? = ????????? + ???????(??????/???????), ???м?????
+2026-12-28 01:36:14,598 main WARN Advanced terminal features are not available in this environment
+[01:36:19] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[3] ???????(n=5472, ???=5472): ????????????=8/8 PASS
+    ??????: GNEISS=12.5% SCHIST=12.5% GRANITE=8.9% SANDSTONE=1.0% SHALE=4.3% LIMESTONE=26.4% BASALT=31.1% ANDESITE=3.4% 
+    ?????: L0=16.2% L1=32.6% L2=37.6% L3=13.6% 
+[01:36:52] [main/INFO] [geogenesis/]: [PROCESS] ???????????????? mode=PARTICLE??erosionEnabled=true??identity ??=B|12345|morphBase+processRuntime|TerrainParams[continentScale=4000.0, continentW
+[4] ?????(n=300): ?????=0 PASS
+[5] ????: StratumField.layerAt 0.041 ?s/?? (??? 1?s??terrainE ? 6?s) PASS
+    ???ο??????? sample() ????? 5472 ?κ?? 28121.8 ms (5139.2 ?s/?Σ???????/??????
+=== ALL PASS ===
+
+> Task :runStructurePlacementGateProbe
+  OK   flat village full scale -> ALLOW(100%)
+  OK   19deg slope full village -> ALLOW(100%)
+  OK   30deg slope still full (MC foundation) -> ALLOW(100%)
+  OK   35deg slope village 75% -> ALLOW(75%)
+  OK   42deg slope village 55% -> ALLOW(55%)
+  OK   too steep village rejected -> REJECT(too_steep:avg=1.100,max=1.300)
+  OK   water village rejected -> REJECT(not_land)
+  OK   steep buried trail ruins allowed -> ALLOW(100%)
+  OK   steep underground ancient city allowed -> ALLOW(100%)
+  OK   shallow ocean ruin allowed -> ALLOW(100%)
+  OK   deep ocean ruin allowed (no depth cap) -> ALLOW(100%)
+  OK   dry ocean ruin rejected -> REJECT(not_water)
+  OK   too steep seafloor ocean ruin rejected -> REJECT(avg_slope:0.450)
+  OK   too shallow ocean ruin rejected -> REJECT(too_shallow:0.5)
+  OK   shipwreck shallow allowed -> ALLOW(100%)
+  OK   shipwreck too steep seafloor rejected -> REJECT(avg_slope:0.450)
+  OK   beached shipwreck on land allowed -> ALLOW(100%)
+  OK   beached shipwreck in water rejected -> REJECT(not_land)
+  OK   minecraft:desert_pyramid gentle land allowed -> ALLOW(100%)
+  OK   minecraft:desert_pyramid steep land rejected -> REJECT(avg_slope:0.450)
+  OK   minecraft:desert_pyramid water rejected -> REJECT(not_land)
+  OK   minecraft:jungle_temple gentle land allowed -> ALLOW(100%)
+  OK   minecraft:jungle_temple steep land rejected -> REJECT(avg_slope:0.450)
+  OK   minecraft:jungle_temple water rejected -> REJECT(not_land)
+  OK   minecraft:igloo gentle land allowed -> ALLOW(100%)
+  OK   minecraft:igloo steep land rejected -> REJECT(avg_slope:0.450)
+  OK   minecraft:igloo water rejected -> REJECT(not_land)
+  OK   minecraft:swamp_hut gentle land allowed -> ALLOW(100%)
+  OK   minecraft:swamp_hut steep land rejected -> REJECT(avg_slope:0.450)
+  OK   minecraft:swamp_hut water rejected -> REJECT(not_land)
+  OK   minecraft:woodland_mansion gentle land allowed -> ALLOW(100%)
+  OK   minecraft:woodland_mansion steep land rejected -> REJECT(avg_slope:0.450)
+  OK   minecraft:woodland_mansion water rejected -> REJECT(not_land)
+  OK   stronghold surface+bury underground allowed -> ALLOW(100%)
+  OK   unmanaged stronghold pass-through -> ALLOW(100%)
+  OK   ruined portal multi-setup pass-through -> ALLOW(100%)
+  OK   jigsaw without adaptation pass-through -> ALLOW(100%)
+  OK   jigsaw beard_thin -> LAND_ADAPTIVE
+  OK   jigsaw underground/bury -> BURIED
+  OK   underground step wins over beard_box -> BURIED
+  OK   ocean_ruin type -> OCEAN_FLOOR
+  OK   shipwreck -> OCEAN_FLOOR
+  OK   shipwreck beached=true -> BEACH
+  OK   desert_pyramid surface -> LAND_SURFACE
+  OK   woodland_mansion surface -> LAND_SURFACE
+  OK   stronghold surface+terrain_adaptation=bury -> BURIED
+  OK   ruined_portal multi-setup -> UNMANAGED
+  OK   slope tolerance 0.5 downgrades 0.30 slope to 75% -> ALLOW(75%)
+  OK   min depth 4 rejects 3-block ocean -> REJECT(too_shallow:3.0)
+  OK   min depth 4 allows 4-block ocean -> ALLOW(100%)
+  OK   reset restores default village gate -> ALLOW(100%)
+STRUCTURE GATE PASS
+
+> Task :runSurfaceWaterWritebackProbe
+2026-12-28 01:36:58,560 main WARN Advanced terminal features are not available in this environment
+SURFACE WATER WRITEBACK PASS: sea/lake/river/dry + aggregate + basin sediment geometry/material
+
+> Task :runTectonicContinuityProbe
+=== TectonicContinuityProbe seed=12345 ===
+[1] ??????(n=208000): dist ????(>2.2wu)=0 ???=0.00wu @(0,0)
+                ????·?? dist ??????????=1.89wu??????????????2.07???????????
+                distRaw ????(>2.2wu)=0 ???=0.00wu ???????=1.86wu
+                ????????(>0.05)=169 ???=0.9967 ????????????
+    dist/distRaw ?????????: PASS
+[2] ?α????(??????? n=97382): ????(>0.002e)=139  ???=0.0109e
+    ?????????????? FAULT_AMP=0.090 e??
+    ???????????????????(<0.1980e): PASS
+[3] ?????? (d2-d1)/2: ????(>2.2wu)=0 ???=1.00wu ?????????
+=== ALL PASS ===
+
+> Task :runTectonicWaveProbe
+=== TectonicWaveProbe seed=12345 ===
+???? 196 ??dist ?? [80, 300)???????? [8.0, 16.0, 24.0, 32.0, 40.0, 56.0]
+
+    h=   8  T2 chain ratio=1.477   T5 deform ratio=0.899
+    h=  16  T2 chain ratio=1.460   T5 deform ratio=0.867
+    h=  24  T2 chain ratio=1.442   T5 deform ratio=0.869
+    h=  32  T2 chain ratio=1.428   T5 deform ratio=0.874
+    h=  40  T2 chain ratio=1.419   T5 deform ratio=0.917
+    h=  56  T2 chain ratio=1.409   T5 deform ratio=0.853
+
+[1] T2 chain  ?????????? = 1.477
+[2] T5 ?α?   ?????????? = 0.917
+    ??????? < 1.80??~=1 ????????&gt;&gt;1 = ??????????????
+    ???: PASS
+=== ALL PASS ===
+
+> Task :runTerrainGrainProbe
+=== TerrainGrainProbe seed=12345 ===
+[1] ??紦 vs ???紦 ???????: ??? 0.00000 (n=0) vs 0.00003 (n=29980)  ???=0.00??
+    ??紦?????????????????(<3??): PASS
+=== ALL PASS ===
+
+> Task :runTerrainNaturalnessProbe
+seed=9139912035078620160 coastalCenters=8
+  window(-14970,-15200) sea=0.55 floor=0.0000 deepFlat=0.071 cross=60 band=4..148wu(cv=0.44) slopeRatioP50=0.85
+  window(1600,-14821) sea=0.33 floor=0.0000 deepFlat=0.014 cross=70 band=8..136wu(cv=0.57) slopeRatioP50=1.25
+seed=12345 coastalCenters=8
+  window(-6400,-15115) sea=0.38 floor=0.0000 deepFlat=0.025 cross=70 band=4..80wu(cv=0.57) slopeRatioP50=1.25
+  window(7872,-15200) sea=0.53 floor=0.0000 deepFlat=0.003 cross=49 band=4..96wu(cv=0.70) slopeRatioP50=1.20
+seed=42 coastalCenters=8
+  window(-13600,-14569) sea=0.41 floor=0.0000 deepFlat=0.032 cross=99 band=4..148wu(cv=0.56) slopeRatioP50=1.14
+  window(-1557,-15200) sea=0.13 floor=0.0000 deepFlat=0.000 cross=100 band=4..60wu(cv=0.54) slopeRatioP50=1.18
+AGG floorMax=0.0000 deepFlatMax=0.071 bandN=448 band=4..148wu cv=0.657 slopeRatioP50=1.17
+2026-12-28 01:38:10,425 main WARN Advanced terminal features are not available in this environment
+  P deep(1520,-14745) eB=-0.1194 deltaE=0.00000
+  P land(45000.5,-4100.5) eB=0.2753 deltaE=0.01169
+  P seam (x=44976, z=-4128wu, 4+4 points, ??1e-4wu) maxJumpX=9.013e-07 maxJumpZ=5.874e-07
+TERRAIN NATURALNESS PASS
+
+> Task :runVolcanoShapeProbe
+[scan] span=8000wu step=50  gate>0.10 ?? 2708/103041??2.63%???о? <3%??
+[??] ?? 20 ?????
+  ( -1050,   100) ???=0.197e ????=0.091e R= 279wu ????e=+0.456 ????e=-0.358 continental=0.996 ???=?? ????=VOLCANO  ok
+  (  2500, -1000) ???=0.225e ????=0.087e R= 389wu ????e=+0.497 ????e=-0.319 continental=0.812 ???=?? ????=VOLCANO  ok
+  (  1350,  1300) ???=0.212e ????=0.105e R= 295wu ????e=+0.406 ????e=-0.249 continental=0.952 ???=?? ????=VOLCANO  ok
+  ( -4650, -2200) ???=0.214e ????=0.076e R= 360wu ????e=+0.148 ????e=-0.273 continental=0.996 ???=?? ????=VOLCANO  ok
+  (  4950, -2200) ???=0.214e ????=0.091e R= 319wu ????e=+0.558 ????e=-0.460 continental=1.000 ???=?? ????=VOLCANO  ok
+  (  6150, -2200) ???=0.206e ????=0.077e R= 338wu ????e=+0.421 ????e=-0.364 continental=0.992 ???=?? ????=VOLCANO  ok
+  (   100,  2500) ???=0.217e ????=0.079e R= 377wu ????e=+0.549 ????e=-0.029 continental=1.000 ???=?? ????=VOLCANO  ok
+  ( -2250,  3700) ???=0.193e ????=0.077e R= 346wu ????e=+0.324 ????e=+0.149 continental=0.787 ???=?? ????=VOLCANO  ok
+  (  4900, -4600) ???=0.206e ????=0.080e R= 361wu ????e=+0.594 ????e=-0.431 continental=0.939 ???=?? ????=VOLCANO  ok
+  ( -1000, -4600) ???=0.201e ????=0.068e R= 389wu ????e=+0.534 ????e=-0.294 continental=0.993 ???=?? ????=VOLCANO  ok
+  (  7300, -4600) ???=0.200e ????=0.080e R= 310wu ????e=+0.470 ????e=+0.050 continental=0.996 ???=?? ????=VOLCANO  ok
+  ( -3450, -4600) ???=0.207e ????=0.088e R= 290wu ????e=+0.398 ????e=-0.274 continental=0.998 ???=?? ????=VOLCANO  ok
+  ( -2300,  4950) ???=0.199e ????=0.090e R= 289wu ????e=+0.248 ????e=+0.136 continental=0.596 ???=?? ????=VOLCANO  ok
+  (  1350,  4900) ???=0.229e ????=0.100e R= 308wu ????e=+0.591 ????e=+0.160 continental=0.986 ???=?? ????=VOLCANO  ok
+  (  7300, -5800) ???=0.213e ????=0.075e R= 389wu ????e=+0.399 ????e=-0.316 continental=0.786 ???=?? ????=VOLCANO  ok
+  ( -2300, -5800) ???=0.202e ????=0.079e R= 372wu ????e=+0.447 ????e=-0.402 continental=0.697 ???=?? ????=VOLCANO  ok
+  ( -1000, -5800) ???=0.215e ????=0.077e R= 387wu ????e=+0.439 ????e=-0.268 continental=0.944 ???=?? ????=VOLCANO  ok
+  (   100,  7300) ???=0.208e ????=0.071e R= 332wu ????e=+0.569 ????e=-0.209 continental=0.852 ???=?? ????=VOLCANO  ok
+  (  5000, -8000) ???=0.220e ????=0.108e R= 297wu ????e=+0.169 ????e=-0.316 continental=0.958 ???=?? ????=VOLCANO  ok
+  ( -1000, -8000) ???=0.215e ????=0.082e R= 396wu ????e=+0.442 ????e=-0.257 continental=0.845 ???=?? ????=VOLCANO  ok
+[????] ????????? 1200wu???о? ??500??  ok
+[???] ????? 20/20 ??
+=== ALL PASS ===
+
+> Task :runWorldStateIsolationProbe
+WORLD STATE ISOLATION PASS (cave=8430380793899035846, ore=3076836961174196182, caveBiome=-6684910298947685025)
+
+> Task :compileBaseCore
+verifyBaseCore: 核心闭包 164 文件 / 白名单 62 文件
+
+> Task :verifyBaseCore
+BASE CORE PASS: independent JVM, no Minecraft/Forge/Cell; 2 seeds / 8 points
+verifyBaseCore PASS: 核心 164 文件独立编译通过；白名单 62 个应用层文件
+
+> Task :verifyTerrainScale
+TERRAIN SCALE GUARD PASS (15 files, 2 cross-contract pairs, 35 aliases)
+
+> Task :runV2EnvelopeContractProbe
+[1] 顺序/窗口无关：676 点  正序vs逆序 不一致=0  正序vs远跳穿插 不一致=0
+    ? PASS
+[2] 类型跟带：带内 n=3525 山地权重=0.5201 / 带外 n=2900 山地权重=0.2095  比值=2.48  带外主导山地=14.90%
+    ? PASS
+[3] 动态范围：带内 Y P90=233.6 / 带外 P90=180.7  差值=52.9 格（要求 ≥ 30）
+    ? PASS
+[4] 全局边界：非有限=0 越界=0 平顶(Y≥上界?2)=0.0000%（陆地 6425 点）
+    ? PASS
+PASS V2EnvelopeContractProbe
+
+> Task :runV2LayerConsistencyProbe
+???????=54447 ???????=0????????????????? 0??  ???????=100334 ????????=0?????????? 0??  ???????????=560.0 ??
+PASS????????????????????????????????δ??????
+
+> Task :runV2UpliftContinuityProbe
+???????棺???????? 229??????????? 331.74 ????????????? 0.0806 ??
+=== V2 ??????????????????????????===
+window  : x[-3000,3000] z[-3000,3000] step=20.0  samples=90000
+base    : min=-7358.000 max=560.000  |h|>1e-6 = 100.00%
+all  |grad|: P50=0.000000 P90=0.973664 P99.9=93.489595 max=171.675265
+tail       : P99.9/P50 = 1154950735.05  (????????????????ο?)
+|lap|      : P50=0.000001 P99.9=1678.563678
+
+?? ???????|u|>1e+00 ????????: samples=2757
+   land  |grad|: P50=1.852768 P90=4.356445   zeroFrac=0.00%
+
+[PASS] active P50|grad| > 1e-4 : 1.852768
+[PASS] zeroGradFrac < 20% (??????????????) : 0.00%
+[PASS] nonzero base > 5%  : 100.00%
+
+RESULT: PASS
+
+> Task :verifyV2ParameterRegistry
+V2 PARAMETER REGISTRY PASS (202 constants / 13 files; values+units checked)
+
+> Task :verifyV2Purity
+V2 PURITY PASS
+
+> Task :verifyV2
+> Task :runWorldgenGate
+> Task :runFullGate
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.8/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 39m 34s
+60 actionable tasks: 49 executed, 11 up-to-date

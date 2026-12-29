@@ -275,14 +275,9 @@ public final class HydrologyPipeline {
         if (captureOut != null && basinId != null) {
             java.util.Arrays.fill(captureOut, 0);
             int[] parent = surface.parent();
-            double localRunoff = lakeResult.runoffPerCell();
-            for (int k = 0; k < cells; k++) {
-                if (basinId[k] >= 0) {
-                    // W1-C：本地径流按逐格倍率折算（与 LakeWaterBalance 的加权来水同口径）。
-                    captureOut[k] = runoffWeight == null ? localRunoff
-                            : localRunoff * Math.max(0.0, runoffWeight[k]);
-                }
-            }
+            // ★ 2026-12-28：湖来水只认「河流汇入」——盆地内本地径流不再记作湖的来水
+            //   （旧口径给每格 basinId>=0 记 localRunoff ⇒ 无河盆地也会按径流算出湖面，
+            //    出现与河流无关的独立湖泊）。只有盆地外的河道格流向盆地才计入。
             // ★★ 自环回灌扣除（2026-10-08 实测根因）：
             //   出口格 o 在组外而 parent[o] 在组内（自环 selfLoop）⇒ 注入 o 的本家
             //   outflow 下一轮经 o→parent 成为本家 boundary inflow ⇒ 同一份水记两次
@@ -299,11 +294,13 @@ public final class HydrologyPipeline {
                 }
             }
             var overflowAt = lakeResult.overflowAt();
+            boolean[] riverChannel = res.channel();
             for (int c = 0; c < cells; c++) {
                 if (basinId[c] >= 0) continue;                        // 组内源：不作边界入流
+                if (!riverChannel[c]) continue;                       // 只有河道格才是「河流汇入」
                 int p = parent[c];
                 if (p < 0 || p >= cells || basinId[p] < 0) continue;
-                double v = res.discharge()[c];                         // 组外→组内：跨边界水量
+                double v = res.discharge()[c];                         // 组外河道→组内：河流入湖流量
                 if (outletBasin[c] == basinId[p]) {                    // 本家出口回灌
                     Double own = overflowAt.get(c);
                     if (own != null) v -= own;
@@ -610,7 +607,9 @@ public final class HydrologyPipeline {
         //   单次求解时湖只能按"汇水格数"估来水（不含沿程损失）；
         //   迭代后湖水位与【真实到达水量】一致，且溢流又反哺下游。
         //   收敛判据：水位变化 < 1e-6 或达到最大轮次（未收敛则如实保留最后结果）。
-        LakeWaterBalance balance = new LakeWaterBalance(n, n, step, built.bed(), surface);
+        LakeWaterBalance balance = new LakeWaterBalance(n, n, step, built.bed(), surface)
+                // ★ 2026-12-28：湖泊必须有河流汇入（用户规则）；无来水盆地不得按满湖兜底发布。
+                .assumeFullWhenUnfed(false);
         // ★ 2026-10-09【闭式水位场（WaterField）接线已实测否决，见 LakeWaterBalance.solve 的注释】
         //   结论：WaterField 是 legacy 链 `WaterLevelSolver` 的"水位数据源"，
         //   而 model 链的湖是**盆地机制**（需 sill/rim/resolved 才能蓄水成盆）

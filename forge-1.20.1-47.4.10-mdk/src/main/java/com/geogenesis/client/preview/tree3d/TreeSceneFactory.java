@@ -29,7 +29,7 @@ public final class TreeSceneFactory {
                 0, 0, 1.0, 0.10, BASE_Y, 0.0, 0.0, 0.0,
                 1.0, 0.35, 0.30, 0.15, 0.20, 2, 0,
                 0.20, 0.20, 0.60, 0.80, 0.0,
-                SurfaceTile.WATER_NONE, false, false, false, false);
+                SurfaceTile.WATER_NONE, false, false, false, false, false, 0.0, 0);
     }
 
     /** 单树布局（生产同一契约；默认生长式，`-Dgeogenesis.treeLayout=static` 回退骨架）。 */
