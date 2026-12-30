@@ -1515,6 +1515,7 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 | `TerrainScale.SEA_ATTEN_PER_STEP` | 0.92 | ratio |
 | `TerrainScale.SEA_SOFT_E` | 0.002 | e |
 | `TerrainScale.SHORE_BAND_BLOCKS` | 6 | block |
+| `TerrainScale.RIVER_MOUTH_TAPER_BLOCKS` | 16 | block |
 | `TerrainScale.SEABED_MARGIN_E` | 0.02 | e |
 | `TerrainScale.SEABED_SOFT_SAT_E` | 0.03 | e |
 | `TerrainScale.E_SOFT_KNEE_E` | 0.02 | e |

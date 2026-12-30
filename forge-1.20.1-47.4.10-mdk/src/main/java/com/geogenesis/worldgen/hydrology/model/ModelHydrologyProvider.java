@@ -381,11 +381,21 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                * region 求解时算一次、随 RegionData 缓存 ⇒ 同一 region 内所有 chunk
                                * （含连接器借用的邻 chunk）读同一张表，结果与生成顺序/并发无关。
                                */
-                              ShoreFloodTable shoreFlood) {
+                              ShoreFloodTable shoreFlood,
+                              /**
+                               * 河道列水面单调上限（按粗格索引 {@code k = gi*n + gj}，NaN = 无）。
+                               * region 求解时算一次，随 RegionData 缓存；null = 未启用/退化路径。
+                               */
+                              double[] riverCap,
+                              /**
+                               * 每粗格沿水流到海的距离（MC block；海格=0，不能到海=NaN）。
+                               * 由 {@link RiverMouthTransition#seaFlowDistance} 计算，null = 未启用。
+                               */
+                              double[] mouthDistance) {
         RegionData(HydrologyPipeline.Result pipe, RiverCenterlines.Result centerline, SegmentIndex skeletonSeg,
                    int originX, int originZ, ProductionDrainageAudit.Snapshot drainage) {
             this(pipe, centerline, skeletonSeg, originX, originZ, drainage, null, null, null, null, null,
-                    RIVER_BANK_HEIGHT ? RiverBankHeight.build(pipe) : null, ShoreFloodTable.EMPTY);
+                    RIVER_BANK_HEIGHT ? RiverBankHeight.build(pipe) : null, ShoreFloodTable.EMPTY, null, null);
         }
 
         int[][] sourcesOrEmpty() { return sources == null ? new int[0][] : sources; }
@@ -654,8 +664,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 253（2026-12-29）：结构底座保护水文水体列 + SurfaceTile 地面同步 + 地表结构跨内陆水过滤 + 自研树半径/河流约束。
      * 254（2026-12-30）：连续水面最近整数顶面量化 + 岸顶约束/洪泛表代表水面同步 + 海面列按实际可放水块认定。
      * 255（2026-12-30）：水文海格/河口掩码改 seaMaskLevel()，河网沿 XZ 延伸到真实海面水块，不再停在旧岸线干滩。
+     * 256（2026-12-30）：河道水面加沿 parent 链传播的粗格侵蚀最小上限（riverCap），
+     * 消除逐列 containedSurface 跟随河床微起伏导致的下游方向抬升，保持 ≤ 本列侵蚀地面。
+     * 257（2026-12-30）：河口入海过渡（RiverMouthTransition）：沿 parent 到海距离平滑渐隐河床目标深度，
+     * 河口段统一按 ≥ 海平面的水面对齐下切与灌水口径，消除河道在 seaMask 处一刀切与水面错位。
+     * 258（2026-12-30）：riverCap 改按 SegmentIndex 折线段级统一（段内所有列共享 cap，按实际流向段序
+     * running-min + JOIN/bridge 传播），修掉粗格父链 cap 跨河宽切出不同水面、相邻河格可见抬升。
      */
-    private static final long MODEL_OUTPUT_VERSION = 255L;
+    private static final long MODEL_OUTPUT_VERSION = 258L;
 
     public static long outputStrategyFingerprint() {
         return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
@@ -1677,6 +1693,22 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      */
     static final boolean RIVER_TOP_CAP =
             !"false".equals(System.getProperty("geogenesis.riverTopCap"));
+
+    /**
+     * 河流纵向单调约束：以粗格内河道侵蚀地面最小值沿水流方向（parent 链）向游传播取最小，
+     * 作为河道列水面上限。保证普通河水不高于本列侵蚀地面（与 containedSurface 同规则），
+     * 同时消除逐列 min(eroded, surface) 跟随河床微起伏造成的下游方向抬升。
+     * 默认开；{@code -Dgeogenesis.riverMonotoneCap=false} 仅供 A/B。
+     */
+    static final boolean RIVER_MONOTONE_CAP =
+            !"false".equals(System.getProperty("geogenesis.riverMonotoneCap"));
+
+    /**
+     * 河口入海过渡：按沿水流到海距离渐隐河床目标深度，并统一河口下切/灌水水面口径。
+     * 默认开；{@code -Dgeogenesis.riverMouthTransition=false} 仅供 A/B。
+     */
+    static final boolean RIVER_MOUTH_TRANSITION =
+            !"false".equals(System.getProperty("geogenesis.riverMouthTransition"));
 
     /**
      * 河岸自然扰动幅度（相对半宽的比例；0 = 关闭）。
@@ -2704,6 +2736,21 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             applyIntegerWaterConnector(ctx, plans);
         }
         applyLakeMorphology(ctx, plans);
+        if (RIVER_MOUTH_TRANSITION) {
+            // 连接器可能把河床再切到海面水块层以下；发布前统一按最终 carved 归一口径，
+            // 保证 riverSurfaceY 与落块层海洋灌水同层（见 RiverMouthTransition.finalSurface）。
+            double seaLevel = input.mappedSeaLevel();
+            for (int i = 0; i < plans.length; i++) {
+                ColumnPlan plan = plans[i];
+                if (plan.half() <= 0 || plan.lake() || !Double.isFinite(plan.carved())
+                        || Double.isFinite(plan.publishedLakeSurface())) continue;
+                double normalized = RiverMouthTransition.finalSurface(plan.surface(), plan.carved(),
+                        seaLevel);
+                if (Double.compare(normalized, plan.surface()) != 0) {
+                    plans[i] = plan.withSurface(normalized);
+                }
+            }
+        }
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
                 int idx = lx * 16 + lz;
@@ -2797,6 +2844,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             surface=isLakeBlock?level:eroded;
         }
         double half = 0, depth = 0, bestDist = Double.POSITIVE_INFINITY;
+        boolean ownSegRiver = false;
+        double segRiverCap = Double.NaN;
         // ★ 本区先判（零邻区开销）
         if (!isLakeBlock && !c.segIndex.isEmpty()) {
             SegmentIndex.Hit h0 = c.segIndex.nearest(blockX, blockZ);
@@ -2805,6 +2854,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 bestDist = h0.dist;
                 half = h0.half;
                 depth = Math.max(0, h0.depth);
+                ownSegRiver = true;
+                segRiverCap = h0.riverCap;
                 if(Double.isFinite(h0.surface))surface=h0.surface;
             }
         }
@@ -3134,7 +3185,21 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             }
             // 普通河水只能占据原地形中挖出的空间；minimax逃逸高程不是可悬空填水的许可。
             // 湖列已在上方返回，海水仍由落块层按海平面补灌。
+            // 2026-12-30：逐列 min(eroded, surface) 会让河面跟随河床微起伏而上下游抬升；
+            // 叠加沿 parent 链传播的粗格河道侵蚀最小上限（riverCap），既保住 ≤ eroded，
+            // 又保证下游方向不高于上游。本区有 cap 时只读本区表（邻区窗口/父链在边界带不同，
+            // 混入邻区较低 cap 反而造成上下游抬升）；本区缺失时才用邻区表兜底。
             surface = RiverCrossSection.containedSurface(eroded, surface);
+            if (RIVER_MONOTONE_CAP && ownSegRiver) {
+                if (Double.isFinite(segRiverCap)) {
+                    // 同一 SegmentIndex 河段覆盖的所有列共享同一 cap（断面一致），
+                    // 不再用粗格各自父链的 cap（会跨河宽切出不同水面）。
+                    if (segRiverCap < surface) surface = segRiverCap;
+                } else if (rd.riverCap() != null) {
+                    double ownCap = rd.riverCap()[k];
+                    if (Double.isFinite(ownCap) && ownCap < surface) surface = ownCap;
+                }
+            }
             double steepExtra = RiverCrossSection.steepExtraDepth(
                     terrainSlope(p, rd.originX(), rd.originZ(), blockX, blockZ));
             double bankLowering = 0;
@@ -3161,15 +3226,34 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     }
                 }
             }
+            // 河口过渡：唯一数值契约见 RiverMouthTransition；河口段水面恒 ≥ 海平面，
+            // 因此下切用的 waterTopBlock 与海洋列灌水用的 seaLevel 同层，消除 carve/fill 错位。
+            double mouthFade = 1.0;
+            boolean mouthTransition = false;
+            if (RIVER_MOUTH_TRANSITION && rd.mouthDistance() != null
+                    && k >= 0 && k < rd.mouthDistance().length) {
+                double dist = rd.mouthDistance()[k];
+                if (Double.isFinite(dist)) {
+                    mouthFade = RiverMouthTransition.fade(dist);
+                    // 凡沿 parent 能到海的河列都走统一河口口径：far 处 fade=1 对高河面是恒等，
+                    // 但低河面（< 海平面）并入海面要在整个连通低段生效，否则会在过渡带入口抬升。
+                    mouthTransition = true;
+                }
+            }
+            if (mouthTransition) {
+                surface = RiverMouthTransition.surface(surface, input.mappedSeaLevel(), mouthFade);
+            }
             if (RIVER_CROSS_SECTION) {
                 // 命中段携带的是目标水深；列字段 erosion 仍表达相对侵蚀地形的下挖量。
                 if (eroded < input.seaMaskLevel()) {
                     depth = 0.0; // 已在海面水块层以下的原海床不再雕刻，海水由原落块分支负责。
                     seaBed = true;
                 } else {
-                    depth = eroded - RiverCrossSection.wetBed(eroded, surface, depth);
+                    double targetDepth = mouthTransition
+                            ? RiverMouthTransition.targetDepth(depth, mouthFade) : depth;
+                    depth = eroded - RiverCrossSection.wetBed(eroded, surface, targetDepth);
                     // 在整数水柱保护之后补挖，陡坡的额外1格不会被保护量吞掉。
-                    if (depth > 0) depth += steepExtra;
+                    if (depth > 0) depth += mouthTransition ? steepExtra * mouthFade : steepExtra;
                 }
             } else {
                 depth = 1.0;
@@ -3182,6 +3266,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             depth = 0;
         }
         if (half > 0) {
+            if (RIVER_MOUTH_TRANSITION) {
+                // 河床进入海面水块层以下 ⇒ 落块层按海洋列灌到海平面；发布水面同步归一到海平面口径。
+                surface = RiverMouthTransition.finalSurface(surface, eroded - depth,
+                        input.mappedSeaLevel());
+            }
             double carved = eroded - depth;                 // 意图床面
             // ★ 出水判定 = 至少 0.5 格水柱（**不得放宽**）
             //   依据（项目既有结论）："深度 < 0.5 块 = 地面与水面同一格、
@@ -4087,6 +4176,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         static ColumnPlan lake(int blockX, int blockZ, double eroded, double lakeSurface) {
             return new ColumnPlan(blockX, blockZ, eroded, lakeSurface, Double.NaN, 0.0, 0.0,
                     false, true, false);
+        }
+
+        ColumnPlan withSurface(double newSurface) {
+            return new ColumnPlan(blockX, blockZ, eroded, newSurface, carved, depth, half, fill,
+                    lake, seaBed, publishedLakeSurface);
         }
 
         /**
@@ -5396,7 +5490,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // ★ v2：分层实验路径不产出 typed 端口 ⇒ 最终骨架载荷如实为 null（不冒充 pass2）。
         return new RegionData(p, cl, skelSeg, originX, originZ, drainage, world, worldWater,
                 regionSources, regionShaped, null, RIVER_BANK_HEIGHT ? RiverBankHeight.build(p) : null,
-                ShoreFloodTable.EMPTY);
+                ShoreFloodTable.EMPTY, null, null);
     }
 
     /** 最近一次细层求解耗时（ms）——性能诊断（与 {@link HierarchicalHydrology.Diag#LAST_FINE_MS} 同源）。 */
@@ -5522,12 +5616,16 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         //   上次漏了它 ⇒ 探针读到的 sources 恒为 null ⇒ 源头 0 个。
         //   ⚠ 这条路径必须与 2495 行那条【一起】维护，否则只对一半。
         double[] bankDrop = RIVER_BANK_HEIGHT ? bankLowering(base, rx, rz) : null;
+        ShoreFloodTable shoreFlood = (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)
+                ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
+                : ShoreFloodTable.EMPTY;
+        double[] riverCap = RIVER_MONOTONE_CAP
+                ? buildRiverMonotoneCap(p, skelSeg, base.originX(), base.originZ(), shoreFlood) : null;
+        double[] mouthDistance = RIVER_MOUTH_TRANSITION
+                ? RiverMouthTransition.seaFlowDistance(p.sea(), p.lake(), p.parent(), p.nx(), STEP) : null;
         RegionData rd = new RegionData(p, cl, skelSeg, base.originX(), base.originZ(), drainage,
                 null, null, sr.sources(), sr.shapedPolys(), sr.skel(),
-                bankDrop,
-                (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)
-                        ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
-                        : ShoreFloodTable.EMPTY);
+                bankDrop, shoreFlood, riverCap, mouthDistance);
         // #region agent log: D 冷区依赖成本拆分，实机确认后清理
         if (com.geogenesis.diagnostics.WorldGenProfiler.stutterEnabled()) {
             com.geogenesis.diagnostics.WorldGenProfiler.stutterLog("D", "model-region-" + rx + "-" + rz,
@@ -5538,6 +5636,77 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         // #endregion
         logRegionSolved(rx, rz, p, cl, t0, base.originX(), base.originZ());
         return rd;
+    }
+
+    /**
+     * 河道列水面的纵向单调上限表（按粗格 {@code k = gi*n + gj}）。
+     *
+     * <p>初值 = 本区整个求解窗口（含 HALO 环）中「本区河道段覆盖、非粗格湖、非贴岸并入湖、
+     * 侵蚀地面 ≥ seaMask」的单元格内最小侵蚀地面；再沿 parent 森林（水流方向）从上游向下游传播取最小。
+     * 结果恒 ≤ 本格任一道列侵蚀地面，且沿 parent 链非递增。只由本区地形/骨架/管线/洪泛表决定，
+     * 确定性、与 chunk 生成顺序无关。</p>
+     */
+    private double[] buildRiverMonotoneCap(HydrologyPipeline.Result p, SegmentIndex seg,
+                                            int originX, int originZ, ShoreFloodTable shoreFlood) {
+        if (seg == null || seg.isEmpty()) return null;
+        int n = p.nx();
+        int cells = n * n;
+        double[] cap = new double[cells];
+        java.util.Arrays.fill(cap, Double.POSITIVE_INFINITY);
+        double seaMask = input.seaMaskLevel();
+        boolean[] lake = p.lake();
+        // 覆盖整个求解窗口（含 HALO 环），不是只扫 core：相邻 region 窗口重叠带据此得到
+        // 相同的初值与上游传播，避免缝两侧各自从 core 起算导致 cap 阶跃。
+        int bx0 = originX - STEP, bx1 = originX + n * STEP;
+        int bz0 = originZ - STEP, bz1 = originZ + n * STEP;
+        double[] segLocal = new double[seg.segmentCount()];
+        java.util.Arrays.fill(segLocal, Double.POSITIVE_INFINITY);
+        for (int bx = bx0; bx <= bx1; bx++) {
+            int gi = (int) Math.round((bx - originX) / (double) STEP);
+            if (gi < 0 || gi >= n) continue;
+            for (int bz = bz0; bz <= bz1; bz++) {
+                int gj = (int) Math.round((bz - originZ) / (double) STEP);
+                if (gj < 0 || gj >= n) continue;
+                int k = gi * n + gj;
+                if (lake != null && lake[k]) continue;
+                if (shoreFlood != null && Double.isFinite(shoreFlood.surfaceAt(bx, bz))) continue;
+                SegmentIndex.Hit h = seg.nearest(bx, bz);
+                if (h == null || !(h.half > 0)) continue;
+                double e = input.processHeightAtBlock(bx, bz);
+                if (e < seaMask) continue;
+                if (e < cap[k]) cap[k] = e;
+                int sIdx = h.segment;
+                if (sIdx >= 0 && sIdx < segLocal.length && e < segLocal[sIdx]) {
+                    segLocal[sIdx] = e;
+                }
+            }
+        }
+        int[] parent = p.parent();
+        int[] childCount = new int[cells];
+        for (int k = 0; k < cells; k++) {
+            int par = parent[k];
+            if (par >= 0 && par < cells && par != k) childCount[par]++;
+        }
+        int[] queue = new int[cells];
+        int qh = 0, qt = 0;
+        for (int k = 0; k < cells; k++) if (childCount[k] == 0) queue[qt++] = k;
+        while (qh < qt) {
+            int k = queue[qh++];
+            int par = parent[k];
+            if (par >= 0 && par < cells && par != k) {
+                if (cap[k] < cap[par]) cap[par] = cap[k];
+                if (--childCount[par] == 0) queue[qt++] = par;
+            }
+        }
+        for (int k = 0; k < cells; k++) {
+            if (!Double.isFinite(cap[k])) cap[k] = Double.NaN;
+        }
+        // 段级单调 cap：同一折线按段序 running-min；不再把粗格父链 cap 当主路径。
+        for (int sIdx = 0; sIdx < segLocal.length; sIdx++) {
+            if (!Double.isFinite(segLocal[sIdx])) segLocal[sIdx] = Double.NaN;
+        }
+        seg.computePolylineMonotoneCaps(segLocal);
+        return cap;
     }
 
     /** 只读固定8邻pass1的湖海掩码；不依赖邻区final，不再跑骨架或管线。 */
@@ -5698,12 +5867,180 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                        double maxHalf) { }
 
         /** 包内可见：{@code RiverBendProbe} 读断面试件。 */
-        record Hit(double dist, double half, double depth, double surface) { }
+        record Hit(double dist, double half, double depth, double surface,
+                   int segment, double riverCap) { }
+        /** 每段河道水面上限（按段内所有覆盖格统一）；NaN = 未启用/无值。 */
+        private double[] riverCap;
+        /** 每条折线在 seg 数组中的段区间 [polyStart[p], polyStart[p+1])。 */
+        private int[] polyStart = new int[]{0};
+        /** JOIN 汇合传播边：上游折线 → 下游折线接收段局部下标 k。 */
+        private int[] joinUpPoly = new int[0], joinDownPoly = new int[0], joinDownK = new int[0];
+
+        void setRiverCaps(double[] caps) {
+            if (caps == null || caps.length != seg.length / 8) {
+                this.riverCap = null;
+                return;
+            }
+            this.riverCap = caps;
+        }
+
+        int segmentCount() { return seg.length / 8; }
+
+        int[] polyStartsForProbe() { return polyStart; }
+
+        /** 桥接段搜索邻近折线段的半径（MC block）：桥长本身 ≤3 blocks，取 4 覆盖两侧断面。 */
+        static final double BRIDGE_NEIGHBOR_BLOCKS = 4.0;
+
+        private static int[] nearbyPolySegments(double[] seg, Map<Long, List<Integer>> tiles,
+                                                int limit, double x, double z) {
+            int tx = (int) Math.floorDiv((int) Math.floor(x), 64);
+            int tz = (int) Math.floorDiv((int) Math.floor(z), 64);
+            List<Integer> out = new ArrayList<>();
+            double lim2 = BRIDGE_NEIGHBOR_BLOCKS * BRIDGE_NEIGHBOR_BLOCKS;
+            for (int ax = tx - 1; ax <= tx + 1; ax++) {
+                for (int az = tz - 1; az <= tz + 1; az++) {
+                    List<Integer> cand = tiles.get(((long) ax << 32) ^ (az & 0xffffffffL));
+                    if (cand == null) continue;
+                    for (int si : cand) {
+                        if (si < 0 || si >= limit) continue;
+                        int o = si * 8;
+                        double x0 = seg[o], z0 = seg[o + 1], x1 = seg[o + 2], z1 = seg[o + 3];
+                        double dx = x1 - x0, dz = z1 - z0;
+                        double len2 = dx * dx + dz * dz;
+                        double t = len2 > 0 ? Math.max(0, Math.min(1,
+                                ((x - x0) * dx + (z - z0) * dz) / len2)) : 0;
+                        double px = x0 + t * dx, pz = z0 + t * dz;
+                        double d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+                        if (d2 <= lim2) out.add(si);
+                    }
+                }
+            }
+            int[] arr = new int[out.size()];
+            for (int i = 0; i < arr.length; i++) arr[i] = out.get(i);
+            return arr;
+        }
+
+        private static int nearestPolySegment(double[] seg, int limit, double x, double z) {
+            double best = Double.POSITIVE_INFINITY;
+            int bestSi = -1;
+            for (int si = 0; si < limit; si++) {
+                int o = si * 8;
+                double x0 = seg[o], z0 = seg[o + 1], x1 = seg[o + 2], z1 = seg[o + 3];
+                double dx = x1 - x0, dz = z1 - z0;
+                double len2 = dx * dx + dz * dz;
+                double t = len2 > 0 ? Math.max(0, Math.min(1,
+                        ((x - x0) * dx + (z - z0) * dz) / len2)) : 0;
+                double px = x0 + t * dx, pz = z0 + t * dz;
+                double d = (x - px) * (x - px) + (z - pz) * (z - pz);
+                if (d < best) { best = d; bestSi = si; }
+            }
+            return bestSi;
+        }
+
+        private static int polyOfSegment(int[] polyStart, int si) {
+            for (int p = 0; p + 1 < polyStart.length; p++) {
+                if (si >= polyStart[p] && si < polyStart[p + 1]) return p;
+            }
+            return -1;
+        }
+
+        /** 从段 from 开始沿该折线源→口方向传播 cap，直到折线末段；返回是否造成修改。 */
+        private static boolean propagateFromSegment(double[] caps, int[] polyStart,
+                                                    int p, int from, double cap, int count) {
+            if (p < 0 || p + 1 >= polyStart.length) return false;
+            int end = polyStart[p + 1];
+            boolean changed = false;
+            for (int si = from; si < end && si < count; si++) {
+                if (!Double.isFinite(caps[si]) || caps[si] > cap) {
+                    caps[si] = cap;
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        /**
+         * 段级水面上限：按 Trace 源→口顺序（段号递增）做 running-min；JOIN 下游接收段后缀
+         * 继承上游末段 cap；缝合 bridge 继承附近折线段较小 cap 并向下游传播。
+         * {@code localMin} 为该段覆盖格最小侵蚀地面 E。
+         * 结果 ≤ 每段覆盖格 E，且同折线沿程非递增（不再依赖粗格父链，避免跨河宽断层）。
+         */
+        void computePolylineMonotoneCaps(double[] localMin) {
+            int count = segmentCount();
+            double[] caps = new double[count];
+            java.util.Arrays.fill(caps, Double.NaN);
+            int polyN = Math.max(0, polyStart.length - 1);
+            for (int p = 0; p < polyN; p++) {
+                int start = polyStart[p], end = polyStart[p + 1];
+                double run = Double.POSITIVE_INFINITY;
+                for (int si = start; si < end && si < count; si++) {
+                    double v = localMin != null && si < localMin.length ? localMin[si] : Double.NaN;
+                    if (Double.isFinite(v) && v < run) run = v;
+                    if (Double.isFinite(run)) caps[si] = run;
+                }
+            }
+            int tailStart = polyStart.length > 0 ? polyStart[polyStart.length - 1] : 0;
+            int bridges = Math.max(0, count - tailStart);
+            int[] bridgeA = new int[bridges], bridgeB = new int[bridges];
+            int[][] bridgeNear = new int[bridges][];
+            for (int b = 0; b < bridges; b++) {
+                int si = tailStart + b;
+                int o = si * 8;
+                bridgeA[b] = nearestPolySegment(seg, tailStart, seg[o], seg[o + 1]);
+                bridgeB[b] = nearestPolySegment(seg, tailStart, seg[o + 2], seg[o + 3]);
+                bridgeNear[b] = nearbyPolySegments(seg, tiles, tailStart,
+                        (seg[o] + seg[o + 2]) * 0.5, (seg[o + 1] + seg[o + 3]) * 0.5);
+            }
+            if (joinUpPoly.length > 0 || bridges > 0) {
+                boolean changed = true;
+                int guard = 0;
+                while (changed && guard++ < polyN + bridges + 8) {
+                    changed = false;
+                    for (int e = 0; e < joinUpPoly.length; e++) {
+                        int up = joinUpPoly[e], down = joinDownPoly[e];
+                        if (up < 0 || up >= polyN || down < 0 || down >= polyN) continue;
+                        int upOut = polyStart[up + 1] - 1;
+                        double capUp = caps[upOut];
+                        if (!Double.isFinite(capUp)) continue;
+                        int from = polyStart[down] + joinDownK[e];
+                        if (propagateFromSegment(caps, polyStart, down, from, capUp, count)) changed = true;
+                    }
+                    for (int b = 0; b < bridges; b++) {
+                        int si = tailStart + b;
+                        double cap = Double.POSITIVE_INFINITY;
+                        if (bridgeA[b] >= 0 && Double.isFinite(caps[bridgeA[b]])) cap = Math.min(cap, caps[bridgeA[b]]);
+                        if (bridgeB[b] >= 0 && Double.isFinite(caps[bridgeB[b]])) cap = Math.min(cap, caps[bridgeB[b]]);
+                        if (bridgeNear[b] != null) {
+                            for (int near : bridgeNear[b]) {
+                                if (near >= 0 && near < caps.length && Double.isFinite(caps[near])) {
+                                    cap = Math.min(cap, caps[near]);
+                                }
+                            }
+                        }
+                        if (!Double.isFinite(cap)) continue;
+                        if (!Double.isFinite(caps[si]) || caps[si] > cap) {
+                            caps[si] = cap;
+                            changed = true;
+                        }
+                        for (int end : new int[]{bridgeA[b], bridgeB[b]}) {
+                            if (end < 0 || end >= count) continue;
+                            int p = polyOfSegment(polyStart, end);
+                            if (p < 0) continue;
+                            if (propagateFromSegment(caps, polyStart, p, end, cap, count)) changed = true;
+                        }
+                    }
+                }
+            }
+            this.riverCap = caps;
+        }
+
         private SegmentIndex(double[] seg, Map<Long, List<Integer>> tiles) {
             this.seg = seg;
             this.tiles = tiles;
             this.surface = new double[seg.length/8];
             java.util.Arrays.fill(this.surface,Double.NaN);
+            this.riverCap = new double[seg.length/8];
+            java.util.Arrays.fill(this.riverCap, Double.NaN);
             this.segmentPoly = RIVER_CROSS_SECTION ? new int[seg.length/8] : new int[0];
             java.util.Arrays.fill(this.segmentPoly, -1);
             this.bend = new double[seg.length / 4];
@@ -6081,6 +6418,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             Map<Long, List<Integer>> tiles = new HashMap<>();
             int idx = 0;
             int polyN = polys.size();
+            int[] polyStart = new int[polyN + 1];
             RiverWidthProfile.Result profile;
             var profileScope = HydrologyMetrics.begin("hydro.profile.width", ox, oz);
             try {
@@ -6110,6 +6448,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 HydrologyMetrics.end(dumpScope);
             }
             for (int pi = 0; pi < polyN; pi++) {
+                polyStart[pi] = idx;
                 var sh = polys.get(pi);
                 // ★★★ 2026-10-25【宽度沿折线平滑 —— 治"一节节"】★★★
                 //
@@ -6147,6 +6486,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     registerTile(tiles, si, x0, z0, x1, z1);
                 }
             }
+            polyStart[polyN] = idx;
             for (double[] br : bridges) {
                 int si = idx++;
                 int o = si * 8;
@@ -6160,6 +6500,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 registerTile(tiles, si, br[0], br[1], br[2], br[3]);
             }
             var result = new SegmentIndex(seg, tiles);
+            result.polyStart = polyStart;
             result.widthLimits = widthLimits;
             result.lakeInterfaces = profile.interfaces();
             result.nodeDepths = depthSeqs;
@@ -6187,6 +6528,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             boolean[] cycles = RiverWidthProfile.cycleNodes(succ, polys.size());
             double[][] arcs = RiverWidthProfile.arcLengths(polys);
             List<JunctionSection> sections = new ArrayList<>();
+            List<int[]> joins = new ArrayList<>();
             for (int up = 0; up < succ.length; up++) {
                 int down = succ[up];
                 if (down < 0 || cycles[up] || cycles[down]) continue;
@@ -6209,8 +6551,20 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 sections.add(section);
                 byPoly.get(up).add(section);
                 byPoly.get(down).add(section);
+                if (polyStart[up + 1] > polyStart[up] && polyStart[down + 1] > polyStart[down]) {
+                    joins.add(new int[]{up, down, k});
+                }
             }
             junctionSections = List.copyOf(sections);
+            joinUpPoly = new int[joins.size()];
+            joinDownPoly = new int[joins.size()];
+            joinDownK = new int[joins.size()];
+            for (int i = 0; i < joins.size(); i++) {
+                int[] j = joins.get(i);
+                joinUpPoly[i] = j[0];
+                joinDownPoly[i] = j[1];
+                joinDownK[i] = j[2];
+            }
             for (int p = 0; p < byPoly.size(); p++) byPoly.set(p, List.copyOf(byPoly.get(p)));
             junctionsByPoly = List.copyOf(byPoly);
         }
@@ -6310,6 +6664,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     ^ (Math.floorDiv(blockZ, TILE) & 0xffffffffL));
             if (cand == null) return null;
             double best = Double.POSITIVE_INFINITY, half = 0, depth = 0, waterSurface = Double.NaN;
+            double bestCap = Double.NaN;
             double bestKey = Double.POSITIVE_INFINITY;
             int bestSegment = -1;
             double bankScale = bankScale(blockX, blockZ);
@@ -6359,13 +6714,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                                 segHalf, bend[2 * si], bend[2 * si + 1]);
                     }
                     waterSurface = surface[si];
+                    bestCap = riverCap == null ? Double.NaN : riverCap[si];
                 }
             }
             // 没有任何段与该方块相交 ⇒ 此处无水。
             // ⚠ 不能像旧实现那样靠 dist>half 兜底：那会把"附近的方块"全染色 = 加粗。
             if (bestKey > 0.5e6) return null;
             depth = junctionDepth(blockX, blockZ, cand, bestSegment, depth, bankScale);
-            return new Hit(best, half, depth, waterSurface);
+            return new Hit(best, half, depth, waterSurface, bestSegment, bestCap);
         }
 
         /**

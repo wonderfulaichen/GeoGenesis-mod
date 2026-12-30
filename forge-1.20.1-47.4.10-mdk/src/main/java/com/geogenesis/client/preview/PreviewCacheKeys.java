@@ -117,8 +117,14 @@ public final class PreviewCacheKeys {
      * 岸顶约束/洪泛表代表水面同步。</p>
      * <p>255（2026-12-30）：水文海格/河口掩码改用实际海面水块阈值 {@code seaMaskLevel()}
      * （地面 &lt; 最高水块才放得下海水），河网/骨架不再在旧岸线（干滩）提前截止，沿 XZ 延伸到真实海面。</p>
+     * <p>256（2026-12-30）：河道列水面新增沿 parent 链传播的粗格河道侵蚀最小上限（riverCap），
+     * 消除逐列 {@code min(eroded, surface)} 跟随河床微起伏导致的下游方向抬升，仍保持 ≤ 本列侵蚀地面。</p>
+     * <p>257（2026-12-30）：新增河口水文过渡（RiverMouthTransition）：按沿 parent 到海距离渐隐河床深度，
+     * 河口段水面统一到 ≥ 海平面的同一水面口径（下切与灌水同层），消除河道入海处深度一刀切/口径错位。</p>
+     * <p>258（2026-12-30）：riverCap 改为 SegmentIndex 段级统一并按折线实际流向传播（含 JOIN/bridge），
+     * 修复相邻河格（同段/连续段）水面不一致导致的可见抬升台阶。</p>
      */
-    public static final int SCHEMA_VERSION = 255;
+    public static final int SCHEMA_VERSION = 258;
 
     private PreviewCacheKeys() { }
 

@@ -76,6 +76,9 @@ public final class TerrainScale {
     /** 湿岸高度带（MC block）：海平面上下该范围内渐隐。 */
     public static final double SHORE_BAND_BLOCKS = 6.0;
 
+    /** 河口过渡带长度（MC block）：入海前该长度内河床深度渐隐、水面对齐海面。 */
+    public static final double RIVER_MOUTH_TAPER_BLOCKS = 16.0;
+
     // ---- Morph / V2 陆海权重（MorphTerrainSampler）----
 
     /** 海床守护余量（e）：洋侧特征抬升软上限 = {@code -eLand - margin}。 */

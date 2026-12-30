@@ -2716,6 +2716,10 @@ task runWorldgenGate {
     //   不加会退化：贴岸洪泛失效 ⇒ 岸线粗格连坐的干墙回归（实测 192 对/最高 3 块）；
     //   或被改回闭合洪泛 ⇒ 多级湖群被桥接出落差墙（实测 323 对/最高 9 块）。
     dependsOn 'runLakeShoreWallProbe'
+    // 河口入海过渡（SCHEMA 257）：下切/灌水同口径 + 河口床面不再被深挖成海床深坑。
+    dependsOn 'runRiverMouthTransitionProbe'
+    // 河面连续性（SCHEMA 258）：同段横向一致 + 沿折线实际流向无下游抬升（用户实机坐标窗）。
+    dependsOn 'runRiverSurfaceContinuityProbe'
 }
 
 // 完整发布门禁：纯 Java 核心门禁 + headless MC 运行时整链 + 全键 ConfigEffect。
@@ -4165,6 +4169,32 @@ tasks.register('runLakeShoreWallProbe', JavaExec) {
         setArgs(probeArgs.split(';') as List)
     }
 }
+
+// 河口入海过渡回归：自测 + 生产河口窗下切口径/海平面水面一致（SCHEMA 257）。
+//   gradlew runRiverMouthTransitionProbe [-PprobeArgs="seed,cx,cz,size"]
+tasks.register('runRiverMouthTransitionProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverMouthTransitionProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+
+// 河面连续性回归（SCHEMA 258）：同段横向水面一致 + 沿折线实际流向段序无下游抬升。
+//   gradlew runRiverSurfaceContinuityProbe [-PprobeArgs="seed,cx,cz,half"]
+tasks.register('runRiverSurfaceContinuityProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverSurfaceContinuityProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 
 // 文档库守卫：黑户/死链/编号重复/C001 与 APPENDIX 入口检查。
 //   gradlew runDocGuard

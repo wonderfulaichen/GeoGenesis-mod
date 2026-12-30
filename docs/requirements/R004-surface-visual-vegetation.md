@@ -856,3 +856,82 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   3. `ModelHydrologyProvider`：`worldDrainage()`、窗口外续流 `OutsideContinuation`、`decideColumn` 海床/湿地池门槛改用 `seaMaskLevel()`；`WorldDrainage`、`DeterministicSkeleton` 因此沿真实下坡把河段延伸到渲染色海水块。
 - **验证**：生产探针复测原在 `(338,240)` 截止的河道经 `(327,237)` 接上海面水块（水顶统一 62，全窗水单一连通分量）；`ProductionSurfaceProbe` `unfillableWaterCols=0`；`runWorldgenGate` PASS（31m45s，52 tasks；`LakeShoreWallProbe` 四窗湖/河墙 0）；`runMcRuntimeGate` ALL CHECKS PASS（6m45s；主窗 66 水列 `waterTopBad=0`，湖岸 `exposedSides=0`）；1401² 标准图候选：中心 `(-540, 1137)`、PNG `2e44135c…`、湖格 49310 (2.51%) / 河道格 59678 (3.04%)、chunks 8190 / 650.6s。
 - **版本**：`PreviewCacheKeys.SCHEMA_VERSION=255`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=255`。
+
+#### 8.27 2026-12-30 河流纵向单调下降：河道水面单调上限 riverCap（SCHEMA 256）
+> ⚠ 历史记录：本节 `riverCap` 为粗格 parent 链口径；schema 258（§8.29）已改为 SegmentIndex 段级统一，
+> 当前代码以 §8.29 为准。
+
+- **用户实机反馈**：河流部分路段出现下坡后又微上坡再下坡，怀疑此前微起伏打破平滑或噪声干扰单调性。
+- **取证（生产探针）**：沿粗格 `parent` 比对 1406 对上下游河格：`pipe.waterSurface` 原始抬升 0、双线性插值抬升 0
+  （水顶块也 0）；最终列 `riverSurfaceY` 抬升 55 次 >0.001 blocks、3 次跨整格，最大 0.2147 blocks，且 `rs==eroded`。
+  根因不是噪声/抖动，而是 `RiverCrossSection.containedSurface(eroded, surface)=min(eroded, surface)` 逐列把水面
+  压到侵蚀河床高度；侵蚀后河床带高频微起伏，水面随之起伏。
+- **修复**：`RegionData` 增 `riverCap[]`；`solveProduction` 调 `buildRiverMonotoneCap`：遍历本区完整求解窗口
+  （含 HALO）中 `SegmentIndex.nearest` 覆盖、`eroded ≥ seaMask`、非粗格湖、非贴岸并入湖的方块取每粗格
+  最小侵蚀地面，再沿 `parent` 森林从上游向下游传播取最小；`decideColumn` 在 `containedSurface` 后取
+  `surface = min(surface, riverCap[k])`，**仅对本区段索引命中的河列生效**（边界带仅由邻区段索引给出的
+  河列保持原逐列 `containedSurface`，不跨区借 cap，避免邻区口径差造新抬升）。湖床低点若混入 cap 会把
+  下游河道整体拉低并形成湖岸落差墙，故初值显式排除粗格湖与贴岸并入湖。仍保证 `surface ≤ eroded`。
+  新增默认开开关 `-Dgeogenesis.riverMonotoneCap=false` 仅供 A/B。
+- **验证**：生产探针 seed `9139912035078620160`：内区窗 `(700,300)` pairs 66 `colRises=0/topRises=0/containViol=0`；
+  `(-800,800)` pairs 892 全 0；跨区窗 `(510,522)` pairs 1810 `topRises=0/containViol=0`，仅边界带 38 对
+  0.002–0.274 blocks 亚格起伏（邻区段几何本区无命中）。`runLakeShoreWallProbe` 四窗 PASS（湖/河落差墙 0）；
+  `runWorldgenGate` PASS（32m49s，52 tasks）；`runMcRuntimeGate` ALL CHECKS PASS（7m04s；主窗
+  `waterPlanned=66 waterTopOk=66 waterTopBad=0`，湖岸 `waterBlocks=24530 exposedSides=0`）。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=256`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=256`。
+
+#### 8.28 2026-12-30 河口入海平滑收尾与统一口径（SCHEMA 257）
+
+- **用户追问**：schema 256 只修了河面纵向单调，“河道本体（下切/河宽）”与“河道入海如何平滑结束”尚未处理。
+- **取证**：`decideColumn` 河列下切在 `eroded >= seaMaskLevel` 时用 `wetBed` 且保留至少 1 格下切，
+  `eroded < seaMaskLevel` 直接 `depth=0`，中间无深度渐隐；且河面按 `riverSurfaceY` 算 `waterTopBlock`
+  下切，落块层却可能因地面低于海面水块阈值判为海洋列并按 `seaLevel` 灌水，存在 carve/fill 口径错位。
+  实测河口 `(327,237)`：`eroded=62.266` 被切到 `61.000`（depth1.266），相邻海床在 `60.24~61.98`，
+  台阶约 1.74 blocks。
+- **模块化修复**：新增纯 Java `RiverMouthTransition`（唯一数值契约，零 MC 依赖）：
+  1. `seaFlowDistance(sea,lake,parent,n,step)`：沿 `parent` 链到海的累计距离（MC block；海格=0，
+     不能到海/下游经湖=NaN；湖作屏障，避免入湖河段被误当成入海河口）。
+  2. `fade(dist)`：`TerrainScale.RIVER_MOUTH_TAPER_BLOCKS=16 blocks` 内 smoothstep（河口0→上游1）。
+  3. `surface(surface,seaLevel,fade)`：海连通河面恒 ≥ 海平面；低河面并入海面，高河面按 fade 平滑降到海面。
+  4. `targetDepth(base,fade)`：河床目标水深按同一 fade 渐隐，保留 0.5 blocks 正目标让 `wetBed`
+     仍能切出一格连通水柱。
+  5. `finalSurface(surface,carved,seaLevel)`：凡最终床面低于海面水块层，发布水面归一为海平面；
+     在 `decideColumn` 与连接器补切之后的发布前各调用一次，彻底统一下切/灌水口径。
+- **接入**：`ModelHydrologyProvider` 新增默认开开关 `-Dgeogenesis.riverMouthTransition=false` 仅 A/B；
+  `solveProduction` 预计算 `mouthDistance[]` 存入 `RegionData`；`decideColumn` 河列分支应用河口水面/深度；
+  连接器与 `applyLakeMorphology` 之后、发布前统一归一 `ColumnPlan` 水面。不改骨架/宽度主规则。
+- **验证**：新增 `runRiverMouthTransitionProbe`（已纳入 `runWorldgenGate`）：合成自测 + 生产河口窗
+  （seed `9139912035078620160`，中心 `(327,237)`，64²）257 个低海面河口列 `mismatch=0 / belowSeaSurface=0`；
+  焦点 `eroded=62.266` 下切床面 `61.999999`，与相邻海床 `61.984` 台阶约 `0.016 blocks`（旧 `1.74`）；
+  `runWorldgenGate` PASS（30m44s，53 tasks；含河口探针、`LakeShoreWallProbe` 四窗墙 0）；
+  `runMcRuntimeGate` ALL CHECKS PASS（6m39s；主窗 `waterPlanned=66 waterTopOk=66 waterTopBad=0`，
+  湖岸 `waterBlocks=24530 exposedSides=0`）。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=257`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=257`。
+
+#### 8.29 2026-12-30 河面连续性：段级统一 cap 与真实流向传播（SCHEMA 258）
+
+- **用户实机反馈**：截图位置 `(280, 76, 320)` 和 `(628, 97, 697)` 上下游河格仍有水面抬升；质疑此前检查口径。
+- **根因（生产探针复核）**：schema 256 的 `riverCap` 按**粗格各自 parent 链**计算并应用到块级；同一河段
+  横断面/相邻粗格的 parent 链不同，cap 可差 2–3 blocks（实测 `(276,312)` cap `72.595` vs `(277,313)`
+  cap `74.591`；`(612,700)` cap `96.382` vs `(614,701)` `95.912`）。粗格 parent 配对检查通过（`parRises=0`），
+  但真实相邻河格/折线段序出现明显水台阶。旧检查只测粗格父链，没有覆盖同一 SegmentIndex 断面与
+  Trace 源→口段序，属于检查口径不足。
+- **模块化修复**：
+  1. `SegmentIndex` 增段级 `riverCap` 与 `polyStart`（每折线段区间）、JOIN 边（`joinUpPoly/joinDownPoly/joinDownK`）。
+  2. `buildRiverMonotoneCap` 改为每段收集覆盖格侵蚀地面 `E` 的段内最小值 `segLocal`；
+     `computePolylineMonotoneCaps` 按骨架 `Trace` 源→口顺序（段号递增）running-min；
+     JOIN 下游接收段后缀继承上游末段 cap；缝合 bridge 段（`BRIDGE_NEIGHBOR_BLOCKS=4.0 blocks`）
+     继承邻近折线段较小 cap 并向两端下游传播。曾试过 parent 中点投票判向 + raw 并入 localMin：
+     parent 偏移点会投反（poly17 被倒灌，湖边 `(-1093,1019)` 水面从 84.1 被拖到 70.28、墙 14 blocks），
+     已删除这两项错误逻辑。
+  3. `decideColumn` 仅在本区段命中（`ownSegRiver`）时应用 `Hit.riverCap`（同一 SegmentIndex 段
+     覆盖的所有列共享同一水面 cap；邻区段几何列不套 cap，避免边界带被邻区低值下切过深造成湖岸墙），
+     本区段缺失 cap 时才回退本区粗格 `riverCap`。
+- **验证**：新增回归探针 `runRiverSurfaceContinuityProbe`（已入 `runWorldgenGate`）：按 Trace 源→口段序
+  与同段列检查；实机两窗 `(280,320)`/`(628,697)` 均 `crossSpread=0 / pathRises=0`；湖边
+  `(-1093,1019)` `eroded=84.108`、发布水面 `84.108`、下切 `82.975`（旧误拖 70.28/墙14块已消失）；
+  边界带 `(-1019,987)` 水面 `83.797`/下切 `82.722`；`LakeShoreWallProbe` 四窗 PASS。
+  `runWorldgenGate` PASS（34m44s，54 tasks；含 `runRiverSurfaceContinuityProbe` 两窗 PASS 与
+  `LakeShoreWallProbe` 四窗 PASS）；`runMcRuntimeGate` ALL CHECKS PASS（6m38s；主窗
+  `waterPlanned=66 waterTopOk=66 waterTopBad=0`，湖岸 `waterBlocks=24530 exposedSides=0`）。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=258`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=258`。
