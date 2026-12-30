@@ -919,7 +919,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 本身已单调），仍严格满足普通河水 ≤ 本列侵蚀地面。生产探针（seed `9139912035078620160`）：内区窗
 > `(700,300)` / `(-800,800)` `colRises=0/topRises=0/containViol=0`；跨区窗 `(510,522)` pairs 1810
 > `topRises=0/containViol=0`（仅边界带 38 对 0.002–0.274 blocks 亚格起伏）。`SCHEMA_VERSION`/
-> `MODEL_OUTPUT_VERSION` 升 256；**标准图未重出**，最新候选仍为 schema 255 `2e44135c…`。
+> `MODEL_OUTPUT_VERSION` 升 256；当时未重出标准图（后续候选已更新至 schema 258，见下）。
 > ⚠ **schema 257（2026-12-30 河口入海过渡）**：新增纯 Java 数值契约 `RiverMouthTransition`
 > （`worldgen/hydrology/model/RiverMouthTransition.java`）：① `seaFlowDistance` 沿粗格 `parent` 链
 > 计算到海格的累计距离（单位 MC block；海格=0，不能到海或下游经湖=NaN，湖是屏障）；
@@ -933,7 +933,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > `61.000 → 61.999999`，与相邻海床 `61.984` 台阶约 `1.74 → 0.016 blocks`；河口回归探针
 > `runRiverMouthTransitionProbe` 在 64² 窗口 257 个低海面河口列 `mismatch=0 / belowSeaSurface=0`
 > （已纳入 `runWorldgenGate`）。`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 257；
-> **标准图未重出**，最新候选仍为 schema 255 `2e44135c…`。
+> 当时未重出标准图（后续候选已更新至 schema 258，见下）。
 > ⚠ **schema 258（2026-12-30 河面连续性：段级统一 + Trace 源→口段序）**：用户实机反馈截图窗
 > `(280,76,320)` / `(628,97,697)` 上下游河格仍有水面抬升。取证发现 schema 256 的 `riverCap`
 > 按**粗格各自 parent 链**计算：同一河段横断面/相邻粗格 cap 可差 2–3 blocks（如 `72.59` vs `74.75`），
@@ -945,8 +945,10 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 邻区几何列不套 cap，防止边界带被深挖形成湖岸墙；本区段命中但段 cap 缺失时才回退**本区**粗格 cap。
 > 新增强制回归探针 `runRiverSurfaceContinuityProbe`
 > （已入 `runWorldgenGate`）：两实机窗分别 `segments=49/79, crossSpread=0, pathRises=0`；
-> 湖边 `(-1093,1019)` 复测水面 `84.108`/下切 `82.975`（未再被拖到 70），`LakeShoreWallProbe` 四窗 PASS。`SCHEMA_VERSION`/
-> `MODEL_OUTPUT_VERSION` 升 258；**标准图未重出**，最新候选仍为 schema 255 `2e44135c…`。
+> 湖边 `(-1093,1019)` 复测水面 `84.108`/下切 `82.975`（未再被拖到 70），`LakeShoreWallProbe` 四窗 PASS。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 258。
+> 已同口径重出 **schema 258 候选标准图（2026-12-30，待用户认可）**：中心 `(-540, 1137)`、PNG `f73defc8…`、
+> 湖格 49310 (2.51%) / 河道格 59867 (3.05%)、chunks 8190 / 731.3s（湖格与 schema 255 相同，河道格 +189）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；

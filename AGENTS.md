@@ -326,19 +326,21 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > `min(surface, riverCap)`（仅本区段索引命中河列；初值排除粗格湖/贴岸并入湖床，防湖床拖低河道）；
 > 修掉逐列跟随侵蚀微起伏造成的下游抬升，保持河水 ≤ 本列侵蚀地面。探针内区窗 `colRises=0/topRises=0`、
 > 跨区窗 `topRises=0/containViol=0`；`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=256
-> （标准图未重出，最新候选仍 schema 255 `2e44135c…`）。
+> （当时未重出标准图；最新候选见 schema 258）。
 > ⚠ **schema 257（2026-12-30 河口入海过渡）**：新增 `RiverMouthTransition` 模块统一河口口径：
 > 按 `parent` 到海距离（`RIVER_MOUTH_TAPER_BLOCKS=16 blocks`，湖为屏障）渐隐河床目标深度，
 > 河口水面恒 ≥ 海平面，下切/连接器补切后的发布水面统一归一到海平面口径；只动河口段，不改骨架/宽度。
 > `runRiverMouthTransitionProbe`（已入 `runWorldgenGate`）实测河口床面 `61.0→61.999999`、与海床台阶
 > `1.74→0.016 blocks`，257 个低海面河口列 `mismatch=0`；`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=257
-> （标准图未重出，最新候选仍 schema 255 `2e44135c…`）。
+> （当时未重出标准图；最新候选见 schema 258）。
 > ⚠ **schema 258（2026-12-30 河面连续性）**：`riverCap` 从粗格 parent 链改为 **SegmentIndex 段级统一**：
 > 每段取覆盖格侵蚀地面 E 最小值、按 Trace 源→口段序 running-min，并传播 JOIN/bridge；
 > `decideColumn` 仅本区段命中列应用 `Hit.riverCap`（同段所有列共享；邻区几何列不套，防边界带深挖湖岸墙），
 > 修复相邻河格/跨河宽 1–3 blocks 水台阶并保持 `LakeShoreWallProbe` 四窗 PASS。
 > `runRiverSurfaceContinuityProbe`（入 `runWorldgenGate`）实机两窗 `crossSpread=0/pathRises=0`；
-> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=258（标准图未重出，最新候选仍 schema 255 `2e44135c…`）。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=258；已重出 schema 258 候选图（待用户认可）：中心 `(-540,1137)`、
+> PNG `f73defc8…`、湖格 49310 (2.51%) / 河道格 59867 (3.05%)、chunks 8190 / 731.3s
+> （湖格与 255 相同，河道格 +189）。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。

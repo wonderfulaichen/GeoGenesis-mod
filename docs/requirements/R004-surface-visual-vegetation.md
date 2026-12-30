@@ -933,5 +933,7 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
   边界带 `(-1019,987)` 水面 `83.797`/下切 `82.722`；`LakeShoreWallProbe` 四窗 PASS。
   `runWorldgenGate` PASS（34m44s，54 tasks；含 `runRiverSurfaceContinuityProbe` 两窗 PASS 与
   `LakeShoreWallProbe` 四窗 PASS）；`runMcRuntimeGate` ALL CHECKS PASS（6m38s；主窗
-  `waterPlanned=66 waterTopOk=66 waterTopBad=0`，湖岸 `waterBlocks=24530 exposedSides=0`）。
+  `waterPlanned=66 waterTopOk=66 waterTopBad=0`，湖岸 `waterBlocks=24530 exposedSides=0`）；
+  1401² 标准图候选：中心 `(-540,1137)`、PNG `f73defc8…`、湖格 49310 (2.51%) / 河道格 59867 (3.05%)、
+  chunks 8190 / 731.3s（湖格与 schema 255 相同，河道格 +189）。
 - **版本**：`PreviewCacheKeys.SCHEMA_VERSION=258`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=258`。
