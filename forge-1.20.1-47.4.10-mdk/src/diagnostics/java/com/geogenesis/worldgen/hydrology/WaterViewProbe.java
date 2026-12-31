@@ -5,6 +5,7 @@ import com.geogenesis.worldgen.hydrology.riverline.RiverLineParams;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.CellGenerator;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
+import com.geogenesis.worldgen.terrain.HeightProfile;
 import com.geogenesis.worldgen.terrain.TerrainParams;
 
 import javax.imageio.ImageIO;
@@ -40,6 +41,7 @@ public final class WaterViewProbe {
     private WaterViewProbe() { }
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].contains(",")) args = args[0].split(",");
         long seed = args.length > 0 ? Long.parseLong(args[0]) : 9139912035078620160L;
         int bx = args.length > 1 ? Integer.parseInt(args[1]) : -426;
         int bz = args.length > 2 ? Integer.parseInt(args[2]) : -347;
@@ -65,7 +67,7 @@ public final class WaterViewProbe {
             System.out.printf("  [强制] skeletonRouting=%s%n", RiverLineNetwork.flowSkeletonRouting);
         }
         TerrainParams tp = TerrainParams.defaults();
-        CellGenerator gen = new CellGenerator(tp, tp.minY(), tp.maxY(), true);
+        CellGenerator gen = new CellGenerator(tp, HeightProfile.v2(), true);
         gen.seed(seed);
         GeoGenesisTerrain gt = new GeoGenesisTerrain(gen);
         gt.seed(seed);

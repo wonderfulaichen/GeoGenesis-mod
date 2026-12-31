@@ -28,6 +28,7 @@ public final class RiverSurfaceContinuityProbe {
     private RiverSurfaceContinuityProbe() { }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].contains(",")) args = args[0].split(",");
         long seed = args.length > 0 ? Long.parseLong(args[0]) : DEFAULT_SEED;
         int[][] windows = DEFAULT_WINDOWS;
         if (args.length >= 3) windows = new int[][]{{Integer.parseInt(args[1]), Integer.parseInt(args[2])}};

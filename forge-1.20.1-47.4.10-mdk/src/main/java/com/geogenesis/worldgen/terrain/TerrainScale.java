@@ -79,6 +79,15 @@ public final class TerrainScale {
     /** 河口过渡带长度（MC block）：入海前该长度内河床深度渐隐、水面对齐海面。 */
     public static final double RIVER_MOUTH_TAPER_BLOCKS = 16.0;
 
+    /** 河口展宽过渡带长度（MC block）：入海前该长度内河宽平滑放大到末端倍率。 */
+    public static final double RIVER_MOUTH_WIDEN_BLOCKS = 32.0;
+
+    /** 河口末端半宽倍率（无单位）：相对同一折线展宽前的末端宽度，沿程 smoothstep 渐入。 */
+    public static final double RIVER_MOUTH_WIDEN_FACTOR = 2.0;
+
+    /** 短河近水体移除阈值（MC block）：trace 总长度与到最近湖格/海格的距离都不超过该值则移除。 */
+    public static final double RIVER_SHORT_NEAR_WATER_MAX_BLOCKS = 64.0;
+
     // ---- Morph / V2 陆海权重（MorphTerrainSampler）----
 
     /** 海床守护余量（e）：洋侧特征抬升软上限 = {@code -eLand - margin}。 */

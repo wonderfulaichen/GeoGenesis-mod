@@ -677,13 +677,18 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 ```
 ① 定终点   接收水体在该接口的尺度
            入湖 = 接收湖横向尺度（LakeWidthEnvelope 的 LAKE_MOUTH 测量）
-           入海 = 本河末端天然宽度（用户确认的 A 方案，不加额外约束）
+           入海 = 本河末端天然宽度，再由 RiverMouthMorphology 以河口前
+                  64 blocks 内最大半宽为基准，在末端 32 blocks 内 smoothstep 展宽到 ×2
+                  （SCHEMA 259；受 widthLimits/maxHalf 钳制）
 ② 定起点候选  真源头 = 1 格全宽
              出湖   = 湖泊尺度（随湖大小变化），全宽 ≤ 6 格
 ③ 反推起点  起点 = min(候选, 终点)      ← 任何情况都由终点反推，起点不得超过终点
 ④ 连线     中间节点 = 起点↔终点 按弧长线性插值，不逐节点压制
 ⑤ 钳制     全宽 ∈ [1,12]
 ```
+
+> ★ SCHEMA 259 补充：河口展宽只在最终硬 pin 之前、全部汇流/湖泊/上游≤下游约束之后应用；
+> 它不改变②–⑤的起点/沿程规则，也不覆盖端口/JOIN 的精确宽度契约；`pipe == null` 时跳过。
 
 用户原话：「**是任何时候都是终点反推起点，不是在什么情况下。我之前就说了，起点除非是真起点才1格。**」「**起点的宽度不能超过终点的宽度啊。**」「**这个是看湖泊大小变化的。但不会超过6格的最大宽度。**」
 
@@ -919,7 +924,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 本身已单调），仍严格满足普通河水 ≤ 本列侵蚀地面。生产探针（seed `9139912035078620160`）：内区窗
 > `(700,300)` / `(-800,800)` `colRises=0/topRises=0/containViol=0`；跨区窗 `(510,522)` pairs 1810
 > `topRises=0/containViol=0`（仅边界带 38 对 0.002–0.274 blocks 亚格起伏）。`SCHEMA_VERSION`/
-> `MODEL_OUTPUT_VERSION` 升 256；当时未重出标准图（后续候选已更新至 schema 258，见下）。
+> `MODEL_OUTPUT_VERSION` 升 256；当时未重出标准图（后续候选见下（最新 schema 259））。
 > ⚠ **schema 257（2026-12-30 河口入海过渡）**：新增纯 Java 数值契约 `RiverMouthTransition`
 > （`worldgen/hydrology/model/RiverMouthTransition.java`）：① `seaFlowDistance` 沿粗格 `parent` 链
 > 计算到海格的累计距离（单位 MC block；海格=0，不能到海或下游经湖=NaN，湖是屏障）；
@@ -933,7 +938,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > `61.000 → 61.999999`，与相邻海床 `61.984` 台阶约 `1.74 → 0.016 blocks`；河口回归探针
 > `runRiverMouthTransitionProbe` 在 64² 窗口 257 个低海面河口列 `mismatch=0 / belowSeaSurface=0`
 > （已纳入 `runWorldgenGate`）。`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 257；
-> 当时未重出标准图（后续候选已更新至 schema 258，见下）。
+> 当时未重出标准图（后续候选见下（最新 schema 259））。
 > ⚠ **schema 258（2026-12-30 河面连续性：段级统一 + Trace 源→口段序）**：用户实机反馈截图窗
 > `(280,76,320)` / `(628,97,697)` 上下游河格仍有水面抬升。取证发现 schema 256 的 `riverCap`
 > 按**粗格各自 parent 链**计算：同一河段横断面/相邻粗格 cap 可差 2–3 blocks（如 `72.59` vs `74.75`），
@@ -949,6 +954,91 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 258。
 > 已同口径重出 **schema 258 候选标准图（2026-12-30，待用户认可）**：中心 `(-540, 1137)`、PNG `f73defc8…`、
 > 湖格 49310 (2.51%) / 河道格 59867 (3.05%)、chunks 8190 / 731.3s（湖格与 schema 255 相同，河道格 +189）。
+> ⚠ **schema 259（2026-12-30 河口宽度形态）**：新增纯 Java `RiverMouthMorphology`
+> （`worldgen/hydrology/model/RiverMouthMorphology.java`）：对以 `Trace.end == MOUTH_SEA` 结束的折线，
+> 在末端 `TerrainScale.RIVER_MOUTH_WIDEN_BLOCKS = 32 blocks` 内按 smoothstep 向
+> `TerrainScale.RIVER_MOUTH_WIDEN_FACTOR = 2.0` 倍展宽（以河口前 `2 × 32 = 64 blocks` 内
+> 最大半宽为基准；短折线回看整条折线，源头仍为 ×1）；
+> 目标同时受节点 `widthLimits` 与全局 `maxHalf = 6 blocks` 钳制。接入点
+> `RiverWidthProfile.buildDetailed`：在汇流/湖泊/上游≤下游约束之后、最终硬 pin 写回之前调用 ⇒
+> 端口/JOIN 的精确宽度契约优先，河口展宽只抬高末端，不改变骨架/水位/湖泊宽度规则；`pipe == null`
+> 时跳过，保持原“全最小可见宽”。生产回归 `runRiverMouthMorphologyProbe`（已入 `runWorldgenGate`）：
+> 纯函数自测 + 合成 MOUTH_SEA 集成 + 生产 region (0,0) seed 9139 实测
+> `mouths=13 widened=13 maxEndHalf=6.0000 limitViolations=0`；`runRiverWidthProfileContractProbe` 176 PASS；
+> `runRiverMouthTransitionProbe` 同窗 `mouthCols=568 mismatch=0 belowSeaSurface=0 focusHeight=62.0000`；
+> `runRiverSurfaceContinuityProbe` 两窗 `crossSpread=0/pathRises=0`；`runLakeShoreWallProbe` PASS。
+> `runWorldgenGate` PASS（37m15s / 56 tasks；含上述两个新增探针）。
+> `runMcRuntimeGate` ALL CHECKS PASS（7m53s；`waterPlanned=66 waterTopOk=66 waterTopBad=0`，
+> 湖岸 `waterBlocks=24530 exposedSides=0`）。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 259。已同口径重出 **schema 259 候选标准图（2026-12-31，
+> 待用户认可）**：中心 `(-540, 1137)`、PNG `47c4734c…`、湖格 49247 (2.51%) / 河道格 62522 (3.19%)、
+> chunks 8190 / 754.5s（较 schema 258：湖格 −63，河道格 +2655，来自河口宽度展宽）。
+> 生产 `getChunkCells` WaterView（seed 9139、中心 128,128、r=350，`build/waterview/water_view.png`）
+> 目检：13/13 入海口相对 32 blocks 上游展宽（ratio 2.2–4.5，受 `maxHalf=6 blocks`/limits 截断者封顶），
+> 逐行宽度跳变 0 处。
+> ⚠ **schema 260（2026-12-31 河湖一体回水：贴岸河面抬到湖面）**：用户实机反馈 `(384,106,722)`
+> 河湖链接高度错位。取证：湖格 `(385,722)` 水面 `104.568`，紧邻河格 `(385,721)` 水面 `103.433`，
+> 同窗 6 对 1 块落差墙（`LakeShoreWallProbe` 可直接复现 FAIL）。根因：`ShoreFloodBuilder.riverTop`
+> 预测河顶时只算 `containedSurface + bankLowering`，漏了 schema 256/258 的 `riverCap` ⇒ 贴岸洪泛
+> 把该河格按“顶面 `104` 不低于湖顶 `104`”排除；随后 `decideColumn` 真正应用 `riverCap` 把河面压到
+> `103.433`，形成落差。修复：① `solveProduction` 先按原表算 `riverCap`，再以 `riverCap` 重建第二遍
+> shore flood，`riverTop` 与 `decideColumn` 同式；② `exposed` 对“本身已是低于湖面的河列”不再因
+> 更高水邻而拒绝（并入只会缩小既有落差）；③ `decideColumn` 对贴岸湖回水的河列保留河道雕刻，
+> 仅把发布水面抬到湖面（`riverLakeBackwater`），不把原地形高于湖面的列误改成湖列。
+> 实测焦点 `(385,721)` 发布水面 `103.433 → 104.568`、`carved=102.323`；该窗湖/河干墙=0、落差墙=0。
+> 已将该窗加入 `LakeShoreWallProbe` 默认回归（`user-385-721`，seed 9139 / 中心 385,721 / 64²）；
+> 全部五窗 PASS（14m42s）。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 260；本轮未重出 1401² 标准图（最新候选仍为 schema 259
+> `47c4734c…`，待用户认可）。
+> ⚠ **schema 261（2026-12-31 跨 region 河面接缝）**：用户实机反馈 `(889,82,1025)` 附近河流上下游
+> 仍出现高度错位（前一处 `(385,721)` 已修）。用与实机同源生产 Cell 的 `RiverLocalStepProbe` 实测：
+> `(900..904,1023)` 河面 `74.002`、紧邻 `(900..904,1024)` 河面 `78.288`，**4.2858 blocks 断崖**，
+> 位置正好在 region 分界 `z=1024`（z=1 / z=2）。根因：`decideColumn` 邻区河段命中时只取
+> `half/depth`，未取邻区 `Hit.riverCap`；本区侧被段级 cap 压到 74.002，邻区侧用未 cap 的 eroded
+> 水位 78.288，形成接缝台阶。修复：邻区命中时记录 `neighborRiverCap`（优先 `h2.riverCap`，缺失回退
+> 邻区粗格 `riverCap`），河列分支在 `!ownSegRiver` 时应用该 cap；湖岸 4 邻粗格有湖时豁免
+> （由湖面/贴岸洪泛裁决，避免旧边界 `(-1019,987)` 类湖岸落差墙回归）。实测同窗 `RiverLocalStepProbe`
+> `pairs>0.05` 由 **199 降到 0**（最大差 4.2858→0），`(900,1024)` 发布水面与 `(900,1023)` 对齐到
+> `74.002`。`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 261；本轮未重出 1401² 标准图（最新候选仍为
+> schema 259 `47c4734c…`）；定点湖岸回归 `runLakeShoreWallProbe`（`user-385-721` + `old-boundary -1019,987`）PASS（4m34s，两窗湖/河墙均 0）。
+> ⚠ **schema 262（2026-12-31 短河近湖过滤 + 942,712 异常取证）**：用户要求移除“长度很短且距湖不远”
+> 的河流（约 64 blocks 内）；同时反馈 `(942,712)` 水面/河道奇怪。实现：
+> `DeterministicSkeleton.filterShortNearLake` 在骨架构建后、shape 前运行（仅 `!HIER`），
+> 以 `TerrainScale.RIVER_SHORT_NEAR_LAKE_MAX_BLOCKS=64 blocks` 为统一阈值——trace 长度
+> （cell 中心连线 × STEP）与到最近湖格距离（lakeMask 4 邻 BFS 格距 × STEP）**都 ≤64 blocks**
+> 才整条移除，并重建 `rivers/ports/exitSeeds` 保持拓扑一致；日志 `[SHORT-LAKE] dropped=…`。
+> 实测 region(1,1)：traces 53→42（dropped=11）；`LakeShoreWallProbe` 用户窗 `385,721` 仍 PASS。
+> 异常点 `(942,712)` 取证：生产 Cell 窗内无湖、359 河格，水面在相邻列出现 `63.0/64.2/65.0/65.3`
+> 多层；骨架仅 1 条经过该点的 `poly#2`，`fromOutlet=true`（湖出口长河，源 `(960,726)`、入海口
+> `(852,684)`、shape 190 节点），不是短河，故不在 64-block 过滤范围；其紧弯折返 + 宽河面让相邻列
+> 落到同一折线不同弧长段（不同水面），形成阶梯状观感（独立问题，待后续处理）。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 262；本轮未重出 1401² 标准图（最新候选仍为 schema 259
+> `47c4734c…`）。
+>
+> ⚠ **schema 263（2026-12-31 内陆河床海床下限 / 942,712 体素水墙）**：用户指出 `(942,712)` 不是高度问题，
+> 而是「河道边缘还有一格高的水、水面没达成 MC 体素化平面平衡」。按 3D 水柱取证（新增
+> `RiverLocalStepProbe` 打印水柱顶面/床面/侵蚀地面图）定位：窗内侵蚀地面 65–66，低水列水面恒为
+> **63.0（top 62）**，高水列 64.9–65.2（top 64），相邻列形成 2 格水墙；`DECIDE-WATCH` 显示两列在
+> cap/湖面回水后水面仍是 64.92/65.19，63.0 是更晚一步产生的。根因：`RIVER_CROSS_SECTION` 的
+> 目标水深把内陆河床切到 `seaMaskLevel()`（海面最高水块 62）以下，落块层 `SurfaceColumnWater.plan`
+> 只看床面（`seaTopBlock > floor(groundY)`）就把整列判为海洋并灌到海平面，与 `riverSurfaceY` 无关
+> ⇒ 同一河道内 63.0/64.9 交替。
+> 修复：河面高于海平面时（`surface > mappedSeaLevel`），深度钳制为 `bed ≥ seaMaskLevel()+1e-6`，
+> 内陆深槽不再切穿海面水块层；河面=海平面的河口/海床列（`eroded < seaMaskLevel`，depth=0）不受影响。
+> 定点实测（`runRiverLocalStepProbe`，seed 9139912035078620160）：`(942,712)` 窗 367 河格
+> `seaLevelMisclassified 4→0`、`topGap≥2 232→0`，最大相邻连续水面差 2.19→0.65 blocks；
+> `(900,1024)` 接缝窗与 `(385,721)` 湖岸窗均 PASS（`(385,721)` 仍有 5 对 109.17→104.57 的
+> 段边界瀑布，属下游向湖的单调跌水，非海平面误判）。`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 263；
+> 本轮未重出 1401² 标准图（最新候选仍 schema 259 `47c4734c…`）。
+>
+> ⚠ **schema 264（2026-12-31 短河近水体过滤含海）**：用户指出 SCHEMA 262 的短河过滤“入海的河流
+> 没算进去”。`DeterministicSkeleton.filterShortNearWater` 将距离掩码扩为 `lakeMask ∪ seaMask`：
+> trace 总长度与到最近「湖格或海格」的块距都 ≤ `TerrainScale.RIVER_SHORT_NEAR_WATER_MAX_BLOCKS=64 blocks`
+> 时整条移除（常量由 `RIVER_SHORT_NEAR_LAKE_MAX_BLOCKS` 改名）。入海短河嘴部邻海 ⇒ 海距 0，只要长度
+> ≤64 blocks 即移除；近海短河同样生效。实测 region(1,1)（origin 416,416）`[SHORT-WATER] dropped=19`
+> （原仅近湖 11，新增 8 条入海/近海短河）；邻区 origin(-96,416) dropped=1；`(385,721)` 定点窗 PASS。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 264；本轮未重出 1401² 标准图（最新候选仍 schema 259
+> `47c4734c…`）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
@@ -1012,7 +1102,7 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
   关闭臂 `-Dgeogenesis.riverTopCap=false`：门禁探针 FAIL（`RIVER_TOP_CAP` 默认关即红 + stdA 河道窗 70 对）。
   湖墙（`measure`）四窗口保持 0。**正典图 A 默认臂逐字节不变**（`275f2b4f…`）——只改水面高度，
   河/湖/海掩码与等高线不动。region 求解墙钟：16 个 region 合计 178.84s → 179.67s（+0.5%，噪声级）。
-- **守门**：`runLakeShoreWallProbe`（已在 `runWorldgenGate`）默认四窗口；湖/河各自按格数下限判定
+- **守门**：`runLakeShoreWallProbe`（已在 `runWorldgenGate`）默认五窗口（schema 260 起加 `user-385-721`）；湖/河各自按格数下限判定
   （湖 ≥ 200 格才判湖、河 ≥ 200 格才判河；被判定水类的外露对必须为 0，任一窗口两水类都不达下限即红）；
   尺子自测负控 6 例（湖 4 + 河 2）。
 

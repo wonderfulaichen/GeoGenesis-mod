@@ -670,8 +670,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 河口段统一按 ≥ 海平面的水面对齐下切与灌水口径，消除河道在 seaMask 处一刀切与水面错位。
      * 258（2026-12-30）：riverCap 改按 SegmentIndex 折线段级统一（段内所有列共享 cap，按实际流向段序
      * running-min + JOIN/bridge 传播），修掉粗格父链 cap 跨河宽切出不同水面、相邻河格可见抬升。
+     * 259（2026-12-30）：入海折线宽度形态（RiverMouthMorphology）：以河口前 64 blocks 内最大半宽
+     * 为基准，末段 32 blocks 内平滑展宽到 ×2，受 widthLimits / maxHalf 钳制；
+     * 河宽与河口几何变化，旧列缓存必须失效。
+     * 260（2026-12-31）：河湖一体回水修复：第二遍 shore flood 的 riverTop 纳入 riverCap，
+     * 贴岸洪泛把低于湖面的连通河列并入湖面回水；decideColumn 保留河床雕刻、发布水面抬到湖面，
+     * 修掉 `(385,721)` 河面 103.433 vs 湖面 104.568 的 1 块落差墙。
+     * 261（2026-12-31）：跨 region 接缝：decideColumn 邻区段命中列应用邻区 Hit.riverCap（及邻区
+     * 粗格 cap 回退），修掉 `(900,1023)` 74.002 vs `(900,1024)` 78.288 的 4.28 格断崖。
+     * 262（2026-12-31）：短河近湖过滤：`DeterministicSkeleton.filterShortNearLake` 移除总长度与到
+     * 最近湖格距离均 ≤64 blocks 的 trace；region(1,1) 53→42 traces。
+     * 263（2026-12-31）：内陆河床海床下限——河面高于海平面时，目标水深不得把床面切到
+     * `seaMaskLevel()`（海面最高水块）以下，否则 `SurfaceColumnWater.ocean` 只看床面就把整列
+     * 按海洋灌到海平面：65 高的河谷里发布 63.0 水面（top 62），与相邻河列 64.9（top 64）
+     * 形成体素水墙（实测 (951,710) vs (951,711)）。河面=海平面的河口/海床列不受影响。
+     * 264（2026-12-31）：短河近水体过滤——`filterShortNearWater` 把海格并入距离掩码
+     * （lakeMask ∪ seaMask），入海短河（嘴部邻海、海距 0）与近海短河只要长度 ≤64 blocks
+     * 也一并移除；阈值常量改名 `RIVER_SHORT_NEAR_WATER_MAX_BLOCKS`。
      */
-    private static final long MODEL_OUTPUT_VERSION = 258L;
+    private static final long MODEL_OUTPUT_VERSION = 264L;
 
     public static long outputStrategyFingerprint() {
         return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
@@ -1745,9 +1762,20 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      */
     static final java.util.Set<Long> GAP_WATCH = parseGapWatch();
 
+    /**
+     * 河道列决策现场 watch（`-Dgeogenesis.decideWatch=x1,z1;x2,z2`）：
+     * 打印本区段命中、段级/粗格 cap、cap 后的水面与侵蚀地面，用于定位体素水墙的
+     * 水面分叉究竟来自段、粗格 cap 还是湖面回水。默认空 = 零开销。
+     */
+    static final java.util.Set<Long> DECIDE_WATCH = parseCoordWatch("geogenesis.decideWatch");
+
     private static java.util.Set<Long> parseGapWatch() {
+        return parseCoordWatch("geogenesis.gapWatch");
+    }
+
+    private static java.util.Set<Long> parseCoordWatch(String key) {
         java.util.Set<Long> s = new java.util.HashSet<>();
-        String v = System.getProperty("geogenesis.gapWatch", "");
+        String v = System.getProperty(key, "");
         for (String part : v.split(";")) {
             String[] xy = part.trim().split(",");
             if (xy.length != 2) continue;
@@ -2313,6 +2341,18 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         } finally {
             HydrologyMetrics.end(skelBuildScope);
         }
+        if (!HIER) {
+            DeterministicSkeleton.Result filtered = DeterministicSkeleton.filterShortNearWater(
+                    sk, p.lake(), p.sea(), n, n, STEP,
+                    TerrainScale.RIVER_SHORT_NEAR_WATER_MAX_BLOCKS);
+            if (filtered != null && filtered != sk) {
+                LOGGER.info("[SHORT-WATER] dropped={} traces near lake/sea (<= {} blocks; length+distance) region=({},{})",
+                        filtered.droppedByShortLake,
+                        String.format("%.0f", TerrainScale.RIVER_SHORT_NEAR_WATER_MAX_BLOCKS),
+                        originX, originZ);
+                sk = filtered;
+            }
+        }
         long buildDone = System.nanoTime();
         if (HIER) {
             // 回传事实（探针可断言"实验构建确实关了过滤且未删链"）。
@@ -2846,6 +2886,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double half = 0, depth = 0, bestDist = Double.POSITIVE_INFINITY;
         boolean ownSegRiver = false;
         double segRiverCap = Double.NaN;
+        double neighborRiverCap = Double.NaN;
+        int ownHitSeg = -1;
         // ★ 本区先判（零邻区开销）
         if (!isLakeBlock && !c.segIndex.isEmpty()) {
             SegmentIndex.Hit h0 = c.segIndex.nearest(blockX, blockZ);
@@ -2856,6 +2898,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 depth = Math.max(0, h0.depth);
                 ownSegRiver = true;
                 segRiverCap = h0.riverCap;
+                ownHitSeg = h0.segment;
                 if(Double.isFinite(h0.surface))surface=h0.surface;
             }
         }
@@ -2897,6 +2940,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         double borrowedShore = Double.NaN;
         double borrowedCap = Double.NaN;
         boolean borrowedBlocked = false;
+        double riverLakeBackwater = Double.NaN;
         if (!c.sharedDoms.isEmpty()) {
             SharedLakeDomain.Decision sd = decideShared(c.sharedDoms, blockX, blockZ);
             if (sd.controlled()) {
@@ -3010,6 +3054,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     bestDist = h2.dist;
                     half = h2.half;
                     depth = Math.max(0, h2.depth);
+                    // 跨区接缝：邻区河段命中时必须带其段级 riverCap，否则本侧用 eroded 水位、
+                    // 邻区侧用 cap（如 (900,1023) 74.0 vs (900,1024) 78.3 的 4.28 格断崖）。
+                    double nc = h2.riverCap;
+                    if (!Double.isFinite(nc) && rr.riverCap() != null) {
+                        int rk = ti * nn + tj;
+                        if (rk >= 0 && rk < rr.riverCap().length) nc = rr.riverCap()[rk];
+                    }
+                    neighborRiverCap = nc;
                 }
             }
             if (isLakeBlock) half = 0;
@@ -3036,6 +3088,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 half = 0;
                 depth = 0;
                 HydrologyMetrics.add("column.shoreFlood", 1L);     // 默认关、零开销
+            } else if (Double.isFinite(shore) && half > 0) {
+                // 河列原地形可高于湖面，但挖出的河床在湖面以下：不能整列改成湖（会保留原地形），
+                // 保留河道雕刻并把发布水面抬到湖面，避免河面 103.4 vs 湖面 104.6 的 1 块落差墙。
+                riverLakeBackwater = shore;
             }
         }
 
@@ -3190,14 +3246,21 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             // 又保证下游方向不高于上游。本区有 cap 时只读本区表（邻区窗口/父链在边界带不同，
             // 混入邻区较低 cap 反而造成上下游抬升）；本区缺失时才用邻区表兜底。
             surface = RiverCrossSection.containedSurface(eroded, surface);
-            if (RIVER_MONOTONE_CAP && ownSegRiver) {
-                if (Double.isFinite(segRiverCap)) {
-                    // 同一 SegmentIndex 河段覆盖的所有列共享同一 cap（断面一致），
-                    // 不再用粗格各自父链的 cap（会跨河宽切出不同水面）。
-                    if (segRiverCap < surface) surface = segRiverCap;
-                } else if (rd.riverCap() != null) {
-                    double ownCap = rd.riverCap()[k];
-                    if (Double.isFinite(ownCap) && ownCap < surface) surface = ownCap;
+            if (RIVER_MONOTONE_CAP) {
+                if (ownSegRiver) {
+                    if (Double.isFinite(segRiverCap)) {
+                        // 同一 SegmentIndex 河段覆盖的所有列共享同一 cap（断面一致），
+                        // 不再用粗格各自父链的 cap（会跨河宽切出不同水面）。
+                        if (segRiverCap < surface) surface = segRiverCap;
+                    } else if (rd.riverCap() != null) {
+                        double ownCap = rd.riverCap()[k];
+                        if (Double.isFinite(ownCap) && ownCap < surface) surface = ownCap;
+                    }
+                } else if (Double.isFinite(neighborRiverCap) && neighborRiverCap < surface
+                        && !adjacentCoarseLake(p, n, gi, gj)) {
+                    // 邻区段命中列套邻区段级 cap：跨 region 接缝两侧共享同一 cap，避免断崖。
+                    // 湖岸河列除外：湖岸由湖面/贴岸洪泛裁决，套邻区 cap 会把河面压到湖面以下造落差墙。
+                    surface = neighborRiverCap;
                 }
             }
             double steepExtra = RiverCrossSection.steepExtraDepth(
@@ -3226,6 +3289,11 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     }
                 }
             }
+            if (Double.isFinite(riverLakeBackwater) && riverLakeBackwater > surface) {
+                // 河湖一体：贴岸洪泛表（第二遍 riverTop 含 riverCap）判定的湖面回水；
+                // 只抬发布水面，河床仍按原 surface/depth 雕刻，避免河道变浅或留下落差墙。
+                surface = riverLakeBackwater;
+            }
             // 河口过渡：唯一数值契约见 RiverMouthTransition；河口段水面恒 ≥ 海平面，
             // 因此下切用的 waterTopBlock 与海洋列灌水用的 seaLevel 同层，消除 carve/fill 错位。
             double mouthFade = 1.0;
@@ -3243,6 +3311,15 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             if (mouthTransition) {
                 surface = RiverMouthTransition.surface(surface, input.mappedSeaLevel(), mouthFade);
             }
+            if (!DECIDE_WATCH.isEmpty() && DECIDE_WATCH.contains(
+                    (((long) blockX) << 32) ^ (blockZ & 0xffffffffL))) {
+                LOGGER.info("[DECIDE-WATCH] ({},{}) own={} hitSeg={} segCap={} coarseCap={}"
+                                + " nbrCap={} backwater={} surf={} eroded={} half={} fade={}",
+                        blockX, blockZ, ownSegRiver, ownHitSeg, segRiverCap,
+                        rd.riverCap() == null || k < 0 || k >= rd.riverCap().length
+                                ? Double.NaN : rd.riverCap()[k],
+                        neighborRiverCap, riverLakeBackwater, surface, eroded, half, mouthFade);
+            }
             if (RIVER_CROSS_SECTION) {
                 // 命中段携带的是目标水深；列字段 erosion 仍表达相对侵蚀地形的下挖量。
                 if (eroded < input.seaMaskLevel()) {
@@ -3254,6 +3331,15 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     depth = eroded - RiverCrossSection.wetBed(eroded, surface, targetDepth);
                     // 在整数水柱保护之后补挖，陡坡的额外1格不会被保护量吞掉。
                     if (depth > 0) depth += mouthTransition ? steepExtra * mouthFade : steepExtra;
+                    // ★ 海床下限：河面高于海平面时，河床不得切到海面最高水块以下。
+                    //   SurfaceColumnWater.ocean 只看床面（seaTopBlock > floor(groundY)）就整列
+                    //   按海洋灌到海平面，与 riverSurfaceY 无关；内陆深槽一旦切穿这条线，同一
+                    //   河道里就会 63.0 水面（top 62）与 64.9 水面（top 64）相邻 = 体素水墙
+                    //   （实测 (951,710) vs (951,711)）。
+                    if (surface > input.mappedSeaLevel()) {
+                        double maxDepth = eroded - (input.seaMaskLevel() + 1e-6);
+                        if (depth > maxDepth) depth = Math.max(0.0, maxDepth);
+                    }
                 }
             } else {
                 depth = 1.0;
@@ -3268,6 +3354,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         if (half > 0) {
             if (RIVER_MOUTH_TRANSITION) {
                 // 河床进入海面水块层以下 ⇒ 落块层按海洋列灌到海平面；发布水面同步归一到海平面口径。
+                // （内陆列由上方 depth 的海床下限保证床面不会切到海面水块层以下，见 RIVER_CROSS_SECTION 分支。）
                 surface = RiverMouthTransition.finalSurface(surface, eroded - depth,
                         input.mappedSeaLevel());
             }
@@ -3375,6 +3462,20 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * <p><b>为什么 region 级</b>：缓岸滩地可延伸十余块，逐列搜索要么截断、要么每列重算整片连通区。
      * region 级一次算完，每列只剩一次二分查找。搜索限定在本 region 窗口内（越界邻居视为不存在）。</p>
      */
+    /** 该块的 4 邻粗格是否有湖（用于判断邻区 cap 不应压过湖面）。 */
+    private static boolean adjacentCoarseLake(HydrologyPipeline.Result p, int n, int gi, int gj) {
+        boolean[] lake = p.lake();
+        if (lake == null) return false;
+        for (int d = 0; d < 4; d++) {
+            int ox = d == 0 ? 1 : d == 1 ? -1 : 0;
+            int oz = d == 2 ? 1 : d == 3 ? -1 : 0;
+            int x = gi + ox, z = gj + oz;
+            if (x < 0 || z < 0 || x >= n || z >= n) continue;
+            if (lake[x * n + z]) return true;
+        }
+        return false;
+    }
+
     /** 该块的 4 邻里是否有本区河段命中（半宽 &gt; 0）。 */
     private static boolean touchesOwnRiver(SegmentIndex seg, int blockX, int blockZ) {
         if (seg == null || seg.isEmpty()) return false;
@@ -3406,7 +3507,13 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
     private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
                                             int ox, int oz, double[] bankDrop) {
-        return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop).build(p);
+        return buildShoreFlood(p, seg, ox, oz, bankDrop, null);
+    }
+
+    /** 带 riverCap 的第二遍：riverTop 与 decideColumn 同式（含 cap），用于河湖一体判定。 */
+    private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
+                                            int ox, int oz, double[] bankDrop, double[] riverCap) {
+        return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop, riverCap).build(p);
     }
 
     /** {@link #buildShoreFlood} 的工作数组；只在 region 求解期短暂存在，不进缓存。 */
@@ -3420,6 +3527,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private final ModelTerrainInput input;
         private final HydrologyPipeline.Result pipe;   // 河列目标水面的回退值（逃逸高程双线性）
         private final double[] bankDrop;               // 岸水高差下移量（RIVER_BANK_HEIGHT 关时为 null）
+        private final double[] riverCap;               // 粗格纵向河面 cap；第二遍与 decideColumn 对齐
         private final double[] lake;     // 水位（SOURCE / JOINED 有效）
         private final int[] solid;       // 实心顶 = 最高实心方块 Y（见 resolve）
         private final byte[] kind;       // DRY / SOURCE / JOINED / SEA
@@ -3441,7 +3549,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private int poolCount;
 
         ShoreFloodBuilder(int side, SegmentIndex seg, int ox, int oz, ModelTerrainInput input,
-                          HydrologyPipeline.Result pipe, double[] bankDrop) {
+                          HydrologyPipeline.Result pipe, double[] bankDrop, double[] riverCap) {
             this.side = side;
             this.cells = side * side;
             this.seg = seg;
@@ -3450,6 +3558,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             this.input = input;
             this.pipe = pipe;
             this.bankDrop = bankDrop;
+            this.riverCap = riverCap;
             this.sea = input.mappedSeaLevel();
             this.seaTop = top(sea);
             this.lake = new double[cells];
@@ -3860,7 +3969,9 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 if (sc < top) return true;                         // ① 低邻
                 // ② 更高的湖/海/其它水位水，或更高的河：并入会把干墙换成落差墙。
                 if (sc > top && (kind[c] != DRY || river[c] == 1)) {
-                    return true;
+                    // 例外：b 本身已是低于湖面的河列时，b 与更高水邻的落差本来就存在；
+                    // 把 b 抬到湖面只会缩小落差不新增外露，不能据此把整条低河段挡在湖外。
+                    if (!(river[b] == 1 && solid[b] < top)) return true;
                 }
             }
             return false;
@@ -3902,6 +4013,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             double target = Double.isFinite(h.surface) ? h.surface
                     : bilinear(pipe.waterSurface(), n, gi, gj, ox, oz, bx, bz, STEP);
             double surface = RiverCrossSection.containedSurface(ground, target);
+            if (RIVER_MONOTONE_CAP && riverCap != null) {
+                double cap = h != null && h.half > 0 ? h.riverCap : Double.NaN;
+                if (!Double.isFinite(cap)) {
+                    int k = gi * n + gj;
+                    if (k >= 0 && k < riverCap.length) cap = riverCap[k];
+                }
+                if (Double.isFinite(cap) && cap < surface) surface = cap;
+            }
             if (RIVER_BANK_HEIGHT && bankDrop != null) {
                 surface = RiverBankHeight.surface(surface,
                         bilinear(bankDrop, n, gi, gj, ox, oz, bx, bz, STEP), sea);
@@ -5621,6 +5740,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 : ShoreFloodTable.EMPTY;
         double[] riverCap = RIVER_MONOTONE_CAP
                 ? buildRiverMonotoneCap(p, skelSeg, base.originX(), base.originZ(), shoreFlood) : null;
+        if (riverCap != null && (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)) {
+            // 第二遍：riverTop 纳入 riverCap，避免贴岸洪泛把“最终水面已低于湖面”的河列误判为高岸。
+            shoreFlood = buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop, riverCap);
+        }
         double[] mouthDistance = RIVER_MOUTH_TRANSITION
                 ? RiverMouthTransition.seaFlowDistance(p.sea(), p.lake(), p.parent(), p.nx(), STEP) : null;
         RegionData rd = new RegionData(p, cl, skelSeg, base.originX(), base.originZ(), drainage,

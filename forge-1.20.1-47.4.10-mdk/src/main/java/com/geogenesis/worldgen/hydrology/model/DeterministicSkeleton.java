@@ -498,6 +498,8 @@ public final class DeterministicSkeleton {
         public java.util.List<River> rivers = java.util.List.of();
         /** ★ incoming 起点已由 base 下游满足 ⇒ 合并数（不新增链、不伪造 JOIN）。 */
         public int mergedIncoming = 0;
+        /** 短河近湖过滤移除的 trace 数（SCHEMA 262 诊断载荷）。 */
+        public int droppedByShortLake = 0;
 
         // ==================================================================
         // ★ v2 补丁字段（只增载荷，不改既有字段语义）
@@ -2572,6 +2574,92 @@ public final class DeterministicSkeleton {
             if (!hasPort[root] || supported[root]) kept.add(traces.get(i));
         }
         return kept;
+    }
+
+    /**
+     * 短河近湖过滤（SCHEMA 262）：trace 的总长度（block）与到最近湖格的块距都不超过
+     * {@code maxBlocks} 时整条移除，并重建 rivers/ports/exitSeeds 保持拓扑一致。
+     * 长度按 cell 中心连线长度 × cellBlocks；距离为 lakeMask 4 邻 BFS 格距 × cellBlocks。
+     */
+    static Result filterShortNearLake(Result src, boolean[] lakeMask, int nx, int nz,
+                                      int cellBlocks, double maxBlocks) {
+        return filterShortNearWater(src, lakeMask, null, nx, nz, cellBlocks, maxBlocks);
+    }
+
+    /**
+     * 短河近水体过滤（SCHEMA 264）：在 SCHEMA 262 的湖泊基础上把**海**也计入距离掩码——
+     * trace 总长度与到最近「湖格或海格」的块距都不超过 {@code maxBlocks} 时整条移除。
+     * 入海短河（嘴部邻海 ⇒ 海距 0）因此只要长度 ≤ 阈值就会被移除。
+     * 距离为 lakeMask ∪ seaMask 的 4 邻 BFS 格距 × cellBlocks。
+     */
+    static Result filterShortNearWater(Result src, boolean[] lakeMask, boolean[] seaMask,
+                                       int nx, int nz, int cellBlocks, double maxBlocks) {
+        boolean hasLake = lakeMask != null && lakeMask.length >= nx * nz;
+        boolean hasSea = seaMask != null && seaMask.length >= nx * nz;
+        if (src == null || src.traces == null || src.traces.isEmpty()
+                || (!hasLake && !hasSea)
+                || cellBlocks <= 0 || !(maxBlocks > 0)) return src;
+        int cells = nx * nz;
+        int[] dist = new int[cells];
+        java.util.Arrays.fill(dist, -1);
+        int[] q = new int[cells];
+        int qh = 0, qt = 0;
+        for (int i = 0; i < cells; i++) {
+            if ((hasLake && lakeMask[i]) || (hasSea && seaMask[i])) { dist[i] = 0; q[qt++] = i; }
+        }
+        if (qt == 0) return src;
+        while (qh < qt) {
+            int c = q[qh++];
+            int x = c / nz, z = c % nz;
+            if (x > 0 && dist[c - nz] < 0) { dist[c - nz] = dist[c] + 1; q[qt++] = c - nz; }
+            if (x + 1 < nx && dist[c + nz] < 0) { dist[c + nz] = dist[c] + 1; q[qt++] = c + nz; }
+            if (z > 0 && dist[c - 1] < 0) { dist[c - 1] = dist[c] + 1; q[qt++] = c - 1; }
+            if (z + 1 < nz && dist[c + 1] < 0) { dist[c + 1] = dist[c] + 1; q[qt++] = c + 1; }
+        }
+        double limitCells = maxBlocks / cellBlocks;
+        List<Trace> kept = new ArrayList<>();
+        int removed = 0;
+        for (Trace t : src.traces) {
+            int nearest = Integer.MAX_VALUE;
+            double len = 0;
+            int[] path = t.cell;
+            for (int i = 0; path != null && i < path.length; i++) {
+                int c = path[i];
+                if (c < 0 || c >= cells) continue;
+                if (dist[c] >= 0) nearest = Math.min(nearest, dist[c]);
+                if (i > 0) {
+                    int p = path[i - 1];
+                    if (p >= 0 && p < cells) {
+                        int dx = c / nz - p / nz, dz = c % nz - p % nz;
+                        len += Math.hypot(dx, dz);
+                    }
+                }
+            }
+            if (nearest != Integer.MAX_VALUE && len <= limitCells + 1e-9
+                    && nearest <= limitCells + 1e-9) {
+                removed++;
+                continue;
+            }
+            kept.add(t);
+        }
+        if (removed == 0) return src;
+        Result r = new Result(kept, src.sourcesTotal, src.sourcesDroppedBySpacing,
+                src.outletStarts, src.incomingStarts, exitSeedsOf(kept, nx, nz),
+                src.networkFilterEnabled, src.droppedByNetworkFilter);
+        r.rivers = List.copyOf(buildRivers(kept, nz));
+        r.ports = List.copyOf(portsOf(kept));
+        r.pendingExits = src.pendingExits;
+        r.mergedIncoming = src.mergedIncoming;
+        r.passRole = src.passRole;
+        r.roleConflict = src.roleConflict;
+        r.wireRejects = src.wireRejects;
+        r.wiredIncoming = src.wiredIncoming;
+        r.anchorPins = src.anchorPins;
+        r.mergeEvidence = src.mergeEvidence;
+        r.unsatisfiedIncoming = src.unsatisfiedIncoming;
+        r.incomingDiagnostics = src.incomingDiagnostics;
+        r.droppedByShortLake = removed;
+        return r;
     }
 
     private static List<Trace> pruneShortLeaves(List<Trace> traces, int minNodes,

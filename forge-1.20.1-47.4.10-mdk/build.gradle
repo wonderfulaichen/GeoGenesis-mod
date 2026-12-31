@@ -2720,6 +2720,10 @@ task runWorldgenGate {
     dependsOn 'runRiverMouthTransitionProbe'
     // 河面连续性（SCHEMA 258）：同段横向一致 + 沿折线实际流向无下游抬升（用户实机坐标窗）。
     dependsOn 'runRiverSurfaceContinuityProbe'
+    // 河口宽度形态（SCHEMA 259）：MOUTH_SEA 末端平滑展宽，且不超过 widthLimits/maxHalf。
+    dependsOn 'runRiverMouthMorphologyProbe'
+    // 河宽契约合成探针（源头/湖泊/汇流/pin/端口/单调）；河口展宽由上方 MouthMorphology 探针覆盖。
+    dependsOn 'runRiverWidthProfileContractProbe'
 }
 
 // 完整发布门禁：纯 Java 核心门禁 + headless MC 运行时整链 + 全键 ConfigEffect。
@@ -4183,6 +4187,19 @@ tasks.register('runRiverMouthTransitionProbe', JavaExec) {
 }
 
 
+// 局部河面体素台阶定点取证（生产 Cell，多窗口）：判内陆河列被误发布成海平面水面（seaLevelMisclassified，
+//   SCHEMA 263 回归）；同时列出相邻顶面差与连续水面差。可选 -Dgeogenesis.probeMaps=true 打印水柱图。
+//   gradlew runRiverLocalStepProbe [-PprobeArgs="seed,cx1,cz1,half1[,cx2,cz2,half2...]"]
+tasks.register('runRiverLocalStepProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverLocalStepProbe'
+    maxHeapSize = '2g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
 // 河面连续性回归（SCHEMA 258）：同段横向水面一致 + 沿折线实际流向段序无下游抬升。
 //   gradlew runRiverSurfaceContinuityProbe [-PprobeArgs="seed,cx,cz,half"]
 tasks.register('runRiverSurfaceContinuityProbe', JavaExec) {
@@ -4193,6 +4210,29 @@ tasks.register('runRiverSurfaceContinuityProbe', JavaExec) {
     if (project.hasProperty('probeArgs')) {
         setArgs(probeArgs.split(' ') as List)
     }
+}
+
+// 河口宽度形态回归（SCHEMA 259）：纯函数自测 + 合成 MOUTH_SEA 折线展宽 + 生产河口窗
+//   末端半宽不超过 widthLimits/maxHalf（默认 seed 9139 / region (0,0) 中心 128,128）。
+//   gradlew runRiverMouthMorphologyProbe [-PprobeArgs="seed,cx,cz"]
+tasks.register('runRiverMouthMorphologyProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverMouthMorphologyProbe'
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
+    if (project.hasProperty('probeArgs')) {
+        setArgs(probeArgs.split(' ') as List)
+    }
+}
+
+// 河宽契约合成探针（model 包版本）：源头/湖泊/汇流/端口/单调等全部契约；与旧的 legacy
+//   runRiverWidthProfileProbe 不是同一个类；河口展宽由 runRiverMouthMorphologyProbe 覆盖。
+//   gradlew runRiverWidthProfileContractProbe
+tasks.register('runRiverWidthProfileContractProbe', JavaExec) {
+    classpath = sourceSets.diagnostics.runtimeClasspath
+    mainClass = 'com.geogenesis.worldgen.hydrology.model.RiverWidthProfileProbe'
+    maxHeapSize = '3g'
+    systemProperties System.getProperties().findAll { it.key.startsWith('geogenesis.') }
 }
 
 

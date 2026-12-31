@@ -123,8 +123,25 @@ public final class PreviewCacheKeys {
      * 河口段水面统一到 ≥ 海平面的同一水面口径（下切与灌水同层），消除河道入海处深度一刀切/口径错位。</p>
      * <p>258（2026-12-30）：riverCap 改为 SegmentIndex 段级统一并按折线实际流向传播（含 JOIN/bridge），
      * 修复相邻河格（同段/连续段）水面不一致导致的可见抬升台阶。</p>
+     * <p>259（2026-12-30）：入海折线末端新增河口宽度形态（RiverMouthMorphology）：
+     * 以河口前 64 blocks 内最大半宽为基准，最后 {@code RIVER_MOUTH_WIDEN_BLOCKS=32 blocks}
+     * 内按 smoothstep 展宽到 ×2，受节点 widthLimits / maxHalf 钳制；河宽产出变化。</p>
+     * <p>260（2026-12-31）：河湖交界回水修复：ShoreFloodBuilder.riverTop 第二遍纳入 riverCap，
+     * 贴岸洪泛允许低于湖面的河列并入湖面，decideColumn 保留河道雕刻并把发布水面抬到湖面；
+     * 修复用户坐标 `(385,721)` 河面 103.433 vs 湖面 104.568 的 1 块落差墙。</p>
+     * <p>261（2026-12-31）：跨 region 河面接缝修复：decideColumn 邻区段命中列应用邻区段级
+     * {@code Hit.riverCap}（并回退邻区粗格 cap），修复 `(900,1023)` 74.002 vs `(900,1024)`
+     * 78.288 的 4.28 格断崖及同窗 0.2 格横向台阶。</p>
+     * <p>262（2026-12-31）：短河近湖过滤：生产骨架移除总长度与到最近湖格距离均 ≤64 blocks
+     * 的短 trace（`DeterministicSkeleton.filterShortNearLake`），重建 rivers/ports/exitSeeds；
+     * region(1,1) 实测 53→42 traces（dropped=11）。</p>
+     * <p>263（2026-12-31）：内陆河床海床下限——河面高于海平面时床面不得切到海面最高水块以下，
+     * 避免落块层按床面把内陆河列误判海洋、灌到海平面，形成 top 62 vs top 64 的体素水墙；
+     * 河床深度与近海河列产出变化，清预览磁盘缓存。</p>
+     * <p>264（2026-12-31）：短河近水体过滤——距离掩码并入海格（lakeMask ∪ seaMask），
+     * 入海短河与近海短河同样按长度 ≤64 blocks 移除；河网产出变化，清预览磁盘缓存。</p>
      */
-    public static final int SCHEMA_VERSION = 258;
+    public static final int SCHEMA_VERSION = 264;
 
     private PreviewCacheKeys() { }
 

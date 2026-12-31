@@ -299,8 +299,9 @@ public final class RiverWidthProfileProbe {
         put(w, q, 3, 12, 50, 3.0);                       // 支流上游很小
         put(w, q, 13, 20, 50, 8.0);                      // 支流下游略增
         List<DeterministicSkeleton.Shaped> polys = List.of(trunk, trib);
+        // 本用例只测汇流宽度契约；终点用 DEAD_END 隔离 SCHEMA 259 的入海河口展宽。
         List<DeterministicSkeleton.Trace> traces = List.of(
-                trace(trunk, w, DeterministicSkeleton.End.MOUTH_SEA),
+                trace(trunk, w, DeterministicSkeleton.End.DEAD_END),
                 trace(trib, w, DeterministicSkeleton.End.JOIN));
         var rivers = DeterministicSkeleton.buildRivers(traces, w.n());
         var link = rivers.stream().filter(r -> contains(r.traceIdx, 1)).findFirst().orElseThrow();
@@ -486,8 +487,9 @@ public final class RiverWidthProfileProbe {
         var trunk = vert(40, 10, 110, 2);
         double[] q = trunkQ(w, 20, 5, 55);
         List<DeterministicSkeleton.Shaped> polys = List.of(trunk);
+        // 本用例只测硬 pin 精确性；终点用 DEAD_END 隔离 SCHEMA 259 的入海河口展宽。
         List<DeterministicSkeleton.Trace> traces = List.of(
-                trace(trunk, w, DeterministicSkeleton.End.MOUTH_SEA));
+                trace(trunk, w, DeterministicSkeleton.End.DEAD_END));
         var rivers = DeterministicSkeleton.buildRivers(traces, w.n());
         List<double[]> base = RiverWidthProfile.build(polys, w.pipe(q), 0, 0, w.n(), w.step(),
                 traces, rivers, null, Map.of(), java.util.Set.of(traces.get(0).sourceCell()));
@@ -518,8 +520,9 @@ public final class RiverWidthProfileProbe {
         var trunk = vert(40, 10, 110, 2);
         double[] q = trunkQ(w, 20, 5, 55);
         List<DeterministicSkeleton.Shaped> polys = List.of(trunk);
+        // 本用例只测 pin 平台互不影响；终点用 DEAD_END 隔离 SCHEMA 259 的入海河口展宽。
         List<DeterministicSkeleton.Trace> traces = List.of(
-                trace(trunk, w, DeterministicSkeleton.End.MOUTH_SEA));
+                trace(trunk, w, DeterministicSkeleton.End.DEAD_END));
         var rivers = DeterministicSkeleton.buildRivers(traces, w.n());
         Map<Integer, Double> pin = new LinkedHashMap<>();
         pin.put(w.cell(20, 45), 1.0);                    // z=90：上游最细
@@ -1143,7 +1146,8 @@ public final class RiverWidthProfileProbe {
         var sh = vert(40, 10, 210, 2);
         double[] q = new double[w.n() * w.n()];
         java.util.Arrays.fill(q, 100);
-        var t = trace(sh, w, DeterministicSkeleton.End.MOUTH_SEA);
+        // 本用例只测源头/续流宽度律；终点用 DEAD_END 隔离 SCHEMA 259 的入海河口展宽。
+        var t = trace(sh, w, DeterministicSkeleton.End.DEAD_END);
         var polys = List.of(sh);
         var traces = List.of(t);
         var rivers = DeterministicSkeleton.buildRivers(traces, w.n());
@@ -1193,7 +1197,8 @@ public final class RiverWidthProfileProbe {
     private static void testInheritedSuffix() {
         World w = new World(128, 2);
         var sh = vert(40, 10, 230, 2);
-        var traces = List.of(trace(sh, w, DeterministicSkeleton.End.MOUTH_SEA));
+        // 本用例只测跨区继承；终点用 DEAD_END 隔离 SCHEMA 259 的入海河口展宽。
+        var traces = List.of(trace(sh, w, DeterministicSkeleton.End.DEAD_END));
         var rivers = DeterministicSkeleton.buildRivers(traces, w.n());
         Map<Integer, Double> inherited = Map.of(w.cell(20, 45), 4.0, w.cell(20, 55), 4.2);
         double[] row = RiverWidthProfile.build(List.of(sh), w.pipe(new double[w.n()*w.n()]),

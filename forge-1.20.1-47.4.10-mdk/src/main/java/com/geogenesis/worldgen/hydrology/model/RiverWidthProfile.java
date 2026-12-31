@@ -1,5 +1,7 @@
 package com.geogenesis.worldgen.hydrology.model;
 
+import com.geogenesis.worldgen.terrain.TerrainScale;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -69,7 +71,11 @@ public final class RiverWidthProfile {
      * <ol>
      *   <li><b>① 定终点</b>：接收水体在该接口的尺度。
      *       入湖 = 接收湖的横向尺度（{@link LakeWidthEnvelope} 的 LAKE_MOUTH 测量）；
-     *       入海 = 按用户确认的 A 方案，用<b>本河末端天然宽度</b>（不加额外约束）。</li>
+     *       入海 = 本河末端天然宽度（A 方案的基础值），再由
+     *       {@link RiverMouthMorphology} 以河口前 {@code 2 ×} 过渡带长度内的最大半宽为基准，
+     *       在末端 {@value TerrainScale#RIVER_MOUTH_WIDEN_BLOCKS} block 内平滑展宽到
+     *       ×{@value TerrainScale#RIVER_MOUTH_WIDEN_FACTOR}，并受节点上限 / {@code maxHalf}
+     *       钳制（SCHEMA 259）。</li>
      *   <li><b>② 定起点候选</b>：<b>真源头 = 1 格全宽</b>；
      *       <b>出湖 = 湖泊尺度</b>（随湖大小变化，<b>全宽 ≤ {@value #MAX_OUTLET_FULL_WIDTH} 格</b>）。</li>
      *   <li><b>③ 反推起点</b>：{@code 起点 = min(候选, 终点)}。
@@ -200,6 +206,11 @@ public final class RiverWidthProfile {
         applyJoinAndPins(out, polys, arc, rivers, pins, np, envelope.limits());
         reconcileConfluences(out, polys, arc, rivers, envelope.limits(), pins);
         constrainUpstreamTails(out, polys, arc, rivers);
+        // ★ SCHEMA 259：河口展宽在全部汇流/湖泊/上游≤下游约束之后、最终硬 pin 写回之前执行。
+        //   - 放在硬 pin 之前 ⇒ 端口/JOIN 的精确约定值仍然最后写回，宽度契约优先；
+        //   - 放在上游≤下游约束之后 ⇒ 展宽只抬高末端，不会被再压回；
+        //   - pipe=null（无水文输入）时保持整条折线最小可见宽，不凭空造河口。
+        widenSeaMouths(out, arc, traces, envelope.limits(), maxHalf, pipe != null);
         for (int p = 0; p < np; p++) {
             double[] row = out.get(p), cap = envelope.limits().get(p);
             for (int i = 0; i < row.length; i++) row[i] = Math.min(row[i], cap[i]);
@@ -229,6 +240,20 @@ public final class RiverWidthProfile {
         //   ⚠ 曾经定义了本方法却漏掉调用 ⇒ 死代码，( -1,-1) poly16 出现 6.00→1.38 的倒挂
         //     （用户 2026-10-27 从 (-198,-257) 图中直接指出）。
         return new Result(out, envelope.limits(), envelope.interfaces());
+    }
+
+    /** 对每条以 {@code MOUTH_SEA} 结束的折线应用河口展宽（见 {@link RiverMouthMorphology}）。 */
+    private static void widenSeaMouths(List<double[]> prof, double[][] arc,
+                                       List<DeterministicSkeleton.Trace> traces,
+                                       List<double[]> limits, double maxHalf, boolean enabled) {
+        if (!enabled || traces == null || traces.isEmpty()) return;
+        int n = Math.min(prof.size(), Math.min(arc.length, traces.size()));
+        for (int p = 0; p < n; p++) {
+            DeterministicSkeleton.Trace t = traces.get(p);
+            if (t == null || t.end != DeterministicSkeleton.End.MOUTH_SEA) continue;
+            RiverMouthMorphology.applySeaMouth(prof.get(p), arc[p],
+                    limits != null && p < limits.size() ? limits.get(p) : null, maxHalf);
+        }
     }
 
     /** 双方端口值已由同一pass1代表裁定；局部弧长差不能再改变该平台的覆盖上限。 */
@@ -339,7 +364,7 @@ public final class RiverWidthProfile {
      * <p>R6 的线性插值在此之上自然成立：起点 ≤ 终点时，从起点到终点的线性段单调不减。</p>
      *
      * @param wantStart 起点候选半宽：真源头 = MIN_HALF_BLOCKS；出湖 = 湖泊尺度（≤6 格全宽）
-     * @param endHalf   终点半宽（接收水体尺度；入海用本河末端天然宽度）
+     * @param endHalf   终点半宽（接收水体尺度；入海为展宽前的本河末端天然宽度）
      * @return 最终起点半宽，恒 ≤ {@code endHalf} 且 ≤ {@code wantStart}
      */
     static double feasibleStartHalf(double wantStart, double endHalf, double arcLen) {
@@ -443,8 +468,8 @@ public final class RiverWidthProfile {
             // ★★★ 唯一规则链（用户 2026-10-27 最终定稿，无分支）★★★
             //
             //   ① 定终点：接收水体（湖/海）在该接口的尺度。
-            //        入湖/入海 → 看是否有 LAKE_MOUTH 尺度；入海按用户确认的 A 方案：
-            //        用本河末端天然宽度（不加额外约束）。
+            //        入湖/入海 → 看是否有 LAKE_MOUTH 尺度；入海先取本河末端天然宽度，
+            //        随后由 RiverMouthMorphology 在末端平滑展宽（此处不加额外约束）。
             //   ② 定起点候选：真源头 = 1 格全宽；出湖 = 湖泊尺度（随湖大小变化，全宽 ≤ 6 格）。
             //   ③ 反推起点：起点 = min(候选, 终点)  —— 起点永远不能超过终点。
             //   ④ 连线：起点→终点按弧长线性插值，中间不逐节点压制。
@@ -452,7 +477,7 @@ public final class RiverWidthProfile {
             double wantStart = t.fromOutlet
                     ? outletSourceHalf(scaleHalfOf(interfaces, p, true))   // ≤6 格全宽
                     : RiverCenterlines.MIN_HALF_BLOCKS;                    // 真源头 1 格
-            double endHalf = w[w.length - 1];                              // 终点（入海=天然末端）
+            double endHalf = w[w.length - 1];                              // 终点（入海=展宽前天然末端）
             double mouthScale = scaleHalfOf(interfaces, p, false);
             if (Double.isFinite(mouthScale)) endHalf = mouthScale;         // 入湖用接收湖尺度
             double startHalf = feasibleStartHalf(wantStart, endHalf, arcLen);
