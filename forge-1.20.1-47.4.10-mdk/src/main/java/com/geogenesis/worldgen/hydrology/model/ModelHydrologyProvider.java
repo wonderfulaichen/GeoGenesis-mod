@@ -3641,6 +3641,59 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private static final int POOL_MIN_AREA = 4;
 
         /**
+         * 湿地池 ground[] 并行预取线程数（共享池，守护线程低优先级）。
+         * 默认每核 2 线程、上限 8；{@code -Dgeogenesis.wetlandGroundThreads=N} 可覆盖做 A/B。
+         */
+        private static final int GROUND_THREADS = Math.max(1,
+                Math.min(8, Integer.getInteger("geogenesis.wetlandGroundThreads",
+                        Math.max(2, Runtime.getRuntime().availableProcessors() / 2))));
+        private static final java.util.concurrent.ForkJoinPool GROUND_POOL = createGroundPool();
+
+        private static java.util.concurrent.ForkJoinPool createGroundPool() {
+            if (GROUND_THREADS <= 1) return null;
+            return new java.util.concurrent.ForkJoinPool(GROUND_THREADS, pool -> {
+                var w = java.util.concurrent.ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(pool);
+                w.setName("geogenesis-wetland-ground");
+                w.setDaemon(true);
+                w.setPriority(Thread.NORM_PRIORITY - 2);
+                return w;
+            }, null, false);
+        }
+
+        /**
+         * 整窗 ground[] 并行预取（A 方案，零产出）：每个下标只由一个任务写，且对
+         * {@code Double.NaN} 的槽调用与串行 {@link #resolve} 完全相同的
+         * {@code input.processHeightAtBlock}；数值、顺序无关、后续判断均不变。
+         */
+        private void prefetchGround() {
+            if (GROUND_POOL == null || cells < 4096) return;
+            int chunks = Math.max(1, Math.min(side, GROUND_THREADS * 4));
+            int step = (side + chunks - 1) / chunks;
+            java.util.List<java.util.concurrent.ForkJoinTask<?>> tasks = new java.util.ArrayList<>();
+            for (int lx0 = 0; lx0 < side; lx0 += step) {
+                final int from = lx0, to = Math.min(side, lx0 + step);
+                tasks.add(GROUND_POOL.submit(() -> {
+                    for (int lx = from; lx < to; lx++) {
+                        for (int lz = 0; lz < side; lz++) {
+                            int i = lx * side + lz;
+                            if (Double.isNaN(ground[i])) {
+                                ground[i] = input.processHeightAtBlock(ox + lx, oz + lz);
+                            }
+                        }
+                    }
+                }));
+            }
+            for (var t : tasks) {
+                try {
+                    t.join();
+                } catch (RuntimeException | Error e) {
+                    // 与串行路径一致：任一格失败即向上抛（其余任务可能仍在跑，不吞异常）。
+                    throw e;
+                }
+            }
+        }
+
+        /**
          * 规则（2026-12-27；2026-12-28 加最小种子/面积约束）：把湿地洼坑
          * （{@link ModelTerrainInput#wetlandHollowAtBlock}）当真实地形凹陷，在一张块级图
          * （region 窗口）上求每个块的"水能逃出去的最低高程"
@@ -3661,6 +3714,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
          */
         private void buildWetlandPools() {
             final double eps = 1e-9;
+            boolean timing = Boolean.getBoolean("geogenesis.stageTiming");
+            long t0 = timing ? System.nanoTime() : 0L;
             // 先扫洼深：非湿地大面积区域（gate=0，查询走粗格缓存后近似免费）直接跳过，
             // 不再为整窗 706×706 块做 resolve + 两次过程高度查询 + Dijkstra（实测单遍 ~13.6s）。
             boolean anyHollow = false;
@@ -3673,6 +3728,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 }
             }
             if (!anyHollow) return;
+            long t1 = timing ? System.nanoTime() : 0L;
+            prefetchGround();
             java.util.Arrays.fill(poolL, Double.POSITIVE_INFINITY);
             java.util.Arrays.fill(heapPos, -1);
             heapSize = 0;
@@ -3694,6 +3751,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     }
                 }
             }
+            long t2 = timing ? System.nanoTime() : 0L;
             while (heapSize > 0) {
                 int u = heapPoll();
                 double lu = poolL[u];
@@ -3711,6 +3769,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     }
                 }
             }
+            long t3 = timing ? System.nanoTime() : 0L;
             java.util.Arrays.fill(poolWet, false);
             int tail = 0;
             for (int i = 0; i < cells; i++) {
@@ -3737,6 +3796,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     queue[tail++] = v;
                 }
             }
+            long t4 = timing ? System.nanoTime() : 0L;
             // ---- 水安全取消（2026-12-27）：贴高水位的洼坑不能留 ----
             //  ① 积水坑组分若紧贴"水位更高"的固定水体（顶面 > 坑水顶面）：坑与高水面直接相邻
             //     会成落差墙；物理上那是把高水面盆地凿穿到低处。取消该组分洼深（恢复基线地形，
@@ -3799,6 +3859,12 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             int kept = 0;
             for (int i = 0; i < cells; i++) if (poolWet[i]) kept++;
             poolCount = kept;
+            if (timing) {
+                long t5 = System.nanoTime();
+                LOGGER.info("[POOL-TIME] scan={}ms resolve={}ms dijkstra={}ms wet={}ms cancel={}ms kept={}",
+                        (t1 - t0) / 1_000_000L, (t2 - t1) / 1_000_000L, (t3 - t2) / 1_000_000L,
+                        (t4 - t3) / 1_000_000L, (t5 - t4) / 1_000_000L, kept);
+            }
         }
 
         /** 固定水体（湖块 / 海 / 河）的水面；不是固定水体 ⇒ NaN。 */
@@ -5737,9 +5803,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         int centerX = rx * REGION + REGION / 2;
         int centerZ = rz * REGION + REGION / 2;
         long t0 = System.nanoTime();
+        boolean stageTiming = Boolean.getBoolean("geogenesis.stageTiming");
         // ★ 双 pass：本区 pass-1（管线 + 出口种子）—— 复用缓存，绝不在 solve 里重跑管线。
         Pass1 base = regionPass1(rx, rz);
         long baseDone = System.nanoTime();
+        long tSkel = baseDone;
+        long tFlood1 = baseDone;
+        long tCap = baseDone;
+        long tFlood2 = baseDone;
         long incomingNs = 0;
         // 分段均使用本次调用的挂钟；不减全局并发等待累计值。
         HydrologyPipeline.Result p = base.pipe();
@@ -5767,6 +5838,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         cl = sr.cl();
         skelSeg = sr.seg();
         drainage = sr.drainage();
+        if (stageTiming) tSkel = System.nanoTime();
         // ★★★ 生产实际走的就是这里（HIER=false ⇒ `solve()` 的这条分支）★★★
         //   上次漏了它 ⇒ 探针读到的 sources 恒为 null ⇒ 源头 0 个。
         //   ⚠ 这条路径必须与 2495 行那条【一起】维护，否则只对一半。
@@ -5774,12 +5846,15 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         ShoreFloodTable shoreFlood = (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)
                 ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop, null, true)
                 : ShoreFloodTable.EMPTY;
+        if (stageTiming) tFlood1 = System.nanoTime();
         double[] riverCap = RIVER_MONOTONE_CAP
                 ? buildRiverMonotoneCap(p, skelSeg, base.originX(), base.originZ(), shoreFlood) : null;
+        if (stageTiming) tCap = System.nanoTime();
         if (riverCap != null && (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)) {
             // 第二遍：riverTop 纳入 riverCap，避免贴岸洪泛把“最终水面已低于湖面”的河列误判为高岸。
             shoreFlood = buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop, riverCap);
         }
+        if (stageTiming) tFlood2 = System.nanoTime();
         double[] mouthDistance = RIVER_MOUTH_TRANSITION
                 ? RiverMouthTransition.seaFlowDistance(p.sea(), p.lake(), p.parent(), p.nx(), STEP) : null;
         RegionData rd = new RegionData(p, cl, skelSeg, base.originX(), base.originZ(), drainage,
@@ -5793,6 +5868,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                             + " finalMs=" + (System.nanoTime() - baseDone - incomingNs) / 1e6);
         }
         // #endregion
+        if (stageTiming) {
+            long tEnd = System.nanoTime();
+            LOGGER.info("[REGION-TIME] region ({},{}) pass1={}ms skel={}ms flood1={}ms cap={}ms flood2={}ms tail={}ms total={}ms",
+                    rx, rz, (baseDone - t0) / 1_000_000L, (tSkel - baseDone) / 1_000_000L,
+                    (tFlood1 - tSkel) / 1_000_000L, (tCap - tFlood1) / 1_000_000L,
+                    (tFlood2 - tCap) / 1_000_000L, (tEnd - tFlood2) / 1_000_000L,
+                    (tEnd - t0) / 1_000_000L);
+        }
         logRegionSolved(rx, rz, p, cl, t0, base.originX(), base.originZ());
         return rd;
     }

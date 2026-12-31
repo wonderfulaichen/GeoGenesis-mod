@@ -400,6 +400,10 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > `buildWetlandPools` 使单 region 求解 55.4s；改第一遍 `surfaceOnly`（跳过岸顶/湿地坑）、
 > 无洼深 region 直接跳过湿地 Dijkstra、`resolve` 缓存过程高度后 55.4s→23.6s（`(942,712)` 窗
 > region(1,1) 26.7s、region(2,1) 13.7s）。
+> 续（同轮 A 方案零产出并行预取）：`ShoreFloodBuilder.prefetchGround()` 用共享低优先级 ForkJoinPool
+> （默认 `min(8, max(2, cores/2))` 线程，`-Dgeogenesis.wetlandGroundThreads=N` 可调）对 `ground[]`
+> 中 `NaN` 槽并行调用与串行 `resolve` 相同的 `input.processHeightAtBlock`，只写各自下标，产出逐位不变
+> （FullChainProbe 同窗 `cellHash=e17be8bfc6388514` 不变，冷区 42.9s→29.7s，`POOL-TIME resolve` 15.7s→3.8s）。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。

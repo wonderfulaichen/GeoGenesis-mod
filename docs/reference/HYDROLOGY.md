@@ -1048,6 +1048,14 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 地形 B/P 产出变化，水文列缓存随地形失效；`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 265。
 > 同口径重出 4096 预览图（`build/previewmap/elevation-265-1400.jpg`）确认带状扭曲消失。
 > 本轮未重出 1401² 标准图（最新候选仍 schema 259 `47c4734c…`）。
+>
+> 同轮性能续（A 方案零产出并行预取）：`ShoreFloodBuilder.prefetchGround()` 在 `buildWetlandPools`
+> 进入 Dijkstra 前用共享低优先级 `ForkJoinPool` 并行填充 `ground[]`（仅 `NaN` 槽，调用与串行
+> `resolve` 完全相同的 `input.processHeightAtBlock`，每下标单写者）；默认线程数
+> `min(8, max(2, cores/2))`，`-Dgeogenesis.wetlandGroundThreads=N` 可 A/B。产出逐位不变：
+> FullChainProbe seed `9139912035078620160`、窗口 `2800,-269` 2×2、profile v2 同窗
+> `cellHash=e17be8bfc6388514` 不变，冷启动 42.9s→29.7s，region(87,-9) `POOL-TIME resolve` 15.7s→3.8s。
+> 诊断：`-Dgeogenesis.stageTiming=true` 打印 `[POOL-TIME]`/`[REGION-TIME]`。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；
