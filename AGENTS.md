@@ -410,6 +410,14 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > 冲突 start，消除“只有整平底座没有结构”的空平台；③ 多底座重叠区目标高度改按权重连续混合，
 > 修复相邻列在底座目标之间跳变使 `terrain_matching` 道路出现 2+ 格断崖。水文列未变，
 > `MODEL_OUTPUT_VERSION` 保持 265，`PreviewCacheKeys.SCHEMA_VERSION=266`。
+> ⚠ **schema 267（2026-12-31 统一单一气候源）**：删除 `applyBiomeClimateOverlay` 视觉专用气候，
+> 把原 overlay 的纬度尺度（1000 wu）、湿度纬向降水廓线并入 `BaseWorldSampler.sample` 物理气候：
+> 温度/湿度/降水同时驱动地形、风化/侵蚀、水文与群系/地表上色（`latitudeScale` 默认 6000→1000 wu）；
+> `CellGenerator.sample`/`SurfaceColumn` 不再二次叠加气候。展示/地表/植被/预览与物理过程共用同一气候源。
+> 同轮修正 desert 群系/上色（参考 wegener ClimateZone 的 DESERT minTemp 14.5 / TEMPERATE_STEPPE 分温）：
+> 仅温度 ≥ `ClimateThresholds.tempHot()` 的干热区落 `minecraft:desert` 并铺 sand/red_sand/terracotta；
+> 温凉干旱区落 `plains`/`windswept_hills`（coarse_dirt/草），不再生成沙漠村庄；干热区抑制 SOIL 草皮。
+> `PreviewCacheKeys.SCHEMA_VERSION=267`；`MODEL_OUTPUT_VERSION` 保持 265。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。

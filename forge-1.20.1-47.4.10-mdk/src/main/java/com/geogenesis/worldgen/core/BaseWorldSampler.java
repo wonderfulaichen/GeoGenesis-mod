@@ -194,14 +194,20 @@ public final class BaseWorldSampler {
         return terrain.productionTectonicSample(x, z);
     }
 
-    /** 完整基础列；所有计算仍只依赖基础地形，后处理留待独立阶段。 */
+    /**
+     * 完整基础列（★ 单一气候源 2026-12-31）：温度/湿度/降水同时驱动地形、侵蚀/风化、
+     * 水文与群系/地表上色；不再另设只给群系/视觉用的第二套气候。
+     * 纬度周期取 {@code TerrainParams.latitudeScale}（默认 1000 wu，极地约 3140 blocks），
+     * 湿度吃同一纬度降水廓线 ITCZ，保证气候带 → 地貌形态 → 上色/群系同源对应。
+     */
     public BaseColumn sample(double x, double z) {
         BaseColumn c = sampleTerrain(x, z);
         ClimateRegion.Sample reg = regions.sample(x + warpOffset(x, z), z + warpOffset(z, x));
         double lat01 = Latitude.latitude01(z, params.latitudeScale());
+        double latPrecip = LatPrecipProfile.at(lat01);
         double moist01 = clamp(regionMoisture(reg) * 0.5 + 0.5, 0.0, 1.0);
         double regionTemp01 = clamp(regionTemperature(reg) * 0.5 + 0.5, 0.0, 1.0);
-        double regionPrecip = clamp(moist01 * LatPrecipProfile.at(lat01) / 0.70, 0.0, 1.0);
+        double regionPrecip = clamp(moist01 * latPrecip / 0.70, 0.0, 1.0);
 
         double temp = temperatureAt(x, z);
         temp *= 0.85 + 0.15 * clamp(c.continent * 1.5, 0.0, 1.0);
@@ -209,20 +215,19 @@ public final class BaseWorldSampler {
         PrecipField.Mod pm = precipitation.at(x, z);
         temp += pm.foehnWarm() / 40.0;
         temp = clamp(temp, -1.0, 1.0);
-        double hum = humidityNoise.compute(x, z) * 0.75;
+        double hum = humidityNoise.compute(x, z) * 0.60;
         hum = continentMoisture(hum, c.continent);
         hum -= elevationMoistureDrop(c.e);
         hum += pm.waterMoist();
+        // 湿度吃纬向降水廓线（ITCZ 湿 → 副热带干 → 中纬湿 → 极地干），与降水/温度同一气候带。
+        hum += 1.25 * (latPrecip - 0.75);
         hum = clamp(hum, -1.0, 1.0);
         c.temperature = clamp(temp * settings.temperatureInfluence(), -1.0, 1.0);
         c.humidity = clamp(hum * settings.humidityInfluence(), -1.0, 1.0);
         c.climateContinentality = clamp(c.continent * settings.continentInfluence(), -1.0, 1.0);
         c.precipitation = precipitationFrom(c.humidity, c.temperature, lat01, pm);
 
-        // ★ 2026-12-16 群系气候：区域值（成片）与局地值（地形雨/雨影/焚风/海拔）混合。
-        //   旧版只用区域值 ⇒ 风向、温湿、地形雨再合理也改变不了群系分布。
-        //   权重由 biomeLocalWeight 控制（默认 0.45 局地）：保住气候区成片感，同时让
-        //   迎风坡更湿、背风坡更干、高处更冷。两项都来自同一条连续场 ⇒ 不引入邻接跳变。
+        // 群系气候：同上的统一温度/湿度/降水，区域值（成片）与局地值（地形雨/雨影/海拔）混合。
         double localTemp01 = clamp(c.temperature * 0.5 + 0.5, 0.0, 1.0);
         double localMoist01 = clamp(c.precipitation / 1.5, 0.0, 1.0);
         double localW = clamp(settings.biomeLocalWeight(), 0.0, 0.9);
@@ -242,68 +247,6 @@ public final class BaseWorldSampler {
         c.material = WeatheringField.sample(c.e, c.temperature, c.humidity,
                 c.precipitation, c.rockTypeId, c.snow);
         return c;
-    }
-
-    /**
-     * ★ 2026-12-28：群系/展示气候的两极叠加（<b>只在 CellGenerator.sample 生成 Cell 时调用</b>；
-     * 不参与 {#sample} 的物理降水/风化/侵蚀输入，保住地形、水文与既有资产逐位不变）。
-     *
-     * <p>物理气候的纬度周期 6000 wu（极地约 1.88 万 blocks）对 MC 探索尺度过大，Observations 显示
-     * 出生点周边温度十分位整片 9、群系全是热带；这里用独立 {@link #BIOME_LATITUDE_SCALE}=1000 wu
-     * 重算 temperature/humidity/biomeType/snowLine，并给 humidity 叠加纬向降水廓线
-     * （ITCZ 湿→副热带干→中纬湿→极地干），得到冷/热、干/湿两极明显的群系分布。</p>
-     */
-    public void applyBiomeClimateOverlay(BaseColumn c, double x, double z) {
-        final double scale = BIOME_LATITUDE_SCALE;
-        double lat01 = Latitude.latitude01(z, scale);
-        double latPrecip = LatPrecipProfile.at(lat01);
-        ClimateRegion.Sample reg = regions.sample(x + warpOffset(x, z), z + warpOffset(z, x));
-        double moist01 = clamp(regionMoisture(reg) * 0.5 + 0.5, 0.0, 1.0);
-        double regionTemp;
-        if (reg.blend() <= 0.0) {
-            regionTemp = temperatureAtScale(reg.centerX(), reg.centerZ(), scale);
-        } else {
-            double t1 = temperatureAtScale(reg.centerX(), reg.centerZ(), scale);
-            double t2 = temperatureAtScale(reg.centerX2(), reg.centerZ2(), scale);
-            regionTemp = t1 + (t2 - t1) * reg.blend();
-        }
-        double regionTemp01 = clamp(regionTemp * 0.5 + 0.5, 0.0, 1.0);
-        double regionPrecip = clamp(moist01 * latPrecip / 0.70, 0.0, 1.0);
-
-        double temp = temperatureAtScale(x, z, scale);
-        temp *= 0.85 + 0.15 * clamp(c.continent * 1.5, 0.0, 1.0);
-        temp -= elevationTempDrop(c.e);
-        PrecipField.Mod pm = precipitation.at(x, z);
-        temp += pm.foehnWarm() / 40.0;
-        temp = clamp(temp, -1.0, 1.0);
-        double hum = humidityNoise.compute(x, z) * 0.60;
-        hum = continentMoisture(hum, c.continent);
-        hum -= elevationMoistureDrop(c.e);
-        hum += pm.waterMoist();
-        // 湿度本身吃纬向降水廓线（干/湿两极）：此前只有降水含此因子，HUMIDITY 图层恒偏高。
-        hum += 1.25 * (latPrecip - 0.75);
-        hum = clamp(hum, -1.0, 1.0);
-        c.temperature = clamp(temp * settings.temperatureInfluence(), -1.0, 1.0);
-        c.humidity = clamp(hum * settings.humidityInfluence(), -1.0, 1.0);
-        c.precipitation = precipitationFrom(c.humidity, c.temperature, lat01, pm);
-        double localTemp01 = clamp(c.temperature * 0.5 + 0.5, 0.0, 1.0);
-        double localMoist01 = clamp(c.precipitation / 1.5, 0.0, 1.0);
-        double localW = clamp(settings.biomeLocalWeight(), 0.0, 0.9);
-        double regionW = 1.0 - localW;
-        double biomeTemp01 = clamp(regionW * regionTemp01 + localW * localTemp01, 0.0, 1.0);
-        double biomeMoist01 = clamp(regionW * regionPrecip + localW * localMoist01, 0.0, 1.0);
-        c.biomeType = WhittakerType.classify(biomeTemp01, biomeMoist01);
-        c.snowLineE = snowLineE(c.temperature, c.humidity);
-        c.snow = isSnow(c.e, c.snowLineE, c.temperature);
-    }
-
-    /** 群系气候的独立纬度尺度（wu；2026-12-28 两极化：极地约 3140 blocks）。
-     *  只影响 Cell 群系展示，不改变物理降水/侵蚀的 6000 wu 纬度周期。 */
-    public static final double BIOME_LATITUDE_SCALE = 1000.0;
-
-    private double temperatureAtScale(double x, double z, double latScale) {
-        double lat = Latitude.latitude01(z, latScale);
-        return (1.0 - 2.0 * lat) + tempWarp.compute(x, z) * 0.15;
     }
 
     /** 雪线 e（随温度/湿度移动）。{@link #sample} 与共享环境的格子化采样共用这一份。 */

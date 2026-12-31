@@ -577,8 +577,8 @@ public final class GeoGenesisConfig {
         continentInfluence = builder.comment("Continentality influence on biome distribution (0-1). 1.0=full effect, 0.0=neutral.")
             .defineInRange("continentInfluence", 1.0, 0.0, 1.0);
         // 气候/纬度 xz 缩放
-        latitudeScale = builder.comment("Latitude scale (blocks per temperature cycle). Larger = wider climate bands (slower latitude change with z). Default 6000.")
-            .defineInRange("latitudeScale", 6000.0, 500.0, 30000.0);
+        latitudeScale = builder.comment("Latitude scale (blocks per temperature cycle). Larger = wider climate bands (slower latitude change with z). Default 1000.")
+            .defineInRange("latitudeScale", 1000.0, 500.0, 30000.0);
         tempWarpScale = builder.comment("Temperature noise xz scale (blocks). Temperature perturbation field frequency = 1/tempWarpScale. Default 1500.")
             .defineInRange("tempWarpScale", 1500.0, 100.0, 8000.0);
         humidityScale = builder.comment("Humidity noise xz scale (blocks). Humidity field frequency = 1/humidityScale. Default 800.")

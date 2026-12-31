@@ -147,8 +147,15 @@ public final class PreviewCacheKeys {
      * 跳过会被 FEATURES 水体过滤的 start（消除只有整平底座没有结构的空平台）；③ 多底座重叠区
      * 目标高度改按权重连续混合（修复相邻列在底座目标间跳变导致 terrain_matching 道路 2+ 格断崖）。
      * 结构/地形产出变化，清预览磁盘缓存；水文列未变，`MODEL_OUTPUT_VERSION` 保持 265。</p>
+     * <p>267（2026-12-31）：统一单一气候源（删除 `applyBiomeClimateOverlay` 视觉专用气候）——
+     * 把原 overlay 的纬度尺度（1000 wu）、湿度 ITCZ 廓线并入 `BaseWorldSampler.sample` 物理气候，
+     * 温度/湿度/降水/群系/地表材质/植被/风化/侵蚀/水文共用同一套气候；`latitudeScale` 默认
+     * 6000→1000 wu。同时对齐 desert 群系与配色（参考 wegener DESERT/TEMPERATE_STEPPE 分温）：
+     * 只有温度 ≥ `ClimateThresholds.tempHot()` 的干热区才落 `desert` 并铺沙/红沙/陶瓦；
+     * 温凉干旱区落 `plains`/`windswept_hills`（粗土/草）⇒ 不再在草坡上生成沙漠村庄。
+     * 群系分布/地形/侵蚀/水文与地表上色整体按新气候重算，清预览磁盘缓存。</p>
      */
-    public static final int SCHEMA_VERSION = 266;
+    public static final int SCHEMA_VERSION = 267;
 
     private PreviewCacheKeys() { }
 

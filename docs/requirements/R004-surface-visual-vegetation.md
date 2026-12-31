@@ -1073,3 +1073,22 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **版本**：`PreviewCacheKeys.SCHEMA_VERSION=265`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=265`。
   本轮未重出 1401² 标准图，最新候选仍为 schema 259 `47c4734c…`。
 
+#### 8.37 2026-12-31 统一单一气候源（SCHEMA 267）
+
+- **用户口径纠正**：物理气候确定地形形态；视觉只是对同一地形形态位置上什么色/方块；
+  群系是按固定规律上色的区域。不存在“物理气候一套、视觉/群系气候另一套”。SCHEMA 248 的
+  `applyBiomeClimateOverlay` 是错误架构，本次删除。
+- **修复**：把 overlay 的纬度尺度（1000 wu）与湿度 ITCZ 廓线并入 `BaseWorldSampler.sample`
+  物理气候；`TerrainParams.latitudeScale`/配置默认 `6000→1000 wu`；`CellGenerator.sample`、
+  `ProcessContext.sampleSurfaceColumn`、`SurfaceTile` 全部直接消费同一物理气候；删除
+  `visualClimate`/`physicalPrecipitation` 等双口径字段。
+- **desert 群系/配色对齐（参考 wegener `ClimateZone` 的 DESERT minTemp 14.5 vs TEMPERATE_STEPPE）**：
+  `WhittakerType.DESERT` 只是“干旱”群区，不再一律映射 `minecraft:desert`；只有
+  `temperature ≥ ClimateThresholds.tempHot()` 的干热区落 `desert` 并铺 sand/red_sand/terracotta
+  （`SurfaceBlockClassifier.dryBlock` 同用 `tempHot`，干热区抑制草皮/土壤），温凉干旱区落
+  `plains`（HILLS→`windswept_hills`，coarse_dirt/草），不再在草坡上生成沙漠村庄。
+- **验证**：`runBiomeFormProbe`、`runSurfaceBlockProjectorProbe`、`runBiomeAdditionProbe`、
+  `runConfigKeyGuardProbe`、`runFullChainProbe`（cellHash=cadb1284e249964d，25.5s）、
+  `runProductionSurfaceProbe`（截图点 (-569,574) 192/512 blocks：SOIL 44.84%、DRY 5.44%、
+  主方块 grass_block/dirt 为主，不再是大片 sand 沙漠丘）均 PASS。
+- **出图**：`build/production-surface/production_surface_color.png`（512 blocks 真实方块上色 + 地形光照）。

@@ -462,7 +462,7 @@ final class ParticleTile {
         private final float[] dis;
         private final double seaE;
         private final BooleanSupplier cancelled;
-        /** 节点气候 {temperature, humidity, precipitation, snowLineE}。 */
+        /** 节点气候 {temperature, humidity, precipitation, snowLineE}（单一气候源）。 */
         private final double[][] climate = new double[NODES * NODES][];
         /** 16wu 块中心的构造采样（粗尺度）；未采样为 null。 */
         private final TectonicField.Sample[] tectonic = new TectonicField.Sample[BLOCKS * BLOCKS];

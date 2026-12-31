@@ -227,7 +227,6 @@ public final class CellGenerator {
      */
     public Cell sample(double wx, double wz) {
         com.geogenesis.worldgen.core.BaseColumn base = baseWorld.sample(wx, wz);
-        baseWorld.applyBiomeClimateOverlay(base, wx, wz);
         return com.geogenesis.worldgen.terrain.morph.MorphCellAdapter.from(base);
     }
 

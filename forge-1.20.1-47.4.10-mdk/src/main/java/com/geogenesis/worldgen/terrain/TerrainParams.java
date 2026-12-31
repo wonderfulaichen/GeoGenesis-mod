@@ -118,8 +118,8 @@ public record TerrainParams(
     // （CoastlineField 不读它们，只有预览面板展示 ⇒ 假旋钮）。
 
     // ===== 气候/纬度 xz 缩放（注入 CellGenerator 气候模型）=====
-    /** 纬度缩放（wu；与采样坐标同单位，温度随 z 变化的周期）。越大→温度带越宽（纬度变化越慢），默认 6000 wu。
-     *  群系/展示气候另用 {@code BaseWorldSampler.BIOME_LATITUDE_SCALE}=1000 wu 叠加（不改物理降水/侵蚀）。 */
+    /** 纬度缩放（wu；与采样坐标同单位，温度/降水/风带随 z 变化的周期）。越大→气候带越宽，默认 1000 wu
+     *  （极地约 3140 blocks）。全物理气候与群系/地表/植被/预览共用此单一尺度。 */
     double latitudeScale,
     /** 温度噪声 xz 缩放（wu；与采样坐标同单位），温度扰动场频率 = 1/tempWarpScale，默认 1500 wu。 */
     double tempWarpScale,
@@ -184,7 +184,7 @@ public record TerrainParams(
             1.0,  // verticalScale
             0.0,              // cAffinityStrength（2026-08-06 默认 0 禁用：防类型过渡带硬边）
             // climate / latitude xz scales (injected into CellGenerator)
-            6000.0, 1500.0, 800.0,   // latitudeScale, tempWarpScale, humidityScale
+            1000.0, 1500.0, 800.0,   // latitudeScale, tempWarpScale, humidityScale
             256.0                    // climateRegionSize
         );
     }

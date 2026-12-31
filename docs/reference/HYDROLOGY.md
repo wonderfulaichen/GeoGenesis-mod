@@ -1064,6 +1064,16 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > 获胜”改为权重连续混合，修复相邻列在底座目标间跳变导致 `terrain_matching` 道路出现 2+ 格断崖。
 > 仅应用层结构/底座/地物产出变化，水文列未变（`MODEL_OUTPUT_VERSION` 保持 265）；
 > `PreviewCacheKeys.SCHEMA_VERSION=266`。
+>
+> ⚠ **schema 267（2026-12-31 统一单一气候源）**：删除 `applyBiomeClimateOverlay` 视觉专用气候，
+> 将原 overlay 的纬度尺度（1000 wu）、湿度纬向降水廓线并入 `BaseWorldSampler.sample` 物理气候；
+> 温度/湿度/降水同时驱动地形、风化/侵蚀、水文与群系/地表上色（`latitudeScale` 默认 6000→1000 wu）。
+> `CellGenerator.sample`/`SurfaceColumn` 不再二次叠加气候；`PreviewCacheKeys.SCHEMA_VERSION=267`，
+> `MODEL_OUTPUT_VERSION` 保持 265。地形/侵蚀/水文/生物群系与地表材质按统一气候重算。
+> 同轮对齐 desert 群系与地表配色：只有温度 ≥ `ClimateThresholds.tempHot()` 的干热区落
+> `minecraft:desert`（surface dry→sand/red_sand/terracotta，SOIL 草皮被抑制）；温凉干旱区落
+> `plains`（HILLS→windswept_hills，coarse_dirt/草），避免草坡上生成沙漠村庄（参考 wegener
+> ClimateZone 将 DESERT 与 TEMPERATE_STEPPE 按温度分开）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；

@@ -39,11 +39,11 @@ public final class Latitude {
     /**
      * 默认尺度（块）。
      *
-     * <p>★ 必须与 {@code TerrainParams.defaults()} 里的 {@code latitudeScale}（6000）<b>保持一致</b>；
-     * 旧值为 5000，曾导致"预览显示的纬度"与"生成器实际用的纬度"用了两个不同尺度。
+     * <p>★ 必须与 {@code TerrainParams.defaults()} 里的 {@code latitudeScale}（1000）<b>保持一致</b>；
+     * 旧值为 5000/6000，曾导致"预览显示的纬度"与"生成器实际用的纬度"用了两个不同尺度。
      * 需要真实尺度的调用方请显式传 {@code params.latitudeScale()}。</p>
      */
-    private static final double DEFAULT_SCALE = 6000.0;
+    private static final double DEFAULT_SCALE = 1000.0;
 
     /**
      * 将世界 Z 坐标映射到纬度 [0,1]（0=赤道，1=极地）—— <b>周期性、严格偶函数</b>。

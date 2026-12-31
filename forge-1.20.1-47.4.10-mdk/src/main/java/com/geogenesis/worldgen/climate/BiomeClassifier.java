@@ -234,7 +234,7 @@ public final class BiomeClassifier {
             case LOWLAND   -> {
                 TerrainClass vt = cell.variantTerrain != null
                         ? cell.variantTerrain : cell.terrainType;
-                ResourceKey<Biome> base = riverOasis(cell, landVariant(lowlandBiome(wt), vt));
+                ResourceKey<Biome> base = riverOasis(cell, landVariant(lowlandBiome(cell, wt), vt));
                 base = darkForestVariant(cell, base);
                 base = windVariant(cell, base);
                 base = coldVariant(cell, wt, base);
@@ -317,15 +317,26 @@ public final class BiomeClassifier {
         return gate > 0.55 ? Biomes.SAVANNA : base;
     }
 
-    /** Whittaker 群区 → 低地带基础群系 */
-    private static ResourceKey<Biome> lowlandBiome(WhittakerType wt) {
+    /**
+     * Whittaker 群区 → 低地带基础群系。
+     *
+     * <p>★ 2026-12-31（参考 wegener ClimateZone 的 DESERT/TEMPERATE_STEPPE 分温规则）：
+     * 原版只有“热沙漠”没有温带干草原，{@code WhittakerType.DESERT} 只是“干旱”群区，
+     * 不能一律映射成 {@code minecraft:desert}。只有温度达到 {@link ClimateThresholds#tempHot()}
+     * 的干热区才落 {@code desert}（与地表分类器 dry→sand、沙漠结构/仙人掌一致）；
+     * 温凉干旱区映射成 {@code plains} 干草原（地表 coarse_dirt/草，无沙漠村庄）。</p>
+     */
+    private static ResourceKey<Biome> lowlandBiome(Cell cell, WhittakerType wt) {
         return switch (wt) {
             case ICE, TUNDRA          -> Biomes.SNOWY_PLAINS;
             case TAIGA                -> Biomes.TAIGA;
             case GRASSLAND            -> Biomes.PLAINS;
             case TEMPERATE_FOREST     -> Biomes.FOREST;
             case TEMPERATE_RAINFOREST -> Biomes.BIRCH_FOREST;
-            case DESERT               -> Biomes.DESERT;
+            case DESERT -> {
+                double temp = cell.climate != null ? cell.climate.temperature() : cell.temperature;
+                yield temp >= ClimateThresholds.current().tempHot() ? Biomes.DESERT : Biomes.PLAINS;
+            }
             case SAVANNA              -> Biomes.SAVANNA;
             case SEASONAL_FOREST      -> Biomes.SPARSE_JUNGLE;   // 季雨林：雨林↔草原之间的过渡带
             case TROPICAL_RAINFOREST  -> Biomes.JUNGLE;

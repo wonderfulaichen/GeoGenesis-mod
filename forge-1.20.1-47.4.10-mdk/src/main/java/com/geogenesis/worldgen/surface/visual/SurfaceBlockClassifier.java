@@ -1,6 +1,7 @@
 package com.geogenesis.worldgen.surface.visual;
 
 import com.geogenesis.worldgen.surface.SurfaceTile;
+import com.geogenesis.worldgen.climate.ClimateThresholds;
 import com.geogenesis.worldgen.terrain.RockType;
 import com.geogenesis.worldgen.terrain.StratumField;
 
@@ -102,8 +103,11 @@ public final class SurfaceBlockClassifier {
         double alluvium = (1.0 - smoothstep(0.10, 0.35, slope))
                 * (in.nearWater() ? 1.0 : 0.15) * (0.35 + 0.65 * fineW) * (1.0 - 0.5 * highland);
         // 土壤随坡度缓降（陡坡水土流失增强）：约 30° 内满幅、45°+ 渐无，不在一有角度就归零。
+        // 干热沙漠（与 BiomeClassifier 的 desert 门槛同源）抑制草/土覆盖，保持 desert 固定沙/陶瓦配色。
+        double desertGate = smoothstep(ClimateThresholds.current().tempHot() - 0.04,
+                ClimateThresholds.current().tempHot() + 0.04, in.temperature()) * dryW;
         double soil = (1.0 - smoothstep(0.55, 1.15, slope)) * soilCover
-                * (0.45 + 0.55 * wetW) * (1.0 - 0.55 * highland);
+                * (0.45 + 0.55 * wetW) * (1.0 - 0.55 * highland) * (1.0 - 0.95 * desertGate);
         double dry = (1.0 - smoothstep(0.40, 0.95, slope))
                 * dryW * (0.45 + 0.55 * Math.max(hotW, 0.3)) * (0.35 + 0.65 * soilCover);
 
@@ -148,7 +152,7 @@ public final class SurfaceBlockClassifier {
             case SCREE -> screeBlock(in, jx, jz, scale);
             case ALLUVIUM -> alluviumBlock(in);
             case SOIL -> soilBlock(in, wetW, regolithW);
-            case DRY -> dryBlock(in, dryW, smoothstep(0.25, 0.75, in.temperature()));
+            case DRY -> dryBlock(in, dryW);
             case SNOW -> snowBlock(in);
             case WATER_BED -> waterBedBlock(in);
         };
@@ -231,7 +235,8 @@ public final class SurfaceBlockClassifier {
         }
         if (sand >= silt && sand >= clay) {
             RockType rock = rockOf(in.rockTypeId());
-            return (in.humidity() < -0.25 && rock == RockType.SANDSTONE)
+            return (in.humidity() < -0.25 && rock == RockType.SANDSTONE
+                    && in.temperature() >= ClimateThresholds.current().tempHot())
                     ? "minecraft:red_sand" : "minecraft:sand";
         }
         if (clay >= silt) return "minecraft:clay";
@@ -240,6 +245,10 @@ public final class SurfaceBlockClassifier {
 
     /** 土壤：冷湿针叶林 podzol、水边湿洼 moss、湿地铁草/泥炭原、薄层粗土、其余草方块。 */
     public static String soilBlock(SurfaceVisualInput in, double wetW, double regolithW) {
+        if (in.temperature() >= ClimateThresholds.current().tempHot()
+                && in.humidity() < -0.10 && in.wetland() < 0.30 && !in.nearWater()) {
+            return "minecraft:sand";
+        }
         if (in.temperature() < -0.15 && wetW > 0.35) return "minecraft:podzol";
         if (in.wetland() >= 0.30) {
             if (in.sand() >= 0.50 && regolithW < 0.25) return "minecraft:packed_mud";
@@ -255,13 +264,21 @@ public final class SurfaceBlockClassifier {
         return "minecraft:grass_block";
     }
 
-    /** 干旱：恶地红沙/黏土、热沙漠沙、半干旱粗土。 */
-    public static String dryBlock(SurfaceVisualInput in, double dryW, double hotW) {
-        RockType rock = rockOf(in.rockTypeId());
-        if (dryW > 0.55 && rock == RockType.SANDSTONE) {
-            return in.rockLayer() % 3 == 0 ? "minecraft:terracotta" : "minecraft:red_sand";
+    /**
+     * 干旱：恶地红沙/黏土、热沙漠沙、温凉干草原粗土。
+     * 与 {@link com.geogenesis.worldgen.climate.BiomeClassifier} 的 DESERT 温度门槛同源
+     * （{@link com.geogenesis.worldgen.climate.ClimateThresholds#tempHot()}）：
+     * 干热区才铺沙/红沙/陶瓦（对应 biome=desert），温凉干旱区铺粗土（对应干草原/plains）。
+     */
+    public static String dryBlock(SurfaceVisualInput in, double dryW) {
+        boolean hotEnough = in.temperature() >= ClimateThresholds.current().tempHot();
+        if (dryW > 0.55 && hotEnough) {
+            RockType rock = rockOf(in.rockTypeId());
+            if (rock == RockType.SANDSTONE) {
+                return in.rockLayer() % 3 == 0 ? "minecraft:terracotta" : "minecraft:red_sand";
+            }
+            return "minecraft:sand";
         }
-        if (hotW > 0.55 && dryW > 0.55) return "minecraft:sand";
         return "minecraft:coarse_dirt";
     }
 

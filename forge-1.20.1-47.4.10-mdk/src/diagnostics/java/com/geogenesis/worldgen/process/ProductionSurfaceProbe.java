@@ -203,6 +203,8 @@ public final class ProductionSurfaceProbe {
             File out = ProbePaths.outputDir("build/production-surface");
             Files.writeString(out.toPath().resolve("summary.txt"), sb.toString());
             ImageIO.write(mapImage(classes, blockIds), "png", new File(out, "production_surface_class.png"));
+            ImageIO.write(colorMap(classes, blockIds, heights), "png", new File(out, "production_surface_color.png"));
+            ImageIO.write(colorMap(classes, blockIds, heights), "jpg", new File(out, "production_surface_color.jpg"));
             System.out.print(sb);
             System.out.println("PRODUCTION SURFACE DONE");
         }
@@ -234,6 +236,68 @@ public final class ProductionSurfaceProbe {
             }
         }
         return img;
+    }
+
+    /** 真实地表方块色 + 简单地形光照，供目检地形与上色是否对应。 */
+    private static BufferedImage colorMap(int[][] classes, String[][] ids, double[][] h) {
+        int size = classes.length;
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                int rgb;
+                if (classes[i][j] == SurfaceBlockClassifier.SurfaceClass.WATER_BED.ordinal()) {
+                    rgb = 0x2E6FD6;
+                } else {
+                    rgb = blockColor(ids[i][j]);
+                }
+                int im = Math.max(0, i - 1), ip = Math.min(size - 1, i + 1);
+                int jm = Math.max(0, j - 1), jp = Math.min(size - 1, j + 1);
+                double dx = h[ip][j] - h[im][j];
+                double dz = h[i][jp] - h[i][jm];
+                double n = Math.sqrt(dx * dx + dz * dz + 1.0);
+                double bright = (0.5 * dx + 0.70 + 0.5 * dz) / n;
+                bright = Math.max(0.55, Math.min(1.25, bright * 1.15));
+                int r = (int) Math.min(255, Math.round(((rgb >> 16) & 0xFF) * bright));
+                int g = (int) Math.min(255, Math.round(((rgb >> 8) & 0xFF) * bright));
+                int b = (int) Math.min(255, Math.round((rgb & 0xFF) * bright));
+                img.setRGB(i, j, (r << 16) | (g << 8) | b);
+            }
+        }
+        return img;
+    }
+
+    private static int blockColor(String id) {
+        if (id == null) return 0x222222;
+        return switch (id) {
+            case "minecraft:grass_block" -> 0x6FA247;
+            case "minecraft:dirt" -> 0x8B6547;
+            case "minecraft:coarse_dirt" -> 0x8E7053;
+            case "minecraft:podzol" -> 0x5C4630;
+            case "minecraft:rooted_dirt" -> 0x866044;
+            case "minecraft:sand" -> 0xE3D39B;
+            case "minecraft:red_sand" -> 0xC86A3B;
+            case "minecraft:sandstone" -> 0xD8C58C;
+            case "minecraft:red_sandstone" -> 0xB65B34;
+            case "minecraft:gravel" -> 0x9B958E;
+            case "minecraft:stone" -> 0x8B8B8B;
+            case "minecraft:andesite" -> 0x9A9A9A;
+            case "minecraft:granite" -> 0xA88374;
+            case "minecraft:calcite" -> 0xDADAD4;
+            case "minecraft:basalt" -> 0x595959;
+            case "minecraft:tuff" -> 0x6E6E66;
+            case "minecraft:terracotta" -> 0xB26A49;
+            case "minecraft:white_terracotta" -> 0xD8B9A6;
+            case "minecraft:orange_terracotta" -> 0xC26B3A;
+            case "minecraft:clay" -> 0x9FA6B2;
+            case "minecraft:mud" -> 0x5B4B3A;
+            case "minecraft:packed_mud" -> 0x8B7355;
+            case "minecraft:moss_block" -> 0x5E7F3C;
+            case "minecraft:snow_block" -> 0xF2F6FA;
+            case "minecraft:powder_snow" -> 0xE6EEF5;
+            default -> id.contains("terracotta") ? 0xA85A3C
+                    : id.contains("sandstone") ? 0xCFBA84
+                    : id.equals("minecraft:air") ? 0x222222 : 0x9A968A;
+        };
     }
 
     private ProductionSurfaceProbe() {
