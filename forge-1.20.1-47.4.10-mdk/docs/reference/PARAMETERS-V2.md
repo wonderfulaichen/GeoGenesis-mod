@@ -1490,8 +1490,6 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 | `FREE_RELIEF_OCTAVES` | 独立起伏倍频数 | 个 | 6 | R010/P1 |
 | `FREE_RELIEF_LACUNARITY` | 独立起伏频率倍率 | 比值 | 2.2 | R010/P1 |
 | `FREE_RELIEF_PERSISTENCE` | 独立起伏振幅持续度 | 比值 | 0.70 | R010/P1；保留 170/78wu 细节 |
-| `FREE_WARP_WU_1` / `FREE_WARP_WU_2` | 两级域扭曲波长 | wu | 1500 / 450 | R010/P1；打散规则平行条带 |
-| `FREE_WARP_WU_AMPLITUDE_1` / `FREE_WARP_WU_AMPLITUDE_2` | 两级域扭曲幅度 | wu | 450 / 130 | R010/P1 |
 | `SEA_FLOOR_SLOPE` | `V2ContinentLobeFields.softSeaFloor` 低于内海地板时的保留斜率（C¹ 软地板） | 比值 | 0.25 | 2026-12-23 内海软地板；替代硬 `max` 平台 |
 
 ---
@@ -1615,10 +1613,6 @@ x=22500wu 恰为 15×1500wu（第一级扭曲波长），故出现整条竖线�
 | `V2InfiniteTerrain.FREE_RELIEF_OCTAVES` | 6 | count |
 | `V2InfiniteTerrain.FREE_RELIEF_LACUNARITY` | 2.2 | ratio |
 | `V2InfiniteTerrain.FREE_RELIEF_PERSISTENCE` | 0.7 | ratio |
-| `V2InfiniteTerrain.FREE_WARP_WU_1` | 1500 | wu |
-| `V2InfiniteTerrain.FREE_WARP_WU_2` | 450 | wu |
-| `V2InfiniteTerrain.FREE_WARP_WU_AMPLITUDE_1` | 450 | wu |
-| `V2InfiniteTerrain.FREE_WARP_WU_AMPLITUDE_2` | 130 | wu |
 | `V2InfiniteCrustField.BLOCKS_PER_DEGREE` | 11.11111111111111 | block/deg |
 | `V2InfiniteCrustField.LAND_TARGET` | 0.38 | ratio |
 | `V2InfiniteCrustField.INLAND_SEA_FLOOR_OFFSET` | 0.02 | ratio |

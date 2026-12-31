@@ -1061,3 +1061,15 @@ public record TreeBlock(int x, int y, int z, String block, String axis, int leaf
 - **版本**：`PreviewCacheKeys.SCHEMA_VERSION=264`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=264`。
   本轮未重出 1401² 标准图，最新候选仍为 schema 259 `47c4734c…`。
 
+#### 8.36 2026-12-31 移除自由起伏两级域扭曲（SCHEMA 265）
+
+- **用户反馈**：4096×4096 blocks 大陆预览图中地形有明显“被扭曲带动”的带状现象，要求去掉。
+- **根因**：SCHEMA 229（`76de317b`）给 `V2InfiniteTerrain.freeReliefE` 加的两级域扭曲，
+  位移幅度 450wu=900 blocks / 130wu=260 blocks，相对波长 1500wu=3000 blocks / 450wu=900 blocks
+  过大，坐标映射被明显拉弯。
+- **修复**：删除两级 warp、`freeWarpX/freeWarpZ` 与 `FREE_WARP_*` 常量，`freeReliefE` 直接采样
+  6-octave fBm（`FREE_RELIEF_E=0.38`、`FREE_RELIEF_WU=4000wu`、lac 2.2、pers 0.70 不变）。
+- **验证**：同口径重出 4096 预览图 `build/previewmap/elevation-265-1400.jpg`，带状扭曲消失。
+- **版本**：`PreviewCacheKeys.SCHEMA_VERSION=265`、`ModelHydrologyProvider.MODEL_OUTPUT_VERSION=265`。
+  本轮未重出 1401² 标准图，最新候选仍为 schema 259 `47c4734c…`。
+

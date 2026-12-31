@@ -1039,6 +1039,15 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > （原仅近湖 11，新增 8 条入海/近海短河）；邻区 origin(-96,416) dropped=1；`(385,721)` 定点窗 PASS。
 > `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 264；本轮未重出 1401² 标准图（最新候选仍 schema 259
 > `47c4734c…`）。
+>
+> ⚠ **schema 265（2026-12-31 移除自由起伏两级域扭曲）**：用户目检 4096×4096 blocks 大陆预览图，
+> 发现地形有明显“被扭曲带动”的带状现象。根因：SCHEMA 229 在 `V2InfiniteTerrain.freeReliefE`
+> 加的两级域扭曲位移幅度（450wu=900 blocks / 130wu=260 blocks）相对波长（1500wu=3000 blocks /
+> 450wu=900 blocks）过大，坐标映射被拉弯。修复：删除 `freeReliefE` 的两级 warp、
+> `freeWarpX/freeWarpZ` 与 `FREE_WARP_*` 常量，自由起伏直接采样 6-octave fBm（参数不变）。
+> 地形 B/P 产出变化，水文列缓存随地形失效；`SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION` 升 265。
+> 同口径重出 4096 预览图（`build/previewmap/elevation-265-1400.jpg`）确认带状扭曲消失。
+> 本轮未重出 1401² 标准图（最新候选仍 schema 259 `47c4734c…`）。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；

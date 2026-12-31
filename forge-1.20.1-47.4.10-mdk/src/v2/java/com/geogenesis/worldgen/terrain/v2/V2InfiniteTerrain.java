@@ -76,10 +76,8 @@ public final class V2InfiniteTerrain {
     private final double horizontalScale;
     /** 陆架/浅滩起伏噪声（游戏性：陆基不要一块平板）。 */
     private final V2ReferencePlanet.Simplex3 shelfReliefNoise;
-    /** 自由海岸：多尺度独立起伏（wavelength 以 wu 定义）+ 两级域扭曲。 */
+    /** 自由海岸：多尺度独立起伏（wavelength 以 wu 定义，无域扭曲）。 */
     private final V2ReferencePlanet.Simplex3 freeReliefNoise;
-    private final V2ReferencePlanet.Simplex3 freeWarpX;
-    private final V2ReferencePlanet.Simplex3 freeWarpZ;
 
     /**
      * A/B（默认关，{@code -Dgeogenesis.freeCoast=true} 打开）：<b>自由海岸高度</b>。
@@ -142,8 +140,6 @@ public final class V2InfiniteTerrain {
                 tectonic, horizontalScale, driftBlocks, feedbackStrength);
         shelfReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 61);
         freeReliefNoise = new V2ReferencePlanet.Simplex3(worldSeed + 71);
-        freeWarpX = new V2ReferencePlanet.Simplex3(worldSeed + 75);
-        freeWarpZ = new V2ReferencePlanet.Simplex3(worldSeed + 76);
         this.tectonic = tectonic;
         this.horizontalScale = horizontalScale;
     }
@@ -491,10 +487,6 @@ public final class V2InfiniteTerrain {
     private static final int FREE_RELIEF_OCTAVES = 6;
     private static final double FREE_RELIEF_LACUNARITY = 2.2;
     private static final double FREE_RELIEF_PERSISTENCE = 0.70;
-    private static final double FREE_WARP_WU_1 = 1_500.0;
-    private static final double FREE_WARP_WU_2 = 450.0;
-    private static final double FREE_WARP_WU_AMPLITUDE_1 = 450.0;
-    private static final double FREE_WARP_WU_AMPLITUDE_2 = 130.0;
 
     /**
      * 自由海岸基面（e）：C¹ 三次 Hermite，两段在 c=0.56 处斜率同为
@@ -536,20 +528,16 @@ public final class V2InfiniteTerrain {
     }
 
     /**
-     * 自由海岸的独立起伏（e 单位）：六档多尺度 + 两级域扭曲、零中心。
+     * 自由海岸的独立起伏（e 单位）：六档多尺度 fBm、零中心。
      * 生产由 {@code V2BaseProvider} 直接加到 baseE 上；它决定 0m 穿越，c 只保留低频海陆偏置。
+     *
+     * <p>★ SCHEMA 265：移除 SCHEMA 229 加的两级域扭曲。位移幅度（450wu/130wu）相对波长
+     * （1500wu/450wu）过大，坐标映射被明显拉弯，大图出现沿流向的带状扭曲伪影；
+     * 直接采样 fBm 即可，局部细节由 Morph 层负责。</p>
      */
     public double freeReliefE(double xBlocks, double zBlocks) {
         double xw = xBlocks / horizontalScale, zw = zBlocks / horizontalScale; // wu
-        double wx = xw + FREE_WARP_WU_AMPLITUDE_1
-                * fbm3(freeWarpX, xw / FREE_WARP_WU_1, zw / FREE_WARP_WU_1, 0.0, 2, 2.0, 0.5);
-        double wz = zw + FREE_WARP_WU_AMPLITUDE_1
-                * fbm3(freeWarpZ, xw / FREE_WARP_WU_1, zw / FREE_WARP_WU_1, 0.0, 2, 2.0, 0.5);
-        wx += FREE_WARP_WU_AMPLITUDE_2
-                * fbm3(freeWarpX, wx / FREE_WARP_WU_2, wz / FREE_WARP_WU_2, 0.0, 2, 2.1, 0.5);
-        wz += FREE_WARP_WU_AMPLITUDE_2
-                * fbm3(freeWarpZ, wx / FREE_WARP_WU_2, wz / FREE_WARP_WU_2, 0.0, 2, 2.1, 0.5);
-        return FREE_RELIEF_E * fbm3(freeReliefNoise, wx / FREE_RELIEF_WU, wz / FREE_RELIEF_WU,
+        return FREE_RELIEF_E * fbm3(freeReliefNoise, xw / FREE_RELIEF_WU, zw / FREE_RELIEF_WU,
                 0.0, FREE_RELIEF_OCTAVES, FREE_RELIEF_LACUNARITY, FREE_RELIEF_PERSISTENCE);
     }
 

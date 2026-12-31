@@ -135,7 +135,7 @@
 |---|---|---|
 | 高度换算 | `HeightCurve.naturalSurfaceFromE` 改为**斜率积分**：`Y=sea+e·sSea+(sLand−sSea)·∫0^e w(t)dt`，过渡带 ±0.12e | 导数恒 ≥127、无下凹；远离海岸仍是 127/413 格/e，岸边不再“先陡后缓”折点 |
 | 自由基面 | 新增 `V2InfiniteTerrain.freeBaseE(c)`：e 空间 C¹ 三次 Hermite，锚点 `−0.20e`(深海)→`0`(c=0.56)→`0.1145e`(内陆)，端点斜率 0.40/0.30/0.17 | 删除 c=0.56 的 10.3× 斜率折点；深海/内陆均非平台；生产直接走 e，**不再经过米制分段压缩** |
-| 独立起伏 | `freeReliefE` 改为单个 6-octave fBm（基波长 **4000wu**、lac 2.2、pers **0.70**、总幅 **0.38e**）+ 两级域扭曲（1500wu/450wu） | 覆盖 4000→~78wu；高持续度让 170/78wu 档仍有约 4/3 格海底起伏；每点噪声调用从约 30 次降到约 14 次；海陆同尺度，海床不再是平面 |
+| 独立起伏 | `freeReliefE` 改为单个 6-octave fBm（基波长 **4000wu**、lac 2.2、pers **0.70**、总幅 **0.38e**）；两级域扭曲（1500wu/450wu）已于 SCHEMA 265 移除 | 覆盖 4000→~78wu；高持续度让 170/78wu 档仍有约 4/3 格海底起伏；每点噪声调用从约 30 次降到约 14 次；海陆同尺度，海床不再是平面 |
 | 缓存 | `SCHEMA_VERSION=229`；free/anchored identity 不变 | 预览缓存隔离 |
 
 **剖面证据（8 条 z，第二窗口）**：海岸 `landW(c)` 由 0.47~0.51 变为 **0.23~0.42**，
@@ -221,3 +221,26 @@ W4 四窗口在新基线重出见 R009 §5.5（w2 旧窗已全海，换 `(3200,-
 - [ ] 4. 清理 `MorphOceanAssembler` 退役海岸分支（保留按高度分类）、`coastCoord`、`coastlineWarp*` 死参数；
 - [ ] 5. 处理 `V2ContinentLobeFields` 的 `seaFloor` 固定内海地板与 `MorphTerrainSampler` 的海床守护（改为按最终 e 的余量）；
 - [ ] 6. 用户实机/生产图复核后再宣布验收；W4 四窗口 A/B 需在新 B 基线上重出。
+
+## 三·补七、移除自由起伏两级域扭曲（2026-12-31，SCHEMA 265）
+
+用户目检 4096×4096 blocks 大陆预览图指出地形有明显“被扭曲带动”的带状现象。根因：
+SCHEMA 229 在 `V2InfiniteTerrain.freeReliefE` 加的两级域扭曲位移幅度（450wu=900 blocks /
+130wu=260 blocks）相对波长（1500wu=3000 blocks / 450wu=900 blocks）过大，坐标映射被拉弯。
+
+修复：删除 `freeReliefE` 的两级 warp 及 `freeWarpX/freeWarpZ` 与 `FREE_WARP_*` 常量，
+自由起伏直接采样 6-octave fBm（`FREE_RELIEF_E=0.38`、`FREE_RELIEF_WU=4000wu`、lac 2.2、
+pers 0.70 不变）。`PreviewCacheKeys.SCHEMA_VERSION` / `MODEL_OUTPUT_VERSION` 升 265。
+
+验证：同口径重出 4096 blocks 预览图（seed 9139912035078620160、中心 (-540,1137)），
+原图带状扭曲消失，海岸/山系恢复自然形态（`build/previewmap/elevation-265-1400.jpg`）。
+`runDocGuard` / `verifyV2ParameterRegistry` 待重跑。
+
+**性能修复（同批，随 SCHEMA 265）**：用户反馈实机加载变慢。实测单 region 水文求解
+55.4s 中 `buildWetlandPools` 占 ~15.2s（两遍 shore flood 合计 ~30s）；SCHEMA 260 追加的
+第二遍 `buildShoreFlood` 把岸顶压水面 + 湿地坑全量重算，且非湿地大面积区域（洼深全 0）
+也照跑 706×706 块 Dijkstra。改为：① 第一遍只需求 `surfaceAt`（给 `buildRiverMonotoneCap`），
+`surfaceOnly` 跳过 `capRiverTops`/`buildWetlandPools`（15.4s→~0.04s）；② `buildWetlandPools`
+先扫洼深，全窗无洼直接返回（非湿地 region 13.6s→~0.07s）；③ `resolve` 缓存过程高度，
+避免池循环二次 `processHeightAtBlock`。同窗实测 region 求解 55.4s→36.9s→23.6s
+（`(942,712)` 窗 region(1,1) 26.7s，region(2,1) 13.7s）。

@@ -687,8 +687,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
      * 264（2026-12-31）：短河近水体过滤——`filterShortNearWater` 把海格并入距离掩码
      * （lakeMask ∪ seaMask），入海短河（嘴部邻海、海距 0）与近海短河只要长度 ≤64 blocks
      * 也一并移除；阈值常量改名 `RIVER_SHORT_NEAR_WATER_MAX_BLOCKS`。
+     * 265（2026-12-31）：移除 `freeReliefE` 两级域扭曲（SCHEMA 229 引入，幅度过大导致
+     * 地形大图出现带状扭曲），地形 B/P 产出变化，水文列缓存随地形失效。
      */
-    private static final long MODEL_OUTPUT_VERSION = 264L;
+    private static final long MODEL_OUTPUT_VERSION = 265L;
 
     public static long outputStrategyFingerprint() {
         return mix(hashOf(EXPERIMENT_KEYS), MODEL_OUTPUT_VERSION);
@@ -3507,13 +3509,25 @@ public final class ModelHydrologyProvider implements AutoCloseable {
 
     private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
                                             int ox, int oz, double[] bankDrop) {
-        return buildShoreFlood(p, seg, ox, oz, bankDrop, null);
+        return buildShoreFlood(p, seg, ox, oz, bankDrop, null, false);
     }
 
     /** 带 riverCap 的第二遍：riverTop 与 decideColumn 同式（含 cap），用于河湖一体判定。 */
     private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
                                             int ox, int oz, double[] bankDrop, double[] riverCap) {
-        return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop, riverCap).build(p);
+        return buildShoreFlood(p, seg, ox, oz, bankDrop, riverCap, false);
+    }
+
+    /**
+     * @param surfaceOnly 只算湖岸洪泛面（{@code surfaceAt}），跳过岸顶压水面与湿地坑
+     *                    （{@code capRiverTops}/{@code buildWetlandPools}）。给第一遍
+     *                    `buildRiverMonotoneCap` 用：它只读 surfaceAt，后两项占单遍约 95% 耗时。
+     */
+    private ShoreFloodTable buildShoreFlood(HydrologyPipeline.Result p, SegmentIndex seg,
+                                            int ox, int oz, double[] bankDrop, double[] riverCap,
+                                            boolean surfaceOnly) {
+        return new ShoreFloodBuilder(p.nx() * STEP, seg, ox, oz, input, p, bankDrop, riverCap,
+                surfaceOnly).build(p);
     }
 
     /** {@link #buildShoreFlood} 的工作数组；只在 region 求解期短暂存在，不进缓存。 */
@@ -3545,11 +3559,14 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         private final boolean[] poolCancel; // 取消洼深（贴高水位 / 会造墙 / 会泄高水）的块
         private final int[] heap, heapPos;
         private final double[] heapKey;
+        private final double[] ground;      // resolve 缓存的过程高度（blocks），避免二次输入查询
         private int sourceCount, gen, heapSize;
         private int poolCount;
+        private final boolean surfaceOnly;
 
         ShoreFloodBuilder(int side, SegmentIndex seg, int ox, int oz, ModelTerrainInput input,
-                          HydrologyPipeline.Result pipe, double[] bankDrop, double[] riverCap) {
+                          HydrologyPipeline.Result pipe, double[] bankDrop, double[] riverCap,
+                          boolean surfaceOnly) {
             this.side = side;
             this.cells = side * side;
             this.seg = seg;
@@ -3559,6 +3576,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             this.pipe = pipe;
             this.bankDrop = bankDrop;
             this.riverCap = riverCap;
+            this.surfaceOnly = surfaceOnly;
             this.sea = input.mappedSeaLevel();
             this.seaTop = top(sea);
             this.lake = new double[cells];
@@ -3582,6 +3600,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
             this.heap = new int[cells];
             this.heapPos = new int[cells];
             this.heapKey = new double[cells];
+            this.ground = new double[cells];
+            java.util.Arrays.fill(ground, Double.NaN);
             java.util.Arrays.fill(solid, UNKNOWN);
             java.util.Arrays.fill(cap, UNKNOWN);
         }
@@ -3605,8 +3625,10 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                     done = level;
                 }
             }
-            if (RIVER_TOP_CAP) capRiverTops();
-            buildWetlandPools();
+            if (!surfaceOnly) {
+                if (RIVER_TOP_CAP) capRiverTops();
+                buildWetlandPools();
+            }
             return pack();
         }
 
@@ -3639,6 +3661,18 @@ public final class ModelHydrologyProvider implements AutoCloseable {
          */
         private void buildWetlandPools() {
             final double eps = 1e-9;
+            // 先扫洼深：非湿地大面积区域（gate=0，查询走粗格缓存后近似免费）直接跳过，
+            // 不再为整窗 706×706 块做 resolve + 两次过程高度查询 + Dijkstra（实测单遍 ~13.6s）。
+            boolean anyHollow = false;
+            for (int lx = 0; lx < side; lx++) {
+                for (int lz = 0; lz < side; lz++) {
+                    int i = lx * side + lz;
+                    double hol = input.wetlandHollowAtBlock(ox + lx, oz + lz);
+                    poolH[i] = hol;
+                    if (hol > 0.0) anyHollow = true;
+                }
+            }
+            if (!anyHollow) return;
             java.util.Arrays.fill(poolL, Double.POSITIVE_INFINITY);
             java.util.Arrays.fill(heapPos, -1);
             heapSize = 0;
@@ -3646,10 +3680,8 @@ public final class ModelHydrologyProvider implements AutoCloseable {
                 for (int lz = 0; lz < side; lz++) {
                     int i = lx * side + lz;
                     resolve(i);
-                    if (river[i] == 0) river[i] = riverOf(lx, lz);
-                    double g0 = input.processHeightAtBlock(ox + lx, oz + lz);
-                    double hol = input.wetlandHollowAtBlock(ox + lx, oz + lz);
-                    poolH[i] = hol;
+                    double g0 = ground[i];
+                    double hol = poolH[i];
                     poolG[i] = g0 - hol;
                     double seed = Double.POSITIVE_INFINITY;
                     if (kind[i] == SOURCE || kind[i] == JOINED) seed = lake[i];
@@ -3980,8 +4012,12 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         /** 求块 i 的实心顶：河列 = 发布水面、海 = 海平面、其余 = 地面；同时判定是否河列。 */
         private void resolve(int i) {
             if (river[i] == 0) river[i] = riverOf(i / side, i % side);
+            double ground = this.ground[i];
+            if (Double.isNaN(ground)) {
+                ground = input.processHeightAtBlock(ox + i / side, oz + i % side);
+                this.ground[i] = ground;
+            }
             if (solid[i] != UNKNOWN) return;
-            double ground = input.processHeightAtBlock(ox + i / side, oz + i % side);
             if (river[i] == 1) {
                 solid[i] = riverTop(i, ground);
             } else if (seaTop > (int) Math.floor(ground)) {
@@ -5736,7 +5772,7 @@ public final class ModelHydrologyProvider implements AutoCloseable {
         //   ⚠ 这条路径必须与 2495 行那条【一起】维护，否则只对一半。
         double[] bankDrop = RIVER_BANK_HEIGHT ? bankLowering(base, rx, rz) : null;
         ShoreFloodTable shoreFlood = (LAKE_SHORE_FLOOD || RIVER_TOP_CAP)
-                ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop)
+                ? buildShoreFlood(p, skelSeg, base.originX(), base.originZ(), bankDrop, null, true)
                 : ShoreFloodTable.EMPTY;
         double[] riverCap = RIVER_MONOTONE_CAP
                 ? buildRiverMonotoneCap(p, skelSeg, base.originX(), base.originZ(), shoreFlood) : null;

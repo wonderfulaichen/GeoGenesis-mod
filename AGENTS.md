@@ -390,6 +390,16 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > 入海短河海距 0，长度 ≤64 blocks 即移除。实测 region(1,1) `[SHORT-WATER] dropped=19`（原近湖 11，
 > 新增 8 条入海/近海短河），邻区(-96,416) dropped=1；`(385,721)` 定点窗 PASS。
 > `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=264；本轮未重出 1401² 标准图（最新候选仍 schema 259 `47c4734c…`）。
+> ⚠ **schema 265（2026-12-31 移除自由起伏两级域扭曲）**：用户目检 4096×4096 blocks 大陆预览图，发现地形
+> 有明显“被扭曲带动”的带状现象。根因是 SCHEMA 229 在 `V2InfiniteTerrain.freeReliefE` 加的两级域扭曲
+> 位移（450wu=900 blocks / 130wu=260 blocks）相对波长（1500wu=3000 blocks / 450wu=900 blocks）过大。
+> 删除两级 warp 及 `freeWarpX/freeWarpZ`/`FREE_WARP_*`，自由起伏直接采样 6-octave fBm。
+> `SCHEMA_VERSION`/`MODEL_OUTPUT_VERSION`=265；4096 预览图 `build/previewmap/elevation-265-1400.jpg` 已重出确认；
+> 未重出 1401² 标准图（最新候选仍 schema 259 `47c4734c…`）。
+> 同批性能：用户反馈实机加载变慢，实测 SCHEMA 260 第二遍全量 `buildShoreFlood` + 非湿地也跑
+> `buildWetlandPools` 使单 region 求解 55.4s；改第一遍 `surfaceOnly`（跳过岸顶/湿地坑）、
+> 无洼深 region 直接跳过湿地 Dijkstra、`resolve` 缓存过程高度后 55.4s→23.6s（`(942,712)` 窗
+> region(1,1) 26.7s、region(2,1) 13.7s）。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。

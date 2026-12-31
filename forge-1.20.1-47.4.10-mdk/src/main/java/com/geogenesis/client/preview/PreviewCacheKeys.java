@@ -140,8 +140,10 @@ public final class PreviewCacheKeys {
      * 河床深度与近海河列产出变化，清预览磁盘缓存。</p>
      * <p>264（2026-12-31）：短河近水体过滤——距离掩码并入海格（lakeMask ∪ seaMask），
      * 入海短河与近海短河同样按长度 ≤64 blocks 移除；河网产出变化，清预览磁盘缓存。</p>
+     * <p>265（2026-12-31）：移除 `freeReliefE` 的两级域扭曲（SCHEMA 229 引入，幅度过大导致
+     * 地形大图出现沿流向的带状扭曲）；自由起伏改直接采样 6-octave fBm，地形产出变化，清缓存。</p>
      */
-    public static final int SCHEMA_VERSION = 264;
+    public static final int SCHEMA_VERSION = 265;
 
     private PreviewCacheKeys() { }
 
