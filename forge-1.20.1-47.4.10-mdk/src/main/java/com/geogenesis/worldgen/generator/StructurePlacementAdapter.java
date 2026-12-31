@@ -6,12 +6,15 @@ import com.geogenesis.worldgen.structure.StructureSuitability;
 import com.geogenesis.worldgen.terrain.Cell;
 import com.geogenesis.worldgen.terrain.GeoGenesisTerrain;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -19,7 +22,9 @@ import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
@@ -222,6 +227,16 @@ public final class StructurePlacementAdapter {
                 randomState, templateManager, state.getLevelSeed(), chunkPos, references,
                 chunk, structure.biomes()::contains);
         if (generated.isValid()) {
+            // 只对地表可见结构做覆盖范围群系校验；地下/埋藏结构依赖 3D 洞穴群系
+            // （如 deep_dark），不能被地表群系采样误拒。
+            StructurePlacementRules.Domain domain =
+                    StructurePlacementRules.forTraits(traitsOf(structure)).domain();
+            if (domain != StructurePlacementRules.Domain.BURIED
+                    && domain != StructurePlacementRules.Domain.UNMANAGED
+                    && !footprintMatchesBiomes(generated, structure, biomeSource, randomState,
+                            chunk.getMaxBuildHeight() - 1)) {
+                return false;
+            }
             StructureStart start = generated;
             if (generatorStructure != structure) {
                 start = new StructureStart(structure, generated.getChunkPos(),
@@ -231,6 +246,41 @@ public final class StructurePlacementAdapter {
             return true;
         }
         return false;
+    }
+
+    /**
+     * 结构覆盖范围群系校验：原版只在起始点采样一次群系，村庄/大型结构会跨出
+     * 允许群系斑块（本模组群系斑块尺度小于结构 footprint 时会很明显）。
+     * 这里对每个 piece 的中心与四角取地表群系（采样 y 放在世界顶部，避开洞穴 3D 群系覆盖），
+     * 任一点不属于 structure.biomes() 就不放置，避免结构跨到大片不匹配群系。
+     */
+    private static boolean footprintMatchesBiomes(StructureStart start, Structure structure,
+                                                  BiomeSource biomeSource, RandomState randomState,
+                                                  int sampleY) {
+        HolderSet<Biome> allowed = structure.biomes();
+        for (StructurePiece piece : start.getPieces()) {
+            BoundingBox box = piece.getBoundingBox();
+            if (box == null) continue;
+            int cx = Math.floorDiv(box.minX() + box.maxX(), 2);
+            int cz = Math.floorDiv(box.minZ() + box.maxZ(), 2);
+            if (!biomeAllowed(biomeSource, randomState, allowed, cx, sampleY, cz)) return false;
+            int[] xs = {box.minX(), box.maxX()};
+            int[] zs = {box.minZ(), box.maxZ()};
+            for (int x : xs) {
+                for (int z : zs) {
+                    if (!biomeAllowed(biomeSource, randomState, allowed, x, sampleY, z)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean biomeAllowed(BiomeSource biomeSource, RandomState randomState,
+                                        HolderSet<Biome> allowed, int x, int y, int z) {
+        Holder<Biome> biome = biomeSource.getNoiseBiome(
+                QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z),
+                randomState.sampler());
+        return allowed.contains(biome);
     }
 
     /**

@@ -1056,6 +1056,14 @@ minimize  Σ w·|p_i − t_i|²  +  Σ |p_{i+1} − 2p_i + p_{i−1}|²
 > FullChainProbe seed `9139912035078620160`、窗口 `2800,-269` 2×2、profile v2 同窗
 > `cellHash=e17be8bfc6388514` 不变，冷启动 42.9s→29.7s，region(87,-9) `POOL-TIME resolve` 15.7s→3.8s。
 > 诊断：`-Dgeogenesis.stageTiming=true` 打印 `[POOL-TIME]`/`[REGION-TIME]`。
+>
+> ⚠ **schema 266（2026-12-31 结构生成修复）**：① `StructurePlacementAdapter` 新增覆盖范围群系校验
+> （每个 piece 中心+四角地表群系须属于 `structure.biomes()`，避免村庄等大结构跨出匹配群系斑块）；
+> ② `applySurfaceStructureFoundations` 跳过与 FEATURES 阶段 `WaterSafeStructureManager` 相同判据命中
+> 内陆水体的 start，避免整平底座后结构被整体跳过留下空平台；③ 多底座重叠区目标高度由“最大权重者
+> 获胜”改为权重连续混合，修复相邻列在底座目标间跳变导致 `terrain_matching` 道路出现 2+ 格断崖。
+> 仅应用层结构/底座/地物产出变化，水文列未变（`MODEL_OUTPUT_VERSION` 保持 265）；
+> `PreviewCacheKeys.SCHEMA_VERSION=266`。
 
 - **现行标准图（2026-12-26 用户选定 A，取代 schema 119 旧图）**：中心 `(-540, 1137)`、
   seed `9139912035078620160`、r = 700、`-Dhydro.viaProvider=true`、配置 SHA `e04136b9…`；

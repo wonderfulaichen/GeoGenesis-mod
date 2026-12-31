@@ -142,8 +142,13 @@ public final class PreviewCacheKeys {
      * 入海短河与近海短河同样按长度 ≤64 blocks 移除；河网产出变化，清预览磁盘缓存。</p>
      * <p>265（2026-12-31）：移除 `freeReliefE` 的两级域扭曲（SCHEMA 229 引入，幅度过大导致
      * 地形大图出现沿流向的带状扭曲）；自由起伏改直接采样 6-octave fBm，地形产出变化，清缓存。</p>
+     * <p>266（2026-12-31）：结构生成修复——① 新增结构覆盖范围群系校验（每个 piece 中心+四角
+     * 地表群系须属于 structure.biomes()，避免大结构跨出允许群系斑块）；② `applySurfaceStructureFoundations`
+     * 跳过会被 FEATURES 水体过滤的 start（消除只有整平底座没有结构的空平台）；③ 多底座重叠区
+     * 目标高度改按权重连续混合（修复相邻列在底座目标间跳变导致 terrain_matching 道路 2+ 格断崖）。
+     * 结构/地形产出变化，清预览磁盘缓存；水文列未变，`MODEL_OUTPUT_VERSION` 保持 265。</p>
      */
-    public static final int SCHEMA_VERSION = 265;
+    public static final int SCHEMA_VERSION = 266;
 
     private PreviewCacheKeys() { }
 

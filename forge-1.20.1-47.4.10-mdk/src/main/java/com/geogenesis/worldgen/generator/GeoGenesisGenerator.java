@@ -1916,6 +1916,16 @@ public class GeoGenesisGenerator extends ChunkGenerator {
         for (StructureStart start : manager.startsForStructure(pos, s ->
                 s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES
                         && isFoundationDomain(s))) {
+            if (start == null || !start.isValid()) continue;
+            // 与 FEATURES 阶段 WaterSafeStructureManager 同一判据：覆盖内陆水文水体的 start
+            // 不会被放置，NOISE 阶段就不得为它整平地面（否则留下无结构的空底座）。
+            if (structureOverlapsInlandWater(start)) {
+                if (STRUCTURE_DEBUG) {
+                    LOGGER.info("[STRUCTURE] skip foundation over inland water startChunk={}",
+                            start.getChunkPos());
+                }
+                continue;
+            }
             int structureTarget = -1;
             for (StructurePiece piece : start.getPieces()) {
                 BoundingBox box = piece.getBoundingBox();
@@ -1943,21 +1953,31 @@ public class GeoGenesisGenerator extends ChunkGenerator {
                 if (cell == null || cell.isHydrologyWater()) continue;
                 int wx = baseX + lx, wz = baseZ + lz;
                 double bestWeight = 0.0;
-                int bestTarget = 0;
+                double targetSum = 0.0;
+                double weightSum = 0.0;
+                int contributors = 0;
+                int singleTarget = 0;
                 for (FoundationBox fb : boxes) {
                     int dx = Math.max(fb.box.minX() - wx, Math.max(0, wx - fb.box.maxX()));
                     int dz = Math.max(fb.box.minZ() - wz, Math.max(0, wz - fb.box.maxZ()));
                     int d = Math.max(dx, dz);
                     if (d > radius) continue;
                     double w = d == 0 ? 1.0 : smoothstep(1.0 - d / (double) radius);
-                    if (w > bestWeight) {
-                        bestWeight = w;
-                        bestTarget = fb.groundY;
+                    if (w > 0.0) {
+                        bestWeight = Math.max(bestWeight, w);
+                        targetSum += w * fb.groundY;
+                        weightSum += w;
+                        contributors++;
+                        singleTarget = fb.groundY;
                     }
                 }
-                if (bestWeight > 0.0) {
+                if (bestWeight > 0.0 && weightSum > 0.0) {
+                    // 单底座保持原来的整数 target（零浮点误差）；多底座重叠区按权重连续混合目标高度，
+                    // 旧版取"最大权重者"在权重相等边界会从一座底座的目标直接跳到另一座，产生 2+ 格台阶
+                    // （terrain_matching 道路再沿该高度铺路，就表现为道路断崖）。
+                    double target = contributors == 1 ? singleTarget : targetSum / weightSum;
                     double prev = cell.height;
-                    double next = prev + (bestTarget - prev) * bestWeight;
+                    double next = prev + (target - prev) * bestWeight;
                     if (Math.abs(next - prev) > 1e-6) {
                         modified++;
                         maxDelta = Math.max(maxDelta, Math.abs(next - prev));

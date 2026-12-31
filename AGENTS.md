@@ -404,6 +404,12 @@ gradlew runTerrainStripePngProbe -PprobeArgs="seed size step ox oz"
 > （默认 `min(8, max(2, cores/2))` 线程，`-Dgeogenesis.wetlandGroundThreads=N` 可调）对 `ground[]`
 > 中 `NaN` 槽并行调用与串行 `resolve` 相同的 `input.processHeightAtBlock`，只写各自下标，产出逐位不变
 > （FullChainProbe 同窗 `cellHash=e17be8bfc6388514` 不变，冷区 42.9s→29.7s，`POOL-TIME resolve` 15.7s→3.8s）。
+> ⚠ **schema 266（2026-12-31 结构生成修复）**：① `StructurePlacementAdapter` 新增覆盖范围群系校验
+> （每个 piece 中心+四角地表群系须属于 `structure.biomes()`；原版只在起始点采样一次）；
+> ② `applySurfaceStructureFoundations` 跳过会被 FEATURES `WaterSafeStructureManager` 过滤的内陆水体
+> 冲突 start，消除“只有整平底座没有结构”的空平台；③ 多底座重叠区目标高度改按权重连续混合，
+> 修复相邻列在底座目标之间跳变使 `terrain_matching` 道路出现 2+ 格断崖。水文列未变，
+> `MODEL_OUTPUT_VERSION` 保持 265，`PreviewCacheKeys.SCHEMA_VERSION=266`。
 - **现行标准图（历史基线）**（用户 2026-12-26 选定 A，原话「我选A」）：`PNG 275f2b4f…`、中心 **`(-540, 1137)`**、
   seed `9139912035078620160`、r = 700（schema 238，V2 地形）；sea 1822 / lake 184316 / river 47408 /
   dry 1729255（陆地 99.9%；河道分量 155 / 最大 6224 / 湖 52 / 海岸 216）。
