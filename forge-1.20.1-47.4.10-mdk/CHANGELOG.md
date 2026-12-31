@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.3] - 2026-12-31
 
-> **内测版（Early Access）** — 世界生成、配置格式与存档兼容仍会继续调整；旧存档不保证兼容。
+> **早期预览版（Early Preview）** — 世界生成、配置格式与存档兼容仍会继续调整；旧存档不保证兼容。
 
 ### 主要变化 / Highlights
 
