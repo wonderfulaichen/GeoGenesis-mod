@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **性能**：侵蚀 tile 缓存与 CPU 优化、预热、邻区粗格 pass1、湿地 ground 并行预取、
   shore flood 回退修复等零产出优化。
 
+### 修复 / Fixed
+
+- **新建世界崩溃：维度高度与生成器 `height_profile` 不同步**。通过自定义配置「完成」时写入
+  的 `geogenesis-world-profile.zip` 会把 `geogenesis:overworld` 改成自定义高度，但重载数据包
+  后世界生成设置仍保留默认 `v2-512` 生成器（DFU 编码省略等于默认值的 `height_profile`），
+  服务端加载时 `GeoGenesisServerEvents` 校验失败抛错。现于重载前先把创建界面的主世界生成器
+  同步为目标 profile，并直接调用 `applyNewPackConfig` 确保每次写入都真正重载数据包。
+
 ### 兼容性 / Breaking
 
 - 世界生成与地表产出相对 `0.0.2` 有大幅变化：旧存档已生成区块不会回溯，建议新建世界。

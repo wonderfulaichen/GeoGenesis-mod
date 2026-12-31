@@ -1,14 +1,19 @@
 package com.geogenesis.client;
 
+import com.geogenesis.worldgen.generator.GeoGenesisGenerator;
 import com.geogenesis.worldgen.terrain.HeightProfile;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.world.level.DataPackConfig;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -35,7 +40,10 @@ public final class WorldPackApplier {
             Method applyPacks = findMethod(CreateWorldScreen.class,
                     new String[]{"tryApplyNewDataPacks", "m_269443_"},
                     PackRepository.class, boolean.class, Consumer.class);
-            if (getSettings == null || applyPacks == null) {
+            Method applyConfig = findMethod(CreateWorldScreen.class,
+                    new String[]{"applyNewPackConfig", "m_269431_"},
+                    PackRepository.class, WorldDataConfiguration.class, Consumer.class);
+            if (getSettings == null || (applyPacks == null && applyConfig == null)) {
                 LOGGER.warn("[WorldProfile] CreateWorldScreen datapack APIs not found; skip world height pack");
                 return false;
             }
@@ -55,14 +63,47 @@ public final class WorldPackApplier {
                 // 已选中同一文件：reload 已重新读取新内容，继续应用当前选择。
                 LOGGER.debug("[WorldProfile] existing pack kept selected: {}", zip);
             }
+            // 数据包重载会按当前选中的维度重新编码生成器；若仍保留默认 v2-512，
+            // 而 dimension_type 已来自新数据包的自定义高度，level.dat 会写入不一致的
+            // generator.height_profile 与 dimension_type，服务端加载时直接崩溃。
+            // 这里先把 UI 中的主世界生成器同步为本次 profile，重载后两边保持一致。
+            syncOverworldProfile(screen, profile);
             Consumer<WorldDataConfiguration> done = ignored -> { };
-            applyPacks.invoke(screen, repo, false, done);
+            if (applyConfig != null) {
+                // 直接走私有 applyNewPackConfig：它无条件按新配置重载数据包与世界生成注册表。
+                // tryApplyNewDataPacks 在 enabled 列表未变（例如同一会话第二次点“完成”）时会短路，
+                // 不重读刚改写的 zip，导致高度 profile 与 dimension_type 再次不同步。
+                List<String> enabled = new ArrayList<>(repo.getSelectedIds());
+                List<String> disabled = new ArrayList<>();
+                for (String id : repo.getAvailableIds()) {
+                    if (!enabled.contains(id)) disabled.add(id);
+                }
+                WorldDataConfiguration newConfig = new WorldDataConfiguration(
+                        new DataPackConfig(enabled, disabled), config.enabledFeatures());
+                applyConfig.invoke(screen, repo, newConfig, done);
+            } else {
+                applyPacks.invoke(screen, repo, false, done);
+            }
             LOGGER.info("[WorldProfile] applied height profile {} via datapack {}",
                     profile.id(), WorldProfileDatapack.FILE_NAME);
             return true;
         } catch (Throwable t) {
             LOGGER.warn("[WorldProfile] failed to apply world height datapack: {}", t.toString());
             return false;
+        }
+    }
+
+    private static void syncOverworldProfile(CreateWorldScreen screen, HeightProfile profile) {
+        try {
+            screen.getUiState().updateDimensions((registryAccess, dimensions) -> {
+                ChunkGenerator current = dimensions.overworld();
+                if (!(current instanceof GeoGenesisGenerator geo)) return dimensions;
+                if (geo.heightProfile().equals(profile)) return dimensions;
+                return dimensions.replaceOverworldGenerator(registryAccess,
+                        new GeoGenesisGenerator(geo.getBiomeSource(), profile));
+            });
+        } catch (Throwable t) {
+            LOGGER.warn("[WorldProfile] failed to sync generator height_profile: {}", t.toString());
         }
     }
 
